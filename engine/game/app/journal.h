@@ -32,5 +32,6 @@ struct MapMarks {
     std::vector<Vec3> way;  // to the goal, if it is known
 };
 MapMarks readMarks(game::Game& game);
+std::string inWords(const MapMarks& marks, bool miles);  // for those who do not see the map
 
 }  // namespace rage::app

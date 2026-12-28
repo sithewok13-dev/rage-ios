@@ -121,6 +121,12 @@ TEST(scripts_hold_the_player_also_after_loading) {
     CHECK(r.count(Type::Signal, "hold player") == 1 && r.seen.back().value == 0);
     r.world.damage(r.world.player(), 30, kNoEntity);
     CHECK(the(r, "player1").actor->health < the(r, "player1").actor->maxHealth);
+    // Whoever has left the level in between is neither held nor blind when he comes back.
+    o.resume = false;
+    CHECK(r.load(level, o));
+    r.world.spawnPlayer();
+    r.take();
+    CHECK(r.count(Type::Signal, "hold player") == 0 && r.count(Type::Signal, "fade") == 0);
 }
 
 TEST(what_a_script_disables_can_still_be_set_off_by_others) {

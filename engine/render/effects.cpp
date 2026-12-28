@@ -1,7 +1,10 @@
 #include "engine/render/effects.h"
 
+#include "engine/render/shine.h"
+
 #include <algorithm>
 
+#include "engine/render/cutout.h"
 #include "engine/render/draw_list.h"
 #include "engine/render/look.h"
 
@@ -95,7 +98,7 @@ Vec4 paint(EffectPicture p, float x, float y) {
     }
     case EffectPicture::Scorch: return gray(1, step(0.98f, 0.1f, r + (cloud(x * 3, y * 3, seed) - 0.5f) * 0.6f) * 0.9f);
     case EffectPicture::Spark: return {1, 0.9f, 0.7f, step(0.9f, 0.05f, std::sqrt(x * x * 3 + y * y)) * inside};
-    case EffectPicture::Ring: return gray(1, step(0.32f, 0.02f, std::fabs(r - 0.6f)));
+    case EffectPicture::Shade: return gray(1, step(0.86f, 0.5f, std::pow(x * x * x * x + y * y * y * y, 0.25f)));  // half dark at 0.68: kShadeSize
     }
     return {};
 }
@@ -345,6 +348,41 @@ void sidesOnSurface(const Sprite& s, Vec3& x, Vec3& y) {
 // too small to be worth it, both in units.
 constexpr float kUsualSoft = 10, kSmallSprite = 6;
 
+namespace {
+
+constexpr float kWorthCutting = 0.06f;  // height in the picture; smaller ones cost little as they are
+constexpr float kNotTooBright = 2.5f;   // PictureUse knows what is too dark to be seen, but not of what is made brighter still
+
+// One quad, or if it is large only those parts of it where its picture shows something. Returns how many were made.
+uint32_t addQuad(SpriteQuads& out, const SpriteVertex (&v)[4], const PictureUse* use, float high) {
+    const auto whole = [&] { return out.vertices.insert(out.vertices.end(), v, v + 4), 1u; };
+    const Vec4& c = v[0].color;
+    if (!use || !(high > kWorthCutting) || std::max({c.x, c.y, c.z}) > kNotTooBright) return whole();
+    const Vec2 o = v[0].uv, across{v[1].uv.x - o.x, v[1].uv.y - o.y}, down{v[2].uv.x - o.x, v[2].uv.y - o.y};
+    const float slack = 1e-4f;
+    // The picture has to lie straight on it, upright or on its side.
+    if (std::fabs(v[3].uv.x - o.x - across.x - down.x) > slack || std::fabs(v[3].uv.y - o.y - across.y - down.y) > slack) return whole();
+    const bool upright = std::fabs(across.y) < slack && std::fabs(down.x) < slack, lies = std::fabs(across.x) < slack && std::fabs(down.y) < slack;
+    if (upright == lies) return whole();
+    const std::vector<Vec4>* pieces = use->pieces(o, v[3].uv);
+    if (!pieces) return whole();
+    const float lengthS = upright ? across.x : across.y, lengthT = upright ? down.y : down.x;
+    if (std::fabs(lengthS) < slack || std::fabs(lengthT) < slack) return whole();
+    for (const Vec4& r : *pieces) {
+        const float s0 = ((upright ? r.x : r.y) - (upright ? o.x : o.y)) / lengthS, s1 = s0 + (upright ? r.z : r.w) / lengthS;
+        const float t0 = ((upright ? r.y : r.x) - (upright ? o.y : o.x)) / lengthT, t1 = t0 + (upright ? r.w : r.z) / lengthT;
+        for (int k = 0; k < 4; ++k) {
+            const float s = k & 1 ? std::max(s0, s1) : std::min(s0, s1), t = k & 2 ? std::max(t0, t1) : std::min(t0, t1);
+            const auto at = [&](const auto& a, const auto& b, const auto& c, const auto& d) { return (a * (1 - s) + b * s) * (1 - t) + (c * (1 - s) + d * s) * t; };
+            out.vertices.push_back({at(v[0].position, v[1].position, v[2].position, v[3].position), {o.x + across.x * s + down.x * t, o.y + across.y * s + down.y * t},
+                                    at(v[0].color, v[1].color, v[2].color, v[3].color), v[0].glow});
+        }
+    }
+    return uint32_t(pieces->size());
+}
+
+}  // namespace
+
 void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material>& materials, const Mat4& view,
                   const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out, const RenderQuality& quality, float fovY) {
     out.vertices.clear(), out.decals.clear(), out.glows.clear(), out.sprites.clear();
@@ -359,7 +397,7 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
         size_t shadows = 0;
         for (uint32_t i = 0; i < sprites.size(); ++i) {
             const Sprite& s = sprites[i];
-            if ((lengthSq(s.normal) > 0) != (pass == 0)) continue;
+            if ((lengthSq(s.normal) > 0 && !s.inAir) != (pass == 0)) continue;
             if (s.material != kNone && (s.material >= materials.size() || materials[s.material].albedoTexture == kNone)) continue;
             if (s.shadow && (pass || (!quality.shadows && !s.over) || shadows >= kShadowRoom)) continue;
             const float reach = s.size * 0.71f * std::max(1.0f, s.aspect) + length(s.stretch) * 0.5f;
@@ -391,10 +429,11 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
                 const float far = length(eye - at);
                 at += s.normal * (nearPlane * 0.1f) + (eye - at) * std::min(0.5f, 0.002f + nearPlane * 0.1f / std::max(far, nearPlane));
             } else {
-                x = (right * c + up * n) * half, y = (up * c - right * n) * high;
+                if (s.inAir) sidesOnSurface(s, x, y);
+                else x = (right * c + up * n) * half, y = (up * c - right * n) * high;
                 const Vec3 along = s.stretch - back * dot(s.stretch, back);
                 const float l = length(along);
-                if (l > 1e-6f) {
+                if (l > 1e-6f && !s.inAir) {
                     y = along * (0.5f + high / l), x = cross(y, back) * (half / std::max(1e-9f, length(y)));
                 }
                 // Fades between one size and a quarter of it.
@@ -407,7 +446,7 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
             if (batches.empty() || batches.back().material != s.material || batches.back().softDepth != softDepth) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter, softDepth, s.material != kNone ? materials[s.material].glare : Glare::None});
             const size_t row = s.over && pass == 0 ? size_t(std::sqrt(float(s.over->size())) + 0.5f) : 0;
             const bool lies = row > 1 && row * row == s.over->size();
-            batches.back().count += lies ? uint32_t((row - 1) * (row - 1)) : 1;
+            if (lies) batches.back().count += uint32_t((row - 1) * (row - 1));
             Vec4 color = s.encoded ? s.color : screenColor(s.color);
             color.w = std::min(alpha, 1.0f);
             for (size_t cell = 0; lies && cell < (row - 1) * (row - 1); ++cell)
@@ -419,10 +458,13 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
                                             {s.rect.x + s.rect.z * u, s.rect.y + s.rect.w * v}, color, clampf(s.glow, 0, 1)});
                 }
             if (lies) continue;
+            SpriteVertex corners[4];
             for (int k = 0; k < 4; ++k) {
                 const float u = k & 1 ? 1.0f : 0.0f, v = k & 2 ? 1.0f : 0.0f;
-                out.vertices.push_back({at + x * (u * 2 - 1) - y * (v * 2 - 1), {s.rect.x + s.rect.z * u, s.rect.y + s.rect.w * v}, color, clampf(s.glow, 0, 1)});
+                corners[k] = {at + x * (u * 2 - 1) - y * (v * 2 - 1), {s.rect.x + s.rect.z * u, s.rect.y + s.rect.w * v}, color, clampf(s.glow, 0, 1)};
             }
+            batches.back().count += addQuad(out, corners, s.material != kNone ? materials[s.material].use.get() : nullptr, std::max(length(x), length(y)) / (wide * std::max(distance, nearPlane)));
+            if (!batches.back().count) batches.pop_back();  // nothing of it shows; renderers are not to draw nothing
         }
     }
 }
@@ -450,7 +492,7 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
         const Vec3 axis = normalize(along);
         const uint32_t quad = uint32_t(out.quads());
         if (out.glows.empty() || out.glows.back().material != g.material) out.glows.push_back({g.material, quad, 0, false, m.softDepth, m.glare});
-        ++out.glows.back().count;
+        SpriteVertex corners[4];
         for (int k = 0; k < 4; ++k) {
             const float side = k & 1 ? 1.0f : -1.0f;
             const Vec3 end = k & 2 ? g.to : g.from;
@@ -459,14 +501,16 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
                                  : end + right * (g.half * side) + up * (k & 2 ? -g.half : g.half);
             Vec4 color = g.color;
             if (m.nearFade > 0) color.w *= clampf(std::fabs(dot(eye - at, back)) * m.nearFade, 0, 1);
-            out.vertices.push_back({at, g.uv[k], color, m.glow});
+            corners[k] = {at, g.uv[k], color, m.glow};
         }
+        out.glows.back().count += addQuad(out, corners, m.use.get(), g.half / std::max(entry.first, 1e-3f));
+        if (!out.glows.back().count) out.glows.pop_back();
     }
 }
 
 // ---- Water --------------------------------------------------------------------------------------
 
-Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place) {
+Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place, bool mirrors) {
     // Direction, waves per ripple length, height of the slope, and how often it comes by in kPictureSeconds. Must match Shaders.metal.
     static const float waves[4][5] = {{0.80f, 0.60f, 1.00f, 0.100f, 175}, {-0.55f, 0.84f, 1.73f, 0.090f, 255},
                                       {0.25f, -0.97f, 3.10f, 0.085f, 366}, {-0.92f, -0.39f, 5.30f, 0.070f, 493}};
@@ -477,13 +521,14 @@ Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, fl
     float gx = 0, gy = 0, foam = 0, white = 1;
     if (place.texture) {
         // Large slow waves and small ones, and foam between them in scale.
-        const float unit = 1 / (4 * m.water);
-        const Vec2 p{at.x * unit, at.y * unit};
-        const Vec4 a = place.texture({p.x * 0.6f - time * 0.03f, p.y * 0.6f + time * 0.01f}, 0.6f * unit), b = place.texture({p.x * 2 + time * 0.012f, p.y * 2 - time * 0.025f}, 2 * unit);
+        const auto seen = [&](const Vec4& w, float dx, float dy) {
+            return place.texture({place.uv.x * w.x + time * w.z + dx, place.uv.y * w.y + time * w.w + dy}, {w.x, w.y});
+        };
+        const Vec4 a = seen(m.waterWaves[0], 0, 0), b = seen(m.waterWaves[1], 0, 0);
         const float steep = 1.2f + 3 * place.churns;
         gx = (a.x + b.x - 1) * steep, gy = (a.y + b.y - 1) * steep;
         if (place.foam > 0) {
-            const Vec4 f = place.texture({p.x + gx * 0.03f, p.y + gy * 0.03f + time * 0.01f}, unit);
+            const Vec4 f = seen(m.waterWaves[2], gx * 0.03f, gy * 0.03f);
             foam = clampf(f.z * 1.6f, 0, 1) * place.foam, white = 0.6f + 1.2f * f.w;
         }
     } else {
@@ -508,7 +553,8 @@ Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, fl
     const Vec4 below = screenColor(m.baseColor);
     // The side of a wave that leans away from the eye shows more of what is above, the near side less.
     const float relief = clampf(1 - 0.8f * (gx * v.x + gy * v.y), 0.4f, 2);
-    Vec3 c = lerp({below.x, below.y, below.z}, screenColor(m.reflection) * (0.75f + 0.5f * up), mirror) * relief + env.sunColor * glint;
+    const Vec3 shown = mirrors && m.waterAround < env.around.size() ? lookAround(env.around[m.waterAround], n * (2 * dot(n, v)) - v, m.waterRough) : screenColor(m.reflection) * (0.75f + 0.5f * up);
+    Vec3 c = lerp({below.x, below.y, below.z}, shown, mirror) * relief + env.sunColor * glint;
     // Foam is as bright as what is around it.
     c = lerp(c, screenColor(m.reflection) * white, foam);
     return {c.x, c.y, c.z, clampf(m.baseColor.w + (1 - m.baseColor.w) * mirror + glint + foam, 0, 1) * place.covers};

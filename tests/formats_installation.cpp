@@ -8,6 +8,7 @@
 #include <iterator>
 
 #include "engine/formats/installation.h"
+#include "engine/formats/resources.h"
 #include "engine/formats/wrong_folder.h"
 #include "tests/check.h"
 #include "tests/stand_in_game.h"
@@ -48,7 +49,7 @@ TEST(installation_takes_what_levels_need) {
     for (const auto& e : fs::recursive_directory_iterator(g.out()))
         if (e.is_regular_file()) names.push_back(fs::relative(e.path(), g.out()).generic_string());
     std::sort(names.begin(), names.end());
-    CHECK(names == std::vector<std::string>({"base/english.streamed", "base/gameresources.resources", "base/streamed.resources", "dlc/more/virtualtextures/hills.pages",
+    CHECK(names == std::vector<std::string>({"base/english.streamed", "base/french.streamed", "base/gameresources.resources", "base/streamed.resources", "dlc/more/virtualtextures/hills.pages",
                                              "virtualtextures/_vmtr.pages", "virtualtextures/cave.pages", "virtualtextures/pit.pages", "virtualtextures/race.pages", "virtualtextures/town.pages"}));
     CHECK(read(g.out() + "/virtualtextures/town.pages") == "town");
     // What is copied is an installation again, and complete.
@@ -121,6 +122,36 @@ TEST(installation_takes_sounds_that_seem_too_short) {
     CHECK(copyInstallation(g.root(), all, g.out(), error) && read(g.out() + "/base/english.streamed") == "voices");
 }
 
+TEST(a_copy_speaks_the_language_it_has) {
+    const Game g;
+    fake::Entry line{"sample", "a", "a", "x"};
+    line.pieces = {{"english", 0, 6}, {"french", 0, 4}};
+    const fake::Bytes a = fake::archive({{"file", "", "strings/english.lang", "yes"}, {"file", "", "strings/french.lang", "oui"}, line});
+    std::ofstream(g.root() + "/base/gameresources.resources", std::ios::binary) << std::string(a.b.begin(), a.b.end());
+    const auto is = [&](const std::string& wish, const std::string& language, const std::string& words, const std::string& voice) {
+        GameData game;
+        std::string error, all;
+        CHECK(game.open(g.root(), GameData::Mode::SinglePlayer, error) && (game.language() == "english") == fs::exists(g.root() + "/base/english.streamed"));
+        game.preferLanguage(wish);
+        game.readStrings([&](std::string_view text) { all += text; });
+        std::vector<uint8_t> bytes;
+        const bool read = game.readStream(*game.find("sample", "a").entry, game.language(), bytes, error);
+        CHECK(game.language() == language && all == words && read == !voice.empty() && (!read || std::string(bytes.begin(), bytes.end()) == voice));
+    };
+    is("english", "english", "yes", "voices"), is("french", "french", "yesoui", "voix"), is("polish", "english", "yes", "voices");
+    fs::remove(g.root() + "/base/english.streamed");
+    is("english", "french", "yesoui", "voix");
+    // Nobody is missed then.
+    Installation all;
+    std::string error;
+    CHECK(readInstallation(g.root(), {}, all, error) && all.languages == std::vector<std::string>{"french"});
+    for (const std::string& m : all.missing()) CHECK(m.find(".streamed") == std::string::npos);
+    fs::remove(g.root() + "/base/french.streamed");
+    CHECK(readInstallation(g.root(), {}, all, error) && all.languages.empty());
+    const std::vector<std::string> missing = all.missing();
+    CHECK(std::count(missing.begin(), missing.end(), "base/english.streamed") == 1);
+}
+
 TEST(installation_takes_a_part_of_the_world) {
     const Game g;
     Installation west;
@@ -134,10 +165,10 @@ TEST(installation_takes_a_part_of_the_world) {
     // The rest later.
     Installation all;
     CHECK(readInstallation(g.root(), {}, all, error));
-    CHECK(all.bytesLeft(g.out()) == 3 + 4);
+    CHECK(all.bytesLeft(g.out()) == 3 + 4 + 4);  // and other voices
     // The story cannot do without the race.
     Installation first;
-    CHECK(readFirstPart(g.root(), "english", first, error));
+    CHECK(readFirstPart(g.root(), {}, first, error));
     CHECK(first.levels == std::vector<std::string>({"game/tracks/race", "game/wasteland1/cave", "game/wasteland1/town"}));
     CHECK(copyInstallation(g.root(), first, g.out(), error) && all.bytesLeft(g.out()) == 3);
     // Is it enough for a story that goes there? What this copy does not have does not count.
@@ -228,7 +259,7 @@ TEST(what_a_stranger_took_for_the_game_is_known) {
     CHECK(is({"Setup.exe", "autorun.inf"}, K::Installer, "Setup.exe") && is({"SteamSetup.exe"}, K::Installer, "SteamSetup.exe"));
     CHECK(is({"game/default.xex"}, K::Console, "default.xex") && is({"PS3_GAME/USRDIR/EBOOT.BIN"}, K::Console, "PS3_GAME"));
     CHECK(is({"RAGE 2/RAGE2.exe", "RAGE 2/a.dll"}, K::Rage2, "RAGE2.exe") && is({"Quake/Quake.exe"}, K::OtherGame, "Quake.exe"));
-    CHECK(is({"gameresources.resources", "streamed.resources"}, K::BaseFiles, "gameresources.resources") && is({"BASE/gameresources.resources"}, K::BaseName, "BASE"));
+    CHECK(is({"gameresources.resources", "streamed.resources"}, K::BaseFiles, "gameresources.resources"));
     CHECK(is({"Rage64.exe", "Rage.exe", "base/english.streamed"}, K::NoBase, "Rage.exe"));
     CHECK(is({"RAGE.url", "Holiday.lnk"}, K::Shortcut, "RAGE.url") && is({"disc.iso"}, K::Disc, "disc.iso") && is({"rage.part1.rar"}, K::Packed, "rage.part1.rar"));
     CHECK(is({"RAGE.app/Contents/Info.plist"}, K::MacApp, "RAGE.app"));

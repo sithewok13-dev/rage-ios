@@ -121,3 +121,49 @@ TEST(sound_does_not_change_how_the_game_goes_on) {
     CHECK(with.game->rng() == without.game->rng());
     CHECK(length(with.game->playerFeet() - without.game->playerFeet()) == 0);
 }
+
+// Somebody stands before the player and has a job for him.
+TEST(announcements_wait_for_talks_and_go_quieter_for_them) {
+    Rig r;
+    r.files["job/jobs/fetch"] = "{ edit = { jobName = \"fetch\"; } }";
+    r.files["aiplayerinteraction/talk/ann"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"fetch\"; interactionJob = \"jobs/fetch\"; interactionJobVO = { jobOfferVO = \"vo/a\"; } } } } }";
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    CHECK(r.start(speaker("horn_a") + speaker("horn_b") +
+                  entity("ann", "idAI2", at(-90, 0, 0) + "faction = { myFaction = \"faction/settlers\"; } aiEditable = { interactions = { playerInteraction = \"talk/ann\"; } }") +
+                  entity("mayor", "idAnnouncementManager", std::string(kTwoSpeakers) + "startDelay = 1; iterationDelay = 10; announcementsVO = { num = 1; item[0] = \"one\"; }"), o));
+    std::vector<SoundCue> heard;
+    const auto run = [&](double seconds, GameInput in = {}) {
+        heard.clear();
+        for (int i = 0; i < int(seconds * 60 + 0.5); ++i) {
+            r.run(1 / 60.0, in);
+            in = {};
+            for (const SoundCue& c : r.game->takeSounds())
+                if (c.kind == SoundCue::Kind::Announce || c.kind == SoundCue::Kind::Fade) heard.push_back(c);
+        }
+    };
+    GameInput round, use;
+    round.yaw = kPi, use.use = true;
+    run(0.5, round);
+    CHECK(r.game->people() != nullptr);
+    if (!r.game->people()) return;
+    CHECK(r.game->people()->usable() != kNoEntity);
+    run(8);
+    CHECK(heard.empty());  // it waits as long as he stands before her
+    run(4, round);
+    CHECK(heard.size() == 2 && heard[0].kind == SoundCue::Kind::Announce);
+    run(1, round);
+    CHECK(heard.empty());
+    run(1, use);
+    CHECK(r.game->people()->offer() != nullptr);
+    CHECK(heard.size() == 2);
+    for (const SoundCue& c : heard) CHECK(c.kind == SoundCue::Kind::Fade && c.volumeDb < -6 && c.owner != 0 && (c.sound == "horn_a" || c.sound == "horn_b"));
+    GameInput yes;
+    yes.accept = true;
+    run(1, yes);
+    CHECK(!r.game->people()->offer());
+    CHECK(heard.size() == 2);
+    for (const SoundCue& c : heard) CHECK(c.kind == SoundCue::Kind::Fade && c.volumeDb == 0);
+}

@@ -7,6 +7,7 @@
 #include <set>
 
 #include "engine/core/touch_input.h"
+#include "engine/formats/game_files.h"
 #include "engine/game/app/arms_focus.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
@@ -19,6 +20,7 @@
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/menu_layout.h"
 #include "engine/game/app/stuck.h"
+#include "engine/game/app/units.h"
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/deeds.h"
@@ -76,7 +78,7 @@ struct Folder {
 
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.calm = Calm::On, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -488,7 +490,7 @@ TEST(the_menu_leads_out_of_where_one_is_stuck) {
     // One step further away, and on the page of the save.
     press(m, "Go back further");
     CHECK(!offered("It cannot be read") && !offered("Empty"));  // of a save that is all right
-    CHECK(m.page() == MenuPage::Slot && find(m, "Where you came in") > 0 && m.rows()[size_t(find(m, "The dam"))].detail == "0:01 played");
+    CHECK(m.page() == MenuPage::Slot && find(m, "Places you entered") > 0 && m.rows()[size_t(find(m, "The dam"))].detail == "0:01 played");
     press(m, "The dam");
     c = press(m, "Go back");
     CHECK(c.kind == Do::Continue && c.entrance == 1);
@@ -559,22 +561,46 @@ TEST(the_offer_to_copy_tells_what_it_takes) {
     // Room for the first part only.
     f.room = 10'000'000'000;
     o = copyOffer(f);
-    CHECK(!o.everything && o.first && o.firstIsBest && o.body.find("not enough room for everything") != std::string::npos);
+    CHECK(!o.everything && o.first && o.firstIsBest && o.body.find("not enough space for everything") != std::string::npos);
     // For nothing at all: how much has to go.
     f.room = 4'000'000'000;
     o = copyOffer(f);
-    CHECK(!o.everything && !o.first && o.title == "Not enough free space" && o.body.find("5.5 GB more room") != std::string::npos);
+    CHECK(!o.everything && !o.first && o.title == "Not enough free space" && o.body.find("free up 5.5 GB more") != std::string::npos);
     // After the first part.
-    f.first = 0, f.all = 5'300'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 0, f.voices = false;
+    f.first = 0, f.all = 5'300'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 0, f.languages.clear();
     f.missing.assign(11, "virtualtextures/a.pages");
     o = copyOffer(f);
     CHECK(o.everything && !o.first && !o.firstIsBest && o.body.find("The rest of the game: 5.3 GB.") != std::string::npos);
-    CHECK(o.body.find("depends on") != std::string::npos && o.body.find("English") != std::string::npos && o.body.find("and 3 more") != std::string::npos);
+    CHECK(o.body.find("depends on") != std::string::npos && o.body.find("no voices") != std::string::npos && o.body.find("and 3 more") != std::string::npos);
     f.all = 0;
     o = copyOffer(f);
     CHECK(!o.everything && !o.first && o.title == "This copy of the game is not complete");
     f.missing.clear();
-    CHECK(copyOffer(f).title == "Everything is there already");
+    CHECK(copyOffer(f).title == "Everything is already here");
+    f.languages = {"german", "polish"};
+    CHECK(copyOffer(f).body.find("people speak German") != std::string::npos);
+    f.languages = {"english", "german"};
+    CHECK(copyOffer(f).body.find("speak") == std::string::npos);
+}
+
+TEST(the_language_can_be_chosen_if_there_are_several) {
+    Menu m;
+    MenuFacts f = playing();
+    for (const std::vector<std::string>& one : {std::vector<std::string>{}, {"english"}, {"german"}}) {
+        f.languages = one;
+        m.open(f, {}, MenuPage::Sound);
+        for (const MenuRow& r : m.rows()) CHECK(r.title != "Game language");
+    }
+    f.languages = {"english", "german", "polish"};
+    m.open(f, {}, MenuPage::Sound);
+    const auto value = [&] { return m.rows()[size_t(find(m, "Game language"))].value; };
+    CHECK(value() == "English");
+    press(m, "Game language");
+    CHECK(value() == "German" && voiceLanguages()[size_t(m.settings().language)] == "german" && Settings::parse(m.settings().text()).language == m.settings().language);
+    press(m, "Game language");
+    CHECK(value() == "Polish");
+    press(m, "Game language");
+    CHECK(value() == "English");
 }
 
 TEST(sizes_and_times_are_said_roughly) {
@@ -603,7 +629,7 @@ TEST(what_was_not_copied_can_be_copied_later) {
     CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("Subway Town") != std::string::npos);
     press(m, "Copy more of the game");
     CHECK(find(m, "Your job leads there") < find(m, "Subway Town") && find(m, "Subway Town") < find(m, "Well") && find(m, "Well") < find(m, "A part of Town"));
-    CHECK(m.rows()[size_t(find(m, "Well"))].detail.find("Only a part of this file") != std::string::npos);
+    CHECK(m.rows()[size_t(find(m, "Well"))].detail.find("Only part of this file") != std::string::npos);
     CHECK(m.rows()[size_t(find(m, "Subway Town"))].detail == "virtualtextures/subway_town.pages");
     CHECK(press(m, "Choose the game's folder").kind == Do::CopyMore);
     f.canSave = false;  // what was played since the last save would be gone
@@ -629,7 +655,7 @@ TEST(the_places_that_are_missing_are_those_of_the_story) {
     CHECK(levelTitle("game/wasteland2/mutantcave") == "Mutant Cave" && levelTitle("game/wasteland2/authority_base") == "Authority Base" && levelTitle("dusty8") == "Dusty 8");
     CHECK(p[0].title == "Wellspring" && p[0].first && p[0].partly && p[0].file == "virtualtextures/wellspring.pages");
     CHECK(p[1].title == "Subway Town" && !p[1].first);
-    CHECK(p[2].map.empty() && p[2].title == "Voices" && p[3].title == "A part of Wasteland 1" && !p[3].without.empty());
+    CHECK(p[2].map.empty() && p[2].title == "Voices" && p[3].title == "Part of Wasteland 1" && !p[3].without.empty());
 }
 
 TEST(half_a_copy_is_told_in_words) {
@@ -648,6 +674,27 @@ TEST(half_a_copy_is_told_in_words) {
     CHECK(!o.whole && o.everything && o.title.find("not complete") != std::string::npos && o.body.find("1 of the 54 files") == 0 && o.body.find("well.pages (only a part of it)") != std::string::npos);
 }
 
+TEST(other_ways_to_bring_the_game_are_told_in_words) {
+    CopyFacts f;
+    f.zip = true, f.all = f.first = 15'000'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 35e6;
+    CopyOffer o = copyOffer(f);
+    CHECK(o.everything && !o.first && o.whole && o.title == "Unpack your game?" && o.body.find("Unpacked: 15.0 GB, about 8 minutes") != std::string::npos);
+    f.room = 1'000'000'000;
+    o = copyOffer(f);
+    CHECK(!o.everything && o.title == "Not enough free space" && o.body.find("free up 14.3 GB more") != std::string::npos);
+    // Only the half of the folders, or the files in the wrong one.
+    f = CopyFacts();
+    f.all = f.first = 2'400'000'000, f.room = 60'000'000'000, f.files = 54, f.noPictures = true;
+    f.missing.assign(50, "virtualtextures/a.pages");
+    o = copyOffer(f);
+    CHECK(!o.whole && o.everything && o.body.find("“virtualtextures” is missing") != std::string::npos && o.body.find("a.pages") == std::string::npos);
+    f.stray = "base";
+    CHECK(copyOffer(f).body.find("in the folder “base”") != std::string::npos && picturesText("base", true).find("Files app") != std::string::npos);
+    CHECK(notLoadedText(1, 0).find("1 file of the game is not") == 0 && notLoadedText(12, 9'000'000'000).find("9.0 GB in all") != std::string::npos);
+    CHECK(zipFailedText("a.zip", "there is not enough free space on this device").find("on a drive") != std::string::npos && zipFailedText("a.zip", "it is damaged").find("drive") == std::string::npos);
+    CHECK(zipDoneText(1, "a.zip", 12'000'000'000, 0).find("12.0 GB") != std::string::npos && zipDoneText(1, "a.zip", 1, 0).find("did not unpack") == std::string::npos && zipDoneText(1, "a.zip", 1, 1).find("1 file in it") != std::string::npos && zipDoneText(1, "a.zip", 1, 20).find("20 files in it") != std::string::npos && zipDoneText(13, "", 1, 20).find("13 zip files are still") != std::string::npos && !otherEditionText().empty() && arrivingText(3'400'000'000).find("3.4 GB so far") == 0);
+}
+
 TEST(every_wrong_folder_gets_a_sentence_that_helps) {
     using K = WrongFolder::Kind;
     CHECK(wrongFolderText({}, true).empty());
@@ -656,6 +703,7 @@ TEST(every_wrong_folder_gets_a_sentence_that_helps) {
             const std::string s = wrongFolderText({K(k), "a file"}, ours);
             CHECK(s.size() > 80 && s.size() < 520 && s.back() == '.' && nameOf(K(k))[0] != 0);
         }
+    CHECK(wrongFolderText({K::Zip, "a.zip", "it is locked with a password"}, true).find("it is locked with a password.") != std::string::npos);
     CHECK(wrongFolderText({K::Installer, "Setup.exe"}, false).find("“Setup.exe” is a program") == 0);
 }
 
@@ -708,7 +756,7 @@ TEST(a_new_game_asks_before_it_takes_a_place) {
     press(m, "New game");
     press(m, "Slot 2");
     CHECK(m.page() == MenuPage::NewDifficulty && m.rows()[size_t(m.focus())].title == "Normal");
-    CHECK(m.settings().opening && press(m, "With the opening").kind == Do::Settings && !m.settings().opening);
+    CHECK(m.settings().opening && press(m, "Play the opening").kind == Do::Settings && !m.settings().opening);
     CHECK(m.page() == MenuPage::NewDifficulty && !Settings::parse(m.settings().text()).opening && Settings::parse("difficulty 100").opening);
     MenuCommand c = press(m, "Hard");
     CHECK(c.kind == Do::NewGame && c.slot == 1 && m.settings().difficulty == 2 && !m.settings().opening);
@@ -782,9 +830,9 @@ TEST(settings_change_by_touch_and_by_controller) {
     CHECK(m.press(assist).kind == Do::Settings && m.settings().assist == Assist::Off);  // around
     CHECK(m.step(assist, -1).kind == Do::None);
     m.back();
-    press(m, "Picture");
+    press(m, "Graphics");
     CHECK(press(m, "Frames per second").kind == Do::Settings && m.settings().framesPerSecond == 30);
-    CHECK(press(m, "Effects").kind == Do::Settings && m.settings().detail == Detail::Low);  // from High, around
+    CHECK(press(m, "Visual effects").kind == Do::Settings && m.settings().detail == Detail::Low);  // from High, around
     m.back();
     press(m, "Difficulty");
     CHECK(press(m, "Easy").kind == Do::Settings && m.settings().difficulty == 0);
@@ -886,6 +934,8 @@ TEST(somebody_new_finds_out_what_to_do) {
     CHECK(named);
     m.open(playing(), {}, MenuPage::Help);
     CHECK(press(m, "Send feedback").kind == Do::Feedback);
+    press(m, "What works so far");
+    CHECK(m.page() == MenuPage::Works && m.title() == "What works so far" && find(m, "The story") > 0 && m.rows().size() < 16);
 }
 
 TEST(something_can_be_tried_beside_the_game) {
@@ -935,7 +985,7 @@ TEST(something_can_be_tried_beside_the_game) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Works, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
         f.tryOuts = {{"A race", "Three laps", ""}, {"A show", "Rounds", "virtualtextures/show.pages"}};
@@ -1040,6 +1090,13 @@ TEST(the_map_moves_within_its_edges) {
 }
 
 TEST(only_known_places_have_a_map) {
+    MapMarks at;
+    CHECK(inWords(at, false).empty());
+    at.known = at.goal = at.car = true, at.goalAt = {39.37f * 300, 39.37f * 300, 0}, at.carAt = {0, -39.37f * 52, 0};
+    CHECK(inWords(at, false) == "The next goal is 420 meters to the northeast. Your vehicle is 50 meters to the south.");
+    CHECK(inWords(at, true) == "The next goal is 0.3 miles to the northeast. Your vehicle is 170 feet to the south.");
+    at.carAt = {}, at.goal = false;
+    CHECK(inWords(at, false) == "Your vehicle is right here.");
     CHECK(hasAreaMap("game/wasteland1/wasteland1") && !hasAreaMap("game/wasteland1/wellspring") && !hasAreaMap(""));
     AreaMap m;
     std::string error;
@@ -1231,7 +1288,7 @@ TEST(players_are_asked_only_about_what_they_have_met) {
     CHECK(m.page() == MenuPage::Question && m.title() == "The giant in Dead City");
     CHECK(press(m, "Longer").kind == Do::Answer && m.page() == MenuPage::Answered && m.facts().answers.size() == 1);
     CHECK(m.rows()[0].detail == "Your answer: Longer");
-    const MenuCommand words = press(m, "Add a line, if you like");
+    const MenuCommand words = press(m, "Add a comment, if you like");
     CHECK(words.kind == Do::AnswerWords && words.item == "giant");
     // Another answer keeps the line.
     f.answers = m.facts().answers;
@@ -1246,7 +1303,7 @@ TEST(players_are_asked_only_about_what_they_have_met) {
     CHECK(m.page() == MenuPage::Question && m.title() == "Races");
     press(m, "Yes");
     press(m, "Done");
-    CHECK(m.page() == MenuPage::Questions && !shows(m, "Start") && !shows(m, "Go on") && find(m, "Thank you! No more questions for now") > 0);
+    CHECK(m.page() == MenuPage::Questions && !shows(m, "Start") && !shows(m, "Continue") && find(m, "Thank you! No more questions for now") > 0);
     CHECK(press(m, "Send feedback").kind == Do::Feedback);
     CHECK(m.key(MenuKey::Back).kind == Do::None && m.page() == MenuPage::Help);  // one step, however many were asked
 
@@ -1391,14 +1448,42 @@ TEST(the_quick_choice_goes_by_keys) {
 
 TEST(settings_for_eyes_and_hands) {
     Settings s;
-    CHECK(!s.aimHolds(false) && s.aimHolds(true) && !s.crouchHolds() && s.textScale() == 1 && s.shakes(false) == 1);
+    CHECK(!s.aimHolds(false) && s.aimHolds(true) && !s.crouchHolds() && s.textScale(1) == 1 && s.textScale(0.8f) == 1 && s.textScale(1.15f) == 1.15f && s.textScale(3) == 1.4f && s.shakes(false) == 1);
     CHECK(s.shakes(true) > 0 && s.shakes(true) < 0.5f);
-    s.aim = Press::Hold, s.crouch = Press::Hold, s.textSize = 2, s.shaking = false;
-    CHECK(s.aimHolds(false) && s.crouchHolds() && s.textScale() > 1.3f && s.shakes(false) == 0 && s.shakes(true) == 0);
+    CHECK(s.isCalm(true) && !s.isCalm(false));
+    s.calm = Calm::On;
+    CHECK(s.isCalm(false));
+    s.calm = Calm::Off;
+    CHECK(!s.isCalm(true));
+    s.aim = Press::Hold, s.crouch = Press::Hold, s.textSize = TextSize::Largest, s.shaking = false;
+    CHECK(s.aimHolds(false) && s.crouchHolds() && s.textScale(1) == 1.4f && s.shakes(false) == 0 && s.shakes(true) == 0);
     CHECK(Settings::parse(s.text()) == s);
     s.aim = Press::Tap;
     CHECK(!s.aimHolds(true));
-    CHECK(Settings::parse("text_size 900\naim_press 700\n").textSize == 2);
+    CHECK(Settings::parse("text_size 900\naim_press 700\n").textSize == TextSize::Normal);
+    // As it was saved before the text could follow the system: who chose a size keeps it.
+    CHECK(Settings::parse("text_size 0\n").textSize == TextSize::Automatic && Settings::parse("text_size 100\n").textScale(1) == 1.2f && Settings::parse("text_size 200\n").textScale(1) == 1.4f);
+    s.textSize = TextSize::Normal;
+    CHECK(s.textScale(1.4f) == 1);
+}
+
+TEST(speeds_and_distances_as_the_region_has_them) {
+    Settings s;
+    CHECK(s.miles(true) && !s.miles(false));
+    s.units = Units::Miles;
+    CHECK(s.miles(false) && Settings::parse(s.text()).units == Units::Miles);
+    s.units = Units::Kilometers;
+    CHECK(!s.miles(true));
+    CHECK(speedText(64, false) == "64 km/h" && speedText(64, true) == "40 mph" && speedText(-1, true) == "0 mph" && speedText(NAN, false) == "0 km/h");
+    CHECK(distanceText(340.9f, false) == "340 m" && distanceText(1230, false) == "1.2 km" && distanceText(137, true) == "450 ft" && distanceText(303, true) == "990 ft" && distanceText(304, true) == "0.2 mi" && distanceText(1900, true) == "1.2 mi");
+    CHECK(distanceInWords(994, false) == "990 meters" && distanceInWords(996, false) == "1.0 kilometers" && distanceInWords(1e30f, true).find(" miles") != std::string::npos);
+    for (const bool miles : {true, false}) {
+        MenuFacts f;
+        f.miles = miles;
+        Menu m;
+        m.open(f, {}, MenuPage::Sound);
+        CHECK(m.rows()[size_t(find(m, "Speed and distance"))].detail.find(miles ? "miles" : "kilometers") != std::string::npos);
+    }
 }
 
 // Everything that is taken in hand, thrown or used, for who has a button to hold and a way to go through it.

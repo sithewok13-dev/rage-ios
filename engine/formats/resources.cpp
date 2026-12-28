@@ -14,6 +14,7 @@
 #include <windows.h>
 #endif
 
+#include "engine/formats/game_files.h"
 #include "inflate.h"
 
 namespace rage {
@@ -301,18 +302,24 @@ bool GameData::open(const std::string& root, Mode mode, std::string& error) {
     archives_.clear();
     streams_.clear();
     modeRoot_ = mode == Mode::Multiplayer ? root + "/mp" : root;
-    const std::string base = modeRoot_ + "/base";
+    const std::string base = realPath(modeRoot_, "base");
 
     auto archive = std::make_unique<ResourceArchive>();
-    if (!archive->open(base + "/gameresources.resources", error)) return false;
+    if (!archive->open(realPath(base, "gameresources.resources"), error)) return false;
     archives_.push_back(std::move(archive));
 
     std::error_code ec;
     textureFolders_.clear();
-    for (fs::directory_iterator it(root + "/dlc", ec), end; !ec && it != end; it.increment(ec))
-        textureFolders_.push_back(it->path().string() + "/virtualtextures");
+    for (fs::directory_iterator it(realPath(root, "dlc"), ec), end; !ec && it != end; it.increment(ec))
+        textureFolders_.push_back(realPath(it->path().string(), "virtualtextures"));
     std::sort(textureFolders_.begin(), textureFolders_.end());
-    textureFolders_.insert(textureFolders_.begin(), modeRoot_ + "/virtualtextures");
+    textureFolders_.insert(textureFolders_.begin(), realPath(modeRoot_, "virtualtextures"));
+    oddNames_.clear();
+    for (const std::string& folder : textureFolders_) {
+        ec.clear();
+        for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+            if (const std::string name = it->path().filename().string(), lower = normalized(name); lower != name) oddNames_[folder + "/" + lower] = it->path().string();
+    }
 
     std::vector<std::string> patches;
     ec.clear();
@@ -345,7 +352,32 @@ bool GameData::open(const std::string& root, Mode mode, std::string& error) {
         }
         archives_.push_back(std::move(archive));
     }
+    preferLanguage("english");
     return true;
+}
+
+std::vector<std::string> GameData::languages() const {
+    std::vector<std::string> out;
+    for (const auto& [language, file] : streams_)
+        if (!language.empty()) out.push_back(language);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void GameData::preferLanguage(const std::string& language) {
+    const std::vector<std::string> there = languages();
+    const auto has = [&](const std::string& l) { return std::find(there.begin(), there.end(), l) != there.end(); };
+    language_ = has(language) ? language : has("english") || there.empty() ? "english" : there.front();
+}
+
+void GameData::readStrings(const std::function<void(std::string_view text)>& each) const {
+    std::vector<uint8_t> bytes;
+    std::string ignored;
+    const auto read = [&](const std::string& language) {
+        if (readFile("strings/" + language + ".lang", bytes, ignored)) each({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    };
+    read("english");
+    if (language_ != "english") read(language_);
 }
 
 GameData::Hit GameData::findFile(std::string_view file) const {
@@ -443,6 +475,7 @@ std::string GameData::virtualTexturePath(std::string_view name, std::string_view
     for (const std::string& folder : textureFolders_) {
         std::error_code ec;
         if (std::filesystem::is_regular_file(folder + file, ec)) return folder + file;
+        if (const auto odd = oddNames_.find(folder + file); odd != oddNames_.end()) return odd->second;
     }
     // A small extract with what is needed most, where there is no room for the whole; see rage_pages.
     const std::string small = "/" + normalized(name) + "_small" + std::string(extension);

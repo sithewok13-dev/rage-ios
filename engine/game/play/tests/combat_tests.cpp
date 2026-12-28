@@ -853,6 +853,33 @@ TEST(a_shaft_leaves_one_on_the_lift) {
     CHECK(std::fabs(r.game->playerFeet().z - 200) < 5 && r.game->playerFeet().x < 652);
 }
 
+// The lift that brought him up has crashed since: whoever falls before he was safe up there does not wake up on it below.
+TEST(who_falls_after_a_ride_does_not_go_down_with_the_lift) {
+    for (const bool goes : {true, false}) {
+        Rig r;
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/lift" ? makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}, 0x1}})) : was(name); };
+        r.assets.solids.build(boxes({{{-900, -900, -20}, {900, 900, 0}}, {{-600, -300, 580}, {-60, 300, 600}}}));
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1)) + entity("lift", "idMover", at(0, 0, 10) + "clipModelInfo = { clipModelName = \"test/lift\"; }")));
+        r.game->placePlayer({0, 0, 11}, kPi), r.run(0.5);
+        Entity* lift = r.game->world().find("lift");
+        MoverLogic* m = moverOf(lift);
+        m->setTimes(3, 0.5f, 0.5f), m->moveTo(r.game->world(), *lift, {0, 0, 600});
+        r.run(3.2);
+        CHECK(r.game->playerFeet().z > 595);
+        r.run(0.8, forward());
+        CHECK(r.game->playerFeet().x < -80 && r.game->playerFeet().z > 595);
+        if (goes) m->setTimes(0.5f, 0.1f, 0.1f), m->moveTo(r.game->world(), *lift, {0, 0, 10});
+        r.run(0.7);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.2);
+        CHECK(!r.game->playerAlive());
+        r.game->respawn();
+        r.run(0.5);
+        CHECK(r.game->playerAlive() && r.game->playerFeet().z > 595 && r.logged("the lift has gone down since") == int(goes));
+    }
+}
+
 // A place from which one only falls out of the level is not kept for ever.
 TEST(nobody_falls_for_ever) {
     Rig r;
@@ -892,6 +919,29 @@ TEST(a_careless_step_does_not_cost_the_way) {
     };
     CHECK(step() > 700 && step() > 700 && fell == 2);
     CHECK(std::fabs(step() + 600) < 50);  // but not for ever: then to where he was before
+}
+
+// A ledge from which there is only the way down, with a floor far below: not for ever either.
+TEST(a_ledge_above_a_deep_floor_is_left) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/lift" ? makeShape(boxes({{{-60, -60, -60}, {60, 60, 0}, 0x1}})) : was(name); };
+    CHECK(r.start(entity("ledge", "idMover", at(0, 0, 4000) + "clipModelInfo = { clipModelName = \"test/lift\"; }")));
+    r.run(1);
+    r.game->placePlayer({-600, 0, 1}, 0), r.run(8);
+    r.game->placePlayer({0, 0, 4001}, 0), r.run(8);
+    int fell = 0;
+    const auto step = [&] {
+        GameInput in;
+        in.forward = 1;
+        for (int k = 0; k < 80 && r.game->phase() != Game::Phase::Dead; ++k) r.run(0.1, in);
+        if (r.game->phase() == Game::Phase::Dead) ++fell;
+        r.game->respawn();
+        return r.game->playerFeet();
+    };
+    CHECK(step().z > 3900 && step().z > 3900 && fell == 2);
+    const Vec3 last = step();
+    CHECK(fell == 3 && last.z < 50 && std::fabs(last.x + 600) < 50);
 }
 
 // Who begins beside a fire, as after loading, and goes into it time and again: back to a start of the level only if something leads on from there.

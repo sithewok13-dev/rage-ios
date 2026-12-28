@@ -143,6 +143,41 @@ TEST(scopes_come_closer_in_steps) {
     CHECK(readWeapon(*r.assets.decls, "weapon/wide", w) && w.scopes.empty() && !w.scoped);
 }
 
+TEST(a_gun_names_the_angle_the_hands_are_seen_under) {
+    Rig r;
+    arms(r);
+    r.files["weapon/weapon/near"] = "{ edit = { handsFovScale = 0.5; } }";
+    r.files["weapon/weapon/bad"] = "{ edit = { handsFovScale = -3; } }";
+    WeaponDef w;
+    CHECK(readWeapon(*r.assets.decls, "weapon/near", w) && w.handsFov == 0.5f);
+    CHECK(readWeapon(*r.assets.decls, "weapon/bad", w) && w.handsFov == 0.3f);
+    CHECK(readWeapon(*r.assets.decls, "weapon/sniper", w) && w.handsFov == 0.75f);
+    CHECK(r.start("") && r.game->give("weapon/near") == 1 && r.game->selectWeapon("weapon/near"));
+    r.run(2);
+    DynamicFrame frame;
+    r.game->draw(frame);
+    // 40 degrees across a 16:9 picture.
+    CHECK_NEAR(std::tan(frame.viewModelFovY / 2), std::tan(radians(20.0f)) * 9 / 16, 1e-4);
+}
+
+TEST(a_blow_is_seen_under_a_narrow_angle_whatever_the_gun) {
+    Rig r;
+    arms(r);
+    r.files["weapon/weapon/crossbow"] = "{ edit = { pistolWhipProjectile = \"steel\"; } }";
+    CHECK(r.start("") && r.game->give("weapon/crossbow") == 1 && r.game->selectWeapon("weapon/crossbow"));
+    r.run(2);
+    const auto across = [&] {
+        DynamicFrame frame;
+        r.game->draw(frame);
+        return 2 * std::atan(std::tan(frame.viewModelFovY / 2) * 16 / 9) / radians(Game::kHipFov);
+    };
+    CHECK_NEAR(across(), 1, 1e-4);
+    r.run(0.1, press(&GameInput::melee));
+    CHECK_NEAR(across(), Game::kBlowFov, 1e-4);
+    r.run(3);
+    CHECK_NEAR(across(), 1, 1e-4);
+}
+
 TEST(the_game_shows_a_scope) {
     Rig r;
     arms(r);

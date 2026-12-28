@@ -41,11 +41,22 @@ std::shared_ptr<Campaign> Campaign::trying(const std::string& name, uint32_t see
     return startTryOut(*what, *c->story_, *c->decls_, seed) ? c : nullptr;
 }
 
+void Campaign::setLanguage(const std::string& language) {
+    if (!game_) return;
+    const std::string before = game_->language();
+    game_->preferLanguage(language);
+    if (game_->language() != before) strings_ = {}, stringsRead_ = false;
+}
+
+std::string Campaign::language() const { return game_ ? game_->language() : "english"; }
+
+bool Campaign::fits(const GameAssets& loaded) const {
+    return loaded.map == map() && loaded.wishes == carWishes() && (!loaded.game || !game_ || loaded.game->language() == game_->language());
+}
+
 std::string Campaign::text(const std::string& key) {
     if (!stringsRead_ && game_) {
-        std::vector<uint8_t> bytes;
-        std::string ignored;
-        if (game_->readFile("strings/english.lang", bytes, ignored)) strings_.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+        game_->readStrings([&](std::string_view text) { strings_.load(text); });
         stringsRead_ = true;
     }
     return key.empty() ? key : strings_.get(key);

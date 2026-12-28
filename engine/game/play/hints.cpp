@@ -26,8 +26,25 @@ constexpr const char *kShieldHint = "own/shield", *kShieldAgain = "own/shield_ag
 // And one for who lost the show and stands before it with hardly a round: the arrow only leads back in.
 constexpr const char *kShowHint = "own/show_rounds", *kShowHall = "game/wasteland1/bash_tv_entrance";
 constexpr const char* kShowJobs[] = {"jobs/wasteland1/wellspring/mutantcontest1", "jobs/wasteland1/wellspring/mutantcontest2"};
+// A great enemy is there, his launcher is empty and the machine that fills it is not looked at.
+constexpr const char *kRocketHint = "own/new_rockets", *kLauncher = "weapon/regimerocketlauncher";
+constexpr float kDry = 20;
+// Before the long fights there are few bandages to be found, and then there is no shop: while he is still where one is.
+constexpr const char* kBandagesHint = "own/few_bandages/";
+constexpr struct {
+    const char *job, *town;
+} kLongFights[] = {
+    {"jobs/wasteland1/wellspring/retrieveresearchdata", "game/wasteland1/wellspring"},
+    {"jobs/wasteland1/wellspring/rescuetheresistanceleader", "game/wasteland1/wellspring"},
+    {"jobs/wasteland2/subwaytown/stopthemutantexpansion", "game/wasteland2/subway_town"},
+    {"jobs/wasteland2/subwaytown/raidthegearheadvault", "game/wasteland2/subway_town"},
+    {"jobs/wasteland2/subwaytown/infiltratethepowerplant", "game/wasteland2/subway_town"},
+};
+constexpr int kFewBandages = 3;  // guess
+// And for who does not get on at all.
+constexpr const char* kEasierHint = "own/easier";
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
-constexpr int kShieldShots = 20, kShieldFalls = 2;
+constexpr int kShieldShots = 20, kShieldFalls = 2, kManyFalls = 10;
 
 const struct {
     Control control;
@@ -45,7 +62,7 @@ const struct {
     {Control::Scope, "the scope button", "D-pad left"},
     {Control::Bandage, "the bandage button", "D-pad up"},
     {Control::Throw, "the throw button", "[LB]"},
-    {Control::Inventory, "the bag button", "[Options]"},
+    {Control::Inventory, "the inventory button", "[Options]"},
     {Control::Forward, "the stick", "[RT]"},
     {Control::Back, "the stick, pulled back,", "[LT]"},
     {Control::Brake, "the handbrake button", "[X]"},
@@ -76,12 +93,12 @@ const struct {
     {"new/minimap", "Follow the arrow at the top. It shows the way.", "Follow the arrow at the top. It shows the way."},
     {"new/fps/weap_switch", "Press the weapon button for the next weapon, or hold it to choose one.", "Press [RB] for the next weapon, or hold it to choose one."},
     {"new/fps/sprint", "Push the stick all the way forward to run.", "Press the left stick to run."},
-    {"new/fps/sneak", "Crouch behind low walls, and enemies do not see you. Press the crouch button.", "Crouch behind low walls, and enemies do not see you. Press [B]."},
+    {"new/fps/sneak", "Crouch behind low walls so that enemies do not see you. Press the crouch button.", "Crouch behind low walls so that enemies do not see you. Press [B]."},
     {"new/fps/zoom", "Press the aim button to aim. In the settings you choose whether to tap or to hold it.", ""},
     {"new/fps/bandage", "Press the bandage button to use a bandage.", "Press D-pad up to use a bandage."},
-    {"new/fps/grenade", "Press the throw button to throw a grenade. With the small button beside it you choose what to throw.", "Press [LB] to throw a grenade. With D-pad right you choose what to throw."},
+    {"new/fps/grenade", "Press the throw button to throw a grenade. Use the small button next to it to choose what to throw.", "Press [LB] to throw a grenade. Use D-pad right to choose what to throw."},
     {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button throws one. Shops sell more.", "You have wingsticks now. [LB] throws one. Shops sell more."},
-    {"wl1/outrigger/ammo_types", "There is stronger ammo for your pistol now. The ammo button changes from one kind to the other.", "There is stronger ammo for your pistol now. D-pad left changes from one kind to the other."},
+    {"wl1/outrigger/ammo_types", "You can now use stronger ammo in your pistol. The ammo button switches between the two kinds.", "You can now use stronger ammo in your pistol. D-pad left switches between the two kinds."},
     {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. While you aim, the scope button zooms in.", "The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in."},
 };
 // To save early and often, when the app does it by itself; a question that the settings answer; a shop on the internet.
@@ -199,8 +216,21 @@ private:
         Hint h;
         h.name = name, h.walking = true, h.seconds = 8;
         // From Hard on he turns too fast for the second way.
-        h.touch = h.pad = g.skill() >= Bandit::kHard ? "His shield stops bullets. A grenade knocks him down: shoot him then." : "His shield stops bullets. Throw a grenade, or run round him close by.";
+        h.touch = h.pad = g.skill() >= Bandit::kHard ? "His shield stops bullets. A grenade knocks him down: shoot him then." : "His shield stops bullets. Throw a grenade, or run around him up close.";
         want(g, std::move(h));
+    }
+
+    static bool noRockets(Game& g) {
+        const auto& all = g.inventory().weapons();
+        return std::any_of(all.begin(), all.end(), [&](const Inventory::Weapon& w) {
+            WeaponDef d;
+            const int clip = w.name == g.inventory().heldName() ? g.hud().clip : w.clip;
+            return sameName(w.name, kLauncher) && readWeapon(*g.assets().decls, w.name, d) && clip + roundsFor(d, [&](const std::string& a) { return g.inventory().count(a); }) <= 0;
+        });
+    }
+    static bool dispenserReady(Game& g) {
+        const auto& all = g.world().entities();
+        return std::any_of(all.begin(), all.end(), [&](const Entity& e) { return e.present() && sameName(e.fields.text("scriptObject.type"), "rocket_dispenser") && g.world().promptOf(e); });
     }
 
     // What no level speaks of.
@@ -221,6 +251,15 @@ private:
             h.pad = h.touch += ".";
             if (std::none_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); })) want(g, std::move(h));
         }
+        for (const auto& l : kLongFights) {
+            if (g.inventory().bandages() >= kFewBandages || !sameName(g.assets().map, l.town) || g.world().jobs().state(l.job) != JobState::Accepted) continue;
+            Hint h;
+            h.name = kBandagesHint + std::string(l.job).substr(std::string(l.job).rfind('/') + 1), h.walking = true, h.seconds = 12;
+            h.touch = "You have few bandages, and a long fight is ahead. A shop here sells them";
+            if (g.inventory().count("inventory/recipes/bandages") > 0) h.touch += ", or you can make them";
+            h.pad = h.touch += ".";
+            want(g, std::move(h));
+        }
         if (sameName(g.assets().map, kShowHall) && std::any_of(std::begin(kShowJobs), std::end(kShowJobs), [&](const char* j) { return g.world().jobs().state(j) == JobState::Failed; })) {
             int rounds = 0;
             for (const auto& [item, n] : g.inventory().state().items) rounds += isAmmo(item) && g.hasGunFor(item) ? n : 0;
@@ -229,7 +268,25 @@ private:
             h.touch = h.pad = "Low on ammo? You can leave here, buy some in Wellspring and come back.";
             if (rounds < kFewRounds) want(g, std::move(h));
         }
+        const bool lost = sameName(g.assets().map, kShowHall) && g.story() && g.story()->gameState(Game::kLostShows) >= Game::kManyLostShows;
+        if (g.skill() > 0 && (lost || (g.skill() >= Bandit::kHard && g.fallsHere() >= kManyFalls))) {
+            Hint h;
+            h.name = kEasierHint, h.walking = true, h.seconds = 10;
+            h.touch = h.pad = "Too hard? You can lower the difficulty at any time in the settings.";
+            want(g, std::move(h));
+        }
         const HudState h = g.hud();
+        if (!h.foe.empty() && !seen_.count(kRocketHint)) {
+            dry_ = noRockets(g) ? dry_ + 0.5f : 0;
+            if (dry_ >= kDry && dispenserReady(g)) {
+                Hint t;
+                t.name = kRocketHint, t.walking = true, t.seconds = 8;
+                t.touch = t.pad = "The dispenser has new rockets for your launcher.";
+                want(g, std::move(t));
+            }
+        } else {
+            dry_ = 0;
+        }
         if (h.clip == 0 && h.reserve > 0 && !h.fists && !h.reloading && !h.weapon.empty()) want(g, kReloadHint);
     }
 
@@ -238,6 +295,7 @@ private:
     Hint now_;
     bool shows_ = false, done_ = false;
     float shown_ = 0, since_ = 0;
+    float dry_ = 0;  // seconds without rockets before a great enemy
     int ticks_ = 0, heldOff_ = 0, shieldFalls_ = 0;
 };
 

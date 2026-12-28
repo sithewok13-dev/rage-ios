@@ -46,7 +46,8 @@ private:
         go(world, self, activator);
     }
     void go(World& world, Entity& self, EntityId activator) {
-        if (!cycles_) on_ = !on_;
+        // What cannot be seen is not on yet, whatever its startOff says: one relay lights nozzles of both sorts.
+        if (!cycles_) on_ = self.hidden || !on_;
         // The levels hide some of those that wait to be set off, and nothing else ever shows them.
         if (self.hidden && (cycles_ || on_)) world.setHidden(self.id, false);
         signal(world, self, cycles_ ? "effect" : on_ ? "effect on" : "effect off", self.fields.text(effect_));

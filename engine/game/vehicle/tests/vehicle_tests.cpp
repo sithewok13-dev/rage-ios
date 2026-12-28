@@ -595,6 +595,32 @@ TEST(recovers_when_wedged_or_lost) {
     CHECK(std::fabs(e.v.position().x) < 1500);
 }
 
+TEST(drives_under_rock_without_an_underside) {
+    Ground g;
+    g.floor().face({{400, -600, 160}, {1400, -600, 160}, {1400, 600, 160}, {400, 600, 160}});
+    Drive d(g);
+    for (int i = 0; i < 600 && d.v.position().x < 800; ++i) d.run(1.0f / 60, go(0.5f));
+    d.run(3, go(0));  // it stops in there
+    CHECK(d.v.recoveries() == 0 && d.v.position().x > 800);
+    d.run(6, go(1));
+    CHECK(d.v.recoveries() == 0 && d.v.position().x > 1500);
+}
+
+TEST(enemies_come_out_of_a_gate_that_nobody_gets_into) {
+    Ground g;
+    g.floor().face({{400, -900, 0}, {400, 900, 0}, {400, 900, 500}, {400, -900, 500}}, 0x20);  // looks to +x
+    Drive shut(g), out(g), in(g);
+    shut.run(2, go(0.6f));
+    CHECK(shut.v.position().x < 400);
+    out.ground.comesOut = true;
+    out.run(4, go(0.6f));
+    CHECK(out.v.position().x > 700 && out.v.recoveries() == 0 && out.leastUp > 0.9f);
+    in.ground.comesOut = true;
+    CHECK(in.v.place({1000, 0, 0}, kPi));
+    in.run(3, go(0.6f));
+    CHECK(in.v.position().x > 400);
+}
+
 // It moves, but only to and fro, and a game that goes on from there knows no better place.
 TEST(gets_out_of_a_pocket) {
     Ground g;

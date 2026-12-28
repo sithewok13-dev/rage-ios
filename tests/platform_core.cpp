@@ -1,6 +1,7 @@
 #include <cstring>
 #include <random>
 
+#include "engine/core/memory.h"
 #include "engine/core/bc_decode.h"
 #include "engine/core/bvh.h"
 #include "engine/core/collision.h"
@@ -8,6 +9,20 @@
 #include "tests/check.h"
 
 using namespace rage;
+
+TEST(too_little_memory_is_a_failure_like_others) {
+    std::string error;
+    bool gone = false;
+    struct Half {
+        bool& gone;
+        ~Half() { gone = true; }
+    };
+    CHECK(!withMemory([&]() -> bool { Half h{gone}; throw std::bad_alloc(); }, error) && error == kNoMemory && gone);
+    CHECK(!withMemory([&] { return error = std::bad_alloc().what(), false; }, error) && error == kNoMemory);
+    error = "none";
+    CHECK(withMemory([] { return true; }, error) && error == "none");
+    CHECK(!withMemory([&] { return error = "its own", false; }, error) && error == "its own");
+}
 
 TEST(view_and_projection_conventions) {
     Mat4 view = viewFromAngles({1, 2, 3}, 0, 0);  // looking along +X

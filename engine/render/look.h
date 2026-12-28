@@ -7,6 +7,7 @@
 //
 // Order for one pixel: texture * colours * light, exposure, fog, grading.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -23,7 +24,8 @@ inline Vec4 screenColor(Vec4 c) {
 }
 
 // A material at this moment: its colour in screen space, and what to add to its texture coordinates.
-Vec4 colorNow(const Material& m, float time);
+// `calm`: what flickers keeps close to its mean, see RenderQuality::calm.
+Vec4 colorNow(const Material& m, float time, bool calm = false);
 Vec2 shiftNow(const Material& m, float time);
 
 // ---- Quality ------------------------------------------------------------------------------------
@@ -31,6 +33,8 @@ Vec2 shiftNow(const Material& m, float time);
 // What a player or the app can turn down when a device is slow or hot. The settings menu keeps the level; the numbers
 // are the renderer's business.
 enum class EffectLevel : uint8_t { Low, Medium, High };
+constexpr float kCalmSwing = 0.15f;  // what is left of a flicker that is made calm (ours, not the game's)
+
 struct RenderQuality {
     bool grading = true;          // colour settings of the level; some twenty instructions for every pixel
     bool fog = true;
@@ -42,11 +46,17 @@ struct RenderQuality {
     uint32_t particles = 500;     // most sprites in a frame
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
+    bool calm = false;           // lamps hardly flicker, for people whom flashing harms; the player's choice, not the device's
     static RenderQuality of(EffectLevel level);
-    // The same without what is the first to go when the device gets warm: ExtraEffects in resolution_scaler.h.
-    RenderQuality spared(bool spare) const {
+    // The same without what is the first to go when the device gets warm: ExtraEffects in resolution_scaler.h. `least`:
+    // as little as with low effects, but for the colours: everybody would see those change.
+    RenderQuality spared(bool spare, bool least = false) const {
         RenderQuality q = *this;
-        if (spare) q.glare = q.thrown = q.reflections = q.softSmoke = false;
+        if (spare || least) q.glare = q.thrown = q.reflections = q.softSmoke = false;
+        if (!least) return q;
+        const RenderQuality low = of(EffectLevel::Low);
+        q.shadows = false;
+        q.particles = std::min(particles, low.particles), q.marks = std::min(marks, low.marks), q.particleSize = std::min(particleSize, low.particleSize);
         return q;
     }
     // The same with fewer particles.
@@ -99,6 +109,10 @@ struct FinishTerms {
     bool fog = true, graded = true;
     float bend = 0;  // after exposure
 };
+// How much steeper the edge of a leaf gets, by how often its texture is made smaller, as a power of two: below 0 it is
+// made larger. Right before the eye one pixel of it is wide, and its soft edge would show as four steps, which is as many
+// as a phone's pixels have. Shaders.metal does the same.
+inline float edgeSteepness(float level) { return clampf(0.5f * std::exp2(-level), 1, 64); }
 FinishTerms finishTerms(const Look& look, const RenderQuality& quality);
 Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f);
 

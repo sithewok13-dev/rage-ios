@@ -65,6 +65,48 @@ TEST(emitters_of_a_level_go_on_and_off) {
     CHECK(broken.failed());
 }
 
+// There is only room for so many. Who is left out must not come and go with every little change.
+TEST(emitters_do_not_blink_where_there_are_too_many) {
+    Rig r;
+    puffs(r, "test/puffs");
+    std::string level;
+    for (int i = 0; i < 60; ++i) level += entity(("e" + std::to_string(i)).c_str(), "idParticleEmitter", at(float(300 + i), 0, 60) + kEmitter);
+    CHECK(r.start(level));
+    const auto after = [&](double s) {
+        size_t n = 0;
+        for (double t = 0; t < s; t += 1 / 60.0) r.run(1 / 60.0), n = drawn(r);
+        return double(n);
+    };
+    const auto off = [&](int from, int to) {
+        for (int i = from; i < to; ++i) r.game->world().activateByName("e" + std::to_string(i), r.game->world().player());
+    };
+    const double full = after(1);
+    CHECK(full > 390 && full < 440);
+    off(0, 4);
+    CHECK_NEAR(after(3), full - 40, 12);  // others wait until there is clearly room
+    off(4, 20);
+    const double again = after(3);
+    CHECK(again > 300 && again < 360);
+}
+
+// An earlier version left those hidden that the level hides until it sets them off, and saved them so.
+TEST(what_was_saved_burning_unseen_is_seen) {
+    Rig r;
+    puffs(r, "test/puffs");
+    CHECK(r.start(entity("fire", "idParticleEmitter", at(300, 0, 60) + "startOff = true; flags = { hide = true; }\n" + kEmitter)));
+    World& w = r.game->world();
+    w.activateByName("fire", w.player()), r.run(0.5);
+    CHECK(w.find("fire")->present());
+    StateIo out;
+    r.game->part("effects")->state(out);
+    w.setHidden(w.find("fire")->id, true), r.run(0.2);
+    CHECK(!w.find("fire")->present());  // else who hides it is right
+    StateIo in(out.bytes());
+    r.game->part("effects")->state(in);
+    r.run(0.2);
+    CHECK(w.find("fire")->present());
+}
+
 TEST(a_script_starts_and_ends_an_fx) {
     Rig r;
     puffs(r, "test/puffs");

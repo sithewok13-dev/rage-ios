@@ -25,7 +25,8 @@ public:
     virtual bool goal(Game&, Vec3& /*to*/) { return false; }
     virtual bool hurries() const { return false; }  // there also by a leap over an edge
     virtual std::string note() { return {}; }  // instead of the objective, if there is something
-    virtual bool contest() const { return false; }  // where one is to win or lose without any help
+    virtual bool contest() const { return false; }  // where one is to win or lose without what helps elsewhere
+    virtual float eases(Game&) { return 1; }  // of that: what is left of the harm done to the player
     virtual void event(Game&, const Event&) {}  // after Game has dealt with it
 
     // A cinematic is to start. True: this part shows it, has a view() from now on, and calls World::finishCinematic at

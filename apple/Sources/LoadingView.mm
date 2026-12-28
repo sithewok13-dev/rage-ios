@@ -8,13 +8,13 @@ using rage::app::LoadProgress;
 namespace {
 const char* const kTips[] = {
     "Push the stick all the way forward to run.",
-    "Drag the finger that fires to look around while shooting.",
-    "Bandages are used with the cross. It shows when you are hurt.",
-    "The game saves by itself, and whenever you like in the pause menu.",
-    "The arrow at the top points to what comes next. The pause menu has a map of the wasteland.",
-    "The size of the buttons, and the hand they are for, can be changed in the settings.",
-    "Several weapons take more than one kind of ammunition.",
-    "Stuck on the roof? The round arrow puts a vehicle back on its wheels.",
+    "While you fire, drag the same finger to look around.",
+    "Tap the cross to use a bandage. It appears when you are hurt.",
+    "The game saves by itself, and you can save in the menu, too.",
+    "The arrow at the top points to what comes next. The menu has a map of the wasteland.",
+    "In the settings you can change the size of the buttons, or move them to the other side.",
+    "Several weapons take more than one kind of ammo.",
+    "Flipped over? Tap the round arrow to put your vehicle back on its wheels.",
 };
 }
 

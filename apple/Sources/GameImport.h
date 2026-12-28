@@ -18,11 +18,15 @@
 @property(nonatomic, readonly) uint64_t all, first, room;
 @property(nonatomic, readonly) NSArray<NSString*>* missing;  // files that the folder does not have; empty at best
 @property(nonatomic, readonly) NSArray<NSString*>* partly;   // of those, the ones that are there, but not to their end
+@property(nonatomic, readonly) BOOL zip;                      // it is packed, and has to be unpacked all at once
+@property(nonatomic, readonly) BOOL noPictures;               // not one of the files with pictures is there
+@property(nonatomic, readonly) std::string stray;             // the folder where they are instead
 @property(nonatomic, readonly) NSUInteger files;             // that a whole game has
 @property(nonatomic, readonly) double speed;  // bytes a second, as fast as the folder was read; 0: not known
-@property(nonatomic, readonly) BOOL voices;    // the English ones are there
+@property(nonatomic, readonly) std::vector<std::string> languages;  // whose voices are there
 - (BOOL)firstPartHolds:(const std::vector<std::string>&)maps;  // all of them that the folder has
 @property(nonatomic) BOOL onlyFirst;
+- (uint64_t)state;  // of the folder; see rage::folderState
 
 // Off the main thread. Returns what went wrong, or nil. `progress` gets the bytes done of those that were left, and
 // stops it by NO.

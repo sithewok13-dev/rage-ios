@@ -56,11 +56,12 @@ struct Arena : Rig {
         files["throwable/throwable/rock"] = "{ edit = { projectileDecl = \"rock\"; } }";
         files["projectile/rock"] = "{ edit = { splashDamageDecl = \"damage/rock\"; } }";
     }
+    std::string more;  // of the level
     bool fight(GameOptions o = {}) {
         return start(entity("giant", "idHugeMutant",
                             at(700, 0, 0) + facing(-1, 0) + "hide = true; deathTrigger = \"won\"; throwableDecl = \"throwable/rock\"; renderModelInfo = { model = \"test/giant.md6\"; }\n" +
                                 "animWebParms = { webDecl = \"cinematics/deadcity/huge_mutant\"; initialWebNode = \"cinematics/deadcity/huge_mutant/combat/idle\"; }") +
-                         entity("show", "idTarget_Show", target("giant")) + entity("won", "idTarget_Count", "call = \"won\";") + entity("dust", "idTarget_Count", "repeat = true; call = \"dust\";"),
+                         entity("show", "idTarget_Show", target("giant")) + entity("won", "idTarget_Count", "call = \"won\";") + entity("dust", "idTarget_Count", "repeat = true; call = \"dust\";") + more,
                      o);
     }
     void begin() { game->world().activateByName("show", game->world().player()); }
@@ -99,6 +100,30 @@ TEST(the_giant_waits_until_it_is_shown_and_throws) {
     CHECK(a.until("giant throws", 10));
     a.run(1.2);
     CHECK(a.logged("explosion of giant's rock") == 1 && a.game->hud().health < health);
+}
+
+TEST(who_has_no_rockets_for_the_giant_hears_of_the_new_ones) {
+    const std::string launcher = "weapon/regimerocketlauncher", ammo = "ammo/regimerocketlauncher/standard";
+    for (const int rockets : {0, 1}) {
+        Arena a;
+        GameOptions o;
+        o.damageToPlayer = 0.01f;
+        a.files["weapon/" + launcher] = "{ edit = { initialAmmoDecl = \"" + ammo + "\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"" + ammo + "\"; clipSize = 1; } } } }";
+        a.files["ammo/" + ammo] = "{ edit = { projectileDecl = \"x\"; maxInventoryCount = 10; } }";
+        a.files["projectile/x"] = "{ edit = { damageDecl = \"a\"; } }";
+        a.more = entity("box", "idMover", at(-300, 0, 0) + "scriptObject = { type = \"rocket_dispenser\"; }");
+        CHECK(a.fight(o));
+        a.game->give(launcher, 1), a.game->selectWeapon(launcher);
+        a.begin();
+        a.game->world().activateByName("box", a.game->world().player());
+        a.run(2);
+        for (int i = 0; i < 40 && a.game->hud().clip + a.game->hud().reserve > rockets; ++i) a.shoot({0, 900, 40}), a.run(1);
+        CHECK(a.game->hud().clip + a.game->hud().reserve == rockets);
+        a.run(10);
+        CHECK(a.logged("hint own/new_rockets") == 0);
+        a.run(30);
+        CHECK(a.logged("hint own/new_rockets") == (rockets ? 0 : 1));
+    }
 }
 
 TEST(the_giant_is_hurt_at_its_heart_and_then_at_its_brain) {

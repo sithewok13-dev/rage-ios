@@ -17,6 +17,8 @@ float lookUp(const std::vector<Vec2>& t, float x) {
     return t.back().y;
 }
 
+constexpr float kSunSoftness = 20;  // units, as for what moves
+
 // The same numbers for the same particle in every frame.
 struct Chance {
     uint32_t s;
@@ -93,14 +95,14 @@ void ParticleShow::update(float dt) {
     marks_.erase(std::remove_if(marks_.begin(), marks_.end(), [](const Mark& m) { return m.age > m.seconds; }), marks_.end());
 }
 
-void ParticleShow::draw(DynamicFrame& frame) const {
+void ParticleShow::draw(DynamicFrame& frame, const SunMap* sun) const {
     for (const Mark& m : marks_) {
         frame.sprites.push_back(m.sprite);
         frame.sprites.back().color.w *= clampf((1 - m.age / m.seconds) * 5, 0, 1);
     }
     for (const Running& r : running_) {
         ParticlePlay p;
-        p.at = r.at, p.scale = r.scale, p.age = r.age, p.seed = r.seed;
+        p.at = r.at, p.scale = r.scale, p.age = r.age, p.seed = r.seed, p.sun = sun;
         for (int i = 0; i < 3; ++i) p.axis[i] = r.axis[i];
         drawParticles(*r.def, p, frame);
     }
@@ -111,11 +113,15 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
     const Vec3* axis = r.axis;
     auto world = [&](Vec3 v) { return axis[0] * v.x + axis[1] * v.y + axis[2] * v.z; };
     uint32_t number = 0;
+    float sunny = -1;  // looked up only if it matters
     for (const ParticleStage& s : def.stages) {
         ++number;
         if (s.sceneMaterial == kNone) continue;
         const float longest = std::max(0.02f, std::max(s.life.at(0, 0), s.life.at(0, 1)));
         if (2 * std::max(s.size.at(0, 0.5f), s.size.at(1, 0.5f)) * r.scale > r.largest) continue;
+        const bool shaded = s.shaded && s.inShade < 1 && r.sun;
+        if (shaded && sunny < 0) sunny = r.sun->visible(r.at, kSunSoftness);
+        const float lit = shaded ? s.inShade + (1 - s.inShade) * sunny : 1;
         for (uint32_t i = 0; i < s.count; ++i) {
             uint32_t round = 0;
             double begun = r.age - double(s.delay);
@@ -189,6 +195,16 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
                 o.stretch = along * (o.size * 0.001f), o.position += along * (s.pivot * o.size * 0.5f * o.aspect);
             }
 
+            if (s.facing == ParticleStage::Facing::AcrossX || s.facing == ParticleStage::Facing::AcrossY) o.inAir = true, o.normal = axis[s.facing == ParticleStage::Facing::AcrossX ? 0 : 1];
+            if (s.facing == ParticleStage::Facing::Tumbling && !s.angled && !s.mesh) {
+                // Begins anyhow, and goes on turning about all three axes.
+                const float a = radians(chance.next() * 360 + s.rolling[0].sum(u, chance.next()) * life), b = radians(chance.next() * 360 + s.rolling[1].sum(u, chance.next()) * life);
+                const Vec3 n = world({std::cos(a) * std::cos(b), std::cos(a) * std::sin(b), std::sin(a)}), up = world({-std::sin(a) * std::cos(b), -std::sin(a) * std::sin(b), std::cos(a)});
+                o.inAir = true, o.normal = normalize(n, {0, 0, 1});
+                // Says where its top is: what is worked out from the normal alone jumps where that points up.
+                o.stretch = (up * std::cos(o.turn) + cross(o.normal, up) * std::sin(o.turn)) * (o.size * 0.001f);
+            }
+
             const float first = s.firstFrame < 0 ? std::floor(chance.next() * float(s.frames)) : float(s.firstFrame);
             float at = first + (s.play == ParticleStage::Frames::Spread ? u * float(s.frames) : t * s.rate);
             at = s.play == ParticleStage::Frames::Once && s.firstFrame >= 0 ? std::min(at, float(s.frames) - 1) : std::fmod(at, float(s.frames));
@@ -202,7 +218,7 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
             if (s.fadeIn > 0) shown = std::min(shown, u / s.fadeIn);
             if (s.fadeOut > 0) shown = std::min(shown, (1 - u) / s.fadeOut);
             shown = clampf(shown, 0, 1);
-            const float bright = std::max(0.0f, s.brightness.at(u, chance.next()));
+            const float bright = std::max(0.0f, s.brightness.at(u, chance.next())) * lit;
             Vec4 c{s.color[0].at(u, chance.next()), s.color[1].at(u, chance.next()), s.color[2].at(u, chance.next()), s.color[3].at(u, chance.next())};
             if (s.hasFadeColor) c = s.fadeColor * (1 - shown) + c * shown;
             else c.w *= shown;
@@ -230,19 +246,25 @@ float ParticleDef::reach() const {
     return std::min(most, 6000.0f);
 }
 
+namespace {
+
+// How much of the picture it covers, 0 to 1.
+float shareOf(const Sprite& s, Vec3 eye, Vec3 forward, float fovY) {
+    const float high = 2 * std::tan(fovY * 0.5f), wide = high * 16 / 9;
+    const Vec3 right = normalize(cross(forward, {0, 0, 1}), {0, 1, 0}), up = cross(right, forward), d = s.position - eye;
+    const float away = dot(d, forward);
+    if (away < 1) return 0;
+    const auto inside = [](float at, float half, float edge) { return std::max(0.0f, std::min(at + half, edge) - std::max(at - half, -edge)); };
+    const float w = high * away, h = s.size * s.aspect;
+    if (std::max(s.size, h) > w) return 0.0f;  // buildSprites() leaves it out; made smaller it would come back
+    return inside(dot(d, right) / w, s.size / w / 2, wide / high / 2) * inside(dot(d, up) / w, h / w / 2, 0.5f) * high / wide;
+}
+
+}  // namespace
+
 float limitCover(std::vector<Sprite>& sprites, size_t from, Vec3 eye, Vec3 forward, float fovY, float most) {
     constexpr float kLarge = 0.02f;  // of the picture; smaller ones stay as they are
-    const float high = 2 * std::tan(fovY * 0.5f), wide = high * 16 / 9;
-    const Vec3 right = normalize(cross(forward, {0, 0, 1}), {0, 1, 0}), up = cross(right, forward);
-    const auto covers = [&](const Sprite& s) {
-        const Vec3 d = s.position - eye;
-        const float away = dot(d, forward);
-        if (away < 1 || lengthSq(s.normal) > 0 || s.onLens) return 0.0f;
-        const auto inside = [](float at, float half, float edge) { return std::max(0.0f, std::min(at + half, edge) - std::max(at - half, -edge)); };
-        const float w = high * away, h = s.size * s.aspect;
-        if (std::max(s.size, h) > w) return 0.0f;  // buildSprites() leaves it out; made smaller it would come back
-        return inside(dot(d, right) / w, s.size / w / 2, wide / high / 2) * inside(dot(d, up) / w, h / w / 2, 0.5f) * high / wide;
-    };
+    const auto covers = [&](const Sprite& s) { return (lengthSq(s.normal) > 0 && !s.inAir) || s.onLens ? 0.0f : shareOf(s, eye, forward, fovY); };
     float all = 0, large = 0;
     for (size_t i = from; i < sprites.size(); ++i) {
         const float c = covers(sprites[i]);
@@ -264,6 +286,34 @@ float limitCover(std::vector<Sprite>& sprites, size_t from, Vec3 eye, Vec3 forwa
         if (!(large > 0)) break;
     }
     return now;
+}
+
+void CalmGlow::apply(DynamicFrame& frame, uint32_t glowMesh, Vec3 eye, Vec3 forward, float fovY, double now) {
+    constexpr float kFree = 0.12f, kGrows = 1.0f;  // a second: of a white picture, and of what is there
+    constexpr float kFilled = 0.3f;                // of its square is bright (guess)
+    const auto bright = [](Vec4 c) { return clampf(0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z, 0, 1) * clampf(c.w, 0, 1) * kFilled; };
+    float all = 0;
+    for (const Sprite& s : frame.sprites)
+        if (s.glow > 0) all += (s.onLens ? 0.25f : shareOf(s, eye, forward, fovY)) * bright(s.color) * s.glow;
+    const auto each = [&](const auto& use) {
+        for (std::vector<DynamicInstance>* list : {&frame.world, &frame.viewModel})
+            for (DynamicInstance& i : *list)
+                if (glowMesh != kNone && i.mesh == glowMesh) use(i);
+    };
+    each([&](const DynamicInstance& i) {
+        Sprite s;
+        s.position = transformPoint(i.transform, {0, 0, 0}), s.size = 2 * length(transformPoint(i.transform, {0, 1, 0}) - s.position);
+        all += shareOf(s, eye, forward, fovY) * bright(i.tint);
+    });
+    // At the beginning, and after a pause, it starts with what is there.
+    const bool goesOn = now >= last_ && now - last_ < 0.5;
+    allowed_ = goesOn ? std::min(all, allowed_ + float(now - last_) * (kFree + kGrows * allowed_)) : all;
+    last_ = now;
+    if (!(all > allowed_)) return;
+    const float share = allowed_ / all;
+    for (Sprite& s : frame.sprites)
+        if (s.glow > 0) s.color.w *= 1 - s.glow * (1 - share);
+    each([&](DynamicInstance& i) { i.tint.w *= share; });
 }
 
 }  // namespace rage

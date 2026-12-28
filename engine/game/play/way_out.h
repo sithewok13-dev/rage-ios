@@ -161,11 +161,14 @@ public:
         MotionTuning tuning;
         float run, crouch, jump, low;  // speeds, and how high he is when he crouches
     };
-    void begin(const CharacterMotion& from, const Moves& moves);
+    // `reach`: who gets further than this is free; more than 110 for a niche in which he can take some steps.
+    void begin(const CharacterMotion& from, const Moves& moves, float reach = 110);
     void drop() { state_ = State::Idle; }
     State step(const SolidQuery& world, int most = 20);  // so many steps of his
     State state() const { return state_; }
     const Aabb& reached() const { return reached_; }
+    bool crouched() const { return hows_ > 2 && reach_ > 110; }  // free only by crouching; told for a niche only
+    Vec3 out() const { return body_.feet; }                       // if free: where that has led him
 
 private:
     void start();
@@ -179,6 +182,8 @@ private:
     Aabb reached_;
     size_t next_ = 0;
     int try_ = 0, steps_ = 0, still_ = 0;
+    int hows_ = 3;
+    float reach_ = 110;
     CharacterMotion body_;
 };
 

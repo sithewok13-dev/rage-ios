@@ -29,12 +29,12 @@ It only reads the installation. A copy that was interrupted goes on where it sto
 starts. The choice takes less than 0.1 seconds and about 40 MB of memory on a PC; copying needs 1 MB.
 
 The folder `Rage` then goes into the app's folder, with Finder or iTunes over a cable or with the Files app from a drive or
-a shared folder. There is no need for zip files on this way.
+a shared folder. There is no need for zip files on this way, but they work: see below.
 
 For Windows it builds with MinGW, without CMake (not tried on a real Windows yet):
 
     g++ -std=c++17 -O2 -DNOMINMAX -D_FILE_OFFSET_BITS=64 -static -I. engine/formats/cli/rage_copy.cpp ^
-        engine/formats/installation.cpp engine/formats/resources.cpp engine/formats/inflate.cpp -o rage_copy.exe
+        engine/formats/installation.cpp engine/formats/resources.cpp engine/formats/inflate.cpp engine/formats/game_files.cpp -o rage_copy.exe
 
 ## Can the phone do it itself?
 
@@ -65,5 +65,26 @@ from a computer or a drive.
    first part is what the app recommends.
 4. Say which edition it is. Other editions may have other patches or languages; the tool lists what it finds, but only the
    one above has been looked at.
+
+## What people bring instead, and what the app does
+
+| | |
+| --- | --- |
+| the whole Steam folder, or a folder around it | found up to two folders further in; only what is needed is copied |
+| only `base/`, or the `.pages` in the wrong folder | says which folder is missing, or which one to move |
+| a zip by Windows, a Mac or anything else, under any name | unpacked by the app (stored or deflate, also beyond 4 GB): from a chosen folder, or from the app's own. There it stays until the player says otherwise: the app asks about every zip, and before it deletes one it reads all that came from it once more. `mp/`, programs and `__MACOSX` are left out |
+| a zip with a password, or packed in another way; 7z, rar, a disc image, an installer | named, with what to do on the computer |
+| half a file or half a zip | named; copying again goes on from there |
+| files that are only in iCloud or the like | counted, with how to load them in the Files app |
+| RAGE 2, a console version, a version without the story | named |
+| no updates (from a disc) | taken; it loads, but nobody has played it through |
+| voices in another language | all that are there are taken. People and texts are in that language; with more than one it is English, and the player can choose in the settings. The archive has the texts of nine languages and the lengths of the voices of eight, in the same format; only the English voices were ever heard |
+| large letters in names | do not matter |
+| too little room | says how much is missing, and looks again when the player comes back |
+| copying by hand while the app is open | the app waits until nothing changes anymore, and goes on by itself |
+| the app put away or closed in the middle | goes on where it was; a compressed file starts over |
+| a file deleted later | its places are listed under “Copy more of the game” |
+
+Tried with made-up files, and zips with real ones of up to 5.5 GB on Linux. Not tried: a real iCloud folder, a real demo.
 
 The files stay with their owner: neither the tool nor the app sends anything anywhere, and the result must not be passed on.

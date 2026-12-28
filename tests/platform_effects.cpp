@@ -176,6 +176,19 @@ TEST(water_moves_and_mirrors) {
     }
     CHECK(most > least + 0.01f);
     CHECK(std::isfinite(shadeWater(m, env, {1, 2, 3}, {1, 2, 3}, 5).x));  // the eye in the surface
+    // With a picture of what is around it: red towards +x, green towards -x.
+    Surroundings s;
+    s.size = s.mips = 1, s.first = 2;
+    for (int face = 0; face < 6; ++face)
+        for (int k = 0; k < 4; ++k) s.rgba.push_back(k == 3 || k == (face == 0 ? 0 : face == 1 ? 1 : 2) ? 255 : 0);
+    env.around.push_back(s);
+    CHECK(shadeWater(m, env, {30, 0, 0}, {0, 0, 1}, 0).y == flat.y);  // the material has to say so
+    m.waterAround = 0;
+    const Vec4 red = shadeWater(m, env, {30, 0, 0}, {0, 0, 1}, 0), green = shadeWater(m, env, {-30, 0, 0}, {0, 0, 1}, 0);
+    CHECK(red.x > 2 * red.y && green.y > 2 * green.x);
+    CHECK(shadeWater(m, env, {30, 0, 0}, {0, 0, 1}, 0, {}, false).y == flat.y);
+    m.waterAround = 7;  // a damaged one
+    CHECK(shadeWater(m, env, {30, 0, 0}, {0, 0, 1}, 0).y == flat.y);
 }
 
 TEST(water_does_not_jump_when_the_time_begins_again) {
@@ -185,7 +198,7 @@ TEST(water_does_not_jump_when_the_time_begins_again) {
     Environment env;
     WaterPlace textured;
     textured.churns = 0.3f, textured.foam = 1;
-    textured.texture = [](Vec2 uv, float) {  // repeats after 1
+    textured.texture = [](Vec2 uv, Vec2) {  // repeats after 1
         const float a = std::sin(uv.x * 2 * kPi), b = std::cos(uv.y * 2 * kPi);
         return Vec4{0.5f + 0.3f * a, 0.5f + 0.3f * b, 0.5f + 0.4f * a * b, 0.5f + 0.3f * b};
     };
@@ -204,11 +217,19 @@ TEST(water_shows_foam_and_rings_where_they_are) {
     Environment env;
     env.sunColor = {0, 0, 0};
     WaterPlace p;
-    p.texture = [](Vec2, float) { return Vec4{0.5f, 0.5f, 1, 0.5f}; };  // flat, and foam everywhere
+    p.texture = [](Vec2, Vec2) { return Vec4{0.5f, 0.5f, 1, 0.5f}; };  // flat, and foam everywhere
     const auto at = [&](float x) { return shadeWater(m, env, {x, 0, 0}, {0, -200, 100}, 0, p); };
     const Vec4 plain = at(50);
     p.foam = 1;
     CHECK(at(50).y > plain.y + 0.1f && at(50).w > plain.w);
+    // Each picture where the material says: over the mesh, and drifting by.
+    std::vector<Vec4> asked;
+    p.uv = {0.5f, 0.25f}, m.waterWaves[0] = {5, 1, -0.05f, 0.01f}, m.waterWaves[2] = {0.5f, 2, 0, 0.25f};
+    p.texture = [&](Vec2 uv, Vec2 repeats) { return asked.push_back({uv.x, uv.y, repeats.x, repeats.y}), Vec4{0.5f, 0.5f, 1, 0.5f}; };
+    shadeWater(m, env, {900, 70, 0}, {0, -200, 100}, 2, p);
+    CHECK(asked.size() == 3);
+    CHECK_NEAR(asked[0].x, 2.4f, 1e-4f); CHECK_NEAR(asked[0].y, 0.27f, 1e-4f); CHECK(asked[0].z == 5 && asked[0].w == 1);
+    CHECK_NEAR(asked[2].x, 0.25f, 1e-4f); CHECK_NEAR(asked[2].y, 1.0f, 1e-4f);
     p.foam = 0, p.covers = 0;
     CHECK(at(50).w == 0);
     p.covers = 1;
@@ -217,7 +238,7 @@ TEST(water_shows_foam_and_rings_where_they_are) {
     float most = 0;
     for (float x = 40; x < 60; x += 1) most = std::max(most, std::fabs(at(x).y - shadeWater(m, env, {x, 0, 0}, {0, -200, 100}, 0).y));
     CHECK(most > 0.01f);
-    CHECK_NEAR(at(200).y, shadeWater(m, env, {200, 0, 0}, {0, -200, 100}, 0, {0, 0, 1, nullptr, 0, p.texture}).y, 1e-5);
+    CHECK_NEAR(at(200).y, shadeWater(m, env, {200, 0, 0}, {0, -200, 100}, 0, {0, 0, 1, nullptr, 0, {}, p.texture}).y, 1e-5);
     CHECK(std::isfinite(at(0).x));
 }
 
@@ -255,7 +276,7 @@ TEST(extra_effects_go_first_and_come_back_late) {
     ExtraEffects x;
     const auto run = [&](float seconds, float gpu, bool warm) {
         int changes = 0;
-        for (float t = 0; t < seconds; t += 1 / 60.0f) changes += x.add(gpu, 16, false, warm, 1 / 60.0f);
+        for (float t = 0; t < seconds; t += 1 / 60.0f) changes += x.add(gpu, 16, false, false, warm, 1 / 60.0f);
         return changes;
     };
     CHECK(run(10, 8, false) == 0 && x.on());
@@ -268,11 +289,52 @@ TEST(extra_effects_go_first_and_come_back_late) {
     CHECK(run(30, 8, false) == 1 && x.on());
     // They lasted this time.
     CHECK(run(100, 8, false) == 0 && run(1, 8, true) == 1 && run(65, 8, false) == 1);
-    CHECK(x.add(8, 16, true, false, 1 / 60.0f) && !x.on());
+    CHECK(x.add(8, 16, true, false, false, 1 / 60.0f) && !x.on());
+    // A little behind is not enough for the rest. Hot for long is, and all of it comes back together.
+    for (int i = 0; i < 60 * 30; ++i) CHECK(!x.add(8, 16, true, false, false, 1 / 60.0f));
+    CHECK(run(8, 8, true) == 0 && !x.least() && run(4, 8, true) == 1 && x.least() && !x.on());
+    CHECK(run(50, 8, false) == 0 && x.least());
+    CHECK(run(600, 8, false) == 1 && x.on() && !x.least());
     for (EffectLevel l : {EffectLevel::Low, EffectLevel::High}) {
         const RenderQuality q = RenderQuality::of(l), less = q.spared(true);
         CHECK(!less.glare && !less.thrown && !less.reflections && !less.softSmoke && less.shadows == q.shadows && q.spared(false).glare == (l == EffectLevel::High));
+        const RenderQuality least = q.spared(true, true), low = RenderQuality::of(EffectLevel::Low);
+        CHECK(!least.shadows && !least.glare && least.particles == low.particles && least.particleSize == low.particleSize && least.marks == low.marks && least.grading == q.grading);
     }
+}
+
+// Both as the app uses them, on a device that gets hot, is made slower by that, and cools down again.
+TEST(a_hot_device_gives_up_effects_before_sharpness_and_gets_both_back) {
+    constexpr float kFrame = 1 / 60.0f, kBudget = 1000 * kFrame, kExtras = 1.15f;  // what they cost, about
+    ExtraEffects extras;
+    ResolutionScaler size(kBudget);
+    int changes = 0, late = 0;
+    const auto play = [&](float seconds, float gpu, bool hot) {
+        changes = late = 0;
+        for (float t = 0; t < seconds; t += kFrame) {
+            const float ms = gpu * size.scale() * size.scale() * (extras.on() ? kExtras : 1);
+            late += ms > kBudget;
+            changes += extras.add(ms, kBudget, size.behind(), size.farBehind(), hot, kFrame);
+            changes += size.add(ms, kFrame);
+        }
+    };
+    play(120, 12, false);
+    CHECK(changes == 0 && extras.on() && size.scale() == 1);
+    // A little too slow: without them it is fast enough, and as sharp as before.
+    play(10, 15, false);
+    CHECK(changes == 1 && !extras.on() && size.scale() == 1);
+    // Hot, and half as fast: smaller within a second or two, then quiet.
+    play(300, 30, true);
+    CHECK(!extras.on() && extras.least() && size.scale() < 1 && late < 120 && changes <= 5);
+    play(300, 30, true);
+    CHECK(late == 0 && changes == 0);
+    // Cool again: sharp first, then the effects, and they stay.
+    play(40, 12, false);
+    CHECK(size.scale() == 1 && !extras.on());
+    play(400, 12, false);
+    CHECK(size.scale() == 1 && extras.on() && !extras.least());
+    play(300, 12, false);
+    CHECK(changes == 0);
 }
 
 TEST(resolution_follows_the_gpu) {

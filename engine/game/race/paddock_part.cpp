@@ -59,7 +59,7 @@ public:
         const int have = story.count(races[0].race.certificate);
         open(g, makeRaceBoard(std::move(races), have, texts(g), p ? p->name() : "", [&g, who](const RaceEntry& e) {
             if (const std::string why = g.noWayTo(e.race.map); !why.empty()) return why;
-            return enterRace(*g.assets().decls, *g.story(), e.race, uint32_t(g.rng()()), g.world().map(), spotNear(g, who)) ? std::string() : std::string("This race cannot be run now");
+            return enterRace(*g.assets().decls, *g.story(), e.race, uint32_t(g.rng()()), g.world().map(), spotNear(g, who)) ? std::string() : std::string("You cannot start this race now");
         }));
     }
 
@@ -97,12 +97,12 @@ private:
         DeclLibrary& decls = *g.assets().decls;
         RaceDef race;
         std::string why;
-        if (!readRace(decls, self->fields.text("raceDecl"), race)) why = "This race cannot be run now";
+        if (!readRace(decls, self->fields.text("raceDecl"), race)) why = "You cannot start this race now";
         else if (why = g.noWayTo(race.map); why.empty()) {
             const std::string home = race.homeMap.empty() ? g.world().map() : race.homeMap;
             const std::string spot = race.homeSpot.empty() ? spotNear(g, target) : race.homeSpot;
             if (race.ownVehicle && !raceKey(decls, *g.story(), race.vehicleClass, race.key)) why = race.vehicleClass == 2 ? "You need a buggy for this" : "You need a better vehicle for this";
-            else if (!enterRace(decls, *g.story(), race, uint32_t(g.rng()()), home, spot)) why = "This race cannot be run now";
+            else if (!enterRace(decls, *g.story(), race, uint32_t(g.rng()()), home, spot)) why = "You cannot start this race now";
         }
         if (why.empty()) return g.log("a job begins the race " + race.name);
         g.log("no race: " + why);

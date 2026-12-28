@@ -383,11 +383,22 @@ TEST(effects_end_in_time) {
     r.assets.effects.glow = r.assets.effects.mark = r.assets.effects.streak = 0;
     DynamicFrame frame;
     TraceHit wall;
+    const auto drawn = [&] {
+        frame = {};
+        r.game->draw(frame);
+        return frame.world.size();
+    };
+    const size_t nothing = drawn();
     wall.position = {100, 0, 50}, wall.normal = {-1, 0, 0};
+    r.game->impact(wall);
+    r.run(1);
+    CHECK(drawn() == nothing);  // there is no wall: a mark would hang in the air
+    wall.position = {100, 0, 0}, wall.normal = {0, 0, 1};
     r.game->impact(wall);  // lasts longer than the flash after it
     r.run(0.1);
     r.game->draw(frame);
     const size_t before = frame.world.size();
+    CHECK(before > nothing);
     r.game->flash({100, 0, 50}, 20);
     r.game->draw(frame);
     CHECK(frame.world.size() > before);
@@ -598,6 +609,20 @@ TEST(who_dies_without_a_round_gets_two_magazines_and_more_only_in_a_hard_place) 
     CHECK(die() == 2 * clip);  // elsewhere it begins anew
 }
 
+TEST(an_empty_bag_holds_the_weapons_only) {
+    Rig r;
+    CHECK(r.start(""));
+    r.game->give("weapon/pistol");
+    for (const char* item : {"ammo/a", "inventory/health/bandage", "throwable/wingstick", "inventory/ingredients/cloth", "inventory/currency/currency_unit", "inventory/recipes/bandages"}) r.game->give(item, 5, true);
+    const size_t weapons = r.game->inventory().weapons().size();
+    r.game->emptyBag();
+    r.run(0.1);
+    const HudState h = r.game->hud();
+    CHECK(h.clip == 0 && h.reserve == 0 && h.bandages == 0 && h.throwables == 0);
+    CHECK(r.game->inventory().weapons().size() == weapons && r.game->inventory().count("inventory/recipes/bandages") > 0);
+    for (const auto& [item, n] : r.game->inventory().state().items) CHECK(n > 0 && item.find("/recipes/") != std::string::npos);
+}
+
 TEST(in_a_hard_place_enemies_hurt_less_each_time) {
     Rig r;
     CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
@@ -780,6 +805,13 @@ TEST(scripts_send_movers_along_splines) {
     CHECK_NEAR(r.bandit("rider").feet().z, 60, 0.5);
 }
 
+TEST(translations_have_quotation_marks_in_the_text) {
+    StringTable t;
+    CHECK(t.load("{\r\n\t\"#str_1\"\t\"say \"no\" to it\"\r\n\"#str_2\" \"the \"end\"\" // said\n\"#str_3\" \"\"\n\"#str_4\" \"a\" \"#str_5\" \"b\"}") == 5);
+    CHECK(t.get("#str_1") == "say \"no\" to it" && t.get("#str_2") == "the \"end\"" && t.get("#str_3", "x").empty() && t.get("#str_4") == "a" && t.get("#str_5") == "b");
+    CHECK(t.load("{ \"#str_1\" \"other\" }") == 5 && t.get("#str_1") == "other" && t.get("#str_5") == "b");
+}
+
 TEST(strings_survive_damage) {
     const std::string text = "{\n\"#str_1\" \"one\"\n\"#str_2\" \"two \\\"2\\\"\"\n}";
     StringTable t;
@@ -918,6 +950,40 @@ TEST(who_gets_into_a_gap_and_not_out_again_is_put_beside_it) {
         for (int i = 0; i < 400 && !r.logged("wedged in there"); ++i) r.run(0.1, forward());
         CHECK((r.game->playerFeet().z > -5) == !lever && r.logged("wedged in there") == (lever ? 0 : 1));
     }
+}
+
+// Not so narrow: some steps along a ledge between bars that he sees through. Then it takes longer, and not if there is a gap.
+TEST(who_gets_into_a_niche_and_not_out_again_is_put_where_the_way_goes_on) {
+    for (const bool open : {false, true}) {
+        Rig r;
+        std::vector<Box> all{{{-900, -900, -20}, {900, 900, 0}}, {{100, -20, 0}, {120, 20, 10}}};
+        // Bars all round, 160 by 40, with room between them for a look but not for him.
+        for (float z = 10; z < 200; z += 30) {
+            all.push_back({{200, -30, z}, {380, -25, z + 4}}), all.push_back({{200, 25, z}, {380, 30, z + 4}}), all.push_back({{195, -30, z}, {200, 30, z + 4}});
+            if (!open) all.push_back({{380, -30, z}, {385, 30, z + 4}});
+        }
+        r.assets.solids.build(boxes(all));
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1))));
+        r.run(1);
+        r.game->placePlayer({290, 0, 1}, open ? kPi : 0);
+        r.run(30, forward());
+        CHECK(r.game->playerFeet().x > 200 && r.logged("nothing leads out of that niche") == 0);
+        for (int i = 0; i < 900 && !r.logged("nothing leads out of that niche"); ++i) r.run(0.1, forward());
+        CHECK(r.logged("nothing leads out of that niche") == int(!open) && (r.game->playerFeet().x < 190) == !open);
+    }
+}
+
+TEST(who_does_not_think_of_crouching_is_put_outside_of_the_niche) {
+    Rig r;
+    std::vector<Box> all{{{-900, -900, -20}, {900, 900, 0}}, {{190, -30, 0}, {200, 30, 200}}, {{190, -40, 0}, {900, -30, 200}}, {{190, 30, 0}, {900, 40, 200}}, {{380, -30, 52}, {420, 30, 200}}};
+    r.assets.solids.build(boxes(all));
+    CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1))));
+    r.run(1);
+    r.game->placePlayer({290, 0, 1}, 0);
+    r.run(30, forward());
+    CHECK(r.game->playerFeet().x < 380 && r.logged("only crouching leads out") == 0);
+    for (int i = 0; i < 900 && !r.logged("only crouching leads out"); ++i) r.run(0.1, forward());
+    CHECK(r.logged("only crouching leads out") == 1 && r.logged("nothing leads out of that niche") == 0 && r.game->playerFeet().x > 420);
 }
 
 // Who has lost the player looks into the marked corners nearby, each of them only once, and not where another one just does.

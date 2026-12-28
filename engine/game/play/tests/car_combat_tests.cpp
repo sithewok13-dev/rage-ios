@@ -6,6 +6,8 @@
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/story/story.h"
+#include "engine/render/effects.h"
+#include "engine/scene/light_field.h"
 
 using namespace rage;
 using namespace rage::game;
@@ -96,6 +98,37 @@ struct Road : Rig {
 using State = CarCombat::Foe::State;
 
 }  // namespace
+
+// The ground that is seen but not stood on, 1 unit above the other, has to catch the shadows, too.
+TEST(cars_and_people_have_shadows_in_the_sun) {
+    for (const bool seenOnly : {false, true})
+        for (const int sun : {0, 1, 2}) {  // none, from +x, and with a roof far above
+            Road r;
+            if (seenOnly) r.assets.solids.build(boxes({{{-20000, -20000, -50}, {20000, 20000, 0}, kContentsPlayerClip | kContentsVehicleClip}, {{-20000, -20000, -50}, {20000, 20000, 1}, kContentsOpaque}}));
+            r.assets.car->spec.box = {{-80, -40, 5}, {80, 40, 65}};
+            auto light = std::make_shared<LightField>();
+            if (sun) {
+                light->sun = SunMap(normalize(Vec3{1, 0, 1}), {{-5000, -5000, -50}, {5000, 5000, 3000}}, 256), light->sunColor = {1, 1, 1};
+                const float roof = sun == 2 ? 2500.0f : -40.0f;
+                light->sun.add({-9000, -9000, roof}, {9000, -9000, roof}, {0, 9000, roof});
+            }
+            r.assets.light = light;
+            CHECK(r.begin(""));
+            r.run(1);
+            DynamicFrame frame;
+            r.game->draw(frame);
+            const Vec4 rect = effectRect(EffectPicture::Shade);
+            size_t shades = 0;
+            for (const Sprite& s : frame.sprites)
+                if (s.shadow && s.rect.x == rect.x && s.rect.y == rect.y) {
+                    ++shades;
+                    const Vec3 car = r.game->car()->vehicle.position();
+                    CHECK(s.position.x < car.x - 10 && s.position.x > car.x - 80 && std::fabs(s.position.z) < 2);  // away from the sun
+                    CHECK(s.over && s.color.w > 0.3f && s.color.w <= 0.76f && s.size > 80 && s.size < 200);
+                }
+            CHECK(shades == (sun == 1 ? 1 : 0));
+        }
+}
 
 TEST(vehicles_of_the_level_come_and_attack) {
     Road r;
@@ -556,6 +589,58 @@ TEST(another_vehicle_comes_as_soon_as_the_map_says) {
         }
         CHECK(r.logged("vehicle foe is a wreck") == (often ? 3 : 2));
     }
+}
+
+TEST(the_next_one_comes_only_after_the_last_wave) {
+    Road r;
+    CHECK(r.begin(Road::enemy("foe", 5000, 0, "death = { respawnType = \"RESPAWN_AT_SPAWN_POINT\"; minRespawnTime = 1; maxRespawnTime = 2; numRespawns = 1; triggerAfterWave = \"second\"; triggerAfterWaveMilliSec = 20000; }") +
+                  Road::enemy("second", 5000, 900)));
+    r.game->placePlayer({-3000, 0, 0}, kPi);
+    ProjectileDef bang;
+    bang.name = "test", bang.blast = 5000, bang.blastRadius = 500, bang.breakSound = "none";
+    for (int i = 0; i < 2; ++i) {
+        for (int n = 0; n < 60 && r.foeOf("foe").state != State::Driving; ++n) r.run(1);
+        CHECK(r.foeOf("foe").state == State::Driving && r.foeOf("second").state == State::Waiting);
+        r.game->placePlayer({-3000, 0, 0}, kPi);
+        r.game->explode(bang, r.foeOf("foe").at + Vec3{0, 0, 60}, r.game->world().player());
+        r.run(0.1);
+        CHECK(r.foeOf("foe").state == State::Wreck);
+    }
+    for (int n = 0; n < 60 && r.foeOf("foe").state != State::Gone; ++n) r.run(1);
+    r.run(15);
+    CHECK(r.foeOf("second").state == State::Waiting);
+    r.run(8);
+    CHECK(r.foeOf("second").state == State::Driving);
+}
+
+TEST(who_falls_again_and_again_in_the_last_drive_is_helped) {
+    const std::string gate = "death = { respawnType = \"RESPAWN_AT_SPAWN_POINT\"; minRespawnTime = 1; maxRespawnTime = 2; numRespawns = 1; triggerAfterWave = \"after\"; }";
+    for (const int skill : {0, 1, 2, 3})
+        for (const bool help : {true, false}) {
+            Road r;
+            CHECK(r.begin(Road::enemy("foe", 3000, 0, gate) + Road::enemy("other", 3000, 900) + Road::enemy("after", 5000, 900)));
+            r.game->tune(1, 0, skill, help);
+            for (int i = 0; i < 3; ++i) {
+                CHECK(r.story->gameState("own/lost_drives") == i && r.logged("help: the vehicles hit less hard, one after the other") == 0);
+                r.game->world().damage(r.game->world().player(), 1000, r.game->world().find("foe")->id);
+                r.run(8);
+            }
+            CHECK(r.story->gameState("own/lost_drives") >= 3);
+            CHECK(r.logged("help: the vehicles hit less hard, one after the other") == (help && skill < 2 ? 1 : 0));
+            // Once one of them is down, it does not come back as long as the other one is about.
+            ProjectileDef bang;
+            bang.name = "test", bang.blast = 5000, bang.blastRadius = 300, bang.breakSound = "none";
+            r.game->world().get(r.game->world().player())->actor->maxHealth = r.game->world().get(r.game->world().player())->actor->health = 1e6f;
+            r.game->explode(bang, r.foeOf("foe").at + Vec3{0, 0, 60}, r.game->world().player());
+            r.run(0.1);
+            CHECK(r.foeOf("foe").state == State::Wreck);
+            // Out of sight of where it comes from.
+            const auto wait = [&] { r.game->placePlayer({-3000, 0, 0}, kPi), r.run(1); };
+            for (int n = 0; n < 60 && r.foeOf("foe").state != State::Gone; ++n) wait();
+            for (int n = 0; n < 6; ++n) wait();
+            CHECK(r.foeOf("other").state == State::Driving);
+            CHECK((r.foeOf("foe").state == State::Waiting) == (help && skill < 2));
+        }
 }
 
 TEST(a_rocket_that_follows_is_heard) {

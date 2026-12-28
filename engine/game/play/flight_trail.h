@@ -27,8 +27,8 @@ public:
     // It went from `from` to `to`. `chance` in 0..1 is for the look alone.
     void moved(const std::string& fx, Way& way, Vec3 from, Vec3 to, float dt, float chance);
     void step(float dt);
-    void draw(const std::string& fx, const Way& way, Vec3 at, Vec3 forward, float late, DynamicFrame& frame) const;
-    void drawSmoke(Vec3 eye, float late, DynamicFrame& frame) const;
+    void draw(const std::string& fx, const Way& way, Vec3 at, Vec3 forward, float late, DynamicFrame& frame, const SunMap* sun = nullptr) const;
+    void drawSmoke(Vec3 eye, float late, DynamicFrame& frame, const SunMap* sun = nullptr) const;
     void clear() { smoke_.clear(); }
     size_t smoke() const { return smoke_.size(); }
     static constexpr size_t kMostSmoke = 260;  // guess, for a phone

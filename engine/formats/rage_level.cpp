@@ -14,6 +14,7 @@
 #include "engine/formats/bcm.h"
 #include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
+#include "engine/render/cutout.h"
 #include "engine/formats/environment.h"
 #include "engine/formats/foliage.h"
 #include "engine/formats/particle_decl.h"
@@ -34,8 +35,10 @@ constexpr size_t kMinPageBudget = size_t(48) << 20;
 constexpr size_t kChunkTriangles = 12000;       // static geometry is merged into pieces of about this size
 constexpr size_t kRepeatedTriangles = 20000;    // objects adding more than this by being copied stay instances
 constexpr float kRepeatSlack = 1e-3f;
-// Plants: how far they are drawn, small ones and tall ones, and the squares of ground that they are drawn by.
 constexpr uintmax_t kEmptyPageFile = 4096;     // no page fits into less
+// Plants: how far they are drawn, small ones and tall ones, and the squares of ground that they are drawn by.
+constexpr size_t kPlantPieces = 4;            // that a picture is cut into, see cutout(). More hardly save anything
+constexpr float kPlantPieceSaves = 0.03f;     // of a picture, by one more
 constexpr float kNearPlants = 60, kFarPlants = 170, kPlantSquare = 40;  // metres
 constexpr float kTallPlant = 55;                                        // units
 constexpr uint32_t kPlantPicture = 256;                                 // most pixels along a side
@@ -87,8 +90,9 @@ public:
     std::string screenOf;     // for now: the entity whose screen it is; empty: screens are left out
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
-    // stands for a picture that is missing. Returns the material, or kNone without any picture.
-    uint32_t plantMaterial(const std::vector<std::string>& decls, std::vector<Vec4>& rects) {
+    // stands for a picture that is missing. `pieces`: those parts of each that show something, see cutout().
+    // Returns the material, or kNone without any picture.
+    uint32_t plantMaterial(const std::vector<std::string>& decls, std::vector<Vec4>& rects, std::vector<std::vector<Vec4>>& pieces) {
         struct Picture {
             uint32_t w = 0, h = 0, x = 0, y = 0;
             std::vector<uint8_t> px;
@@ -119,6 +123,7 @@ public:
         for (auto& p : pictures)
             if (p.second.w) order.push_back(&p.second), area += size_t(p.second.w + 31) / 32 * 32 * ((p.second.h + 31) / 32 * 32);
         rects.assign(decls.size(), {0, 0, 0, 0});
+        pieces.assign(decls.size(), {});
         if (order.empty()) return kNone;
         std::stable_sort(order.begin(), order.end(), [](const Picture* a, const Picture* b) { return a->h > b->h; });
         uint32_t wide = 256;
@@ -145,6 +150,7 @@ public:
         for (size_t i = 0; i < decls.size(); ++i) {
             if (images[i].empty()) continue;
             const Picture& p = pictures[images[i]];
+            pieces[i] = cutout(p.px, p.w, p.h, kPlantPieces, kPlantPieceSaves);
             rects[i] = {(float(p.x) + 1) / float(wide), (float(p.y) + 1) / float(high), (float(p.w) - 2) / float(wide), (float(p.h) - 2) / float(high)};
         }
         Texture full = makeTextureRGBA8("", wide, high, std::move(px)), t;
@@ -458,6 +464,7 @@ private:
             m.baseColor = {0.2f, 0.2f, 0.2f, 1};
         }
         m.albedoTexture = it->second;
+        if (const auto use = uses_.find(it->second); use != uses_.end() && m.alphaMode == AlphaMode::Blend && !m.filter) m.use = use->second;
         return addMaterial(m);
     }
 
@@ -473,7 +480,11 @@ private:
         float far[4] = {c[0], c[1], c[2], 0};
         decl.constant("waterfogfarcolor", far);
         for (int k = 0; k < 3; ++k) c[k] = clampf((c[k] + far[k]) / 2, 0, 1);
-        if (const std::string* around = decl.image("envmap")) averageColor(*around, m.reflection);
+        if (const std::string* around = decl.image("envmap")) averageColor(*around, m.reflection), m.waterShows = *around;
+        float rough[4] = {2, 0, 0, 0};  // what the game takes if nothing is said
+        decl.constant("waterpowermip", rough);
+        m.waterRough = int(clampf(rough[0], 0, 3));
+        readWaterWaves(decl, m.waterWaves);
         // Those are colours of the screen, and half as bright again there. Others are kept linear.
         const auto seen = [&](int k) { return srgbToLinear(clampf(1.5f * c[k], 0, 1)); };
         m.baseColor = {seen(0), seen(1), seen(2), 0.72f};
@@ -588,6 +599,12 @@ private:
         Texture t;
         BImage image;
         std::vector<uint8_t> bytes, px;
+        const bool adds = blend == SurfaceBlend::Add || blend == SurfaceBlend::AddAlpha;
+        std::shared_ptr<const PictureUse> use;
+        const auto keep = [&](uint32_t texture) {
+            if (use) uses_[texture] = std::move(use);
+            return texture;
+        };
         std::string error;
         uint32_t w = 4, h = 4;
         if (startsWith(wanted, "_white") || startsWith(wanted, "constantcolor")) {
@@ -621,8 +638,9 @@ private:
                     ok = from && from->size == t.mips[l].size;
                     if (ok) std::memcpy(t.data.data() + t.mips[l].offset, image.pixels(*from), from->size);
                 }
-                if (ok && isSupported(t.format, formats_)) return addTexture(std::move(t), wanted);
-                if (ok) return pack(std::move(t), wanted, [formats = formats_](Texture x) { return convertTexture(std::move(x), formats); });
+                if (ok && blend != SurfaceBlend::Opaque && !sky && decodeBImage(image, *base, px)) use = std::make_shared<PictureUse>(px, w, h, adds);
+                if (ok && isSupported(t.format, formats_)) return keep(addTexture(std::move(t), wanted));
+                if (ok) return keep(pack(std::move(t), wanted, [formats = formats_](Texture x) { return convertTexture(std::move(x), formats); }));
                 t = Texture();
             }
             if (!decodeBImage(image, *base, px)) return kNone;
@@ -656,10 +674,11 @@ private:
             const float x = (float(i / 4 % w) + 0.5f) * 2 / float(w) - 1, y = (float(i / 4 / w) + 0.5f) * 2 / float(h) - 1, d = std::min(1.0f, (x * x + y * y) * (x * x + y * y) * 1.25f);  // nothing at the rim
             px[i + 3] = uint8_t(float(px[i + 3]) * std::max(0.0f, 1 - d * d) + 0.5f);
         }
+        if (blend != SurfaceBlend::Opaque && !sky) use = std::make_shared<PictureUse>(px, w, h, adds);
         t = makeTextureRGBA8("", w, h, std::move(px));
         if (w % 4 == 0 && h % 4 == 0 && formats_ != BlockFormats::None)
-            return pack(std::move(t), wanted, [alpha = alphaTest || blend != SurfaceBlend::Opaque, formats = formats_](const Texture& x) { return compressTexture(x, alpha, formats); });
-        return addTexture(std::move(t), wanted);
+            return keep(pack(std::move(t), wanted, [alpha = alphaTest || blend != SurfaceBlend::Opaque, formats = formats_](const Texture& x) { return compressTexture(x, alpha, formats); }));
+        return keep(addTexture(std::move(t), wanted));
     }
 
     uint32_t screenPicture() {
@@ -694,6 +713,7 @@ private:
     std::map<uint32_t, std::shared_ptr<PageFileSource>> pageFiles_;  // by virtual texture
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
+    std::map<uint32_t, std::shared_ptr<const PictureUse>> uses_;  // by texture
     std::map<std::string, std::shared_ptr<const MotionTable>> tables_;
     std::map<std::string, uint32_t> waters_;
     Surroundings surroundings_;
@@ -1103,7 +1123,7 @@ void loadCollision(const GameData& game, const std::string& map, bool wanted, Co
 
 // Turns the level's plants into meshes, one per square of ground. The tall ones come first in each, so that they
 // alone can be drawn further away.
-size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32_t material, Scene& scene) {
+size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const std::vector<std::vector<Vec4>>& pieces, uint32_t material, Scene& scene) {
     std::map<std::pair<int, int>, std::vector<uint32_t>> squares;
     const float square = kPlantSquare * scene.unitsPerMeter;
     for (uint32_t i = 0; i < file.plants.size(); ++i) {
@@ -1133,16 +1153,19 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32
             for (int k = 0; k < (t.crossed ? 1 : 2); ++k) {
                 const float turn = p.turn + (p.second || k ? kPi / 2 : 0);
                 const Vec3 side = normalize(cross(cross(up, Vec3{std::cos(turn), std::sin(turn), 0}), up), {1, 0, 0}) * (width * 0.5f);
-                const uint32_t base = uint32_t(m.vertices.size());
-                for (int c = 0; c < 4; ++c) {
-                    Vertex v;
-                    v.position = at + side * (c & 1 ? 1.0f : -1.0f) + up * (c & 2 ? 0.0f : height);
-                    v.normal = up, v.tangent = {1, 0, 0, 1};
-                    v.uv = {rect.x + rect.z * ((c & 1) != flip ? 1.0f : 0.0f), rect.y + rect.w * (c & 2 ? 1.0f : 0.0f)};
-                    for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
-                    m.vertices.push_back(v);
+                for (const Vec4& part : pieces[t.name]) {
+                    const uint32_t base = uint32_t(m.vertices.size());
+                    for (int c = 0; c < 4; ++c) {
+                        const float right = part.x + (c & 1 ? part.z : 0), down = part.y + (c & 2 ? part.w : 0);  // in the picture
+                        Vertex v;
+                        v.position = at + side * ((flip ? 1 - right : right) * 2 - 1) + up * (height * (1 - down));
+                        v.normal = up, v.tangent = {1, 0, 0, 1};
+                        v.uv = {rect.x + rect.z * right, rect.y + rect.w * down};
+                        for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
+                        m.vertices.push_back(v);
+                    }
+                    for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
                 }
-                for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
                 ++count;
             }
             if (tall(i)) tallIndices = uint32_t(m.indices.size());
@@ -1481,8 +1504,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     FoliageFile plants;
     if (game.readFile(foliagePath(map), plantBytes, why) && parseFoliage(plantBytes.data(), plantBytes.size(), plants, why) && !plants.plants.empty()) {
         std::vector<Vec4> rects;
-        const uint32_t material = materials.plantMaterial(plants.names, rects);
-        if (material != kNone) report.plants = addPlants(plants, rects, material, out);
+        std::vector<std::vector<Vec4>> pieces;
+        const uint32_t material = materials.plantMaterial(plants.names, rects, pieces);
+        if (material != kNone) report.plants = addPlants(plants, rects, pieces, material, out);
     }
     applyMood(game, map, mood, entities, playable, out);
     for (LevelMood::Thrown& t : mood.thrown) {

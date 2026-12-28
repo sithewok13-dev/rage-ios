@@ -32,7 +32,7 @@ constexpr float kPatience = 10;  // for the first picture
         _shown = 4;
         ((AVPlayerLayer*)self.layer).videoGravity = AVLayerVideoGravityResizeAspect;
         [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)]];
-        _goOn = [self button:@"Go on" action:@selector(goOn)];
+        _goOn = [self button:@"Continue" action:@selector(goOn)];
         _skip = [self button:@"Skip" action:@selector(finish)];
         _status = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 1, 1)];
         _status.accessibilityLabel = @"Film";

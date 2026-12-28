@@ -166,8 +166,8 @@ public:
 
     void hud(HudState& h) const {
         if (!byPlayer_) return;
-        h.prompt = "Let go";
-        h.weapon = heat_.over ? "Too hot" : "Mounted gun", h.heat = heat_.share();
+        h.prompt = "Leave the gun";
+        h.weapon = heat_.over ? "Overheated" : "Mounted gun", h.heat = heat_.share();
         h.charge = h.lock = 0, h.scope = false, h.scopeLevels = 0;
         h.fists = true, h.weapons = 0, h.ammo.clear(), h.ammoKinds = 0, h.clip = h.reserve = 0;
         h.throwable.clear(), h.throwables = h.throwableKinds = 0;

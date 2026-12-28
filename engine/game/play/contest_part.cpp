@@ -46,9 +46,17 @@ public:
 
     bool contest() const override { return !job_.empty(); }
 
+    // A show bars the story: whoever has lost it again and again gets on in the end, as in a place where one falls. Guess.
+    float eases(Game& g) override {
+        const int lost = g.story() ? g.story()->gameState(Game::kLostShows) : 0;
+        return lost < Game::kManyLostShows ? 1 : std::max(0.5f, std::pow(0.8f, float(std::min(lost, 100) - Game::kManyLostShows + 1)));
+    }
+
     bool goal(Game& g, Vec3& to) override {
-        shows_ = true;
+        shows_ = true, left_ = kNoEntity;
         if (job_.empty()) return false;
+        // A round lasts until the last one has fallen, and he may be where neither sees the other.
+        if (const Bandit* b = contest_.running() && quiet_ > kQuiet ? nearest(g) : nullptr) return left_ = b->entity(), to = b->feet(), true;
         if (!home_ && g.world().jobs().state(job_) == JobState::ReadyToTurnIn) home_ = true, lead(g, kHome);
         if (way_.done()) return false;
         const auto& r = contest_.rounds();
@@ -62,9 +70,12 @@ public:
     void event(Game& g, const Event& e) override {
         World& w = g.world();
         const Entity* self = w.get(e.entity);
+        if (e.type == Event::Type::Damaged || (e.type == Event::Type::Signal && e.text == "contest start")) quiet_ = 0;
         if (e.type == Event::Type::Died && e.entity == w.player()) {
             shut();
             if (g.story() && g.story()->trip() && !job_.empty()) lost_ = kLieDead;
+        } else if (e.type == Event::Type::JobChanged && !job_.empty() && sameName(e.text, job_) && e.text2 == jobStateName(JobState::ReadyToTurnIn)) {
+            if (Story* s = g.story()) s->setGameState(Game::kLostShows, 0);
         } else if (e.type == Event::Type::Signal && self && e.text == "knock") {
             knock(g, *self, e.text2);
         } else if (e.type == Event::Type::Signal && self && e.text == "show gui") {
@@ -74,6 +85,7 @@ public:
             const Field& f = self->fields;
             if (e.text == "contest start") {
                 contest_.start(f.text("phaseName"), f.boolean("actuallyTime", true) ? float(f.number("parTime")) * 60 : 0, int(clampf(float(f.number("cashPerScore")), 0, 1000)), int(clampf(float(f.number("numPhases")), 0, 99)), f.text("continueTarget"));
+                if (g.mercy() < 1 && contest_.rounds().size() == 1) g.message({}, "The mutants now hit you less hard", 4);
                 g.log("contest: round " + std::to_string(contest_.rounds().size()) + " " + text_(f.text("phaseName")));
             } else if (e.text == "contest stop") {
                 contest_.stop();
@@ -88,6 +100,8 @@ public:
 
     void step(Game& g, const GameInput&) override {
         contest_.tick(kDt);
+        quiet_ += kDt;
+        if (const Bandit* b = left_ == kNoEntity ? nullptr : g.banditAt(left_)) leftIs_ = g.whereIs(*b);
         // Not while he may still get up again, and not if he did.
         if (lost_ > 0 && !g.rising() && g.playerAlive()) lost_ = 0;
         // The last one of a round may fall while he lies there himself, and the round does not go on without its card.
@@ -96,6 +110,7 @@ public:
             lost_ = 0, owed_ = {kNoEntity, {}};
             // He keeps what the rounds before brought him. That the job is lost takes him home, see Story::trip.
             g.world().applyJob(job_, JobState::Failed);
+            if (Story* s = g.story()) s->setGameState(Game::kLostShows, std::min(s->gameState(Game::kLostShows) + 1, 1000));
             g.respawn();
             // What he shot is given back, or each new try would be harder than the one before. What he picked up there stays
             // there, or it would pay to lose.
@@ -125,6 +140,7 @@ public:
     void hud(const Game&, HudState& h) override {
         if (job_.empty() || h.dead) return;
         const std::string line = contest_.line(text_);
+        if (h.way && left_ != kNoEntity) h.wayName = leftIs_;
         h.objective = line.empty() ? goal_ : line, h.way = h.way && shows_;
     }
     // Nothing is saved on the way there, nor in the middle of it: one starts over from the entrance.
@@ -133,6 +149,18 @@ public:
     bool wakes() override { return lost_ > 0; }
 
 private:
+    static constexpr float kQuiet = 30;
+    static const Bandit* nearest(Game& g) {
+        const Bandit* best = nullptr;
+        float least = 1e9f;
+        for (const auto& b : g.bandits()) {
+            const Entity* e = g.world().get(b->entity());
+            if (!e || !e->present() || b->dead() || !b->quarry()) continue;
+            if (const float d = length(b->feet() - g.playerFeet()); d < least) least = d, best = b.get();
+        }
+        return best;
+    }
+
     // All that a fight uses up, the rounds in the guns included. `clip`: in the one in his hands, if that is not kept count of.
     static std::map<std::string, int> usedUp(const Inventory::State& s, int clip) {
         std::map<std::string, int> out;
@@ -190,7 +218,7 @@ private:
         } else if (which == "SHOWGUI_BASHTV_BONUS") {
             ContestCard c;
             c.title = "Bonus round", c.button = "Start";
-            c.text = "Each hit on the target makes one wheel stand still. A prize is yours to keep. A mutant ends the game, and then they come. The wheels turn faster each time.";
+            c.text = "Each hit on the target stops one wheel. You keep every prize. A mutant ends the game, and then the mutants come. The wheels turn faster each time.";
             const std::string onwards = self.fields.text("acceptTarget");
             open(g, std::move(c), "", [onwards](Game& to) { to.world().activateByName(onwards, to.world().player()); });
         } else {
@@ -210,6 +238,9 @@ private:
     Contest contest_;
     ContestWay way_;
     bool home_ = false;
+    float quiet_ = 0;              // seconds since anybody was hurt
+    EntityId left_ = kNoEntity;    // whom the arrow leads to then
+    std::string leftIs_;           // and where he is
     bool shows_ = false;  // whether there is somewhere to go now
     int earned_ = 0;  // in all its rounds
     std::string job_;  // of the contest that this level is; empty: it is none now

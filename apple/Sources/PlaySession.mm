@@ -6,9 +6,9 @@
 
 using namespace rage;
 
-bool PlaySession::load(const std::string& gameFolder, const std::string& levelId, const game::CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers, std::string& error) {
+bool PlaySession::load(const std::string& gameFolder, const std::string& levelId, const game::CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers, const std::string& language, std::string& error) {
     opening_ = opening, tripLayers_ = tripLayers;
-    return game::loadGameAssets(gameFolder, game::mapOfLevel(levelId), assets_, error, wishes, opening, tripLayers);
+    return game::loadGameAssets(gameFolder, game::mapOfLevel(levelId), assets_, error, wishes, opening, tripLayers, language);
 }
 
 bool PlaySession::bind(Scene& scene, std::string& error) {
@@ -37,7 +37,7 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     if (!campaign || campaign->keeps()) options.deeds = &appDeeds();  // what is only tried does not count
     if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck(), options.notHere = campaign->fileCheck();
     if (!game_->start(options, error)) return false;
-    game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shakes(UIAccessibilityIsReduceMotionEnabled())), game_->setTears(settings_.gore), game_->setPlaces(settings_.places);
+    game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shakes(UIAccessibilityIsReduceMotionEnabled())), game_->setCalm(settings_.isCalm(systemWantsCalm())), game_->setTears(settings_.gore), game_->setPlaces(settings_.places);
     if (!sound_) {
         sound_ = std::make_unique<game::GameSound>(assets_);
         output_ = [[AudioOutput alloc] initWithMixer:&sound_->mixer()];
@@ -63,7 +63,7 @@ void PlaySession::applyVolume() {
 
 void PlaySession::apply(const app::Settings& settings) {
     settings_ = settings;
-    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shakes(UIAccessibilityIsReduceMotionEnabled())), game_->setTears(settings_.gore), game_->setPlaces(settings_.places), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty, settings_.help);
+    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shakes(UIAccessibilityIsReduceMotionEnabled())), game_->setCalm(settings_.isCalm(systemWantsCalm())), game_->setTears(settings_.gore), game_->setPlaces(settings_.places), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty, settings_.help);
     if (sound_) applyVolume();
 }
 

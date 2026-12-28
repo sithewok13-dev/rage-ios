@@ -149,6 +149,7 @@ TEST(a_game_of_cards_by_touch_and_by_controller) {
         CHECK(find("own 1").chosen && !find("own 0").chosen && !find("refused").text.empty() && kept == 4);
         press("own 1");
         CHECK(!find("own 1").chosen && find("refused").text.empty());
+        CHECK(find("own 1").side.empty() && find("own 2").side == "in your deck");
         pad ? key(PadKey::X) : press("fill");
         const int before = bag[kDollars];
         pad ? key(PadKey::Y) : press("deal");
@@ -157,7 +158,7 @@ TEST(a_game_of_cards_by_touch_and_by_controller) {
         CHECK(!s->closed());
         // Asked before it is given up.
         pad ? key(PadKey::B) : press("quit");
-        CHECK(find("stay").text == "Play on");
+        CHECK(find("stay").text == "Continue");
         pad ? key(PadKey::B) : press("stay");
         for (int i = 0; i < 6000 && !s->closable(); ++i) {
             s->step(1 / 60.0f);

@@ -18,7 +18,6 @@ const float kMostLookYaw = radians(50), kMostLookPitch = radians(35);
 const float kTurnRate = radians(170);
 constexpr int kFaceChannel = 7;
 constexpr float kSidestep = 12;      // a clip that goes less far is no step to another place
-const char* const kVoiceLanguage = "english";
 
 float angleBetween(float to, float from) { return std::remainder(to - from, 2 * kPi); }
 float yawTo(Vec3 from, Vec3 to) { return std::atan2(to.y - from.y, to.x - from.x); }
@@ -69,7 +68,8 @@ PeopleSources peopleFromGame(std::shared_ptr<const GameData> game, std::shared_p
         std::vector<uint8_t> bytes;
         std::string error;
         const GameData::Hit hit = game->find("voicetrack", lowerName(tracks[pick % tracks.size()]));
-        return hit && game->read(hit, bytes, error) && parseVoiceTrack(bytes, kVoiceLanguage, out, error);
+        // A few lines were not recorded in every language: then there is only the text, for as long as it takes in English.
+        return hit && game->read(hit, bytes, error) && (parseVoiceTrack(bytes, game->language(), out, error) || parseVoiceTrack(bytes, "english", out, error));
     };
     return s;
 }

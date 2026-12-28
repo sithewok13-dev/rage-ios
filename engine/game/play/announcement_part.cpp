@@ -5,10 +5,14 @@
 // startDelay, iterationDelay, their ...Variance and chancePerIteration. Guesses: a variance is what is added at most; the
 // pause is counted from the end of a line; and what it is where none is given.
 //
+// Ours: nothing is announced while somebody near the player talks or he stands before somebody who has something to say, and
+// what is being announced goes quieter when somebody begins to talk.
+//
 // All of it is only heard, so chance comes from Game::looks.
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <utility>
 
 #include "engine/game/play/part.h"
 
@@ -18,13 +22,15 @@ namespace {
 constexpr float kPause = 60, kPauseMore = 30;  // seconds
 constexpr float kUnknown = 20;                 // how long something lasts of which only the sound's name is known
 constexpr float kTalkRange = 700;              // nobody is shouted down who talks this close to the player
+constexpr float kBehindTalk = -14;             // dB, of an announcement while somebody talks
 
 class AnnouncementPart : public GamePart {
 public:
     const char* name() const override { return "announcements"; }
 
     void begin(Game& game) override {
-        all_.clear();
+        all_.clear(), sounding_.clear();
+        busy_ = 0, quiet_ = false;
         for (const Entity& e : game.world().entities()) {
             if (e.className != "idAnnouncementManager") continue;
             const Field& f = e.fields;
@@ -46,6 +52,11 @@ public:
     void step(Game& game, const GameInput&) override {
         const float t = 1.0f / kTicksPerSecond;
         busy_ = std::max(0.0f, busy_ - t);
+        if (busy_ <= 0 && !sounding_.empty()) {
+            if (std::exchange(quiet_, false)) turn(game, 0, 0);  // the next that comes out of them is as loud as ever
+            sounding_.clear();
+        }
+        if (const bool now = !sounding_.empty() && talking(game); now != quiet_) quiet_ = now, turn(game, now ? kBehindTalk : 0, now ? 0.3f : 1.0f);
         for (Manager& m : all_) {
             const Entity* e = game.world().get(m.id);
             if (!e || !e->present()) {
@@ -54,7 +65,7 @@ public:
             }
             if (!m.on) m.on = true, m.wait = m.start + game.looks(0, 1) * m.startMore;
             if ((m.wait -= t) > 0) continue;
-            if (busy_ > 0 || talking(game)) {
+            if (busy_ > 0 || talking(game) || (game.people() && game.people()->usable() != kNoEntity)) {
                 m.wait = 1.5f + game.looks(0, 1.5f);  // when they are through
                 continue;
             }
@@ -103,7 +114,7 @@ private:
     }
 
     // How long that takes; 0 when nobody knows, and less when there is no speaker.
-    static float say(Game& game, const Manager& m, const Entity& self, const std::string& what) {
+    float say(Game& game, const Manager& m, const Entity& self, const std::string& what) {
         std::vector<const Entity*> speakers;
         const Entity* nearest = nullptr;
         const Vec3 ear = game.playerFeet();
@@ -122,7 +133,9 @@ private:
                 length = clampf(line.seconds, 0, 600);
             }
         }
+        sounding_.clear();
         for (const Entity* s : speakers) {
+            sounding_.push_back({m.id, s->name});
             SoundCue c;
             c.kind = SoundCue::Kind::Announce;
             c.sound = sound, c.channel = s->name, c.position = s->origin, c.positioned = true;
@@ -131,11 +144,21 @@ private:
         game.log("announcement " + what + " from " + std::to_string(speakers.size()) + " speakers");
         return length;
     }
+    // How loud what is being announced is from now on.
+    void turn(Game& game, float db, float seconds) {
+        for (const auto& [owner, name] : sounding_) {
+            SoundCue c;
+            c.kind = SoundCue::Kind::Fade, c.owner = owner, c.sound = name, c.volumeDb = db, c.seconds = seconds;
+            game.sound(std::move(c));
+        }
+    }
     static float square(float v) { return v * v; }
 
     std::vector<Manager> all_;
     std::set<std::string> heard_;  // managers whose first line has been said
-    float busy_ = 0;  // seconds until the last announcement is over
+    float busy_ = 0;               // seconds until the last announcement is over
+    std::vector<std::pair<EntityId, std::string>> sounding_;  // whose it is, and the speakers it comes out of
+    bool quiet_ = false;           // it was turned down
 };
 
 }  // namespace

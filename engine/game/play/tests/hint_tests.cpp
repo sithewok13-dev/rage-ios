@@ -151,6 +151,49 @@ TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
     }
 }
 
+TEST(who_has_few_bandages_before_a_long_fight_hears_of_the_shop) {
+    const std::string job = "jobs/wasteland2/subwaytown/raidthegearheadvault";
+    for (const int kind : {0, 1, 2, 3}) {  // few; enough; elsewhere; few, and he knows how to make them
+        School r;
+        r.assets.map = kind == 2 ? "game/test" : "game/wasteland2/subway_town";
+        r.files["job/" + job] = "{ edit = { } }";
+        Story story(*r.assets.decls);
+        story.newGame(r.assets.map, "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        if (kind == 1) r.game->give("inventory/health/bandages", 3);
+        if (kind == 3) r.game->give("inventory/recipes/bandages", 1);
+        r.run(2);
+        CHECK(r.shown().empty());
+        r.game->world().applyJob(job, JobState::Accepted);
+        r.run(1);
+        CHECK((r.shown().find("few bandages") != std::string::npos) == (kind == 0 || kind == 3));
+        CHECK((r.shown().find("make them") != std::string::npos) == (kind == 3));
+        r.run(20);
+        CHECK(r.shown().empty() && r.logged("hint own/few_bandages/raidthegearheadvault") == (kind == 0 || kind == 3 ? 1 : 0));  // once
+    }
+}
+
+TEST(health_comes_back_sooner_below_hard) {
+    for (const int skill : {0, 1, 2, 3}) {
+        School r;
+        GameOptions o;
+        o.skill = skill;
+        CHECK(r.start("", o));
+        r.run(1);
+        r.game->hurtPlayer(60, {100, 0, 40}, kNoEntity);
+        const float low = r.game->hud().health;
+        CHECK(low < 60);
+        r.run(3.8);
+        CHECK(r.game->hud().health == low);
+        r.run(1.2);  // five seconds
+        CHECK((r.game->hud().health > low + 8) == (skill < 2) && (skill < 2 || r.game->hud().health == low));
+        r.run(2);  // seven
+        CHECK(skill < 2 ? r.game->hud().health > low + 27 : std::fabs(r.game->hud().health - low - 6) < 1);
+    }
+}
+
 TEST(who_lost_the_show_and_has_few_rounds_hears_where_to_get_some) {
     const std::string job = "jobs/wasteland1/wellspring/mutantcontest1";
     for (const int kind : {0, 1, 2}) {  // lost; with plenty of rounds; not lost
@@ -169,6 +212,42 @@ TEST(who_lost_the_show_and_has_few_rounds_hears_where_to_get_some) {
         if (kind != 2) r.game->world().applyJob(job, JobState::Failed);
         r.run(2);
         CHECK((r.shown().find("Low on ammo") != std::string::npos) == (kind == 0));
+    }
+}
+
+TEST(who_loses_show_after_show_hears_that_it_can_be_easier) {
+    for (const int lost : {2, 3}) {
+        School r;
+        r.assets.map = "game/wasteland1/bash_tv_entrance";
+        Story story(*r.assets.decls);
+        story.newGame("game/wasteland1/bash_tv_entrance", "start");
+        story.setGameState(Game::kLostShows, lost);
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        r.run(2);
+        CHECK((r.shown().find("difficulty") != std::string::npos) == (lost == 3));
+        r.run(20);
+        CHECK(r.shown().empty() && r.logged("hint own/easier") == (lost == 3 ? 1 : 0));  // once
+    }
+}
+
+TEST(who_falls_ten_times_in_one_place_hears_that_it_can_be_easier) {
+    for (const int skill : {1, 2}) {
+        School r;
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story, o.skill = skill;
+        CHECK(r.start("", o));
+        for (int fall = 1; fall <= 11; ++fall) {
+            // Who has just got up is left alone for a while.
+            for (int i = 0; i < 200 && r.game->playerAlive(); ++i) r.game->hurtPlayer(10000, {100, 0, 40}, kNoEntity), r.run(0.1);
+            for (int i = 0; i < 200 && !r.game->playerAlive(); ++i) r.run(0.1);
+            r.run(2);
+            CHECK(r.game->fallsHere() == fall);
+            CHECK(r.logged("hint own/easier") == (skill == 2 && fall >= 10 ? 1 : 0));
+        }
     }
 }
 

@@ -45,7 +45,7 @@ void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now
         t.color = colorAt(time);
         // One that flickers over much of the picture would make all of it flash many times a second, which can harm people
         // and hides the way. It keeps the rhythm, but moves only a little around the mean of the last second.
-        if (const float calm = clampf((size - 0.25f) / 0.35f, 0, 1); calm > 0 && l.color.moves()) {
+        if (const float calm = quality.calm ? 1 : clampf((size - 0.25f) / 0.35f, 0, 1); calm > 0 && l.color.moves()) {
             constexpr int kLooks = 60;
             Vec3 mean;
             for (int k = 0; k < kLooks; ++k) mean = mean + vmin(colorAt(time - float(k) / kLooks), {1, 1, 1}) * (1.0f / kLooks);
@@ -65,12 +65,16 @@ void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now
             return r;
         };
         t.turned[0] = mix2(cs, -sn), t.turned[1] = mix2(sn, cs);
-        // The sides that face away from the eye: they are there for every pixel of the box, also from within it.
         const float half[3] = {l.extent.x, l.extent.y, l.extent.z};
+        // No corner of the near plane may reach into the box, or there would be a hole in its near sides. What this
+        // projection makes of any place has that plane's distance as z.
+        const float room = 3 * (viewProjection * Vec4{0, 0, 0, 1}).z;
+        for (int a = 0; a < 3; ++a) t.nearSides |= std::fabs(dot(l.axis[a], eye - l.center)) > half[a] + room;
+        // The sides that face away from the eye are there for every pixel of the box, also from within it.
         for (int a = 0; a < 3; ++a)
             for (const float s : {-1.0f, 1.0f}) {
                 const Vec3 n = l.axis[a] * s, middle = l.center + n * half[a];
-                if (dot(n, eye - middle) >= 0) continue;
+                if ((dot(n, eye - middle) >= 0) != t.nearSides) continue;
                 const int b = (a + 1) % 3, d = (a + 2) % 3;
                 const Vec3 u = l.axis[b] * half[b], v = l.axis[d] * half[d];
                 for (const Vec3& p : {middle - u - v, middle + u - v, middle + u + v, middle - u - v, middle + u + v, middle - u + v}) t.corners.push_back(p);

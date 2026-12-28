@@ -83,10 +83,7 @@ int main(int argc, char** argv) {
     if (!game.open(argv[1], GameData::Mode::SinglePlayer, error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     DeclLibrary decls = DeclLibrary::fromGame(game);
     StringTable strings;
-    {
-        std::vector<uint8_t> all;
-        if (game.readFile("strings/english.lang", all, error)) strings.load({reinterpret_cast<const char*>(all.data()), all.size()});
-    }
+    game.readStrings([&](std::string_view all) { strings.load(all); });
     const TextSource text = [&](const std::string& key) { return key.empty() ? std::string() : strings.get(key); };
     JobLog jobs(decls);
     Bag bag{{}, decls};

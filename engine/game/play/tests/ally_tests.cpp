@@ -171,6 +171,45 @@ TEST(the_way_through_a_contest_goes_on_after_each_round) {
     CHECK(!w.next({40, 0, 0}, 0) && w.done());
 }
 
+TEST(who_loses_a_contest_again_and_again_is_hurt_less) {
+    for (const bool help : {true, false})
+        for (const int before : {1, 2, 4, 50}) {
+            AllyRig r;
+            r.files["job/jobs/test/show"] = "{ edit = { } }";
+            CHECK(r.begin(entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + entity("first", "idTarget_JobTimerStart", "phaseName = \"One\"; parTime = 1; numPhases = 2;")));
+            r.story->setGameState(Game::kLostShows, before);
+            r.game->tune(1, 0, 1, help);
+            CHECK_NEAR(double(r.game->mercy()), !help || before < 3 ? 1 : before == 4 ? 0.64 : 0.5, 0.001);
+            r.activate("first"), r.run(0.2);
+            CHECK((r.game->hud().text.find("less hard") != std::string::npos) == (help && before >= 3));
+            // Won: the next one is as hard as ever.
+            r.game->world().applyJob("jobs/test/show", JobState::Accepted), r.game->world().applyJob("jobs/test/show", JobState::ReadyToTurnIn);
+            r.run(0.2);
+            CHECK(r.story->gameState(Game::kLostShows) == 0 && r.game->mercy() == 1);
+        }
+}
+
+TEST(the_arrow_leads_to_who_is_left_when_a_round_has_gone_quiet) {
+    AllyRig r;
+    r.files["job/jobs/test/show"] = "{ edit = { } }";
+    CHECK(r.begin(entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + entity("first", "idTarget_JobTimerStart", "phaseName = \"One\"; parTime = 1; numPhases = 2;") +
+                  entity("over", "idTarget_JobTimerStop", "") + entity("foe", "idAI2", at(2500, 0, 0) + facing(1, 0) + "health = 40;" + carries("weapon/rifle"))));  // behind the wall
+    r.run(35);
+    CHECK(!r.game->hud().way);  // no round yet
+    r.activate("first");
+    r.run(25);
+    CHECK(!r.game->hud().way);
+    r.run(10);
+    CHECK(r.game->hud().way && r.game->hud().wayName == "Enemy");
+    r.game->world().damage(r.game->world().find("foe")->id, 1, r.game->world().player());
+    r.run(1);
+    CHECK(r.game->hud().wayName.empty());  // it goes on
+    r.run(35);
+    CHECK(r.game->hud().wayName == "Enemy");
+    r.activate("over"), r.run(1);
+    CHECK(r.game->hud().wayName.empty());
+}
+
 TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {
     AllyRig r;
     r.files["job/jobs/test/show"] = "{ edit = { completion = { num = 1; item[0] = { triggerMessage = \"Win\"; } } } }";

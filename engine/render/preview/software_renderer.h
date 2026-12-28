@@ -2,6 +2,7 @@
 // shading in screen space (engine/render/look.h), reversed depth, back-face culling, trilinear repeat sampling.
 #pragma once
 #include <memory>
+#include <map>
 #include <vector>
 
 #include "engine/render/draw_list.h"
@@ -30,6 +31,7 @@ struct RenderParams {
     bool cullBackFaces = true;
     unsigned threads = 0;  // 0: one per core
     const DynamicFrame* dynamic = nullptr;
+    std::map<uint32_t, std::shared_ptr<const void>>* decoded = nullptr;  // keeps the textures of this scene for the next picture
     float minSize = kMinDrawSize;
     Occluders* walls = nullptr;  // built for the scene; null: what they hide is drawn too
     float time = 0;  // seconds, for water

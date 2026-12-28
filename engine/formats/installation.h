@@ -16,6 +16,7 @@ struct InstallationFile {
     bool partly = false;  // whoever copied or downloaded it was not done. One with pictures says itself how long it is, and does not
                           // count as there then. One with sounds is only shorter than the archives say, so it is taken all the same
     std::vector<std::string> levels;  // that need it; none: all of them do
+    std::string from;                 // as `path`, but with the letters as they are on the disk; empty if that is the same
 };
 
 struct Installation {
@@ -30,7 +31,7 @@ struct Installation {
 };
 
 struct InstallationChoice {
-    std::string language = "english";
+    std::string language;  // whose voices: "english"; empty: all that are there
     // The last parts of the names of levels, or the folder of several: "well", "wasteland1/". Empty for all.
     std::vector<std::string> only;
 };
@@ -46,6 +47,13 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
 // no such part.
 bool readFirstPart(const std::string& root, const std::string& language, Installation& out, std::string& error);
 
+// Whether any file with pictures of a place is there; without them all is gray. Those of additions are elsewhere, and do
+// not count.
+bool hasPictures(const Installation& what);
+
+// Whether the first part of the world is among the levels: a demo or the like may do without.
+bool hasStory(const Installation& what);
+
 // Whether of `maps`, as "game/wasteland1/well", all that `whole` has are in `part` as well.
 bool holdsAll(const Installation& part, const Installation& whole, const std::vector<std::string>& maps);
 
@@ -57,6 +65,9 @@ bool isInsideInstallation(const std::string& folder);
 
 // How fast the folder is, in bytes a second: reads for about `seconds`. 0 if there is too little to tell.
 double readSpeed(const std::string& root, const Installation& what, double seconds);
+
+// One line about what is there, for the log: whoever is asked for help has to know which game that is. No names but the game's.
+std::string summaryOf(const Installation& what);
 
 // Throws away what an interrupted copy left of the file it was at.
 void removeUnfinished(const std::string& outDir);

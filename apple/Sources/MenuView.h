@@ -10,6 +10,7 @@
 - (void)refresh;                                     // after the menu was changed from outside
 - (void)key:(rage::app::MenuKey)key;
 - (void)push:(CGPoint)stick dt:(float)dt;            // the right stick: through a long text or over the map
+- (BOOL)pressed;                                     // a finger is on something: what is under it may not change now
 @property(nonatomic) BOOL showsFocus;                // with a controller
 @property(nonatomic, copy) void (^onCommand)(const rage::app::MenuCommand& command);
 @property(nonatomic, copy) void (^onPage)(void);     // another page came up

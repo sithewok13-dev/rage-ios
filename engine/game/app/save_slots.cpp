@@ -77,8 +77,8 @@ bool deleteSlot(const std::string& folder, int slot, std::string& error) {
 
 std::string saveFailedText(const std::string& error) {
     if (error.find("No space left") != std::string::npos || error.find("quota") != std::string::npos)
-        return "There is no free space left on this device. Your last save is still there. Please make some room; the game goes on, and saves again as soon as it can.";
-    return "Your last save is still there. The game goes on, and tries again by itself.\n\nWhat happened: " + error;
+        return "There is no free space left on this device. Your last save is still there. Please free up some space. You can keep playing; the game saves again as soon as it can.";
+    return "Your last save is still there. You can keep playing; the game tries again by itself.\n\nWhat happened: " + error;
 }
 
 }  // namespace rage::app

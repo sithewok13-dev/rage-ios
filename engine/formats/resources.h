@@ -11,6 +11,7 @@
 // After open, all const members may be called from several threads at once.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -143,6 +144,14 @@ public:
     bool loadMapResources(std::string_view map, MapResources& list, std::vector<std::vector<Hit>>& hits,
                           std::string& error) const;
 
+    // The language that people talk, and that the texts are in: "english". Each has a file of voices, and most copies have only
+    // one of them; the texts of all are in every copy that was looked at. English if it is there, else the first by name.
+    const std::string& language() const { return language_; }
+    std::vector<std::string> languages() const;        // those with voices
+    void preferLanguage(const std::string& language);  // if there are voices in it; not while others read
+    // strings/<language>.lang, and the English one for what that does not have. `each` gets one after the other.
+    void readStrings(const std::function<void(std::string_view text)>& each) const;
+
     // Reads the sound data of a sample entry: the given language, or the language-neutral piece.
     bool readStream(const ResourceEntry& entry, std::string_view language, std::vector<uint8_t>& out,
                     std::string& error) const;
@@ -154,8 +163,10 @@ public:
 private:
     std::string modeRoot_;
     std::vector<std::string> textureFolders_;
+    std::unordered_map<std::string, std::string> oddNames_;  // of files with large letters in them, by their small ones
     std::vector<std::unique_ptr<ResourceArchive>> archives_;
     std::unordered_map<std::string, std::unique_ptr<RandomAccessFile>> streams_;
+    std::string language_ = "english";
 };
 
 }  // namespace rage

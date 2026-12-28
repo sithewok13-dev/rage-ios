@@ -67,6 +67,7 @@ public:
             if ((!s.pixels || (!made && s.at != at)) && inSight(g.assets(), n, view)) {
                 auto pixels = std::make_shared<std::vector<uint8_t>>();
                 it->second->read(at, *pixels);
+                if (s.pixels) calmFilm(*s.pixels, *pixels, (at > s.at ? at - s.at : 1) * 30 / std::max(1u, it->second->framesPerSecond()));
                 s.pixels = std::move(pixels), s.at = at, s.stamp = ++stamp_;
                 made = true, turn_ = n + 1;
             }

@@ -195,17 +195,22 @@ void applyMood(const GameData& game, const std::string& map, const LevelMood& mo
     Environment& env = s.environment;
     env.around.clear();
     std::map<std::string, uint32_t> known;
+    const auto numberOf = [&](const std::string& around) {
+        const auto [it, fresh] = known.try_emplace(around, kNone);
+        if (Surroundings all; fresh && loadSurroundings(game, around, all)) it->second = uint32_t(env.around.size()), env.around.push_back(std::move(all));
+        return it->second;
+    };
     const bool reflects = std::any_of(s.materials.begin(), s.materials.end(), [](const Material& m) { return m.reflects || m.mirrors(); });
     auto look = [&](const std::string& name) {
         Look l;
         std::string around;
         if (name.empty() || !loadLook(game, name, l, &around)) loadLook(game, "default", l, &around);
         if (!reflects || around.empty()) return l;
-        const auto [it, fresh] = known.try_emplace(around, kNone);
-        if (Surroundings all; fresh && loadSurroundings(game, around, all)) it->second = uint32_t(env.around.size()), env.around.push_back(std::move(all));
-        l.around = it->second;
+        l.around = numberOf(around);
         return l;
     };
+    for (Material& m : s.materials)
+        if (m.water > 0 && !m.waterShows.empty()) m.waterAround = numberOf(m.waterShows);
     env.look = look(mood.look);
     env.areas.clear();
     for (const LevelMood::Area& a : mood.areas) {
@@ -252,6 +257,8 @@ void applyMood(const GameData& game, const std::string& map, const LevelMood& mo
         e.layers = mood.portraitLayers[i];
         if (entities.initiallyActive(e)) field->portrait.push_back(mood.portrait[i]);
     }
+    // Walls do not quite meet everywhere. Under the ground nothing bright may show through there.
+    if (!mood.hasSun) env.skyColor = {0, 0, 0};
     if (mood.hasSun) {
         env.sunDirection = -mood.toSun;
         env.sunColor = vmin(mood.sunColor, {1, 1, 1});

@@ -9,6 +9,7 @@
 #include "engine/render/glare.h"
 #include "engine/render/look.h"
 #include "engine/render/particles.h"
+#include "engine/render/preview/flash_meter.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/thrown.h"
 #include "engine/scene/light_field.h"
@@ -57,6 +58,12 @@ RenderParams ahead() {
 }
 
 }  // namespace
+
+TEST(leaves_have_clean_edges_near_by) {
+    CHECK(edgeSteepness(3) == 1 && edgeSteepness(0) == 1 && edgeSteepness(-1) == 1);  // far away nothing changes
+    CHECK_NEAR(edgeSteepness(-4), 8, 1e-4f);
+    CHECK(edgeSteepness(-40) == 64);
+}
 
 TEST(grading_without_settings_changes_nothing) {
     const GradingTerms g = gradingTerms(Grading());
@@ -534,6 +541,75 @@ TEST(particles_fly_fade_and_end) {
     CHECK(show.running() == 0 && show.marks() == 0);
 }
 
+TEST(what_tumbles_shows_all_its_sides) {
+    ParticleDef def;
+    ParticleStage s;
+    s.sceneMaterial = 0, s.count = 40, s.bunching = 0;
+    s.life = {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr};
+    s.facing = ParticleStage::Facing::Tumbling;
+    s.turning = s.rolling[0] = s.rolling[1] = {ParticleParm::Kind::Fixed, 360, 0, 0, nullptr};
+    def.stages.push_back(s);
+    s.mesh = true;  // no picture: as before
+    def.stages.push_back(s);
+    s.mesh = false, s.facing = ParticleStage::Facing::AcrossX;
+    def.stages.push_back(s);
+    ParticlePlay p;
+    p.axis[0] = {0, 1, 0}, p.axis[1] = {-1, 0, 0};
+    DynamicFrame a, b;
+    p.age = 0.5, drawParticles(def, p, a);
+    p.age = 0.505, drawParticles(def, p, b);
+    CHECK(a.sprites.size() == 120 && b.sprites.size() == 120);
+    float up = 0, down = 0;
+    for (size_t i = 0; i < a.sprites.size() && i < b.sprites.size(); ++i) {
+        const Sprite &q = a.sprites[i], &r = b.sprites[i];
+        if (i >= 40 && i < 80) CHECK(!q.inAir && lengthSq(q.normal) == 0);
+        if (i >= 80) CHECK(q.inAir && near(q.normal, {0, 1, 0}));
+        if (i >= 40) continue;
+        CHECK(q.inAir);
+        CHECK_NEAR(length(q.normal), 1, 1e-4f);
+        up = std::max(up, q.normal.z), down = std::min(down, q.normal.z);
+        // It turns on, and nothing of it jumps: neither where it faces nor where its top is.
+        Vec3 x0, y0, x1, y1;
+        sidesOnSurface(q, x0, y0), sidesOnSurface(r, x1, y1);
+        CHECK(length(r.normal - q.normal) > 1e-5f || length(y1 - y0) > 1e-5f);
+        CHECK(length(r.normal - q.normal) < 0.1f && length(y1 - y0) < 0.1f * length(y0) && length(x1 - x0) < 0.1f * length(x0));
+    }
+    CHECK(up > 0.7f && down < -0.7f);
+    // In the air, so among the other sprites, not among the marks on walls.
+    std::vector<Material> materials(1);
+    materials[0].albedoTexture = 0;
+    SpriteQuads out;
+    for (Sprite& q : a.sprites) q.position = {200, 0, 0};
+    const Mat4 view = viewFromAngles({0, 0, 0}, 0, 0), all = perspectiveReversedInfinite(1, 1, 1) * view;
+    buildSprites(a.sprites, materials, view, all, {0, 0, 0}, 1, out, RenderQuality::of(EffectLevel::High), 1);
+    CHECK(out.decals.empty() && out.sprites.size() == 1);
+}
+
+TEST(smoke_is_darker_in_the_shade) {
+    // A roof over one half of a yard, with the sun right above.
+    SunMap sun({0, 0, 1}, {{-500, -500, 0}, {500, 500, 200}}, 256);
+    sun.add({0, -500, 200}, {500, -500, 200}, {500, 500, 200}), sun.add({0, -500, 200}, {500, 500, 200}, {0, 500, 200});
+    ParticleDef def;
+    ParticleStage s;
+    s.sceneMaterial = 0, s.count = 1, s.bunching = 0, s.fadeIn = s.fadeOut = 0;
+    s.shaded = true, s.inShade = 0.4f;
+    def.stages.push_back(s);
+    s.shaded = false;  // the value alone says nothing
+    def.stages.push_back(s);
+    const auto bright = [&](float x, const SunMap* from) {
+        ParticlePlay p;
+        p.at = {x, 0, 20}, p.age = 0.1, p.sun = from;
+        DynamicFrame frame;
+        CHECK(drawParticles(def, p, frame) == 2);
+        return frame.sprites.size() == 2 ? Vec2{frame.sprites[0].color.x, frame.sprites[1].color.x} : Vec2{};
+    };
+    const Vec2 roof = bright(250, &sun), open = bright(-250, &sun), none = bright(250, nullptr);
+    CHECK_NEAR(roof.x, 0.4f, 1e-3f);
+    CHECK_NEAR(open.x, 1, 1e-3f);
+    CHECK_NEAR(none.x, 1, 1e-3f);
+    CHECK(roof.y == 1 && open.y == 1);
+}
+
 TEST(particle_numbers) {
     const auto table = std::make_shared<std::vector<Vec2>>(std::vector<Vec2>{{0, 0}, {0.5f, 1}, {1, 0}});
     ParticleParm p{ParticleParm::Kind::Table, 4, 1, 0, table};
@@ -652,6 +728,26 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     CHECK(out.empty());
 }
 
+// From outside the near sides are enough, and a wall before them spares all the work.
+TEST(a_lamp_behind_a_wall_costs_nothing) {
+    const RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    Look look;
+    look.exposure = 1;
+    ThrownLight l;
+    l.fogged = false, l.color = Motion(Vec4{0.4f, 0.4f, 0.4f, 1}), l.extent = {4, 4, 4};
+    const auto sides = [&](float away) {
+        l.center = p.eye + Vec3{away, 0, 0};
+        std::vector<ThrownDraw> out;
+        throwLights({l}, nullptr, look, p.quality, 0, vp, p.eye, p.fovY, out);
+        CHECK(out.size() == 1 && !out[0].corners.empty());
+        return out.at(0);
+    };
+    const ThrownDraw outside = sides(12), within = sides(1), almost = sides(4 + p.nearPlane);
+    CHECK(outside.nearSides && !within.nearSides && !almost.nearSides);
+    for (const Vec3& v : outside.corners) CHECK(v.x < p.eye.x + 8.1f);  // straight ahead it is one side only
+}
+
 // All of the picture must not flash many times a second.
 TEST(what_flickers_all_around_is_calm) {
     ThrownLight l;
@@ -697,6 +793,74 @@ TEST(what_flickers_all_around_is_calm) {
     CHECK_NEAR(out[0].color.x, 0.8f, 1e-5f);
 }
 
+TEST(flashes_are_counted) {
+    // A bright patch, `wide` of the picture, `times` a second for two seconds.
+    const auto most = [](float wide, float times, uint8_t dark, uint8_t bright, bool red) {
+        FlashMeter meter;
+        FlashMeter::Now out;
+        for (int i = 0; i < 120; ++i) {
+            Image im;
+            im.width = 96, im.height = 48, im.rgba.assign(size_t(96) * 48 * 4, 255);
+            const bool on = std::fmod(float(i) / 60 * times, 1.0f) >= 0.5f;
+            for (size_t k = 0; k < size_t(96) * 48; ++k) {
+                const uint8_t v = on && float(k % 96) < wide * 96 ? bright : dark;
+                im.rgba[k * 4] = v, im.rgba[k * 4 + 1] = im.rgba[k * 4 + 2] = red ? 0 : v;
+            }
+            const FlashMeter::Now& n = meter.add(im, i / 60.0);
+            out.flashes = std::max(out.flashes, n.flashes), out.red = std::max(out.red, n.red);
+        }
+        return red ? out.red : out.flashes;
+    };
+    CHECK(most(1, 5, 40, 220, false) >= 4.5f && most(1, 5, 40, 220, false) <= 5.5f);
+    CHECK(most(1, 2, 40, 220, false) <= 2.5f);
+    CHECK(most(0.05f, 5, 40, 220, false) == 0);  // small
+    CHECK(most(1, 5, 60, 80, false) == 0);       // hardly to be seen
+    CHECK(most(1, 5, 0, 160, true) >= 4.5f && most(1, 2, 0, 160, true) <= 2.5f);
+}
+
+TEST(looking_around_is_no_flashing) {
+    // Bright and dark posts go by. With what was there before given, seen from the same eye, nothing changed.
+    for (const bool told : {false, true}) {
+        FlashMeter meter;
+        float most = 0;
+        const auto view = [](int i) {
+            Image im;
+            im.width = 96, im.height = 48, im.rgba.assign(size_t(96) * 48 * 4, 255);
+            for (size_t k = 0; k < size_t(96) * 48; ++k) im.rgba[k * 4] = im.rgba[k * 4 + 1] = im.rgba[k * 4 + 2] = (k % 96 + size_t(i) * 8) / 48 % 2 ? 220 : 40;
+            return im;
+        };
+        for (int i = 0; i < 120; ++i) {
+            const Image now = view(i);
+            most = std::max(most, meter.add(now, i / 60.0, told ? &now : nullptr).flashes);
+        }
+        CHECK(told ? most == 0 : most > 3);
+    }
+}
+
+TEST(calm_light_comes_up_slowly) {
+    // How much of its light is left of a large flash ten times a second, and of a fire that goes on.
+    const auto left = [](bool flashes) {
+        CalmGlow calm;
+        float most = 0;
+        for (int i = 0; i < 600; ++i) {
+            DynamicFrame f;
+            Sprite s;
+            s.position = {100, 0, 0}, s.size = 60, s.glow = 1;
+            Sprite smoke = s;
+            smoke.glow = 0;
+            if (!flashes || i % 6 < 3) f.sprites.push_back(s);
+            f.sprites.push_back(smoke);
+            calm.apply(f, kNone, {0, 0, 0}, {1, 0, 0}, radians(60), i / 60.0);
+            CHECK(f.sprites.back().color.w == 1);  // what covers stays
+            if (i == 0) CHECK(f.sprites.size() == 1 || f.sprites[0].color.w == 1);
+            if (f.sprites.size() == 2 && i > 30) most = std::max(most, f.sprites[0].color.w);
+        }
+        return most;
+    };
+    CHECK(left(true) < 0.2f);
+    CHECK(left(false) == 1);
+}
+
 TEST(materials_move_with_the_time) {
     Scene s = cards(true);
     Texture t = makeTextureRGBA8("halves", 2, 1, {255, 255, 255, 255, 0, 0, 0, 255});
@@ -720,6 +884,8 @@ TEST(materials_move_with_the_time) {
     CHECK(c->color.add(step));
     c->colored = true, s.materials[0].motion = c;
     CHECK(colorNow(s.materials[0], 0.5f).x == 0.5f && colorNow(s.materials[0], 0.5f).y == 0 && colorNow(s.materials[0], -3).x == 0);
+    const auto apart = [&](bool calm) { return std::fabs(colorNow(s.materials[0], 0.5f, calm).x - colorNow(s.materials[0], 0.05f, calm).x); };
+    CHECK(apart(true) < 0.3f * apart(false));
     // The sky comes before everything else that is blended.
     Scene sky = cards(true);
     sky.materials[0].alphaMode = AlphaMode::Blend;
