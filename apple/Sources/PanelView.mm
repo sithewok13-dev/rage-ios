@@ -1,4 +1,5 @@
 #import "PanelView.h"
+#import "PressLog.h"
 
 #include <algorithm>
 #include <cmath>
@@ -110,6 +111,18 @@
     _body.text = [_body.text stringByAppendingString:text];
 }
 
+- (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
+    if (!self.hidden) [PressLog.shared came:event];
+    return [super hitTest:point withEvent:event];
+}
+
+- (BOOL)pressed {
+    if (self.hidden) return NO;
+    for (UIView* v in _buttons.arrangedSubviews)
+        if ([v isKindOfClass:UIControl.class] && (((UIControl*)v).tracking || ((UIControl*)v).highlighted)) return YES;
+    return NO;
+}
+
 - (void)removeButtons {
     for (UIView* v in _buttons.arrangedSubviews.copy) [v removeFromSuperview];
     [_actions removeAllObjects];
@@ -127,6 +140,7 @@
     c.baseForegroundColor = UIColor.whiteColor;
     UIButton* b = [UIButton buttonWithConfiguration:c
                                       primaryAction:[UIAction actionWithHandler:^(UIAction*) { action(); }]];
+    [PressLog.shared follow:b];
     b.titleLabel.adjustsFontSizeToFitWidth = YES;
     b.titleLabel.textAlignment = NSTextAlignmentCenter;  // of more than one line
     b.layer.cornerRadius = 12;

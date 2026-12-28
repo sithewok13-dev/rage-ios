@@ -9,6 +9,7 @@
 - (void)showTop;  // of the text, and that there is more of it, if there is
 - (void)appendBody:(NSString*)text;
 - (void)removeButtons;
+- (BOOL)pressed;  // a finger is on a button: it may not be taken away now
 - (void)addButton:(NSString*)title primary:(BOOL)primary action:(void (^)(void))action;
 
 // With a controller: which button it is on, and what it does.

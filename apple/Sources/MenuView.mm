@@ -1,10 +1,10 @@
 #import "MenuView.h"
+#import "PressLog.h"
 
 #include <algorithm>
 #include <cmath>
 
 #include "engine/game/app/menu_layout.h"
-#include "engine/render/run_log.h"
 
 using namespace rage;
 using namespace rage::app;
@@ -299,9 +299,6 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     NSMutableArray<UIButton*>* _tabs;
     NSMutableArray<MenuRowView*>* _rows;
     NSMutableArray<NSString*>* _tabsShown;  // what each was made for
-    NSMutableArray<NSString*>* _presses;
-    NSUInteger _arrived;  // touches that came to the menu at all
-    NSTimeInterval _arrivedAt;
     MapPane* _pane;
     std::string _shownTitle;
     MenuPage _shownPage;
@@ -334,7 +331,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         _pane.hidden = YES;
         [self addSubview:_pane];
         _tabs = [NSMutableArray array];
-        _tabsShown = [NSMutableArray array], _presses = [NSMutableArray array];
+        _tabsShown = [NSMutableArray array];
         _rows = [NSMutableArray array];
     }
     return self;
@@ -346,28 +343,9 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     b.tintColor = UIColor.whiteColor;
     b.accessibilityLabel = name;
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    [b addTarget:self action:@selector(down:) forControlEvents:UIControlEventTouchDown];
-    [b addTarget:self action:@selector(up:) forControlEvents:UIControlEventTouchUpInside];
-    [b addTarget:self action:@selector(slipped:) forControlEvents:UIControlEventTouchUpOutside];
-    [b addTarget:self action:@selector(cancelled:) forControlEvents:UIControlEventTouchCancel];
+    [PressLog.shared follow:b];
     [self addSubview:b];
     return b;
-}
-
-- (void)note:(NSString*)what of:(UIButton*)b {
-    [_presses addObject:[NSString stringWithFormat:@"%@ %@", b.accessibilityLabel, what]];
-    if (_presses.count > 6) [_presses removeObjectAtIndex:0];
-}
-- (void)down:(UIButton*)b { [self note:@"down" of:b]; }
-- (void)up:(UIButton*)b { [self note:@"up" of:b]; }
-- (void)slipped:(UIButton*)b { [self note:@"left" of:b]; }
-- (void)cancelled:(UIButton*)b {
-    [self note:@"cancelled" of:b];
-    rage::runlog::line("In the menu a press of \"%s\" was cancelled by the system", b.accessibilityLabel.UTF8String);
-}
-
-- (NSString*)presses {
-    return [NSString stringWithFormat:@"%lu touches came; %@", (unsigned long)_arrived, [_presses componentsJoinedByString:@", "]];
 }
 
 - (BOOL)pressed {
@@ -400,8 +378,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
     if (_onTouch && event && !self.hidden && _showsFocus) _onTouch();
-    // It is asked more than once for the same touch.
-    if (event.type == UIEventTypeTouches && event.timestamp != _arrivedAt) _arrivedAt = event.timestamp, ++_arrived;
+    [PressLog.shared came:event];
     UIView* const hit = [super hitTest:point withEvent:event];
     if (hit != self && hit != _card && ![hit isDescendantOfView:_card]) return hit;
     // Beside the small ones in the head there is nothing else to hit.
@@ -435,6 +412,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     while (_rows.count < n) {
         MenuRowView* row = [[MenuRowView alloc] initWithFrame:CGRectZero];
         row.tag = row.slider.tag = NSInteger(_rows.count);
+        [PressLog.shared follow:row];
         [row addTarget:self action:@selector(tapRow:) forControlEvents:UIControlEventTouchUpInside];
         [row.slider addTarget:self action:@selector(slideBegins:) forControlEvents:UIControlEventTouchDown];
         [row.slider addTarget:self action:@selector(slide:) forControlEvents:UIControlEventValueChanged];
