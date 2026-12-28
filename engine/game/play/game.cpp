@@ -33,6 +33,7 @@ constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walki
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kWedgeWide = 90, kTriesInGap = 8;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
+constexpr float kThrownFor = 5;            // seconds in the air, no longer
 constexpr float kSafeFall = 900;          // units per second
 // Falls hurt in three steps, and the data say how much each does. From what speeds is a guess.
 constexpr float kHardFall = 1200, kFatalFall = 1567;
@@ -287,7 +288,7 @@ Axis Game::playerAxis() const { return Axis::fromAngles(0, yaw_ * 180 / kPi, 0);
 void Game::placePlayer(Vec3 feet, float yaw) {
     motion_ = CharacterMotion();
     motion_.feet = before_ = feet;
-    yaw_ = yaw, pitch_ = 0, fallSpeed_ = 0;
+    yaw_ = yaw, pitch_ = 0, fallSpeed_ = thrownFor_ = 0;
     fall_.top = feet.z, fall_.asks = false;
     ride_.clear();
     climbing_ = false, stepOver_ = {};
@@ -941,7 +942,7 @@ void Game::movePlayer(const GameInput& in) {
     }
     // Whoever has been thrown over an invisible wall into the block that it is gets out of there again.
     if (ticks_ % 8 == 0 || insideClip_) insideClip_ = assets_.solids.insideClip(Mover::Player, motion_.feet);
-    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_);
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_ && thrownFor_ <= 0);
     // Crouching.
     if (in.crouch != crouching_) {
         Contact c;
@@ -976,8 +977,10 @@ void Game::movePlayer(const GameInput& in) {
     if (!wasInAir) fall_.top = motion_.feet.z;
     fall_.top = std::max(fall_.top, motion_.feet.z);
     if (wasInAir) fallSpeed_ = std::max(fallSpeed_, -motion_.velocity.z);
-    motion_.step(kStep, wish * speed, jump ? std::sqrt(2 * kGravity * kJumpHeight) : 0, tuning_, solid);
+    // Who was thrown off his vehicle flies on as fast as he was, whatever he wants.
+    motion_.step(kStep, thrownFor_ > 0 ? Vec3{motion_.velocity.x, motion_.velocity.y, 0} : wish * speed, jump ? std::sqrt(2 * kGravity * kJumpHeight) : 0, tuning_, solid);
     motion_.settle(kStep);
+    if (thrownFor_ > 0) landThrown();
     const float moves = motion_.grounded ? clampf(length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed, 0, 1) : 0;
     handsMove_ += (moves - handsMove_) * std::min(1.0f, kStep * 8);
     if (motion_.grounded) {
@@ -1004,6 +1007,22 @@ void Game::movePlayer(const GameInput& in) {
         }
     }
     tendHealth(in);
+}
+
+// The walls that only keep people in do not hold who flies over a guard rail: the goals are behind them. Nobody could
+// walk back through one, so whoever comes down behind it finds himself beside the vehicle again, unhurt. So does whoever
+// comes down too hard: behind one of the goals is a gorge.
+void Game::landThrown() {
+    thrownFor_ += kStep;
+    if (!motion_.grounded && thrownFor_ < kThrownFor) return;
+    thrownFor_ = 0;
+    const Vec3 up{0, 0, 40};
+    TraceHit hit;
+    if (motion_.grounded && fallSpeed_ <= kSafeFall && !assets_.solids.insideClip(Mover::Player, motion_.feet) && !solids_->trace(motion_.feet + up, thrownFrom_ + up, kContentsPlayerClip, hit) && !solids_->trace(thrownFrom_ + up, motion_.feet + up, kContentsPlayerClip, hit)) return;
+    Vec3 feet = thrownFrom_;
+    if (car_) car_->vehicle.findExit(LevelSolids::Query(*solids_, Mover::Player, world_->player()), tuning_.capsule, feet);
+    placePlayer(feet, yaw_);
+    log("back beside the vehicle");
 }
 
 void Game::knock(Vec3 velocity) {
