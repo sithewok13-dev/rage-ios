@@ -2417,6 +2417,8 @@ int main(int argc, char** argv) {
                 std::fflush(stdout);
                 if (!found) break;
                 there = true;
+                // Whoever stops on the way to build something is no longer where the plan has him.
+                const bool was = std::exchange(s.within, true);
                 for (const OnFoot::Step& step : search.way()) {
                     for (int n = 0; n < step.ticks; ++n) {
                         GameInput in;
@@ -2429,6 +2431,7 @@ int main(int argc, char** argv) {
                         break;
                     }
                 }
+                s.within = was;
             }
             if (!found) {
                 fail("foot " + name);
