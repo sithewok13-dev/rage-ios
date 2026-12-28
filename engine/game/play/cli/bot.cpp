@@ -51,22 +51,39 @@ int Bot::left(const Inventory::Weapon& w) const {
     return w.clip + roundsFor(d, [&](const std::string& a) { return game_.inventory().count(a); });
 }
 
+// Damage a second, with some two for each new clip. Most of a shotgun's pellets miss from where one mostly shoots.
+static float strength(const WeaponDef& d) {
+    const float clip = float(std::max(1, d.clipSize));
+    return d.damage * float(std::min(d.pellets, 3)) * clip / (std::max(0.05f, d.interval) * clip + 2);
+}
+
+// Of those with a good many rounds the one that does the most, and more than so much; -1: none.
+int Bot::strongest(float most) const {
+    const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+    int best = -1;
+    for (size_t i = 0; i < all.size(); ++i) {
+        WeaponDef d;
+        if (left(all[i]) < 25 || !readWeapon(*game_.assets().decls, all[i].name, d) || d.melee || !d.hitscan) continue;
+        if (const float does = strength(d); does > most) most = does, best = int(i);
+    }
+    return best;
+}
+
 bool Bot::rearm(GameInput& in) {
     change_ -= kStep;
     const HudState hud = game_.hud();
-    if (hud.clip + hud.reserve > 0) return true;
+    if (hud.clip + hud.reserve > 0) {
+        // Nobody goes on with a pistol who carries a loaded machine gun. What bursts is taken for its own reasons.
+        if (!person_ || change_ > 0 || (better_ -= kStep) > 0) return true;
+        better_ = 2;
+        if (WeaponDef held; readWeapon(*game_.assets().decls, game_.inventory().heldName(), held) && held.hitscan && !held.melee)
+            if (const int best = strongest(1.2f * strength(held)); best >= 0) in.weapon = best, change_ = 1.5f;
+        return true;
+    }
     // Who knows their guns takes the one that does the most and still has a good many rounds.
     if (able && change_ <= 0) {
         const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
-        float most = 0;
-        int best = -1;
-        for (size_t i = 0; i < all.size(); ++i) {
-            WeaponDef d;
-            const int rounds = left(all[i]);
-            if (rounds < 25 || !readWeapon(*game_.assets().decls, all[i].name, d) || d.melee) continue;
-            // Most of a shotgun's pellets miss from where one mostly shoots.
-            if (const float does = d.damage * float(std::min(d.pellets, 3)) / std::max(0.05f, d.interval); d.hitscan && does > most) most = does, best = int(i);
-        }
+        const int best = strongest(0);
         // The one in hand only wants another kind of round.
         if (best >= 0 && all[size_t(best)].name != game_.inventory().heldName()) return in.weapon = best, change_ = 1.5f, true;
     }
@@ -688,6 +705,19 @@ bool Bot::takesLauncher(GameInput& in, const Bandit& who) {
     return false;
 }
 
+// Nothing that goes off later at somebody who will be here by then.
+bool Bot::mayThrowAt(const Bandit* who) {
+    if (!person_ || !who || !who->weapon().melee) return true;
+    const auto bursts = [&](const std::string& item) {
+        ProjectileDef p;
+        return readProjectile(*game_.assets().decls, projectileOf(*game_.assets().decls, item), p) && p.blast > 0;
+    };
+    if (!bursts(game_.inventory().throwable())) return true;
+    for (const auto& [item, n] : game_.inventory().state().items)
+        if (n > 0 && isThrowable(item) && !bursts(item)) return game_.selectThrowable(item);
+    return false;
+}
+
 bool Bot::readiesBlast() {
     DeclLibrary& decls = *game_.assets().decls;
     for (const auto& [item, n] : game_.inventory().state().items) {
@@ -830,7 +860,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         const float off = std::fabs(std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi));
         in.aim = length(d) > 300;
         throw_ -= kStep;
-        if (able && hud.throwables > 0 && throw_ <= 0 && watching_ > 0.3f && off < 0.05f && length(d) > 180 && length(d) < 900) return in.aim = false, in.throwItem = true, throw_ = person_ ? person_->throwsEvery : 2.5f, in;
+        if (able && hud.throwables > 0 && throw_ <= 0 && watching_ > 0.3f && off < 0.05f && length(d) > 180 && length(d) < 900 && mayThrowAt(enemy)) return in.aim = false, in.throwItem = true, throw_ = person_ ? person_->throwsEvery : 2.5f, in;
         if (able && game_.gun().def().automatic) {
             // Half a second at a time, so that the kick does not carry it away.
             const float wide = std::max(person_ ? person_->fires : 0.04f, 14 / std::max(60.0f, length(d)));

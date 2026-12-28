@@ -1239,7 +1239,13 @@ bool Game::helped() const {
     return options_.help && inRow_ >= kHardPlace && !driving() && std::none_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->contest(); });
 }
 
-float Game::mercy() const { return inRow_ < kHarderPlace || length(motion_.feet - fellAt_) > 2 * kSamePlace || !helped() ? 1 : std::max(0.5f, std::pow(0.8f, float(inRow_ - kHarderPlace + 1))); }
+float Game::mercy() {
+    float eased = 1;
+    for (const auto& p : parts_)
+        if (options_.help && p->contest()) eased = std::min(eased, p->eases(*this));
+    if (eased < 1) return eased;
+    return inRow_ < kHarderPlace || length(motion_.feet - fellAt_) > 2 * kSamePlace || !helped() ? 1 : std::max(0.5f, std::pow(0.8f, float(inRow_ - kHarderPlace + 1)));
+}
 
 bool Game::engineer() { return clothesOf(*assets_.decls, purseOf(*this).items()).engineer; }
 

@@ -65,6 +65,24 @@ TEST(emitters_of_a_level_go_on_and_off) {
     CHECK(broken.failed());
 }
 
+// An earlier version left those hidden that the level hides until it sets them off, and saved them so.
+TEST(what_was_saved_burning_unseen_is_seen) {
+    Rig r;
+    puffs(r, "test/puffs");
+    CHECK(r.start(entity("fire", "idParticleEmitter", at(300, 0, 60) + "startOff = true; flags = { hide = true; }\n" + kEmitter)));
+    World& w = r.game->world();
+    w.activateByName("fire", w.player()), r.run(0.5);
+    CHECK(w.find("fire")->present());
+    StateIo out;
+    r.game->part("effects")->state(out);
+    w.setHidden(w.find("fire")->id, true), r.run(0.2);
+    CHECK(!w.find("fire")->present());  // else who hides it is right
+    StateIo in(out.bytes());
+    r.game->part("effects")->state(in);
+    r.run(0.2);
+    CHECK(w.find("fire")->present());
+}
+
 TEST(a_script_starts_and_ends_an_fx) {
     Rig r;
     puffs(r, "test/puffs");

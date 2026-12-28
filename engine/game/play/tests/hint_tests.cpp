@@ -172,6 +172,23 @@ TEST(who_lost_the_show_and_has_few_rounds_hears_where_to_get_some) {
     }
 }
 
+TEST(who_loses_show_after_show_hears_that_it_can_be_easier) {
+    for (const int lost : {2, 3}) {
+        School r;
+        r.assets.map = "game/wasteland1/bash_tv_entrance";
+        Story story(*r.assets.decls);
+        story.newGame("game/wasteland1/bash_tv_entrance", "start");
+        story.setGameState(Game::kLostShows, lost);
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        r.run(2);
+        CHECK((r.shown().find("difficulty") != std::string::npos) == (lost == 3));
+        r.run(20);
+        CHECK(r.shown().empty() && r.logged("hint own/easier") == (lost == 3 ? 1 : 0));  // once
+    }
+}
+
 TEST(somebody_hurt_hears_of_bandages) {
     School r;
     CHECK(r.start(""));
