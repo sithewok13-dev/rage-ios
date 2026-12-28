@@ -86,6 +86,13 @@ int floorBrightness(const Scene& s, const SoftwarePages& pages, float x, float y
 
 }  // namespace
 
+TEST(only_devices_with_much_memory_get_a_large_pool_for_pages) {
+    constexpr size_t mb = size_t(1) << 20;
+    CHECK(mostForPages(0) == 184 * mb && mostForPages(1000 * mb) == 184 * mb);
+    CHECK(mostForPages(1500 * mb) > 250 * mb && mostForPages(1500 * mb) < 320 * mb);
+    CHECK(mostForPages(2100 * mb) == 480 * mb && mostForPages(SIZE_MAX) == 480 * mb);
+}
+
 TEST(level_loads_from_archive) {
     Folder f("load");
     Scene s;

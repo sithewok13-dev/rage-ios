@@ -507,6 +507,25 @@ bool Game::shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const {
     return false;
 }
 
+// Doors are often shut by a script, and nothing tells by what. But if it opens for nobody now, and close behind it is a
+// trigger that he has set off, he has been over there, too.
+bool Game::shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward) {
+    constexpr float kBehind = 600;
+    for (int n = 0; n < 8 && !doorOf(world_->get(bar)); ++n) {
+        const Entity* const e = world_->get(bar);
+        if (!e) return false;
+        bar = e->bindParent;
+    }
+    const Locks locks = locksOnTheWay();
+    if (std::find(locks.doors.begin(), locks.doors.end(), bar) == locks.doors.end()) return false;
+    return std::any_of(world_->entities().begin(), world_->entities().end(), [&](const Entity& e) {
+        const auto* const t = dynamic_cast<const TriggerLogic*>(e.logic.get());
+        if (!t || !t->passed()) return false;
+        const Vec3 d = (e.clipBounds.valid() ? (e.clipBounds.min + e.clipBounds.max) * 0.5f : e.origin) - at;
+        return length(d) < kBehind && dot(d, onward) > 0;
+    });
+}
+
 // A gate may shut behind whoever went through, and an earlier rescue, or a game saved then, have him before it again.
 void Game::stepShutOut(float wish) {
     constexpr float kTries = 60, kNear = 300, kAhead = 600, kThrough = 300;
@@ -526,8 +545,7 @@ void Game::stepShutOut(float wish) {
                 EntityId bar = kNoEntity;
                 const Vec3 a = way[i] + d * (float(k - 1) / float(n)) + Vec3{0, 0, 50};
                 if (!solids_->trace(a, p + Vec3{0, 0, 50}, kContentsSolid | kContentsPlayerClip, hit, &bar)) continue;
-                const Entity* const e = world_->get(bar);
-                if (!e || doorOf(world_->get(bar)) || !shutFromBeyond(bar, hit.position, d)) return;
+                if (!world_->get(bar) || !(shutFromBeyond(bar, hit.position, d) || shutsAfterHim(bar, hit.position, d))) return;
                 since = 0;
                 continue;
             }
@@ -1316,14 +1334,28 @@ void Game::unlockSafePlace() {
     NavPath path;
     // He may have fallen on a slope or a thing that the paths know nothing of; a moment earlier he was on their floor.
     // Where they know of no way at all they cannot tell.
-    const auto known = [&](Vec3 to) { return assets_.nav.findPath(safePlace_, to, open, scratch, path) && path.complete; };
-    for (int tries = 0; !known(lately_[end].feet); --end)
-        if (end == 0 || ++tries >= kBeforeHeFell) return;
+    Vec3 from = safePlace_;
+    const auto known = [&](Vec3 start) {
+        from = start;
+        size_t at = count - 1;
+        for (int tries = 0; !assets_.nav.findPath(from, lately_[at].feet, open, scratch, path) || !path.complete; --at)
+            if (at == 0 || ++tries >= kBeforeHeFell) return false;
+        end = at;
+        return true;
+    };
+    // The quiet place, too, may be one that they do not reach, such as a dip. Then the one before it tells, or else where he was right after it.
+    bool any = known(safePlace_);
+    for (size_t n = earlier_.size(); n > 0 && !any; --n) any = known(earlier_[n - 1].at);
+    if (!any && (lately_.size() >= kLately || !known(lately_.front().feet))) return;
     const Vec3 last = lately_[end].feet;
     NavOptions now = open;
     // Not what he leaned against as he fell: a search does not end inside of anything.
-    std::vector<Aabb> boxes;
-    for (const Aabb& b : solids_->obstacles(Mover::Player))
+    std::vector<Aabb> boxes, solid = solids_->obstacles(Mover::Player);
+    // Doors are not among them, as most open for whoever comes; these do not.
+    const Locks locks = locksOnTheWay();
+    for (const FloorWay::Shut& door : locks.shut) solid.push_back(door.box);
+    for (const auto& door : locks.keys) solid.push_back(door.first);
+    for (const Aabb& b : solid)
         if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
     boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
@@ -1351,7 +1383,7 @@ void Game::unlockSafePlace() {
         }
         return true;
     };
-    if (leads(safePlace_)) return;
+    if (leads(from)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0;
     while (shut < end) {

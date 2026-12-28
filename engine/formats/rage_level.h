@@ -40,6 +40,9 @@ bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel&
 // The surface of an idDynamicWaterEntity, by its render model: "maps/game/…/func_dynamicwater_1".
 bool loadWaterModel(const GameData& game, const std::string& name, WaterModel& out, std::string& error);
 
+// The largest pool for pages with that budget (LoadOptions::memoryBudget; 0: unknown). It only grows where a device has
+// much to spare.
+size_t mostForPages(size_t memoryBudget);
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* report = nullptr);
 

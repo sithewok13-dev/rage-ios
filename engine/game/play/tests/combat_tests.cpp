@@ -702,6 +702,36 @@ TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
     }
 }
 
+// The same if it is a door that shuts, or if the paths do not reach the last quiet place, however long the fight goes on.
+TEST(a_door_shut_behind_a_place_without_paths_counts_too) {
+    Rig r;
+    floorPaths(r, {});
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        if (name == "test/hill") return makeShape(boxes({{{-400, -400, 0}, {400, 400, 220}, 0x1}}));
+        return name == "test/gate" ? makeShape(boxes({{{-10, -2100, 0}, {10, 2100, 200}, 0x1}})) : was(name);
+    };
+    for (const bool door : {false, true}) for (const bool hill : {false, true}) for (const int fight : {5, 90}) for (const bool shut : {false, true}) {
+        CHECK(r.start(entity("gate", door ? "idDoor_Parametric" : "idDynamicEntity", at(300, 0, 0) + "hide = true; locked = true; playerUsable = false; clipModelInfo = { clipModelName = \"test/gate\"; }") +
+                      entity("hill", "idDynamicEntity", at(-600, 0, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/hill\"; }")));
+        const int before = r.logged("the way back is shut");
+        const Vec3 quiet = hill ? Vec3{-450, 0, 221} : Vec3{-100, 0, 1};
+        r.game->placePlayer({-130, 0, 1}, 0), r.run(5);
+        r.game->placePlayer(quiet, 0), r.run(5);
+        // He falls a little each time, so that no moment of the fight is a quiet one.
+        for (int i = 0; i < fight; ++i) r.game->placePlayer({450.f + 40.f * float(i % 5), 0, 40}, 0), r.run(1);
+        r.game->world().setHidden(r.game->world().find("gate")->id, !shut);
+        r.run(0.1);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        const Vec3 f = r.game->playerFeet();
+        CHECK(shut ? f.x > 320 : std::fabs(f.x - quiet.x) < 5);
+        r.run(0.1);
+        CHECK(r.logged("the way back is shut") - before == int(shut));
+    }
+}
+
 // Whoever stands half over the shaft when the lift comes up is on it afterwards, and not in it.
 TEST(a_lift_takes_along_who_is_in_its_way) {
     for (const bool pushes : {true, false}) {

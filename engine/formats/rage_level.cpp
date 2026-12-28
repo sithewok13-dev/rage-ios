@@ -30,7 +30,7 @@
 namespace rage {
 namespace {
 
-constexpr size_t kMinPageBudget = size_t(48) << 20, kMaxPageBudget = size_t(160) << 20;
+constexpr size_t kMinPageBudget = size_t(48) << 20;
 constexpr size_t kChunkTriangles = 12000;       // static geometry is merged into pieces of about this size
 constexpr size_t kRepeatedTriangles = 20000;    // objects adding more than this by being copied stay instances
 constexpr float kRepeatSlack = 1e-3f;
@@ -1154,6 +1154,13 @@ bool loadWaterModel(const GameData& game, const std::string& name, WaterModel& o
     return game.readFile("generated/" + name.substr(0, start) + file + ".wmodel", bytes, error) && parseWModel(bytes.data(), bytes.size(), out, &error);
 }
 
+size_t mostForPages(size_t memoryBudget) {
+    // With 480 MB nothing in view of a picture of 1200 lines is less sharp than it can be, in all levels measured.
+    // Below 184 MB there would be fewer pages than before what reflects took its part.
+    constexpr double kUsual = 184.0 * (1 << 20), kMost = 480.0 * (1 << 20), kLeftAlone = 320.0 * (1 << 20);
+    return size_t(std::clamp(double(memoryBudget) * 0.4 - kLeftAlone, kUsual, kMost));
+}
+
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* reportOut) {
     RageLevelReport ignored, &report = reportOut ? *reportOut : ignored;
@@ -1453,7 +1460,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     for (const Mesh& m : out.meshes) used += m.vertices.size() * sizeof(Vertex) + m.indices.size() * 4;
     for (const Texture& t : out.textures) used += t.data.size();
     const size_t budget = options.memoryBudget ? options.memoryBudget : SIZE_MAX;
-    out.virtualPoolBytes = std::clamp(budget > used ? budget - used : 0, kMinPageBudget, kMaxPageBudget);
+    out.virtualPoolBytes = std::clamp(budget > used ? budget - used : 0, kMinPageBudget, mostForPages(options.memoryBudget));
     report.virtualTextures = out.virtualTextures.size();
     report.squeezed = builder.squeezed;
     return true;

@@ -7,7 +7,7 @@ const std::vector<News>& news() {
         {0,
          "December 27, 2026",
          {
-             "Lamps glow, fires flicker on the walls, and clouds drift.",
+             "Sharper ground while you drive. Lamps glow, floors shine, and clouds drift.",
              "Play with a controller only, with the names of its buttons.",
              "Larger text, and hold or tap for aiming and crouching.",
              "Lost Mutant Bash TV? You get back the ammo you came with.",

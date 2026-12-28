@@ -829,6 +829,7 @@ private:
     Vec3 shutAt_;
     void stepShutOut(float wish);
     bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
+    bool shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward);
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
