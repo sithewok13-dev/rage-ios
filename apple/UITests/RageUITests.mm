@@ -1,8 +1,8 @@
-#include <cmath>
-
 // Plays the test level with real touches and checks the outcome through the status the app
 // publishes on its overlay when launched with -RageStatus YES.
 #import <XCTest/XCTest.h>
+
+#include <cmath>
 
 @interface RageUITests : XCTestCase
 @end
@@ -493,6 +493,11 @@ static const NSTimeInterval kPatience = 90;
     [self press:feedback for:_app.alerts.firstMatch];
     XCTAssertTrue([self within:kPatience comes:^BOOL { return !self->_app.alerts.firstMatch.exists && feedback.isHittable; }]);
     [self screenshot:@"look-pad-help"];
+    // What each button on the glass is for.
+    XCUIElement* const glass = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Stack, plus and minus, tools'"]].firstMatch;
+    for (int i = 0; i < 5 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.45) hold:0.2];
+    XCTAssertTrue(glass.isHittable);
+    [self screenshot:@"look-help-touch"];
 }
 
 // From the help and back to it. Only what is on the device is touched: nothing is sent.
