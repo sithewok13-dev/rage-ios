@@ -146,6 +146,7 @@ void Story::forget(const std::string& map) {
 }
 
 bool Story::entered(World& world, std::string* problem) {
+    here_ = 0;
     if (problem) *problem = world.stateProblem();
     places_.clear(), placeAsked_.clear();  // other layers may be on this time
     barred_.clear(), wayOut_ = kNoEntity;
@@ -215,8 +216,10 @@ void Story::stepTrip(World& world) {
         return world.emit(Event::Type::LevelTransition, world.player(), kNoEntity, to.map, to.spot);
     }
     // It cannot be. The job can be taken again.
+    const JobState state = a.state;
     ahead_.reset();
-    if (a.state == JobState::Accepted && !to.layers.empty()) world.applyJob(job, JobState::Failed);
+    const Field* const d = decls_.find("job", job);
+    if (state == JobState::Accepted && (!to.layers.empty() || (d && d->text("edit.jobType") == "JOBTYPE_JUSTGUI"))) world.applyJob(job, JobState::Failed);
 }
 
 void Story::beginTrip(JobTrip trip) {
@@ -458,6 +461,7 @@ void Story::handle(const std::vector<Event>& events) {
 void Story::step(World& world) {
     playSeconds_ += 1.0 / kTicksPerSecond;
     stepTrip(world);
+    if (here_ < 2 * kTicksPerSecond && ++here_ == 2 * kTicksPerSecond) setOutAgain(world);
     if (world.tick() % (kTicksPerSecond / 4) != 0) return;
     if (world.tick() == 2 * kTicksPerSecond) giveLocalJob(world);
     std::vector<std::string> ready;
@@ -485,6 +489,17 @@ void Story::step(World& world) {
         if (any && all) ready.push_back(job);
     }
     for (const std::string& job : ready) world.applyJob(job, JobState::ReadyToTurnIn);
+}
+
+// Some jobs take the player to another level as soon as he takes them. When the files of that one were missing he is still
+// here, with the job, and nothing would ever ask for it again.
+void Story::setOutAgain(World& world) {
+    if (leaving()) return;
+    for (const Entity& e : world.entities()) {
+        if (e.className != "idTarget_JobTriggered" || !e.present() || e.fields.text("jobStatus") != "JOBSTATUS_ACCEPTED" || jobs_.state(e.fields.text("jobDecl")) != JobState::Accepted) continue;
+        for (const std::string& t : e.targets)
+            if (const Entity* to = world.find(t); to && to->active && to->className == "idTarget_LevelTransition") return world.activate(to->id, world.player());
+    }
 }
 
 // A place that a job for its own sake is all about gives that job at its entrance. In one of them nothing sets that off,

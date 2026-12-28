@@ -1421,6 +1421,77 @@ TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
     }
 }
 
+// A job that takes one elsewhere at once, while the files of that place are still missing. They come later.
+TEST(a_journey_that_could_not_be_made_begins_when_its_files_are_there) {
+    Trip t;
+    bool there = false;
+    t.options.noWayTo = [&](const std::string& map) { return map == "game/cave" && !there ? Campaign::missingText("game/cave", "virtualtextures/cave.pages") : std::string(); };
+    t.more = entity("taken", "idTarget_JobTriggered", "jobDecl = \"journey\"; jobStatus = \"JOBSTATUS_ACCEPTED\"; " + target("to_cave"));
+    CHECK(t.enter());
+    t.rig.run(3);
+    CHECK(!t.campaign.story().leaving());  // nobody has taken it
+    t.game().world().applyJob("journey", JobState::Accepted);
+    t.rig.run(3);
+    CHECK(!t.campaign.story().leaving() && t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos);
+    CHECK(t.reload());
+    t.rig.run(3);
+    CHECK(!t.campaign.story().leaving() && t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos);
+    there = true;
+    CHECK(t.reload());
+    t.rig.run(3);
+    CHECK(t.campaign.story().leaving());
+}
+
+// One that is nothing but a journey and may be made again and again.
+TEST(a_journey_for_its_own_sake_can_be_asked_for_again) {
+    Trip t;
+    t.options.noWayTo = [](const std::string&) { return Campaign::missingText("game/cave", "virtualtextures/cave.pages"); };
+    t.rig.files["job/fly"] = "{ edit = { jobType = \"JOBTYPE_JUSTGUI\"; jobAutoTransitionInfo = { acceptSpawnInfo = { mapName = \"game/cave\"; spawnSpot = \"mouth\"; } } } }";
+    CHECK(t.enter());
+    t.game().world().applyJob("fly", JobState::Accepted);
+    t.rig.run(12);
+    CHECK(!t.campaign.story().leaving() && t.game().world().jobs().state("fly") == JobState::Failed);
+}
+
+// What the level does with him while he lies there holds when he is up again.
+TEST(a_film_or_a_new_place_while_he_is_dead_holds) {
+    for (const bool film : {false, true}) {
+        Trip t;
+        t.more = entity("move", "idTarget_Teleport", at(700, 300, 10) + "targetActivator = true;") + entity("lens", "idInteractionCamera", at(0, 200, 90));
+        CHECK(t.enter());
+        t.rig.run(0.5);
+        World& w = t.game().world();
+        w.damage(w.player(), 1000, kNoEntity);
+        t.rig.run(0.2);
+        CHECK(!t.game().playerAlive());
+        if (film) w.emit(Event::Type::CinematicStarted, w.find("lens")->id, w.player());
+        else w.activateByName("move", w.player());
+        for (int i = 0; i < 300 && !(t.game().playerAlive() && t.game().phase() == Game::Phase::Playing); ++i) t.rig.run(0.1);
+        CHECK(t.game().playerAlive() && t.game().phase() == Game::Phase::Playing);
+        if (!film) CHECK(length(t.game().playerFeet() - Vec3{700, 300, 0}) < 60);
+        const Vec3 from = t.game().playerFeet();
+        GameInput on;
+        on.forward = 1;
+        for (int i = 0; i < 10; ++i) t.rig.run(0.1, on);
+        CHECK(length(t.game().playerFeet() - from) > 60);
+    }
+}
+
+TEST(whoever_is_dead_as_the_level_changes_arrives_well) {
+    Trip t;
+    CHECK(t.enter());
+    t.rig.run(0.5);
+    t.game().world().damage(t.game().world().player(), 1000, kNoEntity);
+    t.rig.run(0.2);
+    CHECK(!t.game().playerAlive());
+    t.game().world().activateByName("to_cave", t.game().world().player());
+    for (int i = 0; i < 60 && !t.game().leaving(); ++i) t.rig.run(0.1);
+    CHECK(t.game().leaving());
+    t.campaign.leave(t.game());
+    CHECK(t.enter());
+    CHECK(t.game().playerAlive() && t.game().hud().health == t.game().hud().maxHealth);
+}
+
 TEST(a_door_to_a_missing_place_says_so_before_one_is_there) {
     for (const bool near : {false, true}) {
         Trip t;

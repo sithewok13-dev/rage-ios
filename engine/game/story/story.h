@@ -218,6 +218,7 @@ private:
     void applyLayers(const std::vector<JobChange>& changes);
     void handOver(const std::string& job);
     void giveLocalJob(World& world);
+    void setOutAgain(World& world);
     void reward(const std::string& kind, const std::string& decl, int count, bool tell);
     void notice(Notice n);
 
@@ -237,6 +238,7 @@ private:
     std::map<std::string, std::vector<uint8_t>> extras_;
     std::vector<uint8_t> resume_;  // the level of a save that was just loaded
     double playSeconds_ = 0;
+    int here_ = 0;  // ticks since the player came here or the level was loaded; not saved
     std::vector<Notice> notices_;
     std::map<std::string, Interactions> interactions_;  // that were asked for, by decl
     std::map<std::string, std::set<std::string>> needs_;  // jobs of the level needsOf_, and what has to be done first

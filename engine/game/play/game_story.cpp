@@ -303,7 +303,9 @@ void Game::store() {
     {
         StateIo io;
         uint8_t version = kPlayerState;
-        float health = std::max(1.0f, world_->get(world_->player())->actor->health);
+        // Whoever lies dead as the level changes gets up in the next one as he would have here.
+        const Actor& self = *world_->get(world_->player())->actor;
+        float health = self.dead ? self.maxHealth : std::max(1.0f, self.health);
         Inventory::State things = inventory_.state();
         io.io(version), io.io(health);
         inventoryState(io, things);
