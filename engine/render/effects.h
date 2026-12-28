@@ -20,7 +20,7 @@ namespace rage {
 
 // The pictures that every renderer has, in one texture. They are made by effectPictures().
 enum class EffectPicture : uint8_t {
-    Smoke0, Smoke1, Smoke2, Soft, Splash0, Splash1, Drop, Mist, Flame0, Flame1, Flame2, Flash, Hole, Scorch, Spark, Ring
+    Smoke0, Smoke1, Smoke2, Soft, Splash0, Splash1, Drop, Mist, Flame0, Flame1, Flame2, Flash, Hole, Scorch, Spark, Shade
 };
 Vec4 effectRect(EffectPicture p);  // for Sprite::rect
 Texture effectPictures();          // RGBA8; takes a few milliseconds
