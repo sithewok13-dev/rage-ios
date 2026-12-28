@@ -114,7 +114,7 @@ public:
             if (use && wait_ <= 0 && !chosen_.empty()) useIt(g);
         }
         if (shield_ > 0) {
-            if (!here || shield_ <= kDt) shield_ = 0, g.silence(kSound), g.log("the shield is gone");
+            if (!here || shield_ <= kDt) shield_ = 0, g.silence(kSound + 2), g.log("the shield is gone");
             else if (shell_.player.clip()) shell_.player.update(kDt);
         }
         for (size_t i = 0; i < mines_.size();)
