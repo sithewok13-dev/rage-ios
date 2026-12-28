@@ -656,6 +656,25 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             TraceHit hit;
             return !traceSegment(out.solids.model(), a + Vec3{0, 0, 60}, b + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z > 0.6f;
         };
+        out.roads.lower(free, [&](Vec3& p) { return ground(p, 40); });
+        // From inside of a rock one sees it from behind: above, and to about all sides, for some rocks have gaps below the ground.
+        const auto buried = [&](Vec3 p) {
+            constexpr int kWays = 12;
+            constexpr float kLarge = 1500;
+            const Vec3 from = p + Vec3{0, 0, 60};
+            TraceHit hit;
+            if (!traceSegment(out.solids.model(), from, from + Vec3{0, 0, kLarge}, kContentsSolid, hit) || hit.normal.z <= 0) return false;
+            int behind = 0;
+            for (int i = 0; i < kWays; ++i) {
+                const float a = float(i) * 2 * kPi / kWays;
+                const Vec3 d{std::cos(a), std::sin(a), 0};
+                if (!traceSegment(out.solids.model(), from, from + d * kLarge, kContentsSolid, hit)) continue;
+                if (dot(hit.normal, d) <= 0) return false;
+                ++behind;
+            }
+            return behind >= kWays * 2 / 3;
+        };
+        out.roads.unbury(buried, free, [&](Vec3& p) { return ground(p, 120); });
         out.roads.bend(free, [&](Vec3& p) { return ground(p, 300); });
         const auto wall = [&](Vec3 from, Vec3 to, float height, Vec3* at = nullptr) {
             TraceHit hit;

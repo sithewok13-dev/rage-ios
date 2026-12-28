@@ -34,6 +34,7 @@ private:
     uint64_t owner_;
     bool running_ = false;
     float started_ = 0, load_ = 0, boosting_ = 0;
+    float scraping_ = 0;  // dies away, or each bump along a wall would begin it anew
     Loop idle_, loaded_, unloaded_, roll_, skid_, wind_, scrape_;
     SoundHandle boost_ = 0, overlay_ = 0;
 };

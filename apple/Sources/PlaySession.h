@@ -27,6 +27,8 @@ public:
     // Volumes, difficulty and help with aiming; at any time.
     void apply(const rage::app::Settings& settings);
     void onSoundLost(void (^then)(void)) { soundLost_ = then; }  // see AudioOutput.onLost
+    bool sounding() const { return output_.running; }
+    void pretend(NSString* what) { [output_ pretend:what]; }  // see AudioOutput
     void setPaused(bool paused);  // paused at first; sound comes with the first frame that plays
     void update(float dt, const rage::game::GameInput& input);
 

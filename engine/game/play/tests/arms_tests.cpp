@@ -197,6 +197,28 @@ TEST(the_game_shows_a_scope) {
     CHECK(!r.game->hud().scope);
 }
 
+TEST(a_charge_that_is_let_go_is_no_longer_heard) {
+    Rig r;
+    arms(r);
+    CHECK(r.start("") && r.game->give("weapon/big") == 1);
+    r.game->give("ammo/big", 5);
+    CHECK(r.game->selectWeapon("weapon/big"));
+    r.run(3), r.game->takeSounds();
+    const auto count = [&](SoundCue::Kind kind) {
+        int n = 0;
+        for (const SoundCue& c : r.game->takeSounds()) n += c.kind == kind && c.channel == "charge" && c.owner == uint64_t(r.game->world().player());
+        return n;
+    };
+    r.run(0.3, press(&GameInput::fire));
+    CHECK(count(SoundCue::Kind::Play) == 1);
+    r.run(0.1);
+    CHECK(count(SoundCue::Kind::Stop) == 1);
+    r.run(0.3, press(&GameInput::fire)), r.game->takeSounds();
+    CHECK(r.game->selectWeapon("weapon/pistol"));
+    r.run(1);
+    CHECK(count(SoundCue::Kind::Stop) == 1);
+}
+
 TEST(a_charge_needs_the_trigger_held) {
     Rig r;
     arms(r);

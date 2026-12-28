@@ -550,14 +550,16 @@ TEST(bandits_use_cover_and_look_out_of_it) {
     floorPaths(r, {c, wrong});
     r.files["aibehavior/hider"] =
         "{ edit = { forwardCoverCaps = { pistolCoverCaps = { crouchCaps = { fireLeanLeft = true; fireLeanRight = true; fireOver = true; } } }"
-        " minWaitInCoverTime = { setting = { setting[1] = 800; } } maxWaitInCoverTime = { setting = { setting[1] = 1200; } } } }";
+        " takeCoverBehaviors = { minWaitInCoverTime = { setting = { setting[1] = 800; } } maxWaitInCoverTime = { setting = { setting[1] = 1200; } } } } }";
     r.files["weapon/weapon/pistol"].insert(10, "animPrefix = \"pistol_\"; ");
-    r.files["aibehaviorvo/hider"] = "{ edit = { individualActions = { takingCover = { shader = \"down\"; priority = \"AIVOICEPRIORITY_HIGH\"; } } awareness = { enemySighted = { shader = \"there\"; } } } }";
+    r.files["aibehaviorvo/hider"] = "{ edit = { individualActions = { takingCover = { shader = \"down\"; priority = \"AIVOICEPRIORITY_HIGH\"; dontPlayIfGroupDead = false; } } awareness = { enemySighted = { shader = \"there\"; } } } }";
     GameOptions o;
     o.damageToPlayer = 0;
     CHECK(r.start(guy("guy", 750, 200, carries("weapon/pistol") + "health = 60; aiEditable = { behaviors = { decl = \"hider\"; declBehaviorVo = \"hider\"; } }"), o));
     Bandit& b = r.bandit("guy");
     CHECK(b.traits().takesCover && b.traits().low.over && !b.traits().high.left);
+    CHECK_NEAR(b.traits().hideMin, 0.8, 1e-4);
+    CHECK_NEAR(b.traits().hideMax, 1.2, 1e-4);
     bool hid = false, said = false, called = false;
     for (int i = 0; i < 60 * 25; ++i) {
         r.run(kTick);
@@ -722,6 +724,28 @@ TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
     }
 }
 
+// It stands askew, so that the box around it is wide: he falls beyond it, but in that box.
+TEST(a_gate_that_stands_askew_counts_for_whoever_falls_close_behind_it) {
+    Rig r;
+    floorPaths(r, {});
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        return name == "test/gate" ? makeShape(boxes({{{-10, -2100, 0}, {10, 2100, 200}, 0x1}})) : was(name);
+    };
+    for (const bool shut : {false, true}) {
+        CHECK(r.start(entity("gate", "idDynamicEntity", at(500, 0, 0) + "spawnOrientation = { mat = { mat[0] = { x = 0.9; y = -0.4358899; } mat[1] = { x = 0.4358899; y = 0.9; } } } hide = true; clipModelInfo = { clipModelName = \"test/gate\"; }")));
+        r.game->placePlayer({-600, 0, 1}, 0), r.run(5);  // a quiet place, far from the box
+        for (const float x : {-300.f, -150.f, 300.f, 440.f, 570.f, 580.f}) r.game->placePlayer({x, 0, 1}, 0), r.run(1);
+        r.game->world().setHidden(r.game->world().find("gate")->id, !shut);
+        r.run(0.1);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        const float x = r.game->playerFeet().x;
+        CHECK(shut ? x > 520 : x < -550);
+    }
+}
+
 // The same if it is a door that shuts, or if the paths do not reach the last quiet place, however long the fight goes on.
 TEST(a_door_shut_behind_a_place_without_paths_counts_too) {
     Rig r;
@@ -851,6 +875,26 @@ TEST(a_shaft_leaves_one_on_the_lift) {
     m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *lift, {600, 0, 200});
     r.run(2.5);
     CHECK(std::fabs(r.game->playerFeet().z - 200) < 5 && r.game->playerFeet().x < 652);
+}
+
+// Down over a rail to the bottom of the level: whoever walks about there for a while is put back up, unless a door leads on.
+TEST(nobody_stays_at_the_bottom_of_a_shaft) {
+    for (const bool door : {false, true}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-5000, -5000, -720}, {5000, 5000, -700}}, {{-300, -300, -20}, {0, 300, 0}}, {{-820, -820, -700}, {-800, 820, 300}}, {{800, -820, -700}, {820, 820, 300}}, {{-820, -820, -700}, {820, -800, 300}}, {{door ? -700.f : -820, 800, -700}, {820, 820, 300}}}));
+        CHECK(r.start(entity("start", "idPlayerStart", at(-150, 0, 1))));
+        r.game->placePlayer({-150, 0, 1}, 0);
+        r.run(6);
+        r.run(2.5, forward());
+        CHECK(r.game->playerFeet().z < -600);
+        for (int n = 0; n < 16; ++n) {
+            GameInput in = forward();
+            in.yaw = 2;
+            r.run(1.2, in);
+        }
+        r.run(12);
+        CHECK(r.logged("nothing leads out of that hall") == int(!door) && (r.game->playerFeet().z > -50) == !door);
+    }
 }
 
 // The lift that brought him up has crashed since: whoever falls before he was safe up there does not wake up on it below.

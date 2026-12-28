@@ -2,6 +2,7 @@
 // publishes on its overlay when launched with -RageStatus YES.
 #import <XCTest/XCTest.h>
 
+#include <cmath>
 #include "app/app_name.h"
 
 @interface RageUITests : XCTestCase
@@ -94,7 +95,9 @@ static const NSTimeInterval kPatience = 90;
 // Presses a button until what it is for has come. On a machine that is too busy a touch can get lost: then once more, and
 // that is written down, so that one that the app itself swallows is noticed, as it happens every time.
 - (void)press:(XCUIElement*)button until:(BOOL (^)(void))came {
-    XCTAssertTrue([button waitForExistenceWithTimeout:kPatience], @"%@", button);
+    const BOOL there = [button waitForExistenceWithTimeout:kPatience];
+    XCTAssertTrue(there, @"%@", button);
+    if (!there) return;  // or the test ends here, see testInterruptions
     NSString* const name = button.label;
     [button tap];
     if ([self within:20 comes:came]) return;
@@ -332,7 +335,7 @@ static const NSTimeInterval kPatience = 90;
     for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
     XCTAssertTrue(_app.staticTexts[@"40 mph"].exists && _app.staticTexts[@"0.2 mi"].exists);
-    XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Press the boost button to boost.");
+    XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Push the stick forward to drive. Pull it back to brake. The use button (hand) gets you out.");
     [self screenshot:@"driving-controls"];
     [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]];
     [_app.buttons[@"Boost"] pressForDuration:0.4];
@@ -445,15 +448,27 @@ static const NSTimeInterval kPatience = 90;
     [self lookWithAController];
 }
 
+// A hint and who speaks, at the same time.
+- (void)checkBeside {
+    XCUIElement *const hint = _app.staticTexts[@"hint"], *const speech = _app.staticTexts[@"speech"];
+    XCTAssertFalse(CGRectIntersectsRect(CGRectInset(hint.frame, -8, -8), speech.frame));
+    [self checkClear:speech];
+}
+
 - (void)lookAtLargeText {
     NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ];
-    for (NSArray<NSString*>* what in @[ @[ @"hint", @"hint" ], @[ @"talk", @"speech" ], @[ @"message", @"message" ] ]) {
+    for (NSArray<NSString*>* what in @[ @[ @"hint", @"hint" ], @[ @"talk", @"speech" ], @[ @"message", @"message" ], @[ @"walk", @"hint" ], @[ @"drive", @"hint" ] ]) {
         [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", what[0], @"-RageSettings", @"text_size 200" ]]];
         XCUIElement* text = _app.staticTexts[what[1]];
         XCTAssertTrue([text waitForExistenceWithTimeout:kPatience]);
         [self screenshot:[@"look-large-" stringByAppendingString:what[0]]];
         [self checkClear:text];
+        if ([what[0] isEqualToString:@"walk"]) [self checkBeside];
     }
+    [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"walk" ]]];
+    XCTAssertTrue([_app.staticTexts[@"hint"] waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-walk"];
+    [self checkBeside];
     // And one in the usual size, which is in the middle.
     [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"talk" ]]];
     XCUIElement* speech = _app.staticTexts[@"speech"];
@@ -469,7 +484,7 @@ static const NSTimeInterval kPatience = 90;
     [self checkClear:speech];
 }
 
-// No simulator has a controller. The app presses the keys itself, see playScript, and names the buttons as asked.
+// Nobody can press the simulator's controller. The app presses the keys itself, see playScript, and names the buttons as asked.
 - (void)lookWithAController {
     NSArray* const pad = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKind", @"DualSense" ];
     [self launch:[pad arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"offer" ]]];
@@ -493,6 +508,18 @@ static const NSTimeInterval kPatience = 90;
     [self press:feedback for:_app.alerts.firstMatch];
     XCTAssertTrue([self within:kPatience comes:^BOOL { return !self->_app.alerts.firstMatch.exists && feedback.isHittable; }]);
     [self screenshot:@"look-pad-help"];
+    // What each button on the glass is for. On a tablet the menu ends above the lower fifth.
+    XCUIElement* const glass = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Stack, plus and minus, tools'"]].firstMatch;
+    for (int i = 0; i < 14 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    XCTAssertTrue(glass.isHittable);
+    [self screenshot:@"look-help-touch"];
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-UIPreferredContentSizeCategoryName", @"UICTContentSizeCategoryAccessibilityL" ]];
+    [self openMenu];
+    for (int i = 0; i < 6 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [self pressAway:help];
+    for (int i = 0; i < 14 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    XCTAssertTrue(glass.isHittable);
+    [self screenshot:@"look-help-touch-large"];
 }
 
 // From the help and back to it. Only what is on the device is touched: nothing is sent.
@@ -663,6 +690,106 @@ static const NSTimeInterval kPatience = 90;
     XCUIElement* const came = [_app descendantsMatchingType:XCUIElementTypeAny][@"Places you entered"];
     XCTAssertTrue([came waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-stuck-saves"];
+}
+
+// Where somebody stands in the made-up game, and that he does not go on walking: no thumb may stay held.
+- (void)checkStanding:(NSString*)when {
+    NSDictionary* const first = [self status];
+    XCTAssertFalse([first[@"panel"] boolValue], @"%@: %@", when, first);
+    XCTAssertFalse([first[@"thumb"] boolValue], @"%@", when);
+    XCTAssertGreaterThan([first[@"feet"][2] doubleValue], -5, @"%@: he walked over the edge of the floor, which is the test's own fault", when);
+    [NSThread sleepForTimeInterval:1];
+    NSDictionary* const then = [self status];
+    for (int i = 0; i < 2; ++i) XCTAssertEqualWithAccuracy([then[@"feet"][i] doubleValue], [first[@"feet"][i] doubleValue], 0.5, @"%@", when);
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"sounding"] boolValue]; }], @"no sound %@", when);
+}
+
+// What can come between while somebody walks, in the made-up game: the app acts it out as the system would tell of it, see
+// watchForThumb. It waits where the player cannot go on, the sound comes back, and nothing stays held.
+- (void)testInterruptions {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game) return;
+    self.continueAfterFailure = YES;  // one of them says nothing about the next
+    NSArray<NSString*>* const all = @[ @"plugged", @"memory", @"call", @"alarm", @"unplugged" ];
+    [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [all componentsJoinedByString:@","] ]];
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 3"]];  // the first one is for the other test
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertTrue([[self status][@"awake"] boolValue]);
+    for (NSString* what in all) {
+        const NSUInteger n = [all indexOfObject:what];
+        const BOOL waits = n >= 2;
+        NSArray* const before = [self status][@"feet"];
+        [self dragFrom:CGVectorMake(0.25, n % 2 ? 0.5 : 0.7) to:CGVectorMake(0.25, n % 2 ? 0.7 : 0.5) hold:5];
+        __block NSDictionary* s = nil;
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return [(s = [self statusNow] ?: s)[@"happened"] hasPrefix:what]; }], @"%@: %@", what, s);
+        s = [self status];
+        XCTAssertGreaterThan(fabs([s[@"feet"][0] doubleValue] - [before[0] doubleValue]) + fabs([s[@"feet"][1] doubleValue] - [before[1] doubleValue]), 5, @"%@: nobody walked", what);
+        XCTAssertEqual([(NSString*)s[@"menu"] length] > 0, waits, @"%@: %@", what, s);
+        XCTAssertFalse([s[@"thumb"] boolValue], @"%@", what);
+        if (waits) {
+            XCTAssertFalse([s[@"sounding"] boolValue], @"%@", what);
+            // A phone that is put down may go dark.
+            XCTAssertFalse([s[@"awake"] boolValue], @"%@", what);
+            [self note:[NSString stringWithFormat:@"interruptions: %@, the app keeps the screen on: %@, the system: %@, busy: %@", what, s[@"awake"], s[@"systemAwake"], [s[@"busy"] componentsJoinedByString:@" "]]];
+            [self pressAway:_app.buttons[@"Resume"]];
+        }
+        [self checkStanding:[@"after " stringByAppendingString:what]];
+    }
+
+    // Turned to its other side, and back.
+    const UIDeviceOrientation ways[] = {UIDeviceOrientationLandscapeRight, UIDeviceOrientationLandscapeLeft};
+    for (const UIDeviceOrientation way : ways) {
+        XCUIDevice.sharedDevice.orientation = way;
+        [NSThread sleepForTimeInterval:3];
+        [self checkStanding:@"after a turn"];
+        NSArray* const before = [self status][@"feet"];
+        [self dragFrom:CGVectorMake(0.25, 0.7) to:CGVectorMake(0.25, 0.5) hold:1.5];
+        NSArray* const now = [self status][@"feet"];
+        XCTAssertGreaterThan(fabs([now[0] doubleValue] - [before[0] doubleValue]) + fabs([now[1] doubleValue] - [before[1] doubleValue]), 5, @"the stick after a turn");
+    }
+
+    // Away for a while.
+    NSArray* const before = [self status][@"feet"];
+    [self goHome];
+    [NSThread sleepForTimeInterval:90];
+    [_app activate];
+    [self waitFor:@"panel" toBe:@YES];
+    [self screenshot:@"look-interrupted"];
+    NSArray* const now = [self status][@"feet"];
+    for (int i = 0; i < 2; ++i) XCTAssertEqualWithAccuracy([now[i] doubleValue], [before[i] doubleValue], 0.5);
+    [self pressAway:_app.buttons[@"Resume"]];
+    [self checkStanding:@"after a while away"];
+
+    // Control center, where the simulator has it: a first swipe only brings the handle, as in every game. It may not come.
+    for (int i = 0; i < 2; ++i) [self dragFrom:CGVectorMake(0.96, 0.002) to:CGVectorMake(0.96, 0.7) hold:0.2];
+    [NSThread sleepForTimeInterval:2];
+    [self screenshot:@"look-control-center"];
+    NSDictionary* const s = [self statusNow];  // after the picture, as it can take its time to come
+    [self note:[NSString stringWithFormat:@"interruptions: after a swipe from the upper corner %@", !s ? @"the app says nothing" : [(NSString*)s[@"menu"] length] ? @"the game waits" : @"it goes on: no control center came"]];
+
+    // A call that began while the level was loading: the game waits, once.
+    [self launch:@[ @"-RageTestGame", game, @"-RageTestRings", @"YES", @"-RageTestHappens", @"controller" ]];
+    [self pressAway:[self rowOf:@"Continue"]];
+    XCUIElement* const resume = _app.buttons[@"Resume"];
+    XCTAssertTrue([resume waitForExistenceWithTimeout:kPatience], @"a call while loading");
+    [NSThread sleepForTimeInterval:1.5];  // it takes no press at once
+    if (resume.exists) [self pressAway:resume];
+    [self checkStanding:@"after a call while loading"];
+
+    // The controller in use goes. The simulator has another one all the time, which is in nobody's hands.
+    // The thumb walks back, as the controller pushes forward, and the floor ends there.
+    [self dragFrom:CGVectorMake(0.25, 0.5) to:CGVectorMake(0.25, 0.7) hold:5];
+    __block NSDictionary* t = nil;
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [(t = [self statusNow] ?: t)[@"happened"] hasPrefix:@"controller"]; }], @"%@", t);
+    [self note:[NSString stringWithFormat:@"interruptions: %@", t[@"happened"]]];
+    t = [self status];
+    XCTAssertGreaterThan([(NSString*)t[@"menu"] length], 0, @"controller: %@", t);
+    XCTAssertFalse([t[@"thumb"] boolValue] || [t[@"sounding"] boolValue], @"controller: %@", t);
+    if (resume.exists) [self pressAway:resume];
+    [self checkStanding:@"after the controller"];
 }
 
 // Getting up again: an arrow for each thumb, and then both hold on.

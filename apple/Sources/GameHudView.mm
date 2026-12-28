@@ -24,6 +24,7 @@ static NSString* text(const std::string& s) {
     UILabel *_hintTitle, *_hintText;
     std::string _saidHint;
     CGSize _hintFor;
+    BOOL _crowded;  // a hint while somebody speaks, on a phone: there is no room for both in large letters
     CALayer* _healthBack;
     CALayer* _healthBar;
     UILabel* _health;
@@ -161,7 +162,7 @@ static NSString* text(const std::string& s) {
     _hintTitle.text = text(hud.hintTitle);
     _hintText.text = text(said);
     const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
-    const CGFloat width = std::min<CGFloat>(300 * _textScale, CGRectGetWidth(b) * (_textScale > 1 ? 0.42 : 0.36)), head = std::ceil(20 * _textScale), top = hud.hintTitle.empty() ? 8 : 10 + head;
+    const CGFloat scale = [self hintScale], width = std::min<CGFloat>(300 * scale, CGRectGetWidth(b) * (scale > 1 ? 0.42 : 0.36)), head = std::ceil(20 * scale), top = hud.hintTitle.empty() ? 8 : 10 + head;
     const CGFloat high = std::ceil([_hintText sizeThatFits:CGSizeMake(width - 24, CGFLOAT_MAX)].height);
     _hintTitle.frame = CGRectMake(12, 8, width - 24, head);
     _hintText.frame = CGRectMake(12, top, width - 24, high);
@@ -170,11 +171,19 @@ static NSString* text(const std::string& s) {
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _hintText.text);
 }
 
+- (CGFloat)hintScale {
+    return _crowded ? std::min<CGFloat>(_textScale, 1.13) : _textScale;
+}
+
 - (void)setTextScale:(CGFloat)scale {
     if (scale == _textScale) return;
     _textScale = scale;
+    [self sizeText];
+}
+
+- (void)sizeText {
     for (UILabel* l in @[ _message, _speech, _prompt, _hintTitle, _hintText ])
-        l.font = [l.font fontWithSize:std::round((l == _hintText ? 14 : 15) * (l == _message && [self isLow] ? std::min<CGFloat>(scale, 1.13) : scale))];  // under a long message the buttons begin
+        l.font = [l.font fontWithSize:std::round((l == _hintText ? 14 : 15) * (l == _message && [self isLow] ? std::min<CGFloat>(_textScale, 1.13) : l == _message || l == _prompt ? _textScale : [self hintScale]))];  // under a long message the buttons begin
     _hintFor = CGSizeZero;
     [self setNeedsLayout];
 }
@@ -425,6 +434,11 @@ static CGPathRef risePath(bool arrow) {
     }
     put(_objective, hud.film ? @"" : text(hud.objective));
     put(_prompt, hud.offer ? @"" : text(hud.prompt));
+    const BOOL crowded = [self isLow] && !hud.hintTouch.empty() && (_crowded || !hud.subtitle.empty());  // until the hint goes: sentences come one after the other
+    if (crowded != _crowded) {
+        _crowded = crowded;
+        if (_textScale > 1.13) [self sizeText];
+    }
     [self showHint:hud];
     const bool dead = hud.dead && !hud.rise.on;
     put(_title, dead ? @"You died" : hud.offer ? @"" : text(hud.title));
@@ -433,15 +447,17 @@ static CGPathRef risePath(bool arrow) {
     [self fitMessage];
     put(_speech, hud.subtitle.empty() || hud.offer ? @"" : hud.speaker.empty() ? text(hud.subtitle) : [NSString stringWithFormat:@"%@: %@", text(hud.speaker), text(hud.subtitle)]);
     // Below a message, or in its place.
-    const CGFloat y = _title.text.length || _message.text.length ? CGRectGetMaxY(_message.frame) + 6 : std::max(CGRectGetHeight(self.bounds) * 0.2 + 14, CGRectGetMaxY(_distance.frame) + 2);
-    CGFloat said = std::min<CGFloat>(440 * _textScale, self.bounds.size.width * 0.51), x = CGRectGetMidX(self.bounds) - said / 2;
-    const CGFloat most = std::ceil((said < 400 * _textScale ? 76 : 56) * _textScale);
-    if (_textScale > 1 && [self isLow] && !_usingPad) {
-        // The larger lines reach down to the upper buttons: more to the side of the stick.
+    CGFloat y = _title.text.length || _message.text.length ? CGRectGetMaxY(_message.frame) + 6 : std::max(CGRectGetHeight(self.bounds) * 0.2 + 14, CGRectGetMaxY(_distance.frame) + 2);
+    const CGFloat scale = [self hintScale];
+    CGFloat said = std::min<CGFloat>(440 * scale, self.bounds.size.width * 0.51), x = CGRectGetMidX(self.bounds) - said / 2;
+    const CGFloat most = std::ceil((said < 400 * scale ? 76 : 56) * scale);
+    if ((scale > 1 || _crowded) && [self isLow] && !_usingPad) {
+        // The larger lines, and those below a hint, reach down to the upper buttons: more to the side of the stick.
         const CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
-        said = safe.size.width * 0.58;
+        said = safe.size.width * (_crowded ? 0.53 : 0.58);
         x = _leftHanded ? CGRectGetMaxX(safe) - 14 - said : CGRectGetMinX(safe) + 14;
     }
+    if (!_hint.hidden && x < CGRectGetMaxX(_hint.frame) && x + said > CGRectGetMinX(_hint.frame)) y = std::max(y, CGRectGetMaxY(_hint.frame) + 6);
     // No higher than its lines, as there may be buttons right below.
     const CGFloat high = _speech.text.length ? std::min(most, std::ceil([_speech sizeThatFits:CGSizeMake(said, CGFLOAT_MAX)].height)) : 0;
     const CGRect speech = CGRectMake(x, y, said, high);
