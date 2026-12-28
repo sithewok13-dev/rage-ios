@@ -514,6 +514,7 @@ public:
     void leaveMark(const std::string& material, Vec3 at, float size);  // on the ground there, if there is some
     uint64_t ticks() const { return ticks_; }
     void blood(Vec3 at, Vec3 away);
+    void splatter(const Bandit& who, Vec3 at, Vec3 away);
     void noise(Vec3 at, float radius, const Bandit* by);
     void log(const std::string& line);
 
@@ -710,6 +711,7 @@ private:
     std::vector<Hum> hums_;
     uint32_t harmKinds_ = kHarmHealth;
     bool places_ = true;
+    double nextSplatter_ = 0;
     bool tears_ = true, tore_ = false;  // tore_: the last hit took a body apart
     std::unique_ptr<Allegiance> sides_;
     EncounterBoard board_;

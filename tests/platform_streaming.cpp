@@ -12,6 +12,7 @@
 #include "engine/render/etc2.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/simplify.h"
+#include "engine/render/wounds.h"
 #include "engine/scene/test_level.h"
 #include "tests/check.h"
 
@@ -561,6 +562,63 @@ TEST(dynamic_instances_are_skinned) {
     // The skin is checked like everything else.
     s.meshes[0].skin.pop_back();
     CHECK(!validate(s, &e));
+}
+
+// Two meshes of one shape share each pixel between them: where the wound is the stained one shows, elsewhere the other.
+TEST(wounds_show_the_second_skin) {
+    Scene s;
+    s.virtualTextures.push_back(std::make_shared<FakePages>(1));
+    s.materials = {flat({0, 1, 0, 1}), flat({1, 0, 0, 1})};
+    for (Material& m : s.materials) m.virtualTexture = 0, m.unlit = true;
+    s.meshes = {card(40, 0), card(40, 1)};
+    for (Mesh& m : s.meshes) {
+        m.skin.resize(4);
+        for (Vertex& v : m.vertices) v.uv = {0.5f, 0.5f};
+    }
+    s.materials[0].baseColor = {0, 0, 0, 1};  // the pages have no green to speak of
+    finalize(s);
+    RenderParams p = lookingAlongX();
+    DynamicFrame f;
+    p.dynamic = &f;
+    PaletteMatrix palette[1];
+    f.pose(f.add(0, Mat4::translation({40, 0, 0})), palette, 1);
+    f.wounds.push_back({0, 10, 0, 6});
+    f.world[0].woundCount = 1;
+    DynamicInstance twin = f.world[0];
+    twin.mesh = 1, twin.wounded = true;
+    f.world.push_back(twin);
+    const auto count = [&](bool red) {
+        const Image img = renderSoftware(s, p);
+        int n = 0;
+        for (size_t i = 0; i + 3 < img.rgba.size(); i += 4) n += (img.rgba[i] > 150) == red && (red || img.rgba[i] < 20);
+        return n;
+    };
+    const int stained = count(true), all = stained + count(false);
+    CHECK(stained > 20 && stained < all / 4);
+    CHECK(all == int(renderSoftware(s, p).rgba.size() / 4));  // no holes that show something else
+    f.world[1].woundCount = f.world[0].woundCount = 2;  // more than there are: whole, and the second not at all
+    CHECK(count(true) == 0);
+    f.world[1].woundCount = f.world[0].woundCount = 1, f.world[1].jointCount = f.world[0].jointCount = 0;
+    CHECK(count(true) == 0);
+    f.world[1].jointCount = f.world[0].jointCount = 1;
+    s.materials[0].alphaMode = s.materials[1].alphaMode = AlphaMode::Blend;
+    CHECK(count(true) == 0);
+}
+
+TEST(wounds_grow_and_stay_few) {
+    std::vector<Vec4> w;
+    addWound(w, {0, 0, 0}, 8);
+    addWound(w, {2, 0, 0}, 8);
+    CHECK(w.size() == 1 && w[0].w > 8 && w[0].w < 16);
+    addWound(w, {std::nanf(""), 0, 0}, 8), addWound(w, {90, 0, 0}, 0);
+    CHECK(w.size() == 1);
+    for (int i = 1; i < 40; ++i) addWound(w, {float(i) * 30, 0, 0}, 8);
+    CHECK(w.size() == kMostWounds);
+    for (const Vec4& q : w) CHECK(q.w <= 20);
+    CHECK(woundAt({0, 0, 0}, w.data(), w.size()) == 1 && woundAt({0, 80, 0}, w.data(), w.size()) == 0 && woundAt({}, nullptr, 0) == 0);
+    int shows = 0;
+    for (int i = 0; i < 16; ++i) shows += showsWound(0.5f, i & 3, i >> 2), CHECK(showsWound(1, i & 3, i >> 2) && !showsWound(0, i & 3, i >> 2));
+    CHECK(shows == 8);
 }
 
 // Armour that comes off: a part of the mesh that one instance no longer shows. While it is on it costs no draw.

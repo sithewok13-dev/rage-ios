@@ -143,10 +143,11 @@ int main(int argc, char** argv) {
     Scene scene;
     std::string error;
     MovingPicture film, console;
+    uint32_t hurt = kNone;
     if (data.empty()) {
         if (list || !level.empty()) return fail("--list and --level need --data");
         scene = makeTestLevel();
-        if (effects) showWater(scene, {9, 6, 0.06f}), film = showFilm(scene), console = showFilm(scene, "tiles", true);  // as the app with -RageEffects
+        if (effects) hurt = showWounded(scene), showWater(scene, {9, 6, 0.06f}), film = showFilm(scene), console = showFilm(scene, "tiles", true);  // as the app with -RageEffects
         if (!validate(scene, &error)) return fail("test level is invalid: " + error);
     } else {
         LevelRegistry registry;
@@ -226,6 +227,7 @@ int main(int argc, char** argv) {
     if (glass) showScreen(scene, frame.screen), rp.dynamic = &frame;
     if (effects) {
         showEffects(frame, pos + Vec3{std::cos(yaw), std::sin(yaw), 0} * (4 * scene.unitsPerMeter) - Vec3{0, 0, tuning.eyeHeight}, scene.unitsPerMeter);
+        showWounded(frame, hurt, {5.5f, 6.4f, 0});
         if (film.pixels) frame.pictures.push_back(film);
         if (console.pixels) frame.pictures.push_back(console);
         rp.dynamic = &frame;

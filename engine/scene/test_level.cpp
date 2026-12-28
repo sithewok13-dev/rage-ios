@@ -364,7 +364,7 @@ Scene makeTestLevel() {
     Material& fence = mat(kFence, "fence", fenceTex, false);
     fence.alphaMode = AlphaMode::Mask, fence.twoSided = true, fence.softEdge = true;
     Material& glass = mat(kGlass, "glass", kNone, true);
-    glass.alphaMode = AlphaMode::Blend, glass.baseColor = {0.25f, 0.55f, 0.60f, 0.35f};
+    glass.alphaMode = AlphaMode::Blend, glass.baseColor = {0.25f, 0.55f, 0.60f, 0.35f}, glass.mirror = {0.2f, 0.4f, 0.5f, 1};
     mat(kLamp, "lamp", kNone, true).baseColor = {1.0f, 0.93f, 0.78f, 1};
     Material& shaft = mat(kShaft, "light shaft", kNone, true);
     shaft.alphaMode = AlphaMode::Blend, shaft.twoSided = true, shaft.glow = 1, shaft.glare = Glare::Light, shaft.baseColor = {0.35f, 0.25f, 0.12f, 0.8f};
@@ -373,7 +373,7 @@ Scene makeTestLevel() {
     Material& glow = mat(kGlow, "glow", glowTex, true);
     glow.alphaMode = AlphaMode::Blend, glow.glow = 1, glow.glare = Glare::Light, glow.nearFade = 0.2f, glow.softDepth = 1;
     Material& tint = mat(kTint, "tinted glass", kNone, true);
-    tint.alphaMode = AlphaMode::Blend, tint.filter = true, tint.baseColor = {0.9f, 0.3f, 0.2f, 0.9f};
+    tint.alphaMode = AlphaMode::Blend, tint.filter = true, tint.baseColor = {0.9f, 0.3f, 0.2f, 0.9f}, tint.mirror = {0.3f, 0.3f, 0.3f, 0};
     Material& panel = mat(kPanel, "glazed tiles", kNone, true);
     panel.virtualTexture = 0, panel.reflects = true;
     Material& panelLit = mat(kPanelLit, "glazed box", kNone, false);

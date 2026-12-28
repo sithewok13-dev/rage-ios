@@ -3,6 +3,7 @@
 #include "engine/game/play/game.h"
 #include "engine/game/play/large_way.h"
 #include "engine/game/world/entities.h"
+#include "engine/render/wounds.h"
 
 namespace rage::game {
 namespace {
@@ -1460,12 +1461,13 @@ bool Bandit::hitBy(Vec3 a, Vec3 b, BodyHit& hit) {
         return true;
     }
     pose();
-    const float c = std::cos(yaw_), s = std::sin(yaw_);
-    auto local = [&](Vec3 p) {
-        p -= motion_.feet + Vec3{0, 0, hop_};
-        return Vec3{p.x * c + p.y * s, -p.x * s + p.y * c, p.z};
-    };
     return hitBody(model_->hitBoxes, joints_, local(a), local(b), hit);
+}
+
+Vec3 Bandit::local(Vec3 p) const {
+    const float c = std::cos(yaw_), s = std::sin(yaw_);
+    p -= motion_.feet + Vec3{0, 0, hop_};
+    return {p.x * c + p.y * s, -p.x * s + p.y * c, p.z};
 }
 
 Vec3 Bandit::muzzle() {
@@ -1494,6 +1496,23 @@ bool Bandit::bone(int joint, float ahead, Mat4& out) {
     return true;
 }
 
+void Bandit::wound(const HitBox* where, Vec3 at, float damage) {
+    if (!model_ || model_->wounded == kNone || !(damage > 0)) return;
+    pose();
+    const Vec3 here = local(at);
+    // What bursts next to somebody has no place on the body, and stains more of it.
+    const float radius = where ? clampf(6 + 1.2f * std::sqrt(damage), 8, 15) : clampf(9 + std::sqrt(damage), 12, 17);
+    float best = 1e9f;
+    for (const HitBox& b : model_->hitBoxes) {
+        if (where) break;
+        if (b.joint < 0 || size_t(b.joint) >= joints_.size()) continue;
+        if (const float d = length(transformPoint(joints_[size_t(b.joint)], b.box.center()) - here); d < best) best = d, where = &b;
+    }
+    if (!where || where->joint < 0 || size_t(where->joint) >= palette_.size()) return;
+    // How large is a guess: a shot of a pistol about as a hand.
+    addWound(wounds_, transformPoint(inverseRigid(palette_[size_t(where->joint)]), here), radius);
+}
+
 void Bandit::sever(int joint) {
     if (!model_ || joint < 0 || size_t(joint) >= model_->model.skeleton.size()) return;
     const std::vector<int32_t>& parents = model_->model.skeleton.parents;
@@ -1520,6 +1539,13 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
         frame.pose(body, cut.data(), cut.size());
     }
     body.hidden = bareParts();
+    if (!wounds_.empty() && model_->wounded != kNone) {
+        body.firstWound = uint32_t(frame.wounds.size()), body.woundCount = uint32_t(wounds_.size());
+        frame.wounds.insert(frame.wounds.end(), wounds_.begin(), wounds_.end());
+        DynamicInstance twin = body;
+        twin.mesh = model_->wounded, twin.wounded = true;
+        frame.world.push_back(twin);
+    }
     const auto lost = [&](const JointTag& tag) { return std::any_of(severed_.begin(), severed_.end(), [&](const auto& s) { return s.first == model_->model.skeleton.find(tag.joint); }); };
     if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_ && !stowed_ && !lost(*hand_)) {
         DynamicInstance& gun = frame.add(gun_->mesh, at * toMat4(toMatrix(tagTransform(*hand_, model_->model.skeleton, joints_))));

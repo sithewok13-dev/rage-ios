@@ -733,3 +733,27 @@ TEST(the_panel_of_the_test_level_reflects) {
     for (size_t i = 0; i < plain.rgba.size(); ++i) up += leaning.rgba[i] > plain.rgba[i] + 4, down += leaning.rgba[i] + 4 < plain.rgba[i];
     CHECK(up > 500 && down > 20);
 }
+
+TEST(glass_shows_what_is_around_it) {
+    Scene s = makeTestLevel();
+    RenderParams p;
+    p.width = 64, p.height = 48, p.supersample = 1;
+    p.eye = {26, 5, 2.8f};
+    p.view = viewFromAngles(p.eye, radians(-90), 0);  // at the pane in the second room
+    const Image with = renderSoftware(s, p);
+    p.quality.reflections = false;
+    const Image without = renderSoftware(s, p);
+    size_t brighter = 0, darker = 0;
+    for (size_t i = 0; i < with.rgba.size(); ++i) brighter += with.rgba[i] > without.rgba[i] + 3, darker += with.rgba[i] < without.rgba[i];
+    CHECK(brighter > with.rgba.size() / 10 && darker == 0);
+    Material m;
+    m.mirror = {1, 1, 1, 0};
+    Environment env;
+    Look look;
+    CHECK(length(reflectionOfGlass(env, look, m, {1, 1, 1}, {1, 0, 0}, {-1, 0, 0})) == 0);  // nothing is known to be there
+    env.around.push_back(s.environment.around[0]), look.around = 0;
+    const Vec3 all = reflectionOfGlass(env, look, m, {0.5f, 0.5f, 0.5f}, {1, 0, 0}, {-1, 0, 0});
+    CHECK(length(all - reflectionOfLit(env, look, {0.5f, 0.5f, 1, 1}, {1, 0, 0}, {-1, 0, 0})) < 1e-4f && length(all) > 0);
+    m.mirror.w = 1;
+    CHECK(length(reflectionOfGlass(env, look, m, {0.5f, 0.5f, 0.5f}, {1, 0, 0}, {-1, 0, 0}) - all * 0.5f) < 1e-4f);
+}
