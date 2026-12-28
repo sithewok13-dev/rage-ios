@@ -685,12 +685,19 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([goOn waitForExistenceWithTimeout:kPatience] && skip.isHittable);
     XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return [now[@"filmWaits"] boolValue] && [now[@"film"] doubleValue] > 0; }]);
     [self screenshot:@"look-film-waits"];
+    const double stoodAt = [[self status][@"film"] doubleValue];
+    [NSThread sleepForTimeInterval:2];
+    XCTAssertEqualWithAccuracy([[self status][@"film"] doubleValue], stoodAt, 0.1);
     [self press:goOn until:^BOOL { return !goOn.isHittable; }];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && ![now[@"filmWaits"] boolValue] && [now[@"film"] doubleValue] > stoodAt + 1; }]);
     [[_app.windows.firstMatch coordinateWithNormalizedOffset:CGVectorMake(0.3, 0.5)] tap];
     XCTAssertTrue([skip waitForExistenceWithTimeout:30]);
     [self screenshot:@"look-film-skip"];
     [skip tap];
-    XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && [now[@"film"] doubleValue] < 0; }]);
+    XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && [now[@"film"] doubleValue] < 0 && ![now[@"panel"] boolValue]; }]);
+    XCTAssertFalse(skip.isHittable || goOn.isHittable);
+    XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-film-over"];
 }
 
 - (void)testConversation {
