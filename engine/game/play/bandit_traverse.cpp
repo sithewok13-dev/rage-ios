@@ -205,6 +205,7 @@ void Bandit::throwBody(Vec3 velocity) {
 
 void Bandit::fall(Game& game, float dt) {
     dead_ += dt;
+    if (doll_.active() || player_.finished()) hushClip(game);
     if (gone_) return;
     // Those the data have fade away do so when nobody is near.
     if (fades_ > 0 && dead_ > kGoneAfter && length(game.playerEye() - motion_.feet) > kGoneFrom) {

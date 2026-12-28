@@ -311,6 +311,8 @@ private:
     void play(Game& game, const std::string& alias, bool loop, float fade = 0.2f);
     std::shared_ptr<const AnimClip> clip(const Game& game, const std::string& alias, size_t variation = 0) const;
     void events(Game& game);
+    void hum(Game& game, const std::string& type);  // a sound of the clip it plays, that may go on and on
+    void hushClip(Game& game);
     void pose();
     Mat4 placement(float ahead) const;
     Vec3 local(Vec3 p) const;  // of a point in the world, without what placement() smooths
@@ -374,6 +376,7 @@ private:
     const CharacterModel* ownSecond_ = nullptr;
     std::optional<Vec3> errand_;
     std::string death_;     // clip of its end there
+    std::string hums_, humType_;  // the clip of the last sound that may go on and on, and what event it was
     Vec3 barrel_;
     std::vector<EntityId> patrol_;
     std::string group_;
