@@ -29,6 +29,7 @@
 
 #include "engine/core/camera.h"
 #include "engine/formats/installation.h"
+#include "engine/formats/game_files.h"
 #include "engine/formats/wrong_folder.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/feedback.h"
@@ -208,6 +209,14 @@ struct SavingTo {
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
+    NSURL* _spareZip;            // what was in it is unpacked, and it takes room
+    GameImport* _lookedAt;       // the folder that the panel is about, as long as that asks for something
+    FolderWatch _watch;          // of it, or of the app's own
+    dispatch_queue_t _watcher;   // reads it
+    CFTimeInterval _watchTime;
+    BOOL _watching;              // a look is on its way
+    int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
+    std::string _filesTold;      // to the log
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
     BOOL _copied;  // the version, a moment ago
@@ -220,6 +229,7 @@ struct SavingTo {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
     _loader = dispatch_queue_create("level loader", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_USER_INITIATED, 0));
+    _watcher = dispatch_queue_create("folder of the game", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_UTILITY, 0));
     _saver = dispatch_queue_create("saved games", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_UTILITY, 0));
     _registry = std::make_unique<LevelRegistry>();
 
@@ -774,7 +784,38 @@ static NSString* onePassVersion() {
     _upHeld = _downHeld = NO;
     UIApplication.sharedApplication.idleTimerDisabled = active;
     // Coming back from Files: the folder may have appeared.
-    if (active && _panelBlocksPlay && !_loading && !_copying && _renderer && !self.presentedViewController) [self checkFolder];
+    if (active && _panelBlocksPlay && !_loading && !_copying && _renderer && !self.presentedViewController) _lookedAt ? [self offerCopy:_lookedAt] : [self checkFolder];
+}
+
+// The app's own folder, as it is now.
+static uint64_t ownState(uint64_t* bytes) {
+    NSString* const test = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestGame"];
+    return rage::folderState((test ? [NSURL fileURLWithPath:test] : GameFolder.documents).fileSystemRepresentation, bytes);
+}
+
+// While the game is not here, or not all of it: somebody may be copying it, by cable or in the Files app, or be mending what
+// the panel told about. Once nothing changes any more, the app looks again by itself.
+- (void)watchFolder {
+    const BOOL lacks = _lookedAt || _levels.empty() || !_notHere.empty();
+    if (!lacks || _watching || _checks > 0 || !_panelBlocksPlay || _loading || _copying || !_renderer || _view.paused || self.presentedViewController) return;
+    // The check in the simulator exchanges the files itself, and presses the buttons.
+    NSUserDefaults* const args = NSUserDefaults.standardUserDefaults;
+    if (([args stringForKey:@"RageTestFolder"] || [args stringForKey:@"RageTestGame"]) && ![args boolForKey:@"RageTestWatch"]) return;
+    _watching = YES;
+    GameImport* const about = _lookedAt;
+    __weak GameViewController* weak = self;
+    dispatch_async(_watcher, ^{
+        uint64_t bytes = 0;
+        const uint64_t state = about ? about.state : ownState(&bytes);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GameViewController* me = weak;
+            if (!me) return;
+            me->_watching = NO;
+            if (me->_loading || me->_copying || me->_checks > 0 || !me->_panelBlocksPlay || me->_lookedAt != about) return;
+            if (me->_watch.settled(state)) return about ? [me offerCopy:about] : [me checkFolder];
+            if (me->_watch.moving() && !about && !me->_panel.hidden) [me->_panel setTitle:@"Files are arriving" body:str(app::arrivingText(bytes))];
+        });
+    });
 }
 
 // ---- Levels ---------------------------------------------------------------------------------
@@ -813,7 +854,8 @@ static NSString* onePassVersion() {
 
 // Looks for the game folder off the main thread and shows whichever panel fits.
 - (void)checkFolder {
-    _panelBlocksPlay = YES;
+    _panelBlocksPlay = YES, _lookedAt = nil, ++_checks;
+    _watch.restart();
     LevelRegistry* registry = _registry.get();
     if ([self ownGame]) {
         // From the menu of a level that is played: it goes on where it is, in its own slot.
@@ -824,8 +866,13 @@ static NSString* onePassVersion() {
     const std::string saveFile = app::slotFile([self saveFolder], _slot);
     const BOOL withoutZips = _withoutZips;
     dispatch_async(_loader, ^{
-        if (NSString* problem = withoutZips ? nil : [self unpackPacks]) {
+        NSURL* spare = nil;
+        // What changes from here on may not be seen below, so it is looked at again.
+        const uint64_t before = ownState(nullptr);
+        if (NSString* problem = withoutZips ? nil : [self unpackPacks:&spare]) {
             dispatch_async(dispatch_get_main_queue(), ^{
+                --self->_checks;
+                self->_watch = FolderWatch(before);
                 __weak GameViewController* weak = self;
                 [self showPanel:@"Could not unpack a zip" body:problem];
                 [self->_panel addButton:@"Try again" primary:YES action:^{ [weak checkFolder]; }];
@@ -840,6 +887,7 @@ static NSString* onePassVersion() {
             });
             return;
         }
+        const uint64_t state = ownState(nullptr);
         NSURL* folder = [GameFolder find];
         std::string note;
         std::vector<LevelRegistry::Entry> levels;
@@ -856,7 +904,13 @@ static NSString* onePassVersion() {
         std::string storyProblem;
         std::vector<app::MenuFacts::Place> notHere;
         rage::Installation here;
-        if (std::string error; campaign && rage::readInstallation(folder.fileSystemRepresentation, {}, here, error)) notHere = app::missingPlaces(here);
+        if (std::string error; campaign && rage::readInstallation(folder.fileSystemRepresentation, {}, here, error)) {
+            notHere = app::missingPlaces(here);
+            const std::string files = rage::summaryOf(here);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (files != self->_filesTold) runlog::line("The game on this device: %s", (self->_filesTold = files).c_str());
+            });
+        }
         // What is there, but no game that can be read.
         NSString *problem = nil, *problemTitle = nil;
         if (folder && levels.empty() && registry->hasReaders()) {
@@ -874,15 +928,19 @@ static NSString* onePassVersion() {
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());
             if (!missing.empty()) storyProblem = "To play the story from the start: " + game::Campaign::missingText(campaign->map(), missing);
+            if (!here.files.empty() && !rage::hasPictures(here)) storyProblem = app::picturesText(rage::strayPictures(folder.fileSystemRepresentation), true);
             for (size_t i = 0; i < names.size(); ++i) names[i] = campaign->text("#str_difficulty_desc" + std::to_string(i));  // reads the words, for later too
         }
         dispatch_async(dispatch_get_main_queue(), ^{
+            --self->_checks;
+            self->_watch = FolderWatch(state);
             self->_gameFolder = folder;
             [self->_townView setGameFolder:folder ? @(folder.fileSystemRepresentation) : nil];
             self->_levels = levels;
             self->_campaign = campaign;  // a level that is still there keeps its own
             self->_storyProblem = storyProblem;
             self->_notHere = notHere;
+            if (spare) self->_spareZip = spare;
             self->_difficultyNames = names;
             if (self->_loading || self->_copying || !self->_panelBlocksPlay) return;
             [self showFolderPanel:problem titled:problemTitle];
@@ -892,7 +950,7 @@ static NSString* onePassVersion() {
 
 // Unpacks zips of game files the user put next to the game folder. Off the main thread. Returns
 // what went wrong, or nil. One that cannot be used does not keep the others back.
-- (NSString*)unpackPacks {
+- (NSString*)unpackPacks:(NSURL**)spare {
     NSMutableArray<NSString*>* problems = [NSMutableArray array];
     NSArray<NSURL*>* packs = [GameFolder packs];
     for (NSUInteger i = 0; i < packs.count; ++i) {
@@ -909,8 +967,10 @@ static NSString* onePassVersion() {
             shown = percent;
             dispatch_async(dispatch_get_main_queue(), ^{ [self->_loadingView showTitle:title note:note fraction:done]; });
         }];
+        // Without its name, which is the player's.
         runlog::line("Unpacking %lu of %lu: %s", (unsigned long)i + 1, (unsigned long)packs.count, problem ? problem.UTF8String : "done");
-        if (problem) [problems addObject:problem];
+        if (problem) [problems addObject:str(app::zipFailedText(packs[i].lastPathComponent.UTF8String ?: "?", problem.UTF8String))];
+        else if ([NSFileManager.defaultManager fileExistsAtPath:packs[i].path]) *spare = packs[i];
     }
     return problems.count ? [problems componentsJoinedByString:@"\n\n"] : nil;
 }
@@ -939,17 +999,19 @@ static NSString* onePassVersion() {
 - (void)offerCopy:(GameImport*)copy {
     // From the menu of a level that is played.
     if (_level && _level->campaign && _level->play && _level->play->game().canLeave()) [self save], [self finishSaving];
-    _panelBlocksPlay = _copying = YES;
+    _panelBlocksPlay = _copying = YES, _lookedAt = copy;
+    _watch.restart();
     __weak GameViewController* weak = self;
     [self showPanel:@"Looking at the folder" body:@"One moment."];
     dispatch_async(_loader, ^{
+        const uint64_t state = copy.state;
         NSString* problem = [copy look];
         dispatch_async(dispatch_get_main_queue(), ^{
             GameViewController* me = weak;
             if (!me) return;
             me->_copying = NO;
+            me->_watch = FolderWatch(state);
             if (problem) {
-                runlog::line("Copying the game: the folder cannot be used");  // its files may have anybody's name
                 [me showPanel:@"This folder cannot be used" body:problem];
                 [me->_panel addButton:@"Choose another folder" primary:YES action:^{ [weak chooseGameFolder]; }];
                 [me->_panel addButton:@"Check again" primary:NO action:^{ [weak offerCopy:copy]; }];
@@ -962,7 +1024,7 @@ static NSString* onePassVersion() {
             facts.storyIsFirst = [copy firstPartHolds:game::Campaign::openMaps()];
             for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
             for (NSString* f in copy.partly) facts.partly.push_back(f.UTF8String);
-            facts.files = copy.files, facts.device = deviceWord();
+            facts.files = copy.files, facts.device = deviceWord(), facts.zip = copy.zip, facts.noPictures = copy.noPictures, facts.stray = copy.stray;
             const app::CopyOffer offer = app::copyOffer(facts);
             [me showPanel:str(offer.title) body:str(offer.body)];
             if (copy.all == 0) {
@@ -972,7 +1034,7 @@ static NSString* onePassVersion() {
             }
             const auto first = ^{ [me->_panel addButton:@"Only the first part" primary:offer.firstIsBest action:^{ [weak startCopy:copy first:YES]; }]; };
             if (offer.firstIsBest) first();
-            if (offer.everything) [me->_panel addButton:copy.first ? @"Copy everything" : @"Copy the rest" primary:!offer.firstIsBest action:^{ [weak startCopy:copy first:NO]; }];
+            if (offer.everything) [me->_panel addButton:copy.zip ? @"Unpack it" : copy.first ? @"Copy everything" : @"Copy the rest" primary:!offer.firstIsBest action:^{ [weak startCopy:copy first:NO]; }];
             if (offer.first && !offer.firstIsBest) first();
             if (!offer.whole || (!offer.everything && !offer.first)) [me->_panel addButton:@"Check again" primary:!offer.everything && !offer.first action:^{ [weak offerCopy:copy]; }];
             [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
@@ -982,10 +1044,10 @@ static NSString* onePassVersion() {
 
 - (void)startCopy:(GameImport*)copy first:(BOOL)first {
     copy.onlyFirst = first;
-    _copying = YES, _copyLater = NO;
+    _copying = YES, _copyLater = NO, _lookedAt = nil;
     const auto stop = std::make_shared<std::atomic<bool>>(false);
     __weak GameViewController* weak = self;
-    NSString* const title = @"Copying your game";
+    NSString* const title = copy.zip ? @"Unpacking your game" : @"Copying your game";
     [self showPanel:title body:@"Keep the app open, and do not lock the screen."];
     [_panel addButton:@"Stop" primary:NO action:^{ *stop = true; }];
     dispatch_async(_loader, ^{
@@ -1037,6 +1099,18 @@ static NSString* onePassVersion() {
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"RageTestStuck"]) return [self offerWayOutTo:"Name of a Level" lost:2000];
     if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) return [self showNotHere:"game/wasteland2/pit" file:file.UTF8String];
     BOOL readable = !_levels.empty();
+    if (NSURL* zip = readable ? _spareZip : nil) {
+        _spareZip = nil;
+        NSNumber* size = nil;
+        [zip getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+        [self showPanel:@"Delete the zip file?" body:str(app::zipDoneText(zip.lastPathComponent.UTF8String ?: "?", size.unsignedLongLongValue))];
+        [_panel addButton:@"Keep it" primary:YES action:^{ [weak checkFolder]; }];
+        [_panel addButton:@"Delete the zip" primary:NO action:^{
+            if (NSError* e = nil; ![NSFileManager.defaultManager removeItemAtURL:zip error:&e]) runlog::line("The zip was not deleted: error %ld", long(e.code));
+            [weak checkFolder];
+        }];
+        return;
+    }
     if (!_copyLater)
         if (GameImport* copy = [GameImport unfinished]) {
             [self showPanel:@"Go on copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is there already stays, and it goes on from there.\n\nFirst connect the drive, or make sure that the computer is awake."];
@@ -2325,6 +2399,7 @@ static NSString* onePassVersion() {
         const size_t left = [Diagnostics bytesFree];
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
         if (counts) [self watchRun];
+        if (now - _watchTime > 4) _watchTime = now, [self watchFolder];
         if (playing) [self logFrames:now];
         else [self startLogLine:0];
         _hudTime = now;

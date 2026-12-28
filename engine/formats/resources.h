@@ -154,6 +154,7 @@ public:
 private:
     std::string modeRoot_;
     std::vector<std::string> textureFolders_;
+    std::unordered_map<std::string, std::string> oddNames_;  // of files with large letters in them, by their small ones
     std::vector<std::unique_ptr<ResourceArchive>> archives_;
     std::unordered_map<std::string, std::unique_ptr<RandomAccessFile>> streams_;
 };

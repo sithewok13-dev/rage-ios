@@ -7,6 +7,8 @@
 #include <memory>
 #include <system_error>
 
+#include "engine/formats/zip_unpack.h"
+
 namespace rage {
 namespace {
 
@@ -52,11 +54,11 @@ Kind kindOf(const std::string& name, bool folder) {
     if (name == "rage2.exe" || name == "archives_win64") return Kind::Rage2;
     // Safari's is a folder.
     if (endsWithAny(name, {".download", ".crdownload", ".opdownload", ".partial"}) || (folder && name == "downloading")) return Kind::Loading;
-    if (folder) return name == "base" ? Kind::BaseName : endsWith(name, ".app") && rage ? Kind::MacApp : Kind::Nothing;
+    if (folder) return endsWith(name, ".app") && rage ? Kind::MacApp : Kind::Nothing;
     if (name == "gameresources.resources") return Kind::BaseFiles;
     if (name == "rage.exe" || name == "rage64.exe") return Kind::NoBase;
     if (endsWith(name, ".zip")) return Kind::Zip;
-    if (endsWithAny(name, {".rar", ".7z", ".tar", ".gz", ".001"})) return Kind::Packed;
+    if (endsWithAny(name, {".rar", ".7z", ".tar", ".gz", ".tgz", ".zipx", ".001", ".z01"})) return Kind::Packed;
     if (endsWithAny(name, {".iso", ".mdf", ".nrg", ".cue"})) return Kind::Disc;
     if (endsWithAny(name, {".lnk", ".url", ".webloc"})) return rage ? Kind::Shortcut : Kind::Nothing;
     if (name == "autorun.inf" || endsWith(name, ".msi")) return Kind::Installer;
@@ -83,7 +85,6 @@ WrongFolder whatIsInstead(const std::string& folder, const std::vector<std::stri
                 if (std::find(besides.begin(), besides.end(), name) != besides.end()) continue;
                 const bool is = it->is_directory(none);
                 Kind kind = kindOf(name, is);
-                if (kind == Kind::BaseName && file == "base") kind = Kind::Nothing;  // it is empty, or the game would be there
                 if (kind == Kind::Loading && name == "downloading" && fs::is_empty(it->path(), none)) kind = Kind::Nothing;  // Steam leaves it there
                 if (kind == Kind::Zip && !zipWhole(it->path())) kind = Kind::HalfZip;
                 if (is && kind == Kind::Nothing) next.push_back(it->path());
@@ -91,7 +92,7 @@ WrongFolder whatIsInstead(const std::string& folder, const std::vector<std::stri
                 // What says the most. Among downloads and programs, which may have nothing to do with it, that is one with the
                 // game's name; of two alike the first by name.
                 const int rank = int(kind) + (kind >= Kind::Loading && kind != Kind::NoBase && !namesTheGame(name) ? 100 : 0);
-                if (best.kind == Kind::Nothing || rank < least || (rank == least && file < best.name)) best = {kind, file}, least = rank;
+                if (best.kind == Kind::Nothing || rank < least || (rank == least && file < best.name)) best = {kind, file, kind == Kind::Zip ? lookIntoZip(it->path().string(), folder).error : ""}, least = rank;
             }
         }
         // Further in only where nothing is said here.
@@ -107,7 +108,6 @@ const char* nameOf(Kind kind) {
     case Kind::Console: return "console version";
     case Kind::Rage2: return "RAGE 2";
     case Kind::BaseFiles: return "files of base without the folder";
-    case Kind::BaseName: return "base in large letters";
     case Kind::Loading: return "a download that is not done";
     case Kind::Zip: return "zip";
     case Kind::HalfZip: return "zip that is not complete";

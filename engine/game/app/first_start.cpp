@@ -45,6 +45,10 @@ CopyOffer copyOffer(const CopyFacts& f) {
         if (lacks.empty()) return;
         o.whole = false;
         o.title = "This copy of the game is not complete";
+        if (f.noPictures) {
+            o.body = picturesText(f.stray, false) + (f.all && (o.everything || o.first) ? "\n\nOr copy what is there now, and the rest later.\n\n" : "\n\n") + o.body;
+            return;
+        }
         std::string first = std::to_string(lacks.size()) + (f.files ? " of the " + std::to_string(f.files) : std::string()) + (f.files ? " files are" : lacks.size() == 1 ? " file is" : " files are") + " missing or only partly there, so you cannot play some places. It is best to repair that first, then check again. " + kRepair +
                             (f.all && (o.everything || o.first) ? "\n\nOr copy what is there now, and the rest later.\n\n" : "\n\n");
         o.body = first + o.body + "\n\nThe files:";
@@ -63,7 +67,8 @@ CopyOffer copyOffer(const CopyFacts& f) {
         o.first = parts && f.first + kSpare <= f.room;
         o.firstIsBest = o.first && (f.storyIsFirst || !o.everything);
         o.title = o.everything || o.first ? "Copy your game?" : "Not enough free space";
-        if (parts) o.body = "The first part of the story: " + takes(f.first) + ".\nEverything: " + takes(f.all) + ".\n";
+        if (f.zip) o.body = "The game is in a zip file, and the app can unpack it.\n\nUnpacked: " + takes(f.all) + ".\n";
+        else if (parts) o.body = "The first part of the story: " + takes(f.first) + ".\nEverything: " + takes(f.all) + ".\n";
         else o.body = (f.first == 0 ? "The rest of the game: " : "The game: ") + takes(f.all) + ".\n";
         o.body += "Free on this device: " + sizeText(f.room) + ".\n\n";
         if (!o.everything && !o.first) {
@@ -77,6 +82,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
         o.body += "Keep the app open, and do not lock the screen. If it stops, you can go on later. Nothing is changed in the folder you chose.";
+        if (f.zip && f.room >= f.all + kSpare) o.title = "Unpack your game?";
     }
     if (!f.voices) o.body += "\n\nThis copy has no English voices, so you will not hear anybody talk. Steam lets you choose the language in the properties of the game.";
     if (std::any_of(f.missing.begin(), f.missing.end(), isAddition)) o.body += "\n\nThe sewers were an extra part of the game. This copy does not have them. You can play everything else.";
@@ -86,11 +92,11 @@ CopyOffer copyOffer(const CopyFacts& f) {
 
 std::string addFilesText(const std::string& device) {
     return "You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.\n\n"
-           "Put the game's folder on a drive, or share it from your computer, so that the Files app shows it. Then choose it here. "
+           "Put the game's folder on a drive, or share it from your computer, so that the Files app shows it. Then choose it here. A zip of it is fine too: choose the folder it is in. "
            "The app copies what it needs: about 9 GB to begin with, or 15 GB for everything. Over a cable that takes some minutes, "
            "over a slow network up to an hour. You see the size and the time before it starts.\n\n"
-           "Or copy the folder by hand: in the Files app, open On My " + device + ", then " + kAppName + ", and put it there with the name “Rage”. "
-           "Inside it there must be the folder “base”.\n\n"
+           "Or copy the folder by hand: in the Files app, open On My " + device + ", then " + kAppName + ", and put it there. "
+           "The folders “base” and “virtualtextures” must be inside it. A zip can go there as it is.\n\n"
            "Until then you can walk around in a small test level.";
 }
 
@@ -120,11 +126,11 @@ std::string wrongFolderText(const WrongFolder& what, bool ours) {
     case K::BaseFiles:
         return std::string("The files from the folder “base” are here, but not the folder itself. The app needs the whole folder “RAGE”, with “base” in it.\n\n") +
                (ours ? "Copy the whole folder “RAGE” again. Or make a new folder “base” in the Files app, and move all these files into it." : "Choose the folder around it. If there is none, copy the whole folder “RAGE” from the computer again.");
-    case K::BaseName: return "The folder " + name + " must have the name “base”, in small letters. Rename it, then " + again + ".";
     case K::Loading: return name + " is not finished. The download still runs, or it stopped too early.\n\nWait until it is done, then " + again + ".";
     case K::Zip:
-        return name + " is a zip file. If the game is in it, unpack it first: on the computer, or tap it in the Files app. Then " + again + ".\n\nTo unpack it on this device, you need free space for the zip and for the game.";
-    case K::HalfZip: return name + " is a zip file, but it is not complete. It is still being copied or downloaded, or that stopped too early.\n\nWait until it is done. If it was done already, copy or download it again. The zip must also be unpacked before you " + again + ".";
+        return what.why.empty() ? name + " is a zip file, but RAGE is not in it.\n\nMake a zip of the whole folder “RAGE”, or copy that folder as it is. The folders “base” and “virtualtextures” must be inside. Then " + again + "."
+                                : name + " is a zip file, but the app cannot use it: " + what.why + ".\n\nThen " + again + ".";
+    case K::HalfZip: return name + " is a zip file, but it is not complete. It is still being copied or downloaded, or that stopped too early.\n\nWait until it is done. If it was done already, copy or download it again. Then " + again + ".";
     case K::Packed: return "If the game is in " + name + ", unpack it on a computer first. " + "Then copy the folder “RAGE” that comes out of it.";
     case K::Disc: return name + " is a copy of a disc. The game on it has to be installed first, on a Windows computer.\n\n" + kTake;
     case K::Installer: return name + " is a program that installs something on a Windows computer. It is not the game itself.\n\nInstall RAGE on that computer first. " + kTake;
@@ -135,6 +141,39 @@ std::string wrongFolderText(const WrongFolder& what, bool ours) {
     case K::OtherGame: return "RAGE is not here. " + name + " belongs to another game or program.\n\n" + kWindows + " Its folder is called “RAGE”, and it has a folder “base” in it.";
     }
     return "";
+}
+
+std::string notLoadedText(size_t files, uint64_t bytes) {
+    return std::to_string(files) + (files == 1 ? " file of the game is" : " files of the game are") + " not on this device yet" + (bytes ? ", " + sizeText(bytes) + " in all" : "") +
+           std::string(files == 1 ? ". It is" : ". They are") + " still in iCloud or another online storage.\n\nIn the Files app, hold your finger on the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there, then check again.\n\n"
+           "This needs room for the game twice until it is copied. With a drive it needs that only once.";
+}
+
+std::string arrivingText(uint64_t bytes) {
+    return sizeText(bytes) + " so far. Keep the app open. When all of it is there, the app goes on by itself.";
+}
+
+std::string otherEditionText() {
+    return "This is a version of RAGE without the places of the story, perhaps a demo. The app needs the whole game.\n\nYou need RAGE from 2011 for Windows, for example from Steam. " + std::string(kRepair);
+}
+
+std::string picturesText(const std::string& stray, bool ours) {
+    if (stray.empty())
+        return std::string("The folder “virtualtextures” is missing, or it is empty. It has all the pictures of the game, and without it you see only gray.\n\nIt is next to “base” in the folder “RAGE” on the computer. ") +
+               (ours ? "Copy it to the same place here." : "Copy the whole folder “RAGE”, then check again.");
+    return "The files that end in “.pages” are in the folder “" + stray + "”. They belong in a folder with the name “virtualtextures”, next to “base”.\n\n" +
+           (ours ? "Move them there in the Files app." : "Move them there, or copy the whole folder “RAGE” again. Then check again.");
+}
+
+std::string zipDoneText(const std::string& name, uint64_t bytes) {
+    return "The zip file “" + name + "” is unpacked. It is still in the app's folder and takes " + sizeText(bytes) + ". The app does not need it any more.\n\nDelete it only if you do not need it either.";
+}
+
+std::string zipFailedText(const std::string& name, const std::string& error) {
+    std::string s = "“" + name + "”: " + error + ".";
+    if (error.find("free space") != std::string::npos)
+        s += "\n\nThe zip and the unpacked game need room at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.";
+    return s;
 }
 
 std::string copyFailedText(const std::string& error) {
