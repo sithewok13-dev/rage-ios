@@ -282,6 +282,22 @@ fragment ScenePixel reflectFragment(ReflectVaryings in [[stage_in]], bool front 
     return reflecting(in, front, frame, mat, instances, table, pool, shines, around, before, pages);
 }
 
+// What glass adds to what is seen through it: reflectionOfGlass().
+fragment half4 mirrorFragment(ReflectVaryings in [[stage_in]], bool front [[front_facing]],
+                              constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                              constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                              texture2d<half> picture [[texture(TextureAlbedo)]],
+                              texturecube<half> around [[texture(TextureAround)]],
+                              texturecube<half> before [[texture(TextureAroundBefore)]],
+                              sampler repeating [[sampler(SamplerRepeat)]]) {
+    constexpr sampler cube(filter::linear, mip_filter::nearest, address::clamp_to_edge);
+    const float3 n = normalize(in.normal) * (front ? 1 : -1), d = in.ray - n * (2 * dot(in.ray, n));
+    half3 light = around.sample(cube, d, level(0)).rgb;
+    if (frame.around.z < 1) light = mix(before.sample(cube, d, level(0)).rgb, light, half(frame.around.z));
+    light *= half3(mat.mirror.xyz) * mix(half3(1), picture.sample(repeating, in.uv).rgb, half(mat.mirror.w));
+    return half4(finishColor(light, in.depth, 1, 0, frame), 0);
+}
+
 // ---- Where somebody was hurt: engine/render/wounds.h -----------------------------------------------
 
 struct WoundVaryings {

@@ -361,6 +361,7 @@ struct Material {
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     bool reflects = false;            // what is around it, as the second picture of the pages says: engine/render/shine.h
+    Vec4 mirror{0, 0, 0, 0};          // Blend only, no virtual texture: so much of what is around it is added, linear; w: 1 times the picture as well
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 
     // A water surface when above 0: the length of its longer ripples in world units. Its albedoTexture, if it has one,
@@ -368,6 +369,8 @@ struct Material {
     // Its vertex colours are masks: red where it churns, green where there is foam, alpha where there is any.
     float water = 0;
     Vec3 reflection{0.3f, 0.35f, 0.4f};
+
+    bool mirrors() const { return mirror.x > 0 || mirror.y > 0 || mirror.z > 0; }
 };
 
 // ---- Scene ----------------------------------------------------------------------------------

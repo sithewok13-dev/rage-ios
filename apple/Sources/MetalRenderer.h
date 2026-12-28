@@ -216,6 +216,7 @@ private:
     id<MTLTexture> around_, aroundBefore_;            // what is reflected in this frame; nil: nothing
     id<MTLRenderPipelineState> softEdgePipeline_;    // Material::softEdge; nil: cut hard
     id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, tintPipelines_[2];  // the last by skin
+    id<MTLRenderPipelineState> mirrorPipelines_[2];  // Material::mirror, by skin; nil: glass reflects nothing
     id<MTLRenderPipelineState> fadePipelines_[2], glowPipelines_[2];  // for one pass, for two
     id<MTLRenderPipelineState> thrownPipelines_[2];  // the same; without them such lights are not drawn
     std::vector<rage::ThrownDraw> thrown_;  // in this frame

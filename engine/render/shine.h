@@ -31,6 +31,9 @@ Vec3 reflection(const Environment& env, const Look& look, const Vec4& shine, Vec
 // multiplied by the light. `facing`: how it leans there.
 Vec3 reflectionOfLit(const Environment& env, const Look& look, const Vec4& shine, Vec3 ray, Vec3 facing);
 
+// What glass adds to what is seen through it, before exposure. `picture`: the colour of its picture there.
+Vec3 reflectionOfGlass(const Environment& env, const Look& look, const Material& glass, Vec3 picture, Vec3 ray, Vec3 facing);
+
 // The picture of a drop or splash of water, which shows what is around it: `slopes` and `mask` are RGBA of the same
 // size, the first packed as the game's maps of slopes are, the second with the shape in green. Drops are small and turn
 // to the eye, so they are painted once, as the mean of four ways to look at them.

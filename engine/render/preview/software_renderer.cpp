@@ -738,6 +738,11 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         }
                         if (mat.filter) color[at] = vmin(color[at] * (Vec3{c.x, c.y, c.z} * alpha + Vec3{1, 1, 1} * (1 - alpha)), {1, 1, 1});
                         else color[at] = vmin(color[at] * (1 - alpha * (1 - mat.glow)) + rgb * alpha, {1, 1, 1});
+                        if (somethingAround && mat.mirrors()) {
+                            const Vec3 ray = (right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2)) * t.spread - back;
+                            const Vec4 q = tex ? sample(*tex, a[0], a[1], 0) : Vec4{1, 1, 1, 1};
+                            color[at] = vmin(color[at] + finish(reflectionOfGlass(env, look, mat, {q.x, q.y, q.z}, ray, n), float(w), 1, false), {1, 1, 1});
+                        }
                         shineAt(at, mat.filter ? 0 : alpha * (1 - mat.glow), {c.x, c.y, c.z}, whole, mat.glare, float(w), mat.sky);
                     } else {
                         color[at] = rgb;

@@ -170,6 +170,23 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
     }
     if (!reflects)
         for (auto& of : r->reflectPipelines_) of[0] = of[1] = nil;
+    // What glass reflects, added to it.
+    for (int skinned = 0; skinned < 2; ++skinned) {
+        MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+        d.vertexFunction = function(@"reflectVertex", false, true, skinned, false);
+        d.fragmentFunction = [lib newFunctionWithName:@"mirrorFragment"];
+        if (!d.vertexFunction || !d.fragmentFunction) break;
+        d.rasterSampleCount = kSamples;
+        d.depthAttachmentPixelFormat = kDepthFormat;
+        d.colorAttachments[0].pixelFormat = kColorFormat;
+        d.colorAttachments[0].blendingEnabled = YES;
+        d.colorAttachments[0].sourceRGBBlendFactor = d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOne;
+        d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero, d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
+        d.colorAttachments[1].pixelFormat = kBehindFormat;
+        d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
+        r->mirrorPipelines_[skinned] = [device newRenderPipelineStateWithDescriptor:d error:&e];
+    }
+    e = nil;
     // Where somebody was hurt.
     bool wounds = true;
     for (int kind = 0; wounds && kind < 4; ++kind) {
@@ -855,7 +872,7 @@ struct MetalRenderer::Pass {
             const Vec2 shift = shiftNow(m, r.time_);
             u.shift[0] = shift.x, u.shift[1] = shift.y;
             u.baseColor = v4(colorNow(m, r.time_)), u.virtualRect = v4(m.virtualRect);
-            u.reflection = v4(screenColor(m.reflection), m.water);
+            u.reflection = v4(screenColor(m.reflection), m.water), u.mirror = v4(screenColor(m.mirror));
             u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.litByVertex = m.litByVertex ? 1 : 0, u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
             u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
@@ -896,6 +913,14 @@ struct MetalRenderer::Pass {
             [enc setVertexBuffer:g.buffers[at.buffer] offset:at.vertexOffset atIndex:BufferVertices];
         }
         if (skinned) [enc setVertexBuffer:g.buffers[g.meshes[mesh].buffer] offset:g.meshes[mesh].skinOffset atIndex:BufferSkin];
+    }
+    // After bind() and draw() of the same: whether to draw it once more for what it reflects.
+    bool mirror(uint32_t index, bool skinned) {
+        if (!g.materials[index].mirrors() || g.materials[index].alphaMode != AlphaMode::Blend || !r.around_ || !r.mirrorPipelines_[skinned]) return false;
+        [enc setRenderPipelineState:pipeline = r.mirrorPipelines_[skinned]];
+        [enc setFragmentTexture:r.around_ atIndex:TextureAround];
+        [enc setFragmentTexture:r.aroundBefore_ atIndex:TextureAroundBefore];
+        return true;
     }
     void draw(uint32_t firstIndex, uint32_t indexCount, size_t instance, size_t count) {
         const GpuScene::Range& at = g.meshes[mesh];
@@ -1229,6 +1254,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
         pass.bind(d.material, d.mesh, d.mirrored, d.skinned, false, d.wounds);
         pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
         count(d.indexCount, 1);
+        if (pass.mirror(d.material, d.skinned)) pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1), count(d.indexCount, 1);
         if (!(glareStrength_ > 0) || g.materials[d.material].glare == Glare::None) return;
         pass.bind(d.material, d.mesh, d.mirrored, d.skinned, true);
         pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
@@ -1281,6 +1307,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
         pass.bind(item.material, item.mesh, item.mirrored, false);
         pass.draw(item.firstIndex, item.indexCount, next++, 1);
         count(item.indexCount, 1);
+        if (pass.mirror(item.material, false)) pass.draw(item.firstIndex, item.indexCount, next - 1, 1), count(item.indexCount, 1);
         if (!(glareStrength_ > 0) || g.materials[item.material].glare == Glare::None) continue;
         pass.bind(item.material, item.mesh, item.mirrored, false, true);
         pass.draw(item.firstIndex, item.indexCount, next - 1, 1);
