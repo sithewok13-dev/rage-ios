@@ -72,6 +72,7 @@ struct Level {
     ScreenEffects glass;  // see RageScreen
     MovingPicture film, console;  // see RageEffects
     uint32_t hurt = kNone;        // the same
+    MadeUpBlasts blasts;          // see RageBlasts
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -227,7 +228,7 @@ struct SavingTo {
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
     std::string _filesTold;      // to the log
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
-    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
+    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts;
     BOOL _copied;  // the version, a moment ago
     double _autoWalk;
 }
@@ -334,7 +335,7 @@ struct SavingTo {
     _scriptWait = 2;
     if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
     _hudPreview = [args boolForKey:@"RageHudPreview"];
-    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"];
+    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"], _blasts = [args boolForKey:@"RageBlasts"];
     if ([args stringForKey:@"RageTestSound"]) [self testSound];
     if (NSString* how = [args stringForKey:@"RageTestCrash"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [Diagnostics crashForTesting:how]; });
@@ -1911,7 +1912,7 @@ static uint64_t ownState(uint64_t* bytes) {
         _level.reset();
     }
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
-    const BOOL effects = _effects, onGlass = _onGlass;
+    const BOOL effects = _effects, onGlass = _onGlass, blasts = _blasts;
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     const std::string language = [self language];
     BOOL builtIn = !entry;
@@ -1937,6 +1938,7 @@ static uint64_t ownState(uint64_t* bytes) {
             if (builtIn) {
                 scene = makeTestLevel();
                 if (effects) level->hurt = showWounded(scene), showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
+                if (blasts) level->blasts = showBlasts(scene);
                 if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
@@ -2038,6 +2040,7 @@ static uint64_t ownState(uint64_t* bytes) {
                       CameraController::Mode::Fly);
     _show.clear();
     if (_onGlass) _show.screen = level->glass;
+    if (_blasts) showBlasts(_show, level->blasts);
     if (_effects) {
         showWounded(_show, level->hurt, {5.5f, 6.4f, 0});
         if (level->film.pixels) _show.pictures.push_back(level->film);
@@ -2462,7 +2465,7 @@ static uint64_t ownState(uint64_t* bytes) {
         cam.view = _camera.view();
         cam.eye = _camera.eye();
     }
-    if (!moving && (_effects || _onGlass)) moving = &_show;
+    if (!moving && (_effects || _onGlass || _blasts)) moving = &_show;
     // The capture is taken in the first frame, at time 0.
     cam.time = pictureTime(_time);
     _time += dt;
