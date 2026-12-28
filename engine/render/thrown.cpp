@@ -31,15 +31,24 @@ void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now
     for (const auto& [size, i] : order) {
         if (out.size() == kMostThrown) break;
         const ThrownLight& l = lights[i];
-        const Vec4 c = l.color.at(time);
         ThrownDraw t;
-        // The game multiplies with alpha, which is the light's own times the exposure, like the colour.
-        t.color = Vec3{c.x, c.y, c.z} * (look.exposure * look.exposure * c.w);
-        if (l.fogged) {
-            const Vec3 f = look.fogColor;
-            t.color = t.color * (l.shades ? Vec3{1 - f.x, 1 - f.y, 1 - f.z} : f);
+        // The game multiplies with alpha as well. The exposure counts once: those that shade are given colours that leave a
+        // little just then, and only black if it counted twice.
+        const Vec3 f = look.fogColor, through = !l.fogged ? Vec3{1, 1, 1} : l.shades ? Vec3{1 - f.x, 1 - f.y, 1 - f.z} : f;
+        const auto colorAt = [&](float when) {
+            const Vec4 c = l.color.at(when);
+            const float all = look.exposure * c.w;
+            return vmax(Vec3{c.x * through.x, c.y * through.y, c.z * through.z} * all, {0, 0, 0});
+        };
+        t.color = colorAt(time);
+        // One that flickers over much of the picture would make all of it flash many times a second, which can harm people
+        // and hides the way. It keeps the rhythm, but moves only a little around the mean of the last second.
+        if (const float calm = clampf((size - 0.25f) / 0.35f, 0, 1); calm > 0 && l.color.moves()) {
+            constexpr int kLooks = 60;
+            Vec3 mean;
+            for (int k = 0; k < kLooks; ++k) mean = mean + vmin(colorAt(time - float(k) / kLooks), {1, 1, 1}) * (1.0f / kLooks);
+            t.color = lerp(t.color, mean + (vmin(t.color, {1, 1, 1}) - mean) * kCalmSwing, calm);
         }
-        t.color = {std::max(0.0f, t.color.x), std::max(0.0f, t.color.y), std::max(0.0f, t.color.z)};
         if (!isFinite(t.color) || !(std::max({t.color.x, t.color.y, t.color.z}) > 0.004f)) continue;
         t.picture = l.picture, t.falloff = l.falloff, t.shades = l.shades, t.fogged = l.fogged && quality.fog;
         const auto row = [&](int a, float half) {
