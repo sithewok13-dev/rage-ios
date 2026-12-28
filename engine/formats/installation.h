@@ -69,13 +69,25 @@ double readSpeed(const std::string& root, const Installation& what, double secon
 // One line about what is there, for the log: whoever is asked for help has to know which game that is. No names but the game's.
 std::string summaryOf(const Installation& what);
 
+// Of the files that are below `outDir` with the right size, those that are no good all the same: nothing but zeros where the
+// original has something, as after a loss of power, or a main archive that cannot be read. Looks at a few places only.
+std::vector<InstallationFile> damagedCopies(const std::string& root, const Installation& what, const std::string& outDir);
+// Takes their names away, so that copyInstallation brings them again.
+void setAside(const std::vector<InstallationFile>& files, const std::string& outDir);
+
+// Whether a folder can be reached. A drive that was pulled out may leave an empty one behind, or none.
+enum class Reach { Gone, Empty, There };
+Reach reachOf(const std::string& folder);
+
 // Throws away what an interrupted copy left of the file it was at.
 void removeUnfinished(const std::string& outDir);
 
 // Copies them below `outDir`. A file appears under its name once it is complete, and one that is there with the right
 // size is left alone, so an interrupted run can be repeated. What there was of a file when it was interrupted is gone on with, if the original
 // has the same size and date and pieces of the two are the same. `progress` gets the share done, and stops it by false.
+// A file that cannot be read does not keep the others back, as long as the folder is still there; `error` names the first.
+// The device is never filled to the brim, or no game could be saved any more; `room` is for tests, and tells what is free.
 bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error,
-                      const std::function<bool(float)>& progress = {});
+                      const std::function<bool(float)>& progress = {}, const std::function<uint64_t()>& room = {});
 
 }  // namespace rage
