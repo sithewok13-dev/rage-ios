@@ -35,6 +35,7 @@
 #include "engine/formats/game_files.h"
 #include "engine/formats/wrong_folder.h"
 #include "engine/formats/rage_level.h"
+#include "engine/game/app/app_name.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
 #include "engine/game/app/first_start.h"
