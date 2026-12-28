@@ -1395,7 +1395,7 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
         reactWait_ = 6;
         return react(game, {"combat/rageangry", "combat/rage"});
     };
-    if (rages() || (mutant_ && (stagger(game, front) || dive(game))) || reels(game, where, from)) return;
+    if (rages() || (mutant_ && (stagger(game, front) || dive(game))) || reels(game, where, from) || evades(game)) return;
     if (state_ == State::Shoot) coverWait_ = std::min(coverWait_, 0.3f);
     if (state_ == State::Cover && act_ == Act::Fire && game.random(0, 1) < 0.5f) actFor_ = 0;
     if (!fighting()) {

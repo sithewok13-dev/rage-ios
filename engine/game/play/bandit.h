@@ -139,6 +139,7 @@ public:
     const Vec3* coverSpot() const { return state_ == State::Cover ? &spot_ : nullptr; }
     void comment(Game& game, const char* event, float chance) { say(game, event, chance); }
     void lost(const Bandit& other) { felled_ += other.traits_.clan == traits_.clan, bodies_.push_back(other.entity_); }  // he saw a comrade die
+    void missed(Game& game, Vec3 from, Vec3 to);  // a shot of the player's went that way
     bool searched = false;  // the player took what the body had
 
     // See bandit_kind.cpp.
@@ -268,7 +269,8 @@ private:
     bool react(Game& game, std::initializer_list<const char*> what);  // false if it has no animation for any
     bool dive(Game& game);
     bool stagger(Game& game, bool front);
-    bool shuns(Game& game);  // dives away from what is about to go off beside him
+    bool shuns(Game& game);
+    bool evades(Game& game);  // under fire: a dive, if there is room  // dives away from what is about to go off beside him
     bool reels(Game& game, const HitBox* where, Vec3 from);  // the same for people, by how hard and where they were hit
     const NavMesh& nav(const Game& game) const;
     // Moves over things and into the level: clips played one after another with nothing in the way, bent so that they

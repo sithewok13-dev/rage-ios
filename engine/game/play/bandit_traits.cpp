@@ -68,6 +68,10 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         t.meleeWaitMax = std::max(t.meleeWaitMin, span(*b, "maxCloseMeleeInterval", 0));
         t.leapLead = std::clamp(float(b->number("leapAttackTargetExtrapolate")), 0.0f, 1.0f);
         t.dives = chance(*b, "dodging.gunfireForwardDiveChance");
+        t.divesAside = chance(*b, "dodging.gunfireHeavyDiveNoCoverChance");
+        t.flinches = chance(*b, "dodging.gunfireFlinchChance");
+        t.dodgeMin = span(*b, "dodging.minAimDodgeInterval", t.dodgeMin);
+        t.dodgeMax = std::max(t.dodgeMin, span(*b, "dodging.maxAimDodgeInterval", t.dodgeMax));
         if (b->boolean("usesAvoid") && b->boolean("usesAvoidDive")) t.shuns = chance(*b, "dodging.avoidDiveChance");
         t.loseAfter = std::clamp(span(*b, "combatTimeoutInterval", t.loseAfter), 3.0f, 120.0f);
         if (b->boolean("usesSearch", true)) t.searches = std::clamp(span(*b, "searchTimeoutInterval", 0), 0.0f, 600.0f);

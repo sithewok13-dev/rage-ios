@@ -573,6 +573,26 @@ TEST(a_man_dives_away_from_a_grenade) {
     }
 }
 
+// Shot at he throws himself to a side, hit or not, and then not again for some seconds.
+TEST(a_man_dives_when_he_is_shot_at) {
+    for (const char* chance : {"100", "0"}) {
+        MutantRig r;
+        r.files["aibehavior/bandit"] = "{ edit = { dodging = { gunfireForwardDiveChance = " + std::string(chance) + "; minAimDodgeInterval = 3000; maxAimDodgeInterval = 3000; } } }";
+        r.clip("club/combat/diveforward", 30, [](float t) { return Vec3{200 * t, 0, 0}; });
+        CHECK(r.start(r.clubman(1900, "")));
+        Bandit& b = r.bandit("man");
+        b.turnOn(*r.game, r.game->world().player());
+        r.run(1.6);
+        const Vec3 side = normalize(cross(b.chest() - r.game->playerEye(), Vec3{0, 0, 1}));
+        r.shoot(b.chest() + side * 300.0f);
+        CHECK(r.logged("react man") == 0);  // nowhere near him
+        r.shoot(b.chest() + side * 40.0f);
+        CHECK(r.logged("react man club/combat/diveforward") == (chance[0] == '1' ? 1 : 0));
+        r.run(0.8), r.shoot(b.chest() + side * 40.0f);
+        CHECK(r.logged("react man") == (chance[0] == '1' ? 1 : 0));
+    }
+}
+
 // Hurt from afar some stop and roar at the player, before they would stagger; none does near by.
 TEST(a_mutant_that_is_hurt_may_rage) {
     for (const int from : {900, 250}) {

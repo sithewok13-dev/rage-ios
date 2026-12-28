@@ -26,6 +26,8 @@ struct BanditTraits {
     float throwError = 128;                       // units, at the most
     // Chances from 0 to 1: to dive forward when shot at, and to stop for a show of rage or triumph.
     float dives = 0, tauntsHit = 0, tauntsKill = 0, ragesHurt = 0;
+    float divesAside = 0, flinches = 0;           // under fire, with no cover to run to: standing, and at a shot that goes past
+    float dodgeMin = 2, dodgeMax = 5;             // seconds between two dives
     float shuns = 0;                              // chance to dive away from a grenade
     // Below this share of their health so many run on as wounded men, if the level lets them.
     float woundedBelow = 0.6f, wounded = 1;

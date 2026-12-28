@@ -11,6 +11,7 @@ constexpr float kStrikeReach = 105;    // of blows whose clips do not say what t
 constexpr float kStopShort = 40;       // where a leap or lunge comes to an end
 // Guesses. The large ones lash out with one arm after the other, and as wide as they hit here, one step could catch
 // all of them at once: more than anybody survives.
+constexpr float kPasses = 60;           // how near a shot has to go past to scare somebody; a guess
 constexpr float kLarge = 100, kBetweenBlows = 0.4f;
 constexpr float kPush = 0.15f, kPushUp = 110;  // guesses: inches per second for each unit of the data
 constexpr float kBlowWidth = 32;       // of the player and what hits him together; as generous as it has to be to feel fair
@@ -260,6 +261,33 @@ bool Bandit::dive(Game& game) {
     const Vec3 ahead = Vec3{std::cos(yaw_), std::sin(yaw_), 0} * 300.0f;
     if (!nav(game).empty() && !nav(game).walkStraight(motion_.feet, motion_.feet + ahead).reached) return false;
     return react(game, {"combat/diveforward"});
+}
+
+bool Bandit::evades(Game& game) {
+    if (mutant_ || kind_ || turret_ || friendly_ || marksman() || !model_ || errand_ || diveWait_ > 0 || !motion_.grounded || gate_ != kNoEntity || game.stand()) return false;
+    if (!sees_ || (state_ != State::Chase && state_ != State::Shoot)) return false;
+    const bool runs = state_ == State::Chase && actual_ > 130;
+    const float chance = runs ? traits_.dives : traits_.divesAside;
+    if (chance <= 0) return false;
+    diveWait_ = game.random(traits_.dodgeMin, traits_.dodgeMax);
+    if (game.random(0, 1) >= chance || (runs && flat(foe_.feet - motion_.feet) < 420)) return false;
+    const auto room = [&](float turn) {
+        return nav(game).empty() || nav(game).walkStraight(motion_.feet, motion_.feet + Vec3{std::cos(yaw_ + turn), std::sin(yaw_ + turn), 0} * 220.0f).reached;
+    };
+    if (runs) return room(0) && react(game, {"combat/diveforward"});
+    const bool left = game.random(0, 1) < 0.5f;
+    for (const bool l : {left, !left})
+        if (room(l ? kPi / 2 : -kPi / 2) && react(game, {l ? "combat/diveleft" : "combat/diveright"})) return true;
+    return false;
+}
+
+void Bandit::missed(Game& game, Vec3 from, Vec3 to) {
+    if (dead() || mutant_ || !fighting()) return;
+    const Vec3 way = to - from, off = chest() - from;
+    const float l = lengthSq(way), t = l > 1 ? clampf(dot(off, way) / l, 0, 1) : 0;
+    if (length(off - way * t) > kPasses) return;
+    if (traits_.flinches > 0 && game.random(0, 1) < traits_.flinches) aimTime_ = 0, pause_ = std::max(pause_, 0.35f);
+    evades(game);
 }
 
 bool Bandit::shuns(Game& game) {
