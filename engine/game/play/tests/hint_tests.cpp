@@ -161,6 +161,26 @@ TEST(who_stands_still_at_the_beginning_is_told_how_to_walk_and_to_look_for_the_w
     }
 }
 
+TEST(the_way_out_is_not_spoken_of_before_all_has_been_said) {
+    School r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    CHECK(r.start("", o));
+    r.walk();
+    r.run(70);
+    for (int i = 0; i < 4; ++i) {  // one sentence after the other, with a moment between them
+        r.game->message("", "What there is to know", 5);
+        r.run(5.5);
+        CHECK(r.shown().empty());
+    }
+    r.run(3.5);
+    CHECK(r.logged("hint own/way_out") == 0);
+    r.run(2);
+    CHECK(r.logged("hint own/way_out") == 1 && !r.shown().empty());
+}
+
 TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
     const std::string job = "jobs/wasteland1/wellspring/rescuetheresistanceleader", gun = "weapon/regimemachinegun";
     for (const bool owns : {false, true}) {

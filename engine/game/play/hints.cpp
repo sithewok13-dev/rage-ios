@@ -45,7 +45,7 @@ constexpr int kFewBandages = 3;  // guess
 constexpr const char* kEasierHint = "own/easier";
 // Nobody says how to walk and to drive, nor what to do in the Ark: there is no job yet, and no arrow. For who stands still.
 constexpr const char *kWalkHint = "own/walk", *kOutHint = "own/way_out", *kDriveHint = "own/drive";
-constexpr float kStands = 2.5f, kSearches = 75;  // seconds
+constexpr float kStands = 2.5f, kSearches = 75, kQuiet = 5;  // seconds; the last one: since somebody spoke, for who says more than one sentence
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
 constexpr int kShieldShots = 20, kShieldFalls = 2, kManyFalls = 10;
 
@@ -248,7 +248,7 @@ private:
         const bool drives = g.driving();
         if (std::fabs(in.forward) > 0.3f || std::fabs(in.right) > 0.3f || std::fabs(in.throttle) > 0.3f) (drives ? drove_ : walked_) = true;
         if (drives != drives_) drives_ = drives, stood_ = 0;
-        stood_ += kDt;
+        stood_ += kDt, quiet_ = g.telling() ? 0 : quiet_ + kDt;
         Hint h;
         h.whileTold = true, h.control = Control::Forward;
         if (drives) {
@@ -264,9 +264,10 @@ private:
             h.touch = "Your left thumb walks: put it down at the lower left and push. Your right thumb looks around.";
             h.pad = "The left stick walks. The right stick looks around.";
         } else {
-            const HudState hud = stood_ < kSearches ? HudState() : g.hud();
-            if (stood_ < kSearches || !hud.objective.empty() || hud.way) return;
-            h.name = kOutHint, h.walking = true, h.control = Control::Use, h.seconds = 14;
+            if (stood_ < kSearches || quiet_ < kQuiet) return;
+            const HudState hud = g.hud();
+            if (!hud.objective.empty() || hud.way) return;
+            h.name = kOutHint, h.walking = true, h.control = Control::Use, h.whileTold = false, h.seconds = 14;
             h.touch = "Look for a way out. Go close to doors: if one opens, a button with a hand appears.";
             h.pad = "Look for a way out. Go close to doors: if one opens, a word appears. Then press [Y].";
         }
@@ -335,7 +336,7 @@ private:
     Hint now_;
     bool shows_ = false, done_ = false;
     bool walked_ = false, drove_ = false, drives_ = false;  // in this level
-    float stood_ = 0;
+    float stood_ = 0, quiet_ = 0;
     float shown_ = 0, since_ = 0;
     float dry_ = 0;  // seconds without rockets before a great enemy
     int ticks_ = 0, heldOff_ = 0, shieldFalls_ = 0;
