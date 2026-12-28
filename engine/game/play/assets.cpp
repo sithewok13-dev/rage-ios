@@ -708,6 +708,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         ProjectileDef def;
         if (!readProjectile(*out.decls, projectile, def)) return;
         if (!def.model.empty()) out.props[lowerName(def.model)] = kNone;
+        addExplosion(*game, def.fxDecl, out.effectDecls, out.particles);
         if (def.trail == ProjectileDef::Trail::Smoke) addFlightEffect(*game, *out.decls, def.fxDecl, out.effectDecls, out.particles);
     };
     for (const std::string& i : items) {

@@ -965,7 +965,9 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     sound(def.breakSound, at);
     log("explosion of " + def.name);
     const bool cold = def.trail == ProjectileDef::Trail::Plasma || ((def.blastHarm & (kHarmElectric | kHarmEmp)) && !(def.blastHarm & kHarmExplosion));
-    if (cold) {
+    if (burst(def, at)) {
+        // As its own fx has it.
+    } else if (cold) {
         // Electricity: light and sparks, no fire.
         const Vec4 tint = def.trail == ProjectileDef::Trail::Plasma ? Vec4{0.45f, 1, 0.75f, 0.9f} : Vec4{0.35f, 0.6f, 1, 0.9f};
         const float size = clampf(def.blastRadius, 60, 400);

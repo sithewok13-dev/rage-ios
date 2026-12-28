@@ -50,7 +50,10 @@ private:
 
 // `entities`: the text of the level's file; `script`: all its scripts, for what they set off by name.
 void findLevelEffects(const GameData& game, DeclLibrary& decls, const std::string& entities, const std::string& script, EffectLibrary& effects, ParticleLibrary& particles, SenseAssets& senses);
-// What one fx needs that begins as a whole.
+// What of a projectile's fx is seen where it goes off, on this kind of surface ("STONE").
+bool explodesWith(const FxDef& fx, const FxPart& part, const std::string& surface);
+// What one fx needs that begins as a whole, and what one of a projectile needs where that goes off.
+void addExplosion(const GameData& game, const std::string& fx, EffectLibrary& effects, ParticleLibrary& particles);
 void addBlast(const GameData& game, const std::string& fx, EffectLibrary& effects, ParticleLibrary& particles, SenseAssets& senses);
 
 // What an effect does to the picture as such: it shakes, streaks, or takes other colours for a moment. `away`: how far.

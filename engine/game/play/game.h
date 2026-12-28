@@ -523,6 +523,7 @@ public:
     void setTears(bool on) { tears_ = on; }  // whether bodies come apart, see gore_part.cpp
     void splash(const char* particle, Vec3 at);  // one of addParticles() in game_effects.cpp, upwards
     void shotWent(Vec3 from, Vec3 to);           // tells the parts
+    bool burst(const ProjectileDef& def, Vec3 at);  // what its own fx shows; false if that is nothing
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);

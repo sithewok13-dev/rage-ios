@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <set>
 
 #include "engine/formats/environment.h"
@@ -472,6 +473,29 @@ void findLevelEffects(const GameData& game, DeclLibrary& decls, const std::strin
     size_t n = 0;
     for (const std::string& k : kinds)
         if (++n <= kMostKinds) particles.add(game, k);
+}
+
+namespace {
+constexpr const char* kExplodes = "FX_PROJECTILE_EXPLODE";
+}
+
+bool explodesWith(const FxDef& fx, const FxPart& part, const std::string& surface) {
+    if (part.extra) return false;
+    if (part.startsWith(kExplodes)) return true;
+    // What is not named is as the default.
+    const std::string on = std::string(kExplodes) + "_" + surface;
+    const bool named = std::any_of(fx.parts.begin(), fx.parts.end(), [&](const FxPart& p) { return p.startsWith(on); });
+    return part.startsWith(named ? on : std::string(kExplodes) + "_DEFAULT");
+}
+
+void addExplosion(const GameData& game, const std::string& name, EffectLibrary& effects, ParticleLibrary& particles) {
+    const auto fx = name.empty() ? nullptr : effects.fx(name);
+    if (!fx) return;
+    for (const FxPart& p : fx->parts) {
+        if (p.extra || p.onScreen || std::none_of(p.start.begin(), p.start.end(), [](const std::string& s) { return s.compare(0, std::strlen(kExplodes), kExplodes) == 0; })) continue;
+        if (!p.particle.empty()) particles.add(game, p.particle);
+        if (!p.mark.empty()) particles.addMark(p.mark);
+    }
 }
 
 void addBlast(const GameData& game, const std::string& name, EffectLibrary& effects, ParticleLibrary& particles, SenseAssets& senses) {
