@@ -351,9 +351,19 @@ struct SavingTo {
     BOOL autoStart = [args boolForKey:@"RageAutoStart"];
     [self loadLevel:nil then:^{
         if (autoStart) [self hidePanel];
-        else if (NSString* film = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestFilm"]) self->_film.shown = 60, [self hidePanel], [self playFilm:film.UTF8String then:^{ [self hidePanel]; }];
+        else if (NSString* film = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestFilm"]) [self hidePanel], [self playTestFilm:film];
         else [self checkFolder];
     }];
+}
+
+// The app is still starting when it asks for this one, and a film that begins then waits for the player at once.
+- (void)playTestFilm:(NSString*)film {
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{ [self playTestFilm:film]; });
+        return;
+    }
+    _film.shown = 60;
+    [self playFilm:film.UTF8String then:^{ [self hidePanel]; }];
 }
 
 - (void)testSound {
