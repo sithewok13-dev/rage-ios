@@ -612,6 +612,28 @@ TEST(what_a_job_asks_for_may_lie_one_level_further_on) {
     CHECK(o.job == "jobs/fetch" && o.hasPlace && o.place.x == 900);
 }
 
+// The town's gate opens once its guard has been talked to; a trader beside it does not have to do with it.
+TEST(before_a_shut_gate_the_arrow_leads_to_whoever_has_it_opened) {
+    for (const char* const type : {"JOBTYPE_REQUIRED", "JOBTYPE_OPTIONAL"}) {
+        const bool guard = std::string(type) == "JOBTYPE_REQUIRED";
+        Rig r(entity("gate", "idVolume_ShowGui_Leveltransition", at(900, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } availableJobDecl = \"jobs/open\"; targets = { num = 1; item[0] = \"to_town2\"; }") +
+              entity("to_town2", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town2\";") + entity("mark", "idEntity", at(890, 0)) + settler("solo", 800));
+        r.files["job/jobs/fetch"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/fetch\"; } } } }";
+        r.files["jobnotes/note/fetch"] = "{ edit = { jobDeclReference = \"jobs/fetch\"; } }";
+        r.files["job/jobs/open"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; } }";
+        r.files["job/jobs/ask"] = std::string("{ edit = { jobType = \"") + type + "\"; } }";
+        r.files["aiplayerinteraction/talk/solo"] = offer("jobs/ask");
+        CHECK(r.enter());
+        r.world->applyJob("jobs/fetch", JobState::Accepted);
+        r.world->jobs().giveNote("note/fetch");
+        Objective o = r.story.objective(*r.world);
+        CHECK(o.hasPlace && o.place.x == (guard ? 800 : 900) && (o.personKey == "#solo") == guard);
+        r.world->applyJob("jobs/open", JobState::Completed);
+        o = r.story.objective(*r.world);
+        CHECK(o.hasPlace && o.place.x == 900 && o.personKey != "#solo");
+    }
+}
+
 TEST(the_objective_finds_what_a_job_asks_for) {
     const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
     Rig r(entity("wheel", "idProp2", at(700, 0) + "inventoryDecl = \"item/wheel\";") + entity("gate", "idTrigger", at(900, 0) + box + "triggerFirst = true; targets = { num = 1; item[0] = \"relay\"; }") +
