@@ -32,13 +32,15 @@ void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now
         if (out.size() == kMostThrown) break;
         const ThrownLight& l = lights[i];
         ThrownDraw t;
-        // The game multiplies with alpha as well. The exposure counts once: those that shade are given colours that leave a
-        // little just then, and only black if it counted twice.
+        // The game multiplies with alpha as well. The exposure counts once, and still many of those that shade would leave
+        // nothing at all: half of a room would be a black area. The stronger ones take more, but never everything.
+        const auto taken = [](float c) { return kMostTaken * (1 - std::exp(-c / kMostTaken)); };
         const Vec3 f = look.fogColor, through = !l.fogged ? Vec3{1, 1, 1} : l.shades ? Vec3{1 - f.x, 1 - f.y, 1 - f.z} : f;
         const auto colorAt = [&](float when) {
             const Vec4 c = l.color.at(when);
             const float all = look.exposure * c.w;
-            return vmax(Vec3{c.x * through.x, c.y * through.y, c.z * through.z} * all, {0, 0, 0});
+            const Vec3 v = vmax(Vec3{c.x * through.x, c.y * through.y, c.z * through.z} * all, {0, 0, 0});
+            return l.shades ? Vec3{taken(v.x), taken(v.y), taken(v.z)} : v;
         };
         t.color = colorAt(time);
         // One that flickers over much of the picture would make all of it flash many times a second, which can harm people
