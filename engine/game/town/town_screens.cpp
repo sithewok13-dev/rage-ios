@@ -129,8 +129,10 @@ Page ListScreen::page(const ScreenSize& size) {
         const std::string id = "fact " + std::to_string(i);
         const float at = factsTop + factsHeight * float(i), push = f.picture.empty() ? 0.0f : 28.0f;
         if (push > 0) p.widgets.push_back(picture(id + " picture", {left, at + 1, 22, 22}, f.picture));
-        p.widgets.push_back(textAt(id, {left + push, at, width * 0.72f - push, factsHeight}, f.name, 14, 0, Tone::Dim));
-        p.widgets.push_back(textAt(id + " value", {left + width * 0.72f, at, width * 0.28f, factsHeight}, f.value, 14, 1, f.tone, 1));
+        // A number takes little room, "Minigun Ammo ×800" more than its name does.
+        const float value = width * std::clamp(float(f.value.size()) * 8 / width, 0.28f, 0.68f);
+        p.widgets.push_back(textAt(id, {left + push, at, width - value - push, factsHeight}, f.name, 14, 0, Tone::Dim));
+        p.widgets.push_back(textAt(id + " value", {left + width - value, at, value, factsHeight}, f.value, 14, 1, f.tone, 1));
     }
     const float textTop = c.y + in + 56 + 8, textHeight = factsTop - 6 - textTop;
     const int lines = int(textHeight / 18);
