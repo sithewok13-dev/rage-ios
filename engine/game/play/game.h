@@ -615,7 +615,7 @@ private:
     void letGo(struct Zipline line);
     Fits wayFits() const;
     bool openGround() const;
-    bool ontoRoad(Vec3& on, bool& toCar) const;
+    bool ontoRoad(Vec3& on, bool& toCar);
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -891,7 +891,8 @@ private:
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     VainTries tries_;            // to get on, on foot in open country
-    WallBefore wallBefore_;
+    WallBefore wallBefore_, gapBefore_;
+    std::vector<Vec3> beyondGap_;  // the road near, if there is one before it and nothing leads straight past it
     std::optional<Vec3> obstacle_;  // that it leads round
     ArrowSway sway_;
     OutOfReach noCar_;

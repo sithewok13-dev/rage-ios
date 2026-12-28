@@ -817,6 +817,25 @@ TEST(the_arrow_does_not_lead_over_an_edge_to_the_road) {
     }
 }
 
+// Nor where no straight line leads past the gorge: he stands in a corner of it, with a wall in between.
+TEST(the_arrow_leads_in_a_curve_round_a_gorge_to_the_road) {
+    for (const bool open : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-4000, -2000, -50}, {-500, 2000, 0}}, {{-500, 500, -50}, {400, 2000, 0}}, {{-500, -100, -50}, {4000, 100, 0}}, {{-500, -2000, -1500}, {4000, 2000, -1450}}, {{-540, 500, 0}, {-500, open ? 1100.0f : 2000.0f, 300}}}));
+        t.rig.assets.roads.build({{"road", {{{-3500, 0, 0}}, {{0, 0, 0}}, {{3500, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(3500, 0, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-300, 800, 0}, 0);
+        t.rig.run(2.5);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        const auto passes = [&](float x, float y) { return std::any_of(line.begin(), line.end(), [&](Vec3 p) { return std::hypot(p.x - x, p.y - y) < 150; }); };
+        CHECK(passes(-520, 1170) == open && passes(-600, 0) == open);
+    }
+}
+
 // Two things on the road, with room between them for who walks but not for a vehicle. It is not brought to where it could
 // never leave again, and who has got stuck before them in it comes out behind. A gate, though, may open yet.
 TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {

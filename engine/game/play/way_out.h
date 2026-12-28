@@ -89,6 +89,9 @@ public:
     enum class State : uint8_t { Idle, Searching, Found, None };
     // `placed` knows what stands in the level now as well: the line may lead over a bridge that is let down.
     void begin(Vec3 from, Vec3 goal, std::vector<Vec3> line = {}, Fits fits = {}, Traces placed = {});
+    // Only to one of these places, those of a road beyond a gorge or beside it; `leads`: whether that one leads to the goal.
+    void onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits = {});
+    bool toPlaces() const { return !places_.empty(); }
     void drop() { state_ = State::Idle; }
     State step(const BcmModel& solid, const NavMesh& nav, int most = kTracesPerStep);
     State state() const { return state_; }
@@ -107,6 +110,8 @@ private:
     void start(Vec3 from);
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     float toLine(Vec3 at) const;  // how far it is at least
+    float toPlace(Vec3 at) const;
+    bool atPlace(const BcmModel& solid, size_t n, int& spent);
     bool backOnLine(const BcmModel& solid, size_t n, int& spent);
     bool straightOn(const BcmModel& solid, size_t n, int& spent);
     void take(size_t n, Vec3 last);
@@ -121,6 +126,8 @@ private:
     std::map<Key, size_t> known_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
     std::vector<Vec3> tried_, straight_, out_, line_;
+    std::vector<Vec3> places_;
+    std::function<bool(Vec3)> leads_;
     Fits fits_;
     Traces placed_;
     NavScratch scratch_;

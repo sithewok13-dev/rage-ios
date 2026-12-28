@@ -103,6 +103,7 @@ constexpr double kStaysOff = 10;         // unless it has been out for so many s
 constexpr float kDetour = 1.15f;          // the known way is so much longer: is there nothing between him and the goal?
 constexpr float kNoDrive = 2500;          // nor to one that is closer in a straight line, however the road winds
 constexpr float kRolls = 30;                 // a vehicle that moves so fast does not lie there
+constexpr int kTracesAtAnEdge = 3 * kTracesPerStep;  // before he has gone over it
 constexpr float kPitDeep = 400;              // so far below the top of what kills in a pit nobody gets to it
 constexpr float kHitLately = 5;              // seconds
 constexpr float kNoCamp = 1200;              // from where somebody hostile stands, for a vehicle that is brought
@@ -461,7 +462,7 @@ void Game::stepStory(const GameInput& in) {
     }
     // A lift takes it along.
     if (Vec3 by; car_ && solids_->lifts(car_->vehicle.middle(), by)) car_->vehicle.shift(by);
-    if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav);
+    if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav, outSearch_.toPlaces() ? kTracesAtAnEdge : kTracesPerStep);
     const bool looks = ticks_ % 30 == 1;
     seekRounds();
     if (looks) findCar(), findWay(), watchArrow(), stepParked();
@@ -640,11 +641,13 @@ void Game::findWay() {
     wayNone_ = wayNone_ && assets_.roads.empty() && !driving() && !guide_.known();
     const Entity* const trap = wayNone_ ? carriedTo(wayTo_) : nullptr;
     if (trap) way_ = wayTo_ = trap->clipBounds.center(), plan();
+    bool direct = false;
+    beyondGap_.clear();
     if (straightOn()) wayOut_.clear(), guide_.follow({motion_.feet, wayTo_}, ground);
     else if (const std::vector<Vec3> over = overLand(); over.size() > 1) wayOut_.clear(), guide_.follow(over, ground);
-    else if (Vec3 on; !wayToCar_ && ontoRoad(on, wayToCar_)) {
+    else if (Vec3 on; ontoRoad(on, direct)) {
         wayOut_.clear();
-        if (wayToCar_) way_ = wayTo_ = on, guide_.follow({motion_.feet, on}, ground);
+        if (direct) wayToCar_ = true, way_ = wayTo_ = on, guide_.follow({motion_.feet, on}, ground);
         else planPast({}, &on), guide_.begin(motion_.feet, {on}, ground);
     }
     else if (leaveShed()) planPast({}, &wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
@@ -2075,7 +2078,8 @@ void Game::missCar() {
 
 // The nearest place of the road may be the middle of a bridge, and between him and that a gorge. Then to the nearest one that
 // he simply walks to. If there is none, as on the run-up of a leap, only his vehicle gets him on: `toCar`.
-bool Game::ontoRoad(Vec3& on, bool& toCar) const {
+bool Game::ontoRoad(Vec3& on, bool& toCar) {
+    beyondGap_.clear();
     constexpr float kNear = 1500, kFar = 4000, kBeside = 150, kHole = 72, kApart = 120, kLevel = 60, kDeep = 170;  // the last: too deep to be climbed out of again
     constexpr int kTries = 24;
     const std::vector<Vec3>& line = guide_.line();
@@ -2125,6 +2129,7 @@ bool Game::ontoRoad(Vec3& on, bool& toCar) const {
         const std::vector<RoadPoint> way = assets_.roads.route(p, wayTo_, RoadNetwork::Use::Walk);
         if (!way.empty() && length(way.front().position - p) < kBeside) return on = to, true;
     }
+    beyondGap_ = places;
     if (!car_ || !car_->started || onFootHere() || (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0)) return false;
     // As far as its side: it is in the way itself.
     const Vec3 car = car_->vehicle.position();
@@ -2137,14 +2142,17 @@ bool Game::ontoRoad(Vec3& on, bool& toCar) const {
 bool Game::leaveShed() {
     const BcmModel& solid = assets_.solids.model();
     const Vec3 feet = motion_.feet;
-    if (driving() || assets_.roads.empty() || assets_.nav.empty()) return wayOut_.clear(), false;
+    // Round a gorge no floor of the paths is needed.
+    const bool edge = !beyondGap_.empty() || outSearch_.toPlaces();
+    if (driving() || assets_.roads.empty() || (assets_.nav.empty() && !edge)) return wayOut_.clear(), false;
     const auto away = [&](Vec3 p) { return std::hypot(p.x - feet.x, p.y - feet.y); };
     // The goal is before him already. It may be inside of a gate or a chest, so the last bit does not count.
     if (const float left = length(wayTo_ - feet); left < kInSight && (left < kInTheThing || wayIsFree(solid, {feet, lerp(wayTo_, feet, kInTheThing / left)}, kInSight))) return wayOut_.clear(), false;
     // On to the next corner as soon as nothing is between him and it, or he would have to go back to one that he cut.
     const Fits fits = wayFits();
     while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && walksAlong(solid, {feet, wayOut_[1]}, 200, fits)))) wayOut_.erase(wayOut_.begin()), tries_.onwards();
-    if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();
+    constexpr float kAstray = 200;
+    if (!wayOut_.empty() && away(wayOut_.front()) > kAstray) wayOut_.clear();
     tries_.at(feet);
     // Past the obstacle the arrow's own way holds again; and a way round on which one gets stuck is none. The search only
     // knows the level itself: the leaf of an open door may be before a corner.
@@ -2154,21 +2162,33 @@ bool Game::leaveShed() {
     if (outSearch_.state() == WayOutSearch::State::Searching) return false;  // soon
     if (outSearch_.state() == WayOutSearch::State::Found && lengthSq(outSearch_.from() - feet) < 200.0f * 200) {
         wayOut_ = outSearch_.corners();
-        cutShort(solid, feet, wayOut_, 300, fits);
+        cutShort(solid, feet, wayOut_, kAstray - 10, fits);
     }
-    if (outSearch_.state() == WayOutSearch::State::None) log("no way round found");
+    if (outSearch_.state() == WayOutSearch::State::None) {
+        log("no way round found");
+        if (outSearch_.toPlaces()) gapBefore_.looked(feet);
+    }
     outSearch_.drop();
     if (!wayOut_.empty() && tries_.vain(wayOut_.front(), ticks_)) wayOut_.clear();
     if (!wayOut_.empty()) return tries_.onwards(), log("a way round, by " + std::to_string(wayOut_.size()) + " corners"), true;
     if (ticks_ < searchOut_) return false;
     // Or somebody gets no further, as before a pipe that the paths know nothing of.
-    const bool shed = hasRoof(solid, feet) && isCutOff(solid, assets_.nav, feet) && !wayIsFree(solid, guide_.line());
+    const bool shed = !assets_.nav.empty() && hasRoof(solid, feet) && isCutOff(solid, assets_.nav, feet) && !wayIsFree(solid, guide_.line());
     const bool walled = wallBefore_.counts(feet) && guide_.known() && !wayIsFree(solid, guide_.line(), 300);
-    if (!shed && ((!tries_.stuck() && !walled) || !guide_.known() || walksAlong(solid, guide_.line(), 300, fits))) return false;
+    // Nor has anybody to fall into a gorge first, that the way leads round in a curve.
+    const bool gap = !beyondGap_.empty() && gapBefore_.counts(feet);
+    if (!shed && !gap && ((!tries_.stuck() && !walled) || !guide_.known() || walksAlong(solid, guide_.line(), 300, fits))) return false;
     searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
     outOfShed_ = shed;
     obstacle_.reset();
     if (walled && !tries_.stuck()) wallBefore_.looked(feet);
+    if (gap) {
+        const auto leads = [this, to = wayTo_](Vec3 p) {
+            const std::vector<RoadPoint> way = assets_.roads.route(p, to, RoadNetwork::Use::Walk);
+            return !way.empty() && length(way.front().position - p) < 150;
+        };
+        return outSearch_.onto(feet, beyondGap_, leads, fits), false;
+    }
     if (Vec3 at; walled && wayMeets(solid, guide_.line(), 300, at)) obstacle_ = at;
     outSearch_.begin(feet, wayTo_, shed ? std::vector<Vec3>() : guide_.line(), fits, [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); });
     return false;
