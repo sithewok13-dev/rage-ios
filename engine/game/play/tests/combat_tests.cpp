@@ -550,14 +550,16 @@ TEST(bandits_use_cover_and_look_out_of_it) {
     floorPaths(r, {c, wrong});
     r.files["aibehavior/hider"] =
         "{ edit = { forwardCoverCaps = { pistolCoverCaps = { crouchCaps = { fireLeanLeft = true; fireLeanRight = true; fireOver = true; } } }"
-        " minWaitInCoverTime = { setting = { setting[1] = 800; } } maxWaitInCoverTime = { setting = { setting[1] = 1200; } } } }";
+        " takeCoverBehaviors = { minWaitInCoverTime = { setting = { setting[1] = 800; } } maxWaitInCoverTime = { setting = { setting[1] = 1200; } } } } }";
     r.files["weapon/weapon/pistol"].insert(10, "animPrefix = \"pistol_\"; ");
-    r.files["aibehaviorvo/hider"] = "{ edit = { individualActions = { takingCover = { shader = \"down\"; priority = \"AIVOICEPRIORITY_HIGH\"; } } awareness = { enemySighted = { shader = \"there\"; } } } }";
+    r.files["aibehaviorvo/hider"] = "{ edit = { individualActions = { takingCover = { shader = \"down\"; priority = \"AIVOICEPRIORITY_HIGH\"; dontPlayIfGroupDead = false; } } awareness = { enemySighted = { shader = \"there\"; } } } }";
     GameOptions o;
     o.damageToPlayer = 0;
     CHECK(r.start(guy("guy", 750, 200, carries("weapon/pistol") + "health = 60; aiEditable = { behaviors = { decl = \"hider\"; declBehaviorVo = \"hider\"; } }"), o));
     Bandit& b = r.bandit("guy");
     CHECK(b.traits().takesCover && b.traits().low.over && !b.traits().high.left);
+    CHECK_NEAR(b.traits().hideMin, 0.8, 1e-4);
+    CHECK_NEAR(b.traits().hideMax, 1.2, 1e-4);
     bool hid = false, said = false, called = false;
     for (int i = 0; i < 60 * 25; ++i) {
         r.run(kTick);

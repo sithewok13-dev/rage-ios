@@ -58,8 +58,8 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         if (caps) t.low = coverCaps(caps->find("crouchCaps")), t.high = coverCaps(caps->find("fullCaps"));
         const bool can = t.low.left || t.low.right || t.low.over || t.high.left || t.high.right;
         t.takesCover = can && (!uses || uses->value == "true" || uses->value == "1");
-        t.hideMin = std::max(0.3f, float(bySkill(*b, "minWaitInCoverTime", skill, double(t.hideMin) * 1000) / 1000));
-        t.hideMax = std::max(t.hideMin, float(bySkill(*b, "maxWaitInCoverTime", skill, double(t.hideMax) * 1000) / 1000));
+        t.hideMin = std::max(0.3f, float(bySkill(*b, "takeCoverBehaviors.minWaitInCoverTime", skill, double(t.hideMin) * 1000) / 1000));
+        t.hideMax = std::max(t.hideMin, float(bySkill(*b, "takeCoverBehaviors.maxWaitInCoverTime", skill, double(t.hideMax) * 1000) / 1000));
         t.closeMelee = std::clamp(float(b->number("closeMeleeDist", t.closeMelee)), 40.0f, 160.0f);
         t.movingMelee = std::clamp(float(b->number("movingMeleeDist", 0)), 0.0f, 400.0f);
         t.mediumMelee = std::clamp(float(b->number("mediumMeleeDist")), 0.0f, 1000.0f);
@@ -68,8 +68,20 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         t.meleeWaitMax = std::max(t.meleeWaitMin, span(*b, "maxCloseMeleeInterval", 0));
         t.leapLead = std::clamp(float(b->number("leapAttackTargetExtrapolate")), 0.0f, 1.0f);
         t.dives = chance(*b, "dodging.gunfireForwardDiveChance");
+        t.divesAside = chance(*b, "dodging.gunfireHeavyDiveNoCoverChance");
+        t.flinches = chance(*b, "dodging.gunfireFlinchChance");
+        t.dodgeMin = span(*b, "dodging.minAimDodgeInterval", t.dodgeMin);
+        t.dodgeMax = std::max(t.dodgeMin, span(*b, "dodging.maxAimDodgeInterval", t.dodgeMax));
+        if (b->boolean("usesAvoid") && b->boolean("usesAvoidDive")) t.shuns = chance(*b, "dodging.avoidDiveChance");
+        t.loseAfter = std::clamp(span(*b, "combatTimeoutInterval", t.loseAfter), 3.0f, 120.0f);
+        if (b->boolean("usesSearch", true)) t.searches = std::clamp(span(*b, "searchTimeoutInterval", 0), 0.0f, 600.0f);
+        t.minds = b->boolean("investigatesBody");
         t.woundedBelow = std::clamp(float(b->number("damageBehaviors.injuredRunThreshold", t.woundedBelow)), 0.0f, 1.0f);
         t.wounded = std::clamp(float(b->number("damageBehaviors.injuredChance", 100)) / 100, 0.0f, 1.0f);
+        t.staggers[0] = float(b->number("damageBehaviors.staggerThresholdStanding", t.staggers[0]));
+        t.staggers[1] = float(b->number("damageBehaviors.staggerThresholdWalking", t.staggers[1]));
+        t.staggers[2] = float(b->number("damageBehaviors.staggerThresholdRunning", t.staggers[2]));
+        t.staggerWait = span(*b, "damageBehaviors.minStaggerPainInterval", -1);
         t.tauntsHit = chance(*b, "rageBehaviors.tauntRageAfterHitEnemyChance");
         t.tauntsKill = chance(*b, "rageBehaviors.tauntRageAfterKillingEnemyChance");
         t.ragesHurt = chance(*b, "rageBehaviors.angryRageAfterHurtChance");
@@ -84,6 +96,7 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         t.kick = damageOf(decls, b->text("closeMeleeKickDamage"));
         t.punchPush = pushOf(decls, b->text("closeMeleePunchDamage")), t.kickPush = pushOf(decls, b->text("closeMeleeKickDamage"));
     }
+    t.clan = edit.text("aiEditable.behaviors.declBehaviorVo");
     whole = decls.find("aibehaviorvo", edit.text("aiEditable.behaviors.declBehaviorVo"));
     if (const Field* v = whole ? whole->find("edit") : nullptr)
         for (const Field& group : v->children)
@@ -93,6 +106,9 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
                 if (line.voiceOver.empty() && line.sound.empty()) continue;
                 line.chance = std::clamp(float(event.number("playChance", 100)) / 100, 0.0f, 1.0f);
                 line.wait = span(event, "interval", 0);
+                line.waitMost = std::max(line.wait, span(event, "intervalMax", 0));
+                line.own = event.text("controller") == "VC_SELF";
+                line.alone = !event.boolean("dontPlayIfGroupDead", true);
                 line.priority = priorityOf(event.text("priority"));
                 t.lines[group.key + "." + event.key] = std::move(line);
             }

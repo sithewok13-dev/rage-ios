@@ -126,6 +126,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!assets_.settled()) return error = "The paths of the level are not there yet.", false;  // see GameAssets::settle
     options_ = options;
     world_.reset();
+    talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0;
     walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
@@ -1899,11 +1900,12 @@ void Game::handle(const Event& e) {
             bandit->die(*this, playerEye());
             if (e.other == world_->player()) ++kills_, killMark_ = true, hitMark_ = 1;
             // Someone who saw it says so.
+            bool told = false;
             for (const std::unique_ptr<Bandit>& b : bandits_) {
                 const Entity* other = world_->get(b->entity());
                 if (b.get() == bandit || !other || !other->present() || !b->fighting() || length(b->feet() - bandit->feet()) > 900) continue;
-                b->comment(*this, "misc.memberKilled", 0.5f);
-                break;
+                b->lost(*bandit);
+                if (!told) told = true, b->comment(*this, "misc.memberKilled", 0.5f);
             }
         }
         break;

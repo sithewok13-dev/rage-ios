@@ -26,17 +26,29 @@ struct BanditTraits {
     float throwError = 128;                       // units, at the most
     // Chances from 0 to 1: to dive forward when shot at, and to stop for a show of rage or triumph.
     float dives = 0, tauntsHit = 0, tauntsKill = 0, ragesHurt = 0;
+    float divesAside = 0, flinches = 0;           // under fire, with no cover to run to: standing, and at a shot that goes past
+    float dodgeMin = 2, dodgeMax = 5;             // seconds between two dives
+    float shuns = 0;                              // chance to dive away from a grenade
     // Below this share of their health so many run on as wounded men, if the level lets them.
     float woundedBelow = 0.6f, wounded = 1;
+    // A hit that takes this share of the full health makes one stagger: standing, walking, running. 1: none does. Most
+    // bandits say nothing; the game's own value is not known, and ours lies between those of the weak and the enforcers.
+    float staggers[3] = {0.25f, 0.25f, 0.25f};
+    float staggerWait = -1;                       // seconds until it may again; -1: not said
     float punch = 0, kick = 0;                    // damage of blows without a weapon; 0: unknown
     float punchPush = 0, kickPush = 0;            // and how they throw whom they meet
 
+    float loseAfter = 9, searches = 0;            // seconds without seeing the enemy until it searches, and that it does so; 0: a few places
+    bool minds = false;                           // goes to look at a dead comrade
     struct Line {
         std::string voiceOver, sound;             // one of the two
-        float chance = 1, wait = 0;               // seconds until it may be said again
+        float chance = 1, wait = 0, waitMost = 0;  // seconds until it may be said again, a random time between the two
+        bool own = false;                         // each has his own time for it, and not the whole clan one
+        bool alone = true;                        // said also when nobody is left to hear it
         int priority = 1;
     };
     std::map<std::string, Line> lines;            // "awareness.enemySighted"
+    std::string clan;                             // the declaration these are from
 };
 
 // `edit` are the fields of an idAI2 entity, `prefix` says which gun it holds ("pistol", "rifle").

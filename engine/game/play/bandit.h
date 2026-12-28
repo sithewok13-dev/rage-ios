@@ -138,6 +138,8 @@ public:
     // The place it is in or on its way to; null if none.
     const Vec3* coverSpot() const { return state_ == State::Cover ? &spot_ : nullptr; }
     void comment(Game& game, const char* event, float chance) { say(game, event, chance); }
+    void lost(const Bandit& other) { felled_ += other.traits_.clan == traits_.clan, bodies_.push_back(other.entity_); }  // he saw a comrade die
+    void missed(Game& game, Vec3 from, Vec3 to);  // a shot of the player's went that way
     bool searched = false;  // the player took what the body had
 
     // See bandit_kind.cpp.
@@ -215,8 +217,13 @@ private:
         Vec3 at;
         float yaw = 0, sway = 0;     // how it looks about there
         float on = 0, there = 0;     // seconds on the way, and since it is there
+        bool body = false;           // of a comrade, about whom it has not said anything yet
     } corner_;
     std::vector<EntityId> corners_;  // since it lost him
+    float searched_ = 0;             // for how long since then
+    std::vector<EntityId> bodies_;   // that it knows of
+    bool searching(const Game& game) const;  // it may leave its place for that
+    bool mourns(Game& game);         // see bandit_talk.cpp
     bool looked_ = false;            // for the first of them
     float bored_ = 0;              // below 0: has had enough of waiting there
     float falling_ = 0;            // seconds in which it runs to its post first
@@ -263,6 +270,9 @@ private:
     bool react(Game& game, std::initializer_list<const char*> what);  // false if it has no animation for any
     bool dive(Game& game);
     bool stagger(Game& game, bool front);
+    bool shuns(Game& game);
+    bool evades(Game& game);  // under fire: a dive, if there is room  // dives away from what is about to go off beside him
+    bool reels(Game& game, const HitBox* where, Vec3 from);  // the same for people, by how hard and where they were hit
     const NavMesh& nav(const Game& game) const;
     // Moves over things and into the level: clips played one after another with nothing in the way, bent so that they
     // end at `to` if that is known.
@@ -294,7 +304,10 @@ private:
     Vec3 local(Vec3 p) const;  // of a point in the world, without what placement() smooths
     Vec3 muzzle();
     // "awareness.enemySighted"; silent if its kind has no such line.
-    void say(Game& game, const char* event, float chance = 1);
+    bool say(Game& game, const char* event, float chance = 1);
+    // See bandit_talk.cpp.
+    void remark(Game& game, float dt);
+    Bandit* comrade(Game& game, float within, bool blind = false) const;  // the nearest one of his clan; blind: who does not see the enemy
     // The alias of an animation for the weapon it holds, or the one for any weapon; empty if neither exists.
     const std::string& named(const Game& game, const std::string& what);
 
@@ -314,7 +327,10 @@ private:
     int grenades_ = 0;
     BanditTraits traits_;
     std::map<std::string, std::string> names_;     // see named()
-    std::map<std::string, double> said_;           // seconds since the level began
+    std::map<std::string, double> said_;           // from when on he may say it again, for what each has his own time for
+    int felled_ = 0;                               // of his comrades, before his eyes
+    float remarkWait_ = 0, comes_ = 0;             // comes_: for how long the enemy has come nearer; below 0, gone further away
+    bool calledCharge_ = false, calledFew_ = false, calledLimp_ = false;
     double speaking_ = 0;
     int speakingPriority_ = 0;
     bool telling_ = false;  // a line of a scene, which goes on
@@ -326,6 +342,8 @@ private:
     // Wounded: which part was hit most, and the clip and share of the speed it leaves for running.
     bool canLimp_ = false, limps_ = false;
     float healthBefore_ = 0, limp_ = 1;
+    float shunWait_ = 0;
+    float felt_ = 0;  // share of the full health that the last hit took
     std::map<std::string, float> harmed_;
     std::string limping_;
     bool blind_ = false;  // until it is hit, touched, sent or hears something

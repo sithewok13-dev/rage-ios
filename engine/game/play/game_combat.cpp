@@ -772,6 +772,8 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
         if (what && (part || (who && body.fraction < met.fraction))) what = nullptr;
         const Vec3 at = lerp(eye, stop, part ? along : what ? met.fraction : who ? body.fraction : 1);
         shotWent(eye, at);
+        for (const std::unique_ptr<Bandit>& b : bandits_)
+            if (b.get() != who) b->missed(*this, eye, at);
         if (n == 0) first = at;
         if (part) {
             part->struck(*this, at, way, w.damage * damageAt(w, length(at - eye)), world_->player());
