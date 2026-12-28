@@ -1,10 +1,10 @@
 // Balloons with a bomb below them, "idSplineFollower": they come along a path and burst at its end, before the player or
-// when they are shot. So far only those that harm nobody, which a script shows; the others are left alone.
+// when they are shot. A script shows some that harm nobody; those that spawn targets bring are drawn to the player.
 #pragma once
 
 namespace rage::game {
 
 struct Entity;
-bool driftsHarmless(const Entity& e);
+bool drifts(const Entity& e);
 
 }  // namespace rage::game

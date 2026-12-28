@@ -898,6 +898,14 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     }
     gunFor_ = gunFor_ > 3 ? (gunFor_ > 23 ? 0 : gunFor_ + kStep) : gunFor_;
     const Target* gun = able && gunFor_ <= 3 && fight && !enemy && hud.clip + hud.reserve > 0 ? this->gun() : nullptr;
+    // A bomb that comes nearer is shot before anybody else is.
+    if (able && fight && hud.clip + hud.reserve > 0)
+        for (const Target* t : game_.targets()) {
+            const Entity* const e = game_.world().get(t->entity());
+            const Vec3 way = game_.playerEye() - t->middle();
+            const float d = length(way);
+            if (e && e->className == "idSplineFollower" && d < 1100 && d > t->radius() && (!enemy || d < 1.5f * length(enemy->feet() - feet)) && game_.solids().sees(t->middle() + way * (t->radius() / d), game_.playerEye()) && (!gun || enemy || d < length(gun->middle() - game_.playerEye()))) gun = t, enemy = nullptr;
+        }
     if (enemy || gun) {
         watching_ += kStep;
         if (gun) gunFor_ += kStep;
