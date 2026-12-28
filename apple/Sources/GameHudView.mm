@@ -451,10 +451,10 @@ static CGPathRef risePath(bool arrow) {
     const CGFloat scale = [self hintScale];
     CGFloat said = std::min<CGFloat>(440 * scale, self.bounds.size.width * 0.51), x = CGRectGetMidX(self.bounds) - said / 2;
     const CGFloat most = std::ceil((said < 400 * scale ? 76 : 56) * scale);
-    if (scale > 1 && !_crowded && [self isLow] && !_usingPad) {
-        // The larger lines reach down to the upper buttons: more to the side of the stick.
+    if ((scale > 1 || _crowded) && [self isLow] && !_usingPad) {
+        // The larger lines, and those below a hint, reach down to the upper buttons: more to the side of the stick.
         const CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
-        said = safe.size.width * 0.58;
+        said = safe.size.width * (_crowded ? 0.53 : 0.58);
         x = _leftHanded ? CGRectGetMaxX(safe) - 14 - said : CGRectGetMinX(safe) + 14;
     }
     if (!_hint.hidden && x < CGRectGetMaxX(_hint.frame) && x + said > CGRectGetMinX(_hint.frame)) y = std::max(y, CGRectGetMaxY(_hint.frame) + 6);
