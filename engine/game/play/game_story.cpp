@@ -50,6 +50,8 @@ constexpr float kFitToGoOn = 0.4f;         // of the health
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kThrownOff = 480;          // so much speed lost at once is a crash that throws one off, 27 mph. Guess
+constexpr float kThrownFrom = 850;         // and nobody is thrown who was slower, 48 mph. Guess: who brakes late before a gate is
+                                           // slower, and the field goals want a run-up that gives 900 and more
 constexpr float kThrownUp = 0.4f;         // of the speed. Guess: enough to clear the guard rails before the field goals
 constexpr float kToCar = 900;               // from there on one is likely to get into it
 constexpr int kPlacesAStep = 3;
@@ -2594,7 +2596,7 @@ void Game::offCar(Vec3 feet) {
 bool Game::thrownOff(Vec3 went) {
     const Vehicle& v = car_->vehicle;
     const Vec3 along{went.x, went.y, 0}, way = normalize(along, {});
-    if (!v.spec().throwsDriver || dot(went - v.velocity(), way) < kThrownOff || dot(way, v.forward()) < 0.5f) return false;
+    if (!v.spec().throwsDriver || length(along) < kThrownFrom || dot(went - v.velocity(), way) < kThrownOff || dot(way, v.forward()) < 0.5f) return false;
     const Vec3 top = v.position() + Vec3{0, 0, v.spec().box.max.z + 4};
     Capsule tall = tuning_.capsule;
     tall.height = kStandHeight;
