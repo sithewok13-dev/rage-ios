@@ -221,6 +221,8 @@ struct SavingTo {
     dispatch_queue_t _watcher;   // reads it
     CFTimeInterval _watchTime;
     BOOL _watching;              // a look is on its way
+    BOOL _wasActive;             // the app has been in front already
+    CFTimeInterval _checkedAt;   // when the last look at the whole folder began
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
     std::string _filesTold;      // to the log
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
@@ -803,8 +805,11 @@ static bool regionHasMiles() {
     [_controls setNeedsLayout];
     _upHeld = _downHeld = NO;
     UIApplication.sharedApplication.idleTimerDisabled = active;
+    // At the start the folder may have been looked at a moment before the app came to the front: once is enough.
+    const BOOL justStarted = active && !_wasActive && _checkedAt > 0 && CACurrentMediaTime() - _checkedAt < 10;
+    if (active) _wasActive = YES;
     // Coming back from Files: the folder may have appeared.
-    if (active && !_panel.pressed && _panelBlocksPlay && !_loading && !_copying && _renderer && !self.presentedViewController) _lookedAt ? [self offerCopy:_lookedAt] : [self checkFolder];
+    if (active && !justStarted && !_panel.pressed && _panelBlocksPlay && !_loading && !_copying && _renderer && !self.presentedViewController) _lookedAt ? [self offerCopy:_lookedAt] : [self checkFolder];
 }
 
 // The app's own folder, as it is now.
@@ -875,6 +880,7 @@ static uint64_t ownState(uint64_t* bytes) {
 // Looks for the game folder off the main thread and shows whichever panel fits.
 - (void)checkFolder {
     _panelBlocksPlay = YES, _lookedAt = nil, ++_checks;
+    _checkedAt = CACurrentMediaTime();
     _watch.restart();
     LevelRegistry* registry = _registry.get();
     if ([self ownGame]) {
@@ -1208,7 +1214,7 @@ static uint64_t ownState(uint64_t* bytes) {
     }
 }
 
-// The folder is looked at more than once at the start, and again when something in it changes. A finger may be on a button
+// The folder is looked at again when something in it changes, and when the app comes back. A finger may be on a button
 // that would be taken away: its press counts first, and may lead elsewhere. A later look brings its own panel.
 - (void)showFolderPanel:(NSString*)problem titled:(NSString*)problemTitle checks:(int)checks waits:(int)waits {
     if (_loading || _copying || !_panelBlocksPlay || (waits && _checks != checks)) return;
