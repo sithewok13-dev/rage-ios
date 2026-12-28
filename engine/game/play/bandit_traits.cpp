@@ -58,8 +58,8 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         if (caps) t.low = coverCaps(caps->find("crouchCaps")), t.high = coverCaps(caps->find("fullCaps"));
         const bool can = t.low.left || t.low.right || t.low.over || t.high.left || t.high.right;
         t.takesCover = can && (!uses || uses->value == "true" || uses->value == "1");
-        t.hideMin = std::max(0.3f, float(bySkill(*b, "minWaitInCoverTime", skill, double(t.hideMin) * 1000) / 1000));
-        t.hideMax = std::max(t.hideMin, float(bySkill(*b, "maxWaitInCoverTime", skill, double(t.hideMax) * 1000) / 1000));
+        t.hideMin = std::max(0.3f, float(bySkill(*b, "takeCoverBehaviors.minWaitInCoverTime", skill, double(t.hideMin) * 1000) / 1000));
+        t.hideMax = std::max(t.hideMin, float(bySkill(*b, "takeCoverBehaviors.maxWaitInCoverTime", skill, double(t.hideMax) * 1000) / 1000));
         t.closeMelee = std::clamp(float(b->number("closeMeleeDist", t.closeMelee)), 40.0f, 160.0f);
         t.movingMelee = std::clamp(float(b->number("movingMeleeDist", 0)), 0.0f, 400.0f);
         t.mediumMelee = std::clamp(float(b->number("mediumMeleeDist")), 0.0f, 1000.0f);
