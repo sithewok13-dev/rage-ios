@@ -128,6 +128,9 @@ TEST(rounds_of_a_contest_are_counted_and_paid_once) {
     c.stop();
     c.tick(100);
     CHECK(!c.running() && c.rounds()[0].forTime() == 40 && c.rounds()[0].total() == 56 && c.pay() == 56 && c.pay() == 0);
+    // A prize that was found after the round was over is handed out too, once.
+    c.prize(200);
+    CHECK(c.pay() == 200 && c.pay() == 0);
     c.start("two", 0, 3, 2, "");
     c.start("two", 0, 3, 5, "");  // it said two at first
     CHECK(c.planned() == 2 && c.rounds().size() == 2);
@@ -136,7 +139,7 @@ TEST(rounds_of_a_contest_are_counted_and_paid_once) {
     c.prize(7), c.start("two", 30, 3, 2, "exit");
     CHECK(c.rounds().size() == 2 && c.rounds()[1].seconds == 0 && c.rounds()[1].prizes == 7 && c.rounds()[1].onwards == "exit");
     c.tick(40), c.stop();
-    CHECK(c.pay() == 7 && c.total() == 63);
+    CHECK(c.pay() == 7 && c.total() == 263);
     const ContestText same = [](const std::string& k) { return k; };
     const ScreenSize size{};
     ContestScreen s(roundCard(c, same));
