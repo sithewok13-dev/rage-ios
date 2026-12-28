@@ -493,15 +493,16 @@ void Game::toWhatEndsIt(Objective& o) {
 }
 
 void Game::findWay() {
-    // On the way to the first talk somebody else drives, and the only door leads there.
-    if (openingUnderWay(world_->jobs(), assets_.map)) return objective_.clear(), wayKnown_ = false, guide_.clear();
-    Objective o = options_.story->objective(*world_);
+    // On the way to the first talk somebody else drives, and the only door leads there: no more than the way to him.
+    const bool opening = openingUnderWay(world_->jobs(), assets_.map);
+    Objective o = opening ? Objective() : options_.story->objective(*world_);
     bool hurry = false;
     for (const auto& p : parts_)
         if (p->goal(*this, o.place)) o.hasPlace = true, o.entity = kNoEntity, hurry = p->hurries();
     guide_.hurry(hurry);
-    toWhatEndsIt(o);
+    if (!opening) toWhatEndsIt(o);
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
+    if (opening && !o.hasPlace) return objective_.clear(), wayKnown_ = false, guide_.clear();
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
     const bool wantedCar = std::exchange(wayToCar_, false);
     wayKnown_ = o.hasPlace;

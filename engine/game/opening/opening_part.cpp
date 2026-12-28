@@ -112,6 +112,13 @@ public:
         if (arrived_ && stage_ == Stage::Out) finish(g);
     }
 
+    // Whoever has strayed while Dan calls finds back to him.
+    bool goal(Game& g, Vec3& to) override {
+        const Driven* const d = stage_ == Stage::Waiting ? own() : nullptr;
+        if (!d || !d->ride || !d->ride->takesAlong() || !g.playerAlive()) return false;
+        return to = d->car->vehicle.position(), true;
+    }
+
     void event(Game& g, const Event& e) override {
         World& world = g.world();
         const Entity* self = world.get(e.entity);
