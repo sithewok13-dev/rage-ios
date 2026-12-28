@@ -593,6 +593,27 @@ TEST(a_man_dives_when_he_is_shot_at) {
     }
 }
 
+// The same when the player only takes aim, but not if he looks elsewhere.
+TEST(a_man_dives_when_he_is_aimed_at) {
+    for (const bool aims : {true, false}) {
+        MutantRig r;
+        r.files["aibehavior/bandit"] = "{ edit = { dodging = { aimForwardDiveChance = { setting = { setting[0] = 100; setting[1] = 100; setting[2] = 100; setting[3] = 100; } } minAimDodgeInterval = 3000; maxAimDodgeInterval = 3000; } } }";
+        r.clip("club/combat/diveforward", 30, [](float t) { return Vec3{200 * t, 0, 0}; });
+        CHECK(r.start(r.clubman(1900, "")));
+        Bandit& b = r.bandit("man");
+        b.turnOn(*r.game, r.game->world().player());
+        r.run(1.5);
+        for (int i = 0; i < 40; ++i) {
+            const Vec3 d = b.chest() + Vec3{0, aims ? 0.0f : 300.0f, 0} - r.game->playerEye();
+            GameInput in;
+            in.yaw = std::remainder(std::atan2(d.y, d.x) - r.game->yaw(), 2 * kPi), in.pitch = std::atan2(d.z, flat(d)) - r.game->pitch();
+            r.run(1 / 60.0, in);
+        }
+        CHECK(r.logged("dodges the aim") == (aims ? 1 : 0));
+        CHECK(r.logged("react man club/combat/diveforward") == (aims ? 1 : 0));
+    }
+}
+
 // Hurt from afar some stop and roar at the player, before they would stagger; none does near by.
 TEST(a_mutant_that_is_hurt_may_rage) {
     for (const int from : {900, 250}) {

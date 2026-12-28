@@ -6,13 +6,13 @@
 
 namespace rage::game {
 
-// One floor from x = -1000 to `end`.
-inline NavMesh floorTo(float end) {
+// One floor from x = -1000 to `end`, so far to both sides.
+inline NavMesh floorTo(float end, float side = 500) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250, f.settings.gravity = 1066, f.settings.maxFallHeight = 900;
     f.planes = {{}, {1, 0, 0, -5000}};
-    f.vertices = {{-1000, -500, 0}, {-1000, 500, 0}, {end, 500, 0}, {end, -500, 0}};
+    f.vertices = {{-1000, -side, 0}, {-1000, side, 0}, {end, side, 0}, {end, -side, 0}};
     f.edges.resize(1), f.edgeRefs.push_back(0);
     for (uint32_t i = 0; i < 4; ++i) {
         AasEdge e;

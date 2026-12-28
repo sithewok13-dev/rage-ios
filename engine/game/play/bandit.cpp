@@ -956,7 +956,7 @@ void Bandit::cover(Game& game, float dt) {
         wish_ = Vec3{spot_.x - motion_.feet.x, spot_.y - motion_.feet.y, 0} * 4;
         // Found out: the player came round.
         if (sees_ && inAct_ > 0.4f && behind) return coverWait_ = game.random(0.5f, 1.5f), enter(game, State::Shoot);
-        if (inAct_ < actFor_) return;
+        if (inAct_ < actFor_ || (afraid_ > 0 && !behind)) return;
         if (behind || sinceSeen_ > 7 || distance > 1.1f * fireRange()) return coverWait_ = 1, enter(game, State::Chase);
         std::vector<int> open;
         for (int s : {1, -1, 0})
@@ -1090,6 +1090,7 @@ void Bandit::think(Game& game, float dt) {
                 return;
             }
         }
+        if (comesRound(game, dt)) break;
         if (weapon_.melee) {
             if (sees_ && hits_ && level && startStrike(game, distance)) return;
             // Close enough, but the next blow takes a moment.
@@ -1128,6 +1129,7 @@ void Bandit::think(Game& game, float dt) {
         if (sees_ && hits_ && level && reload_ <= 0 && distance < traits_.closeMelee && startStrike(game, distance)) return;
         if (holds() && !atPost(120) && inState_ > 2 && reload_ <= 0) return falling_ = 4, enter(game, State::Chase);
         if (reload_ <= 0 && inState_ > 0.3f && findCover(game)) return;
+        if (inState_ > 1.5f && reload_ <= 0 && comesRound(game, dt)) return void(state_ = State::Chase);
         if (strolls(game, dt)) break;
         shoot(game, dt);
         break;
@@ -1321,6 +1323,7 @@ void Bandit::step(Game& game, float dt) {
         if (reload_ <= 0) reload_ = 0, clip_ = weapon_.clipSize, alias_.clear();
     }
     remark(game, dt);
+    minds(game, dt);
     if (told_.on) serve(game, dt);
     else if (errand_) follow(game, dt, *errand_, std::min(kRun, maxSpeed_));
     else if (!shuns(game)) think(game, dt);
@@ -1395,7 +1398,7 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
         reactWait_ = 6;
         return react(game, {"combat/rageangry", "combat/rage"});
     };
-    if (rages() || (mutant_ && (stagger(game, front) || dive(game))) || reels(game, where, from) || evades(game)) return;
+    if (rages() || (mutant_ && (stagger(game, front) || dive(game))) || reels(game, where, from) || evades(game, traits_.dives, traits_.divesAside)) return;
     if (state_ == State::Shoot) coverWait_ = std::min(coverWait_, 0.3f);
     if (state_ == State::Cover && act_ == Act::Fire && game.random(0, 1) < 0.5f) actFor_ = 0;
     if (!fighting()) {

@@ -49,6 +49,7 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
     const Field* whole = decls.find("aibehavior", edit.text("aiEditable.behaviors.decl"));
     if (const Field* b = whole ? whole->find("edit") : nullptr) {
         for (const std::string& role : b->names("rolePreferenceOrder")) {
+            t.flanks |= role == "ROLE_FLANK";
             t.charges |= role == "ROLE_CHARGE", t.throws |= role == "ROLE_THROW";
         }
         const std::vector<std::string> roles = b->names("rolePreferenceOrder");
@@ -69,6 +70,12 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         t.leapLead = std::clamp(float(b->number("leapAttackTargetExtrapolate")), 0.0f, 1.0f);
         t.dives = chance(*b, "dodging.gunfireForwardDiveChance");
         t.divesAside = chance(*b, "dodging.gunfireHeavyDiveNoCoverChance");
+        t.aimedDives = float(bySkill(*b, "dodging.aimForwardDiveChance", skill, 0)) / 100;
+        t.aimedAside = chance(*b, "dodging.aimHeavyDiveNoCoverChance");
+        const std::string heart = b->text("intimidation.minConfidenceLevel");
+        t.fears = heart.empty() && !roles.empty();
+        t.fearsNear = float(b->number("intimidation.closeEnemyFactor", 1));
+        t.cowers = b->boolean("usesAvoid") && b->boolean("usesAvoidCower");
         t.flinches = chance(*b, "dodging.gunfireFlinchChance");
         t.dodgeMin = span(*b, "dodging.minAimDodgeInterval", t.dodgeMin);
         t.dodgeMax = std::max(t.dodgeMin, span(*b, "dodging.maxAimDodgeInterval", t.dodgeMax));

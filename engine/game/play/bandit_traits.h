@@ -28,6 +28,11 @@ struct BanditTraits {
     float dives = 0, tauntsHit = 0, tauntsKill = 0, ragesHurt = 0;
     float divesAside = 0, flinches = 0;           // under fire, with no cover to run to: standing, and at a shot that goes past
     float dodgeMin = 2, dodgeMax = 5;             // seconds between two dives
+    float aimedDives = 0, aimedAside = 0;         // the same when the player only takes aim at him
+    bool flanks = false;                          // likes to come round the side
+    bool fears = false;                           // may lose heart
+    float fearsNear = 1;                          // how much more so when the enemy is close
+    bool cowers = false;                          // from a grenade, where there is no room to dive
     float shuns = 0;                              // chance to dive away from a grenade
     // Below this share of their health so many run on as wounded men, if the level lets them.
     float woundedBelow = 0.6f, wounded = 1;
