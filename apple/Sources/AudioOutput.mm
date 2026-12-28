@@ -215,6 +215,18 @@ BOOL wasOnlySuspended(NSDictionary* info) {
     if ([what isEqualToString:@"reset"]) return [center postNotificationName:AVAudioSessionMediaServicesWereResetNotification object:session];
     if ([what isEqualToString:@"unplugged"])
         return [center postNotificationName:AVAudioSessionRouteChangeNotification object:session userInfo:@{AVAudioSessionRouteChangeReasonKey : @(AVAudioSessionRouteChangeReasonOldDeviceUnavailable)}];
+    if ([what isEqualToString:@"plugged"]) {
+        [_engine stop];  // as the system does
+        [center postNotificationName:AVAudioSessionRouteChangeNotification object:session userInfo:@{AVAudioSessionRouteChangeReasonKey : @(AVAudioSessionRouteChangeReasonNewDeviceAvailable)}];
+        if (_engine) [center postNotificationName:AVAudioEngineConfigurationChangeNotification object:_engine];
+        return;
+    }
+    if ([what isEqualToString:@"ended"] || [what isEqualToString:@"resume"]) {
+        const NSUInteger hint = [what isEqualToString:@"resume"] ? AVAudioSessionInterruptionOptionShouldResume : 0;
+        return [center postNotificationName:AVAudioSessionInterruptionNotification
+                                     object:session
+                                   userInfo:@{AVAudioSessionInterruptionTypeKey : @(AVAudioSessionInterruptionTypeEnded), AVAudioSessionInterruptionOptionKey : @(hint)}];
+    }
     NSMutableDictionary* began = [@{AVAudioSessionInterruptionTypeKey : @(AVAudioSessionInterruptionTypeBegan)} mutableCopy];
     if ([what isEqualToString:@"suspended"]) began[wasSuspendedKey()] = @YES;
     else [_engine pause];  // as the system does

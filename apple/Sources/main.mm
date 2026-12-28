@@ -28,6 +28,13 @@
     [_game setActive:NO];
     rage::runlog::background(true);
 }
+// Also from one side to the other, where nothing else changes that the app is told of.
+- (void)windowScene:(UIWindowScene*)scene
+    didUpdateCoordinateSpace:(id<UICoordinateSpace>)space
+        interfaceOrientation:(UIInterfaceOrientation)before
+             traitCollection:(UITraitCollection*)traits {
+    if (scene.interfaceOrientation != before) [_game turned];
+}
 - (void)sceneWillEnterForeground:(UIScene*)scene { [_game setInBackground:NO]; }
 - (void)sceneDidEnterBackground:(UIScene*)scene { [_game setInBackground:YES]; }
 @end

@@ -23,7 +23,8 @@ NS_ASSUME_NONNULL_BEGIN
 // To be called often while the game plays. Now and then it looks whether the device really asks for sound, and starts
 // it again if not: not everything that stops it is told to the app.
 - (void)look;
-// For the tests in the simulator: "call", "suspended", "unplugged", "reset" (as the system tells of them) or "stuck".
+// For the tests in the simulator, as the system tells of them: "call", "ended" (without a word on going on), "resume" (with
+// it), "suspended", "unplugged", "plugged" or "reset"; and "stuck".
 - (void)pretend:(NSString*)what;
 
 // NO (the default): the ring/silent switch mutes the game, as usual for games.

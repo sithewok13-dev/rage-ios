@@ -1,3 +1,5 @@
+#include <cmath>
+
 // Plays the test level with real touches and checks the outcome through the status the app
 // publishes on its overlay when launched with -RageStatus YES.
 #import <XCTest/XCTest.h>
@@ -661,6 +663,81 @@ static const NSTimeInterval kPatience = 90;
     XCUIElement* const came = [_app descendantsMatchingType:XCUIElementTypeAny][@"Places you entered"];
     XCTAssertTrue([came waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-stuck-saves"];
+}
+
+// Where somebody stands in the made-up game, and that he does not go on walking: no thumb may stay held.
+- (void)checkStanding:(NSString*)when {
+    NSDictionary* const first = [self status];
+    XCTAssertTrue([first[@"playing"] boolValue], @"%@: %@", when, first);
+    XCTAssertFalse([first[@"thumb"] boolValue], @"%@", when);
+    [NSThread sleepForTimeInterval:1];
+    NSDictionary* const then = [self status];
+    for (int i = 0; i < 2; ++i) XCTAssertEqualWithAccuracy([then[@"feet"][i] doubleValue], [first[@"feet"][i] doubleValue], 0.5, @"%@", when);
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"sounding"] boolValue]; }], @"no sound %@", when);
+}
+
+// What can come between while somebody walks, in the made-up game: the app acts it out as the system would tell of it, see
+// watchForThumb. It waits where the player cannot go on, the sound comes back, and nothing stays held.
+- (void)testInterruptions {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game) return;
+    NSArray<NSString*>* const all = @[ @"plugged", @"memory", @"call", @"alarm", @"unplugged", @"controller" ];
+    [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [all componentsJoinedByString:@","] ]];
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertTrue([[self status][@"awake"] boolValue]);
+    for (NSString* what in all) {
+        const NSUInteger n = [all indexOfObject:what];
+        const BOOL waits = n >= 2;
+        NSArray* const before = [self status][@"feet"];
+        [self dragFrom:CGVectorMake(0.25, n % 2 ? 0.5 : 0.7) to:CGVectorMake(0.25, n % 2 ? 0.7 : 0.5) hold:5];
+        __block NSDictionary* s = nil;
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return [(s = [self statusNow] ?: s)[@"happened"] hasPrefix:what]; }], @"%@: %@", what, s);
+        if (n == 5) [self note:[NSString stringWithFormat:@"interruptions: %@", s[@"happened"]]];
+        s = [self status];
+        XCTAssertGreaterThan(fabs([s[@"feet"][0] doubleValue] - [before[0] doubleValue]) + fabs([s[@"feet"][1] doubleValue] - [before[1] doubleValue]), 5, @"%@: nobody walked", what);
+        XCTAssertEqual([(NSString*)s[@"menu"] length] > 0, waits, @"%@: %@", what, s);
+        XCTAssertFalse([s[@"thumb"] boolValue], @"%@", what);
+        if (waits) {
+            XCTAssertFalse([s[@"sounding"] boolValue], @"%@", what);
+            if (n < 5) XCTAssertFalse([s[@"awake"] boolValue], @"%@", what);  // a phone that is put down may go dark
+            [self pressAway:_app.buttons[@"Resume"]];
+        }
+        [self checkStanding:[@"after " stringByAppendingString:what]];
+    }
+
+    // Turned to its other side, and back.
+    for (const UIDeviceOrientation way : {UIDeviceOrientationLandscapeRight, UIDeviceOrientationLandscapeLeft}) {
+        XCUIDevice.sharedDevice.orientation = way;
+        [NSThread sleepForTimeInterval:3];
+        [self checkStanding:@"after a turn"];
+        NSArray* const before = [self status][@"feet"];
+        [self dragFrom:CGVectorMake(0.25, 0.7) to:CGVectorMake(0.25, 0.5) hold:1.5];
+        NSArray* const now = [self status][@"feet"];
+        XCTAssertGreaterThan(fabs([now[0] doubleValue] - [before[0] doubleValue]) + fabs([now[1] doubleValue] - [before[1] doubleValue]), 5, @"the stick after a turn");
+    }
+
+    // Away for a while.
+    NSArray* const before = [self status][@"feet"];
+    [self goHome];
+    [NSThread sleepForTimeInterval:90];
+    [_app activate];
+    [self waitFor:@"playing" toBe:@NO];
+    [self screenshot:@"look-interrupted"];
+    NSArray* const now = [self status][@"feet"];
+    for (int i = 0; i < 2; ++i) XCTAssertEqualWithAccuracy([now[i] doubleValue], [before[i] doubleValue], 0.5);
+    [self pressAway:_app.buttons[@"Resume"]];
+    [self checkStanding:@"after a while away"];
+
+    // Control center, where the simulator has it: a first swipe only brings the handle, as in every game. It may not come.
+    for (int i = 0; i < 2; ++i) [self dragFrom:CGVectorMake(0.96, 0.002) to:CGVectorMake(0.96, 0.7) hold:0.2];
+    [NSThread sleepForTimeInterval:2];
+    NSDictionary* const s = [self statusNow];
+    [self note:[NSString stringWithFormat:@"interruptions: after a swipe from the upper corner %@", !s ? @"the app says nothing" : [(NSString*)s[@"menu"] length] ? @"the game waits" : @"it goes on: no control center came"]];
+    [self screenshot:@"look-control-center"];
 }
 
 // Getting up again: an arrow for each thumb, and then both hold on.
