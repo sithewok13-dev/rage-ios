@@ -594,6 +594,9 @@ public:
     // place. Whatever that is, he must get on from there.
     bool fallsBehind = false;
     std::map<std::string, std::set<std::string>> shutOnce;  // by level
+    std::set<std::string> shutOut;                          // levels that he was sent out of because he fell
+    std::string shutMap;
+    double shutLast = 1e9;  // seconds since he fell there
     std::set<EntityId> shutNow;
     const void* shutIn = nullptr;
     std::string shutBy;
@@ -603,25 +606,28 @@ public:
     void fallBehind() {
         std::set<EntityId> now;
         World& w = game->world();
+        shutLast += 30.0 / kTicksPerSecond;
         const auto shuts = [&](EntityId id, Vec3 at) {
             now.insert(id);
             const Entity* const e = w.get(id);
-            if (!e || shutIn != &w || shutNow.count(id) || !shutBy.empty() || length(at - game->playerFeet()) > 1500 || !shutOnce[assets.map].insert(e->name).second) return;
+            if (!e || shutIn != &w || shutNow.count(id) || !shutBy.empty() || shutOut.count(assets.map) || length(at - game->playerFeet()) > 1500 || !shutOnce[assets.map].insert(e->name).second) return;
             shutBy = e->name, shutWhen = time() + 3, shutFalls = 0;
         };
         for (const Aabb& b : game->solids().obstacles(Mover::Player))
             if (const EntityId id = game->solids().ownerOf(b); id != kNoEntity) shuts(id, (b.min + b.max) * 0.5f);
         for (const Entity& e : w.entities())
             if (const auto* const d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->state() == DoorLogic::State::Closed) shuts(e.id, e.origin);
-        if (shutIn != &w) shutBy.clear();
-        shutNow = std::move(now), shutIn = &w;
+        // A fall in a show loses it: once is enough there, or it would never be won.
+        if (shutIn && shutIn != &w && shutFalls > 0 && shutLast < 15) shutOut.insert(shutMap);
+        if (shutIn != &w) shutBy.clear(), shutFalls = 0;
+        shutNow = std::move(now), shutIn = &w, shutMap = assets.map;
         if (shutBy.empty() || time() < shutWhen || !game->playerAlive() || game->driving() || game->phase() != Game::Phase::Playing) return;
         const Vec3 feet = game->playerFeet();
         if (shutFalls > 0 && (length(feet - fellThere) > 60 || shutFalls > 4)) {
             std::printf("%8.2f  %s shut: fell at %.0f %.0f %.0f, back at %.0f %.0f %.0f\n", time(), shutBy.c_str(), double(fellThere.x), double(fellThere.y), double(fellThere.z), double(feet.x), double(feet.y), double(feet.z));
             return shutBy.clear();
         }
-        ++shutFalls, fellThere = feet;
+        ++shutFalls, fellThere = feet, shutLast = 0;
         game->world().damage(w.player(), 1e6f, kNoEntity);
     }
 
