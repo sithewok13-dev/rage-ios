@@ -843,6 +843,30 @@ TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
     }
 }
 
+// Saved when one who has to live had next to nothing left: he gets a chance. Not so one who is to be beaten, nor any
+// whose health is not shown, or who has enough.
+TEST(whoever_has_to_live_has_a_chance_when_a_save_goes_on) {
+    Trip t;
+    const auto feels = [](const char* player) { return std::string("{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_") + player + "\"; } } } } }"; };
+    t.rig.files["faction/faction/town"] = feels("LIKE"), t.rig.files["faction/faction/gang"] = feels("HATE");
+    const auto one = [](const char* name, int y, const char* side) { return entity(name, "idAI2", at(-2500, y, 0) + "faction = { myFaction = \"faction/" + side + "\"; } health = 1000; maxHealth = 1000;"); };
+    t.more = one("weak", 0, "town") + one("well", 200, "town") + one("unshown", 400, "town") + one("foe", 600, "gang") +
+             entity("tell", "idTarget_ShowTargetHealth", "trackedTargets = { num = 3; item[0] = \"weak\"; item[1] = \"well\"; item[2] = \"foe\"; }");
+    CHECK(t.enter());
+    const auto health = [&](const char* name) -> float& { return t.game().world().find(name)->actor->health; };
+    t.game().world().activateByName("tell", kNoEntity);
+    for (const char* name : {"weak", "unshown", "foe"}) health(name) = 7;
+    health("well") = 800;
+    t.rig.run(1);
+    CHECK(health("weak") == 7);
+    CHECK(t.reload());
+    t.rig.run(0.2);
+    CHECK(health("weak") == 500 && health("well") == 800 && health("unshown") == 7 && health("foe") == 7);
+    health("weak") = 7;  // once only
+    t.rig.run(1);
+    CHECK(health("weak") == 7);
+}
+
 // It rolled into a pit that kills whoever jumps after it, and each fall would have begun the count of the seconds anew. On
 // the ground beside something that hurts it can stay.
 TEST(a_vehicle_in_a_deadly_pit_comes_back_at_once) {
