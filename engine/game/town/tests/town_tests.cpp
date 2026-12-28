@@ -348,6 +348,27 @@ const ScreenSize kSizes[] = {kPhone, {667, 375, 0, 0, 0, 0}, {568, 320, 0, 0, 0,
 
 }  // namespace
 
+TEST(who_sells_what_somebody_asks_for_later_is_told) {
+    auto files = goods();
+    files["job/jobs/wasteland1/wellspring/findingfeltrite"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/ingredients/wire\"; count = 20; } } } }";
+    DeclLibrary d = library(files);
+    JobLog jobs(d);
+    Bag bag;
+    bag.things["inventory/ingredients/wire"] = 3, bag.things["ammo/plain"] = 5;
+    const auto s = makeShopScreen(d, jobs, merchant(), bag.purse(), show, "");
+    s->page(kPhone), s->press("sell"), s->page(kPhone), s->press("inventory/ingredients/wire");
+    Page p = s->page(kPhone);
+    CHECK(p.find("note") && p.find("note")->text == "Someone may ask you for 20 of these later" && p.find("do sell")->enabled);
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    s->page(kPhone), s->press("ammo/plain");
+    p = s->page(kPhone);
+    CHECK(p.find("do sell") && !p.find("note"));
+    // Once he has them there is no more to say.
+    jobs.restore({{"jobs/wasteland1/wellspring/findingfeltrite", JobState::Completed}}, {});
+    s->press("inventory/ingredients/wire");
+    CHECK(!s->page(kPhone).find("note"));
+}
+
 TEST(town_shop_screen) {
     DeclLibrary d = library(goods());
     JobLog jobs(d);
