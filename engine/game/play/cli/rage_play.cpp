@@ -813,34 +813,45 @@ public:
     // Rockets, or else the rifle, at somebody who comes down on a jet pack, before he has landed.
     bool downs() {
         if (!game->deeds() || game->deeds()->count("RAGE_STAT_JETPACKER_SHOT") > 0) return false;
-        // The highest one, for he takes the longest, and nobody with a shield.
-        const Bandit* aim = nullptr;
-        float best = -1e9f;
-        for (const auto& b : game->bandits())
-            if (const Vec3 d = b->feet() - game->playerFeet(); !b->dead() && b->packed() && b->quarry() && !b->behindShield() && length(d) < 4000 && d.z > best && game->solids().sees(game->playerEye(), b->chest())) aim = b.get(), best = d.z;
+        // The highest one, for he takes the longest. Those with shields are only followed, with the gun up for the next one.
+        const auto next = [&] {
+            const Bandit* aim = nullptr;
+            float best = -1e9f;
+            for (const auto& b : game->bandits())
+                if (const Vec3 d = b->feet() - game->playerFeet(); !b->dead() && b->packed() && b->quarry() && length(d) < 4000 && d.z - (b->behindShield() ? 1e5f : 0) > best && game->solids().sees(game->playerEye(), b->chest())) aim = b.get(), best = d.z - (b->behindShield() ? 1e5f : 0);
+            return aim;
+        };
+        const Bandit* aim = next();
         // With the gun ready before the first one comes, as whoever has seen it once does.
         if (!aim) return std::any_of(game->bandits().begin(), game->bandits().end(), [&](const auto& b) { return b->packed() && !b->dead(); }) && game->choose("weapon/rifle", "") && false;
-        const EntityId who = aim->entity();
         const Vec3 gap = aim->feet() - game->playerFeet();
-        const bool rifle = own("weapon/rifle") > 0 && game->choose("weapon/rifle", "") && game->hud().clip + game->hud().reserve > 0;
-        const bool rocket = !rifle && length(gap) > 350 && own("weapon/regimerocketlauncher") > 0 && game->choose("weapon/regimerocketlauncher", "");
-        const char* const with = rifle ? "rifle" : rocket ? "rocket launcher" : "what is in hand";
-        std::printf("%8.2f  one on a jet pack, %.0f away and %.0f up: %s\n", time(), double(length(gap)), double(gap.z), with);
-        Vec3 was = aim->feet(), falls{0, 0, -900};
-        for (const double end = time() + 8; time() < end && game->playerAlive();) {
-            Bandit* b = game->banditAt(who);
-            if (!b || b->dead() || !b->packed()) break;
+        bool rocket = length(gap) > 600 && own("weapon/regimerocketlauncher") > 0 && game->choose("weapon/regimerocketlauncher", "") && game->hud().clip + game->hud().reserve > 0;
+        const bool rifle = !rocket && own("weapon/rifle") > 0 && game->choose("weapon/rifle", "");
+        std::printf("%8.2f  one on a jet pack, %.0f away and %.0f up: %s\n", time(), double(length(gap)), double(gap.z), rifle ? "rifle" : rocket ? "rocket launcher" : "what is in hand");
+        EntityId who = kNoEntity;
+        Vec3 was, falls{0, 0, -900};
+        double launched = 0;
+        for (const double end = time() + 12; time() < end && game->playerAlive();) {
+            const Bandit* const b = next();
+            if (!b) break;
+            // One rocket leaves him little; there is no time for a second one, but for the rifle.
+            if (rocket && launched && time() - launched > 0.15) rocket = false, game->choose("weapon/rifle", "");
+            if (b->entity() != who) who = b->entity(), was = b->feet();
             if (const Vec3 v = (b->feet() - was) * float(kTicksPerSecond); length(v) > 1) falls = v;
             was = b->feet();
             // Where he is by the time that it gets there, and not below the floor.
-            Vec3 at = b->eye();
+            Vec3 at = b->chest();
             TraceHit floor;
             const float up = at.z - was.z, low = game->solids().trace(at, at - Vec3{0, 0, 3000}, kShotContents, floor) ? floor.position.z + up : at.z - 3000;
             if (rocket) at = at + falls * (length(at - game->playerEye()) / 1800), at.z = std::max(at.z, low);
-            GameInput in = bot->look(at);
+            // The turn follows him at a distance: it is led by as much, and the shot goes off once the sights are on him.
+            const float led = falls.z * 0.08f;
+            GameInput in = bot->look(at + Vec3{0, 0, led});
             in.aim = !rocket;
-            in.fire = std::fabs(in.yaw) + std::fabs(in.pitch) < (rocket ? 0.015f : 0.008f) && steps % 12 < 6;
+            in.fire = !b->behindShield() && std::fabs(in.yaw) + std::fabs(in.pitch - led / length(at - game->playerEye())) < (rocket ? 0.015f : 3 / length(at - game->playerEye())) && steps % 12 < 6;
+            const int clip = game->hud().clip;
             step(in);
+            if (rocket && in.fire && game->hud().clip < clip) launched = time();
         }
         return true;
     }
@@ -911,21 +922,21 @@ public:
                 if (own(item) > 0 && game->useItem(item)) return void((putOut = time(), turretOut = item[11] == 't' ? putOut : -1e9, std::printf("%8.2f  puts out %s\n", time(), item)));
             return;
         }
-        // The rifle is loaded before the next ones come down on jet packs.
+        // Launcher and rifle are loaded before the next ones come down on jet packs.
         if (game->deeds() && game->deeds()->count("RAGE_STAT_JETPACKER_SHOT") < 1 && own("weapon/rifle") > 0 && std::fabs(time() - loaded) > 20) {
             loaded = time();
             const std::string before = game->inventory().heldName();
-            for (const Inventory::Weapon& w : game->inventory().weapons())
-                if (w.name == "weapon/rifle" && w.clip < 3 && game->choose("weapon/rifle", "")) {
-                    for (int n = 0; n < 60; ++n) step({});
-                    GameInput in;
-                    in.reload = true;
-                    step(in);
-                    for (int n = 0; n < 200 && !bot->nearest(true); ++n) step({});
-                    std::printf("%8.2f  the rifle holds %d\n", time(), game->hud().clip);
-                    game->choose(before, "");
-                    break;
-                }
+            for (const std::string gun : {"weapon/regimerocketlauncher", "weapon/rifle"}) {
+                const auto& all = game->inventory().weapons();
+                if (std::none_of(all.begin(), all.end(), [&](const auto& w) { return w.name == gun && w.clip < 3; }) || bot->nearest(true) || !game->choose(gun, "")) continue;
+                for (int n = 0; n < 60; ++n) step({});
+                GameInput in;
+                in.reload = true;
+                step(in);
+                for (int n = 0; n < 200 && !bot->nearest(true); ++n) step({});
+                std::printf("%8.2f  %s holds %d\n", time(), gun.c_str(), game->hud().clip);
+                game->choose(before, "");
+            }
         }
         if (time() - quietSince < 4 || time() - made < 20) return;
         made = time();
