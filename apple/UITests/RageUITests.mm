@@ -94,7 +94,9 @@ static const NSTimeInterval kPatience = 90;
 // Presses a button until what it is for has come. On a machine that is too busy a touch can get lost: then once more, and
 // that is written down, so that one that the app itself swallows is noticed, as it happens every time.
 - (void)press:(XCUIElement*)button until:(BOOL (^)(void))came {
-    XCTAssertTrue([button waitForExistenceWithTimeout:kPatience], @"%@", button);
+    const BOOL there = [button waitForExistenceWithTimeout:kPatience];
+    XCTAssertTrue(there, @"%@", button);
+    if (!there) return;  // or the test ends here, see testInterruptions
     NSString* const name = button.label;
     [button tap];
     if ([self within:20 comes:came]) return;
@@ -481,7 +483,7 @@ static const NSTimeInterval kPatience = 90;
     [self checkClear:speech];
 }
 
-// No simulator has a controller. The app presses the keys itself, see playScript, and names the buttons as asked.
+// Nobody can press the simulator's controller. The app presses the keys itself, see playScript, and names the buttons as asked.
 - (void)lookWithAController {
     NSArray* const pad = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKind", @"DualSense" ];
     [self launch:[pad arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"offer" ]]];
@@ -706,7 +708,7 @@ static const NSTimeInterval kPatience = 90;
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
     if (!game) return;
     self.continueAfterFailure = YES;  // one of them says nothing about the next
-    NSArray<NSString*>* const all = @[ @"plugged", @"memory", @"call", @"alarm", @"unplugged", @"controller" ];
+    NSArray<NSString*>* const all = @[ @"plugged", @"memory", @"call", @"alarm", @"unplugged" ];
     [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [all componentsJoinedByString:@","] ]];
     [self pressAway:[self rowOf:@"New game"]];
     [self pressAway:[self rowOf:@"Slot 3"]];  // the first one is for the other test
@@ -721,7 +723,6 @@ static const NSTimeInterval kPatience = 90;
         [self dragFrom:CGVectorMake(0.25, n % 2 ? 0.5 : 0.7) to:CGVectorMake(0.25, n % 2 ? 0.7 : 0.5) hold:5];
         __block NSDictionary* s = nil;
         XCTAssertTrue([self within:kPatience comes:^BOOL { return [(s = [self statusNow] ?: s)[@"happened"] hasPrefix:what]; }], @"%@: %@", what, s);
-        if (n == 5) [self note:[NSString stringWithFormat:@"interruptions: %@", s[@"happened"]]];
         s = [self status];
         XCTAssertGreaterThan(fabs([s[@"feet"][0] doubleValue] - [before[0] doubleValue]) + fabs([s[@"feet"][1] doubleValue] - [before[1] doubleValue]), 5, @"%@: nobody walked", what);
         XCTAssertEqual([(NSString*)s[@"menu"] length] > 0, waits, @"%@: %@", what, s);
@@ -729,7 +730,8 @@ static const NSTimeInterval kPatience = 90;
         if (waits) {
             XCTAssertFalse([s[@"sounding"] boolValue], @"%@", what);
             // A phone that is put down may go dark.
-            if (n < 5) [self note:[NSString stringWithFormat:@"interruptions: %@, the app keeps the screen on: %@, the system: %@, busy: %@", what, s[@"awake"], s[@"systemAwake"], [s[@"busy"] componentsJoinedByString:@" "]]];
+            XCTAssertFalse([s[@"awake"] boolValue], @"%@", what);
+            [self note:[NSString stringWithFormat:@"interruptions: %@, the app keeps the screen on: %@, the system: %@, busy: %@", what, s[@"awake"], s[@"systemAwake"], [s[@"busy"] componentsJoinedByString:@" "]]];
             [self pressAway:_app.buttons[@"Resume"]];
         }
         [self checkStanding:[@"after " stringByAppendingString:what]];
@@ -767,13 +769,24 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-control-center"];
 
     // A call that began while the level was loading: the game waits, once.
-    [self launch:@[ @"-RageTestGame", game, @"-RageTestRings", @"YES" ]];
+    [self launch:@[ @"-RageTestGame", game, @"-RageTestRings", @"YES", @"-RageTestHappens", @"controller" ]];
     [self pressAway:[self rowOf:@"Continue"]];
     XCUIElement* const resume = _app.buttons[@"Resume"];
     XCTAssertTrue([resume waitForExistenceWithTimeout:kPatience], @"a call while loading");
     [NSThread sleepForTimeInterval:1.5];  // it takes no press at once
     if (resume.exists) [self pressAway:resume];
     [self checkStanding:@"after a call while loading"];
+
+    // The controller in use goes. The simulator has another one all the time, which is in nobody's hands.
+    [self dragFrom:CGVectorMake(0.25, 0.7) to:CGVectorMake(0.25, 0.5) hold:5];
+    __block NSDictionary* t = nil;
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [(t = [self statusNow] ?: t)[@"happened"] hasPrefix:@"controller"]; }], @"%@", t);
+    [self note:[NSString stringWithFormat:@"interruptions: %@", t[@"happened"]]];
+    t = [self status];
+    XCTAssertGreaterThan([(NSString*)t[@"menu"] length], 0, @"controller: %@", t);
+    XCTAssertFalse([t[@"thumb"] boolValue] || [t[@"sounding"] boolValue], @"controller: %@", t);
+    if (resume.exists) [self pressAway:resume];
+    [self checkStanding:@"after the controller"];
 }
 
 // Getting up again: an arrow for each thumb, and then both hold on.
