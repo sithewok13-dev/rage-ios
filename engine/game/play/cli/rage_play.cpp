@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <numeric>
 #include <set>
 
 #include "engine/game/town/crafting.h"
@@ -30,6 +31,7 @@
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/cli/courier.h"
+#include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
@@ -70,6 +72,7 @@ const char* kUsage =
     "                 and how many pixels differ\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
+    "  --slow MS      with monkey: tells of steps that take longer\n"
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
@@ -158,7 +161,10 @@ const char* kUsage =
     "  floor ENTITY|X,Y,Z          the floor nearest to it, and whether the level knows a way there from here\n"
     "  ladders                     where they are\n"
     "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
-    "  leap DRONE [RUNS [YAW]]     drive at a drone in the air, from all sides, until one works\n"
+    "  leap DRONE [RUNS]           put the vehicle down all round a drone in the air and drive at it, until that works; with\n"
+    "                              RUNS only on roads, and what is printed then can be given to vault\n"
+    "  garage KEY|-                drives out of a town's garage with that one from here on\n"
+    "  vault TARGET X,Y,Z BY|- [SPEED [TRIES]]   drives there, turns round, and jumps at the target from there, past BY; without help\n"
     "  foes [DISTANCE]             the other vehicles, and how the own one is\n"
     "  send VEHICLE                it comes now\n"
     "  wreck VEHICLE               blows it up, as he would\n"
@@ -172,7 +178,7 @@ const char* kUsage =
     "  greet [DISTANCE]            to everybody that near who has something to say or to offer, and yes to it\n"
     "  offers [JOB...]             for programs: people with something to say, doors, boards, the state of every job, and which\n"
     "                              of these jobs could be given now\n"
-    "  deeds                       the achievements, and what was counted for them in this run\n"
+    "  deeds                       the achievements, what each lacks, and what was counted for them\n"
     "  hint NAME                   how that hint of the data reads here\n"
     "  carry NAME                  chooses what the vehicle has to use by the end of its name, and uses it\n"
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
@@ -203,6 +209,9 @@ const char* kUsage =
     "  trigger ENTITY              as if the level set it off\n"
     "  tear ENTITY PART            a deadly hit there that may tear it off: head, left_lower_arm, ... or all\n"
     "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
+    "  monkey [SECONDS] [wild]     random thumbs on everything, the menu, saving and loading in between, as the app does it; then sees\n"
+    "                              whether the player can still get on. wild: also beside anything in the level. Needs --save, a copy\n"
+    "  commute                     by every way out of the level and back in, the same way: can he move each time?\n"
     "  play [TIMES [MS]]           at the cards, dice, knife or banjo that is open, with a thumb that is off by so much\n"
     "  goon [fresh]                on from the last save, as from the menu; fresh: with a new game and not the same once more\n"
     "  restart                     after a mission that failed: from where it was saved last\n"
@@ -475,7 +484,7 @@ public:
         }
         if (Race* race = first.empty() ? nullptr : Race::of(*game)) first == "again" ? race->restart(*game) : race->leave(*game), askAll();
         bot = std::make_unique<Bot>(*game);
-        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->flanks = flanks, bot->collects = collects;
+        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects;
         if (person) bot->beLike(PhonePlayer(), options.seed + uint32_t(steps));
         if (!sound && (!wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
@@ -563,6 +572,28 @@ public:
         if (campaign) std::printf(", save %zu", campaign->pack(*game).size());
         std::printf(", %.0f s in the level\n", time());
     }
+
+    // One picture of the app, with all that is asked for in it. 0 seconds: behind the menu, where nothing goes on.
+    void appPicture(float dt, const GameInput& in) {
+        const auto t = std::chrono::steady_clock::now();
+        const double worked = atWork();
+        if (dt > 0) game->update(dt, in);
+        const double ms = atWork() - worked, all = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+        total += ms, ++steps, worst = std::max(worst, ms);
+        if (ms > slow) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), all, ms);
+        if (dt > 0 && sound) {
+            sound->update(dt, *game);
+            float left[4800], right[4800];
+            sound->mixer().render(left, right, std::min(4800, int(dt * 48000)));
+        }
+        game->draw(frame);
+        if (Screen* s = game->screen(); s && dt > 0) s->page({874, 402});
+        game->picture(), game->hud();
+        if (std::string error; campaign && campaign->keeps() && dt > 0 && !game->leaving() && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str()), ++broken;
+        flush();
+    }
+    double slow = 1e9;  // milliseconds; longer steps of appPicture are said
+    int broken = 0;
 
     // Where the player fell, what was left, and who was near.
     void fell() {
@@ -684,7 +715,6 @@ public:
         const bool alive = game->playerAlive();
         const double before = time();
         game->step(in);
-        if (!bot->flanks) flanks = false;  // also for the next level
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = time() > before ? 0 : still + 1;
         credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
@@ -901,7 +931,7 @@ public:
     bool asks = false;  // see askAll
     size_t asked = 0;
     std::string first;  // what the menu does in a race before the first step
-    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false, flanks = true;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false;
     float collects = 0;
     bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
@@ -1068,6 +1098,7 @@ int main(int argc, char** argv) {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
         } else if (o == "--asks") s.asks = true;
+        else if (o == "--slow") s.slow = std::atof(next());
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
         else if (o == "--sounds") s.table = next();
@@ -1174,6 +1205,16 @@ int main(int argc, char** argv) {
         }
     };
 
+    std::string garageKey;  // of the vehicle to take out of a town's garage, or whatever is chosen there
+    // Back to the vehicle that threw him off.
+    const auto remount = [&] {
+        for (const double end = s.time() + 60; s.game->car() && !s.game->driving() && s.game->playerAlive() && before(end);) {
+            GameInput in = s.bot->straight(s.game->car()->vehicle.position());
+            in.use = int(s.time() * 5) % 2 == 0;
+            s.step(in);
+        }
+        return s.game->driving();
+    };
     // Along the roads with the thumb on the stick, and a stop at the end.
     bool elsewhere = false;  // it stopped because the arrow leads to another place by now
     auto driveTo = [&](Vec3 p, double end, double patience, const std::function<bool()>& until = nullptr, bool arrow = false) {
@@ -1207,7 +1248,7 @@ int main(int argc, char** argv) {
         float top = 0, nearest = 1e9f;
         double since = begun, hereSince = begun;
         Vec3 here = v.position();
-        int helped = 0;
+        int helped = 0, thrown = 0;
         while (s.game->driving() && before(end) && !(until && until()) && thumb.drive(v, way, boost, d)) {
             GameInput in;
             in.right = thumb.stick().x, in.forward = thumb.stick().y, in.boost = thumb.boosting();
@@ -1217,6 +1258,7 @@ int main(int argc, char** argv) {
             if (length(v.position() - here) > (until ? 900 : 350)) here = v.position(), hereSince = s.time();
             if (stuck > (until ? 1.5 : 4) || s.time() - hereSince > (until ? 4.5 : 15)) in.recover = true, stuck = 0, ++helped, hereSince = s.time();
             s.step(in);
+            if (!s.game->driving() && v.spec().throwsDriver && s.game->playerAlive() && remount()) ++thrown, plan(), thumb.restart(), planned = since = hereSince = s.time();
             // The marks on the ground are found anew all the time, so who has strayed gets others.
             if (thumb.off > 350 && s.time() - planned > 3) plan(), thumb.restart(), planned = s.time();
             top = std::max(top, s.game->hud().speed);
@@ -1233,7 +1275,27 @@ int main(int argc, char** argv) {
         }
         GameInput brake;
         for (int n = 0; n < 240 && !until && s.game->driving() && std::fabs(v.speed()) > 40; ++n) brake.forward = v.speed() > 0 ? -1.0f : 1.0f, s.step(brake);
-        std::printf("%8.2f  drove to %.0f %.0f for %.0f s, up to %.0f km/h, put back %d times\n", s.time(), double(p.x), double(p.y), s.time() - begun, double(top), helped);
+        std::printf("%8.2f  drove to %.0f %.0f for %.0f s, up to %.0f km/h, put back %d times%s\n", s.time(), double(p.x), double(p.y), s.time() - begun, double(top), helped, thrown ? (", thrown off " + std::to_string(thrown)).c_str() : "");
+    };
+    // Full speed ahead, up to `speed`; slower round the place that is only on the way.
+    const auto towards = [](const Vehicle& v, Vec3 at, bool turns, float speed) {
+        const Vec3 to = at - v.position();
+        const float most = turns ? std::min(speed, 1000.0f) : speed;
+        GameInput in;
+        in.throttle = v.speed() < most ? 1 : v.speed() > most * 1.08f ? -0.5f : 0, in.boost = !turns && v.speed() < speed * 0.97f && length(to) < 5000;
+        in.right = clampf(-2.5f * std::remainder(std::atan2(to.y, to.x) - v.yaw(), 2 * kPi), -1, 1);
+        return in;
+    };
+    // Once thrown off the vehicle, until he lies on the ground or `there` says that he passed where he was to.
+    const auto flies = [&](Vec3 goal, float& near, float& above, const auto& there) {
+        int lies = 0;
+        for (int n = 0; n < 60 * 5 && !s.game->driving() && s.game->playerAlive() && !there(); ++n) {
+            if (const Vec3 to = goal - s.game->playerFeet(); length(to) < near) near = length(to), above = -to.z;
+            const float z = s.game->playerFeet().z;
+            s.step({});
+            if (getenv("FLY")) { const Vec3 q = s.game->playerFeet(); std::printf("fly %.0f %.0f %.0f\n", double(q.x), double(q.y), double(q.z)); }
+            if ((lies = std::fabs(s.game->playerFeet().z - z) < 0.05f ? lies + 1 : 0) > 3) break;
+        }
     };
     // Walks along the marks on the ground; toward somebody to fight, that comes first.
     // The marks do not know what small things lie about: like anybody, it jumps and steps aside when it gets nowhere, and then
@@ -1551,6 +1613,9 @@ int main(int argc, char** argv) {
                 if (Screen* open = s.game->screen()) open->page({874, 402}), open->key(PadKey::A);
                 run(0.3f, {});
             } while (s.game->screen() && !s.game->screen()->closable() && s.time() < end);
+        } else if (c == "garage") {
+            garageKey = word();
+            if (garageKey == "-") garageKey.clear();
         } else if (c == "press") {
             // A button of the shop, table or workbench that is open; "page" lists them.
             const std::string id = word();
@@ -2183,7 +2248,9 @@ int main(int argc, char** argv) {
             int quiet = 0;
             bool spoke = false;
             while (people && !people->offer() && !s.game->screen() && before(end) && quiet < (spoke ? 3 : 6)) {
-                const bool talking = !people->subtitle().text.empty();
+                // Of whoever stands there only he himself counts: a loudspeaker has its words shown as well.
+                const Person* const who = people->find(people->usable());
+                const bool talking = who ? who->talking() : !people->subtitle().text.empty();
                 spoke |= talking, quiet = talking ? 0 : quiet + 1;
                 if (quiet == 2 || quiet == 5) press(&GameInput::use);
                 run(0.55f, {});
@@ -2389,15 +2456,117 @@ int main(int argc, char** argv) {
                         std::printf("    .");
                         continue;
                     }
-                    // A star: something is there that only holds vehicles.
+                    // A star: something is there that holds vehicles, a cross: him, both: #.
                     TraceHit wall;
-                    bool held = false;
+                    bool held = false, him = false;
                     for (const Vec3 d : {Vec3{every, 0, 0}, {0, every, 0}, {0, 0, 400}}) {
                         const Vec3 from = ground.position + Vec3{0, 0, 50};
                         held |= s.game->solids().trace(from, from + d, kContentsVehicleClip, wall) || s.game->solids().trace(from + d, from, kContentsVehicleClip, wall);
+                        him |= s.game->solids().trace(from, from + d, kContentsPlayerClip, wall) || s.game->solids().trace(from + d, from, kContentsPlayerClip, wall);
                     }
-                    std::printf("%4.0f%c", double((ground.position.z - p.z) / 10), held ? '*' : ' ');
+                    std::printf("%4.0f%c", double((ground.position.z - p.z) / 10), held && him ? '#' : held ? '*' : him ? '+' : ' ');
                 }
+        } else if (c == "vault") {
+            // The same as leap, but driven all the way: to the place of the run-up, round to where it is to go, and off once
+            // there is all of the boost; then back again until it was hit.
+            // The run-up may be a way, with > between its places: by road to the first, then straight from one to the next.
+            const std::string name = word();
+            std::vector<std::string> places = {""};
+            for (const char ch : word()) {
+                if (ch == '>') places.emplace_back();
+                else places.back() += ch;
+            }
+            const std::string over = word();
+            const float fast = number(1e9f);
+            const int tries = int(number(8));
+            const Entity* const e = s.game->world().find(name);
+            Vec3 start, by;
+            std::vector<Vec3> stops(places.size());
+            bool known = true;
+            for (size_t i = 0; i < places.size(); ++i) known = known && place(places[i], stops[i]);
+            start = stops.back();
+            if (!e || !known || (over != "-" && !place(over, by)) || !s.game->driving()) {
+                fail("vault " + name);
+                continue;
+            }
+            const EntityId id = e->id;
+            const Vec3 goal = e->origin;
+            const std::vector<std::string> targets = e->targets;
+            const auto passed = [&] {
+                int n = 0;
+                if (s.game->deeds()) for (const std::string& target : targets) n += s.game->deeds()->count("at/" + s.assets.map + "/" + target);
+                return n;
+            };
+            const int already = passed();
+            const auto hit = [&] {
+                const Entity* const now = s.game->world().get(id);
+                return !now || !now->present() || passed() > already;
+            };
+            bool done = hit();
+            float speed = fast;
+            for (int n = 0; n < tries && !done && s.game->driving(); ++n) {
+                // From behind, every other time, so as to roll onto it already facing the right way.
+                const Vec3 first = over == "-" ? goal : by, way = normalize(Vec3{first.x - start.x, first.y - start.y, 0}, {1, 0, 0});
+                Vec3 behind = start - way * 450;
+                TraceHit ground;
+                const bool lines = stops.size() == 1 && n % 2 == 1 && s.game->solids().trace(behind + Vec3{0, 0, 200}, behind - Vec3{0, 0, 300}, kContentsSolid, ground) && !s.game->solids().trace(ground.position + Vec3{0, 0, 60}, start + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, ground);
+                driveTo(lines ? behind : stops.front(), s.time() + 400, 60);
+                for (size_t i = 1; i < stops.size() && s.game->driving(); ++i)
+                    for (int k = 0; k < 60 * 12 && s.game->driving() && std::hypot(stops[i].x - s.game->car()->vehicle.position().x, stops[i].y - s.game->car()->vehicle.position().y) > 130; ++k)
+                        s.step(towards(s.game->car()->vehicle, stops[i], true, 450));
+                if (!s.game->driving()) break;
+                Vehicle& v = s.game->car()->vehicle;
+                Vec3 stood = v.position();
+                // To and fro with the wheel over, as in a narrow street.
+                const Vec3 next = lines ? start : first;
+                const float yaw = std::atan2(next.y - stood.y, next.x - stood.x);
+                const auto off = [&] { return std::remainder(yaw - v.yaw(), 2 * kPi); };
+                bool ahead = std::fabs(off()) < 1.5f;
+                double turned = s.time(), stopped = 0;
+                for (const double end = s.time() + 40; s.time() < end && s.game->driving() && std::fabs(off()) > 0.08f;) {
+                    GameInput in;
+                    const bool swap = s.time() - turned > 1.6 || (std::fabs(v.speed()) < 15 ? s.time() - stopped > 0.6 : (stopped = s.time(), false));
+                    if (swap) ahead = !ahead, turned = stopped = s.time();
+                    in.throttle = ahead ? (v.speed() < 250 ? 0.7f : 0) : (v.speed() > -200 ? -0.7f : 0);
+                    in.right = clampf((ahead ? -3 : 3) * off(), -1, 1);
+                    s.step(in);
+                }
+                if (lines) {
+                    for (int k = 0; k < 60 * 8 && s.game->driving() && dot(start - v.position(), way) > 30; ++k) s.step(towards(v, start, true, 220));
+                    stood = v.position();
+                }
+                for (int k = 0; k < 60 * 40 && s.game->driving() && (std::fabs(v.speed()) > 20 || v.boostLeft() < 0.99f); ++k) {
+                    GameInput in;
+                    in.throttle = v.speed() > 20 ? -0.6f : v.speed() < -20 ? 0.6f : 0, in.handbrake = std::fabs(v.speed()) < 60;
+                    s.step(in);
+                }
+                const Vec3 began = v.position();
+                const float turnedTo = v.yaw();
+                float near = 1e9f, above = 0, fastest = 0;
+                bool turns = over != "-";
+                for (int k = 0; k < 60 * 18 && s.game->driving() && !done; ++k) {
+                    const Vec3 to = goal - v.position();
+                    fastest = std::max(fastest, v.speed());
+                    if (length(to) < near) near = length(to), above = -to.z;
+                    if (turns && std::hypot(by.x - v.position().x, by.y - v.position().y) < 250) turns = false;
+                    if (k > 90 && ((!turns && dot(to, v.forward()) < -200) || v.speed() < 40)) break;
+                    const GameInput in = towards(v, turns ? by : goal, turns, speed);
+                    s.step(in);
+                    done = hit();
+                }
+                const bool thrown = !s.game->driving() && s.game->playerAlive();
+                flies(goal, near, above, [&] { return done = done || hit(); });
+                if (thrown) remount();
+                std::printf("%8.2f  vault %s %s: from (%.0f %.0f %.0f), %.0f off, heading %.0f, %.0f fast, passed %.0f away, %.0f above%s\n", s.time(), name.c_str(), done ? "HIT" : "missed", double(began.x), double(began.y), double(began.z), double(length(stood - start)),
+                            double(turnedTo * 180 / kPi), double(fastest), double(near), double(above), thrown ? ", thrown off" : "");
+                if (!done && fast < 1e8f) speed = fast * (1 + 0.06f * float((n + 2) / 2) * (n % 2 ? -1 : 1));
+            }
+            if (!done) fail("vault " + name);
+            for (int k = 0; k < 60 * 6 && s.game->driving(); ++k) {
+                GameInput in;
+                in.throttle = s.game->car()->vehicle.speed() > 40 ? -0.6f : 0;
+                s.step(in);
+            }
         } else if (c == "leap" && s.game->car()) {
             // Straight at it from all sides, with a long run, until one way leads there.
             const std::string name = word();
@@ -2427,15 +2596,48 @@ int main(int argc, char** argv) {
                     if (hit) std::printf("          reached %s from %.0f away, heading %.0f\n", name.c_str(), double(far), double(yaw * 180 / kPi));
                 }
             };
-            // With a number behind the name: so many runs from anywhere around, on whatever is above or below, then ever closer
-            // to the best of them.
+            // With a number behind the name: so many runs that begin on a road, where one gets to by driving, and lead straight to
+            // it or past one other place; then ever closer to the best of them. With a 1 behind that they begin on any ground
+            // that a vehicle gets to from the road.
             const int many = int(number(0));
-            const float along = number(-1);
+            const bool wide = number(0) > 0;
             if (many > 0 && e) {
                 struct Run {
-                    float yaw = 0, far = 0, height = 0, aside = 0, speed = 0, aim = 0, near = 1e9f, above = 0, fastest = 0;
-                    Vec3 at;
+                    size_t spot = 0;
+                    Vec3 by;
+                    bool turns = false;
+                    float speed = 0, near = 1e9f, above = 0, fastest = 0;
+                    int sure = 0;  // how many of eight more runs from about there hit as well
                 };
+                std::vector<Vec3> spots;
+                for (const RoadNetwork::Road& r : s.assets.roads.roads())
+                    for (size_t i = 0; i < r.points.size() && !r.onFoot && !r.leap; ++i)
+                        for (int k = 0; k < 4; ++k) {
+                            const Vec3 q = i + 1 < r.points.size() ? r.points[i].position + (r.points[i + 1].position - r.points[i].position) * (float(k) / 4) : r.points[i].position;
+                            if (const float far = std::hypot(q.x - goal.x, q.y - goal.y); far > 500 && far < 7000) spots.push_back(q);
+                        }
+                if (spots.empty()) {
+                    fail("leap " + name + ": no road near");
+                    continue;
+                }
+                std::vector<size_t> onto(spots.size());  // where one comes from
+                std::iota(onto.begin(), onto.end(), size_t(0));
+                if (wide) {
+                    constexpr float kCell = 150;
+                    std::set<std::array<int, 3>> been;
+                    const auto cell = [&](Vec3 q) { return std::array<int, 3>{int(std::floor(q.x / kCell)), int(std::floor(q.y / kCell)), int(std::floor(q.z / 200))}; };
+                    for (const Vec3& q : spots) been.insert(cell(q));
+                    for (size_t i = 0; i < spots.size() && spots.size() < 60000; ++i)
+                        for (int side = 0; side < 8; ++side) {
+                            const Vec3 from = spots[i], to = from + forwardFromAngles(float(side) * kPi / 4, 0) * kCell;
+                            TraceHit ground, wall;
+                            if (std::hypot(to.x - goal.x, to.y - goal.y) > 14000 || !s.game->solids().trace(to + Vec3{0, 0, 120}, to - Vec3{0, 0, 120}, kContentsSolid, ground) || ground.normal.z < 0.86f) continue;
+                            if (!been.insert(cell(ground.position)).second) continue;
+                            if (s.game->solids().trace(from + Vec3{0, 0, 45}, ground.position + Vec3{0, 0, 45}, kContentsSolid | kContentsVehicleClip, wall)) continue;
+                            spots.push_back(ground.position), onto.push_back(i);
+                        }
+                    std::printf("          %zu places to begin at\n", spots.size());
+                }
                 std::mt19937 dice(many);
                 const auto any = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(dice); };
                 const float most = s.game->car()->vehicle.spec().maxSpeed;
@@ -2446,50 +2648,74 @@ int main(int argc, char** argv) {
                     return n;
                 };
                 const int before = passed();
-                const auto drive = [&](Run& r) {
-                    const Vec3 way = forwardFromAngles(r.yaw, 0);
-                    const Vec3 from = goal - way * r.far + Vec3{-way.y, way.x, 0} * r.aside + Vec3{0, 0, r.height};
+                const EntityId id = e->id;
+                const auto drive = [&](Run& r, Vec3 beside, float turned) {
+                    const Vec3 from = spots[r.spot] + beside, first = r.turns ? r.by : goal;
                     TraceHit ground;
+                    if (!s.game->driving()) s.game->seat(*s.game->car()->kind, from, 0);
                     Vehicle& v = s.game->car()->vehicle;
-                    if (!s.game->solids().trace(from, from - Vec3{0, 0, 2500}, kContentsSolid, ground) || !v.place(ground.position, r.yaw + r.aim)) return;
+                    if (!s.game->solids().trace(from + Vec3{0, 0, 150}, from - Vec3{0, 0, 300}, kContentsSolid, ground) || !v.place(ground.position, std::atan2(first.y - from.y, first.x - from.x) + turned)) return;
                     v.setBoost(1);
-                    r.at = v.position();
-                    for (int n = 0; n < 60 * 10 && s.game->driving() && !hit; ++n) {
+                    Run now = r;
+                    for (int n = 0; n < 60 * 16 && s.game->driving() && !hit; ++n) {
                         const Vec3 to = goal - v.position();
-                        r.fastest = std::max(r.fastest, v.speed());
-                        Vec3 miss = to;
-                        if (e->className == "idTrigger" && e->clipBounds.valid()) {
-                            const Vec3 p = v.position() + Vec3{0, 0, 30};
-                            miss = {clampf(p.x, e->clipBounds.min.x, e->clipBounds.max.x) - p.x, clampf(p.y, e->clipBounds.min.y, e->clipBounds.max.y) - p.y, clampf(p.z, e->clipBounds.min.z, e->clipBounds.max.z) - p.z};
-                        }
-                        if (length(miss) < r.near) r.near = length(miss), r.above = -to.z;
-                        if (n > 60 && (dot(to, v.forward()) < -200 || v.speed() < 40)) break;
-                        GameInput in;
-                        in.throttle = v.speed() < r.speed ? 1 : v.speed() > r.speed * 1.08f ? -0.5f : 0, in.boost = v.speed() < r.speed * 0.97f && length(to) < 5000;
-                        in.right = clampf(-2.5f * std::remainder(std::atan2(to.y, to.x) - v.yaw(), 2 * kPi), -1, 1);
+                        now.fastest = std::max(now.fastest, v.speed());
+                        if (length(to) < now.near) now.near = length(to), now.above = -to.z;
+                        if (now.turns && std::hypot(now.by.x - v.position().x, now.by.y - v.position().y) < 250) now.turns = false;
+                        if (n > 90 && ((!now.turns && dot(to, v.forward()) < -200) || v.speed() < 40)) break;
+                        const GameInput in = towards(v, now.turns ? now.by : goal, now.turns, now.speed);
                         run(1 / 60.0f, in);
-                        const Entity& now = *s.game->world().get(e->id);
-                        hit = !now.present() || passed() > before;
+                        hit = now.near < 178 || (!wide && (!s.game->world().get(id)->present() || passed() > before));
                     }
+                    flies(goal, now.near, now.above, [&] { return hit = hit || (!wide && passed() > before); });
+                    r.near = now.near, r.above = now.above, r.fastest = now.fastest;
                 };
                 std::vector<Run> runs;
-                const auto better = [](const Run& a, const Run& b) { return a.near < b.near; };
+                const auto better = [](const Run& a, const Run& b) { return a.sure != b.sure ? a.sure > b.sure : a.near < b.near; };
                 for (int n = 0; n < many && !hit; ++n) {
                     Run r;
                     if (runs.size() < 8 || n < many / 2) {
-                        r.yaw = along < 0 ? any(-kPi, kPi) : along * kPi / 180 + any(-0.35f, 0.35f), r.far = any(300, 5000), r.height = any(-900, 1500), r.aside = 0, r.speed = most * any(0.3f, 1.4f), r.aim = any(-0.3f, 0.3f);
+                        const float round = any(-kPi, kPi), far = any(200, 3500);
+                        r.spot = dice() % spots.size();
+                        // Mostly from higher up, if there is any such place.
+                        for (int k = 0; k < 40 && wide && n % 4 && spots[r.spot].z < goal.z; ++k) r.spot = dice() % spots.size();
+                        r.by = goal + Vec3{std::cos(round) * far, std::sin(round) * far, 0}, r.turns = dice() % 3 != 0, r.speed = most * any(0.3f, 1.4f);
                     } else {
-                        const float wide = std::max(0.08f, 1.5f * (1 - float(n) / float(many)));
-                        r = runs[size_t(dice() % 5)], r.near = 1e9f, r.fastest = 0;
-                        r.yaw += wide * any(-0.15f, 0.15f), r.far += wide * any(-300, 300), r.height += any(-60, 60), r.aside += wide * any(-150, 150), r.speed *= 1 + wide * any(-0.15f, 0.15f), r.aim += wide * any(-0.1f, 0.1f);
+                        const float loose = std::max(0.08f, 1.5f * (1 - float(n) / float(many)));
+                        r = runs[size_t(dice() % std::min<size_t>(runs.size(), 12))], r.near = 1e9f, r.fastest = 0, r.sure = 0;
+                        if (dice() % 2) r.spot = std::min(spots.size() - 1, r.spot + dice() % 5 - std::min<size_t>(r.spot, 2));
+                        r.by += Vec3{loose * any(-400, 400), loose * any(-400, 400), 0}, r.speed *= 1 + loose * any(-0.15f, 0.15f);
                     }
-                    drive(r);
+                    drive(r, {}, 0);
+                    if (hit && wide) {
+                        for (int k = 0; k < 8; ++k) {
+                            Run again = r;
+                            again.near = 1e9f, hit = false;
+                            drive(again, {any(-90, 90), any(-90, 90), 0}, any(-0.06f, 0.06f));
+                            r.sure += hit;
+                        }
+                        hit = r.sure >= 6;
+                    }
                     runs.push_back(r);
                     if (n >= many / 2 - 1) std::sort(runs.begin(), runs.end(), better), runs.resize(std::min<size_t>(runs.size(), 40));
                     if (hit || n + 1 == many) {
                         std::sort(runs.begin(), runs.end(), better);
-                        for (size_t k = 0; k < runs.size() && k < (hit ? 1u : 4u); ++k)
-                            std::printf("          %s %s: from (%.0f %.0f %.0f), heading %.0f, %.0f fast of %.0f, passed %.0f away, %.0f above\n", hit ? "REACHED" : "missed", name.c_str(), double(runs[k].at.x), double(runs[k].at.y), double(runs[k].at.z), double(runs[k].yaw * 180 / kPi), double(runs[k].fastest), double(most), double(runs[k].near), double(runs[k].above));
+                        for (size_t k = 0; k < runs.size() && k < (hit ? 1u : 4u); ++k) {
+                            // The way there from the road, every fourth step of it.
+                            std::string way;
+                            size_t at = runs[k].spot;
+                            for (int step = 0;; ++step) {
+                                const Vec3 q = spots[at];
+                                const bool road = onto[at] == at;
+                                if (step % 4 == 0 || road) way = std::to_string(int(q.x)) + "," + std::to_string(int(q.y)) + "," + std::to_string(int(q.z)) + (way.empty() ? "" : ">") + way;
+                                if (road) break;
+                                at = onto[at];
+                            }
+                            std::printf("          %s: %s %s ", hit ? "REACHED" : "missed", name.c_str(), way.c_str());
+                            if (runs[k].turns) std::printf("%.0f,%.0f,%.0f", double(runs[k].by.x), double(runs[k].by.y), double(goal.z));
+                            else std::printf("-");
+                            std::printf(" %.0f; %.0f fast, passed %.0f away, %.0f above, %d of 8 sure\n", double(runs[k].speed), double(runs[k].fastest), double(runs[k].near), double(runs[k].above), runs[k].sure);
+                        }
                     }
                 }
                 if (!hit) fail("leap " + name);
@@ -2542,7 +2768,19 @@ int main(int argc, char** argv) {
             if (!s.game->deeds()) continue;
             std::vector<Achievement> all = readAchievements(*s.game->assets().decls);
             judge(all, *s.game->deeds(), *s.game);
-            for (const Achievement& a : all) std::printf("          %s %d of %d%s  %s\n", a.id.c_str(), a.have, a.need, a.done ? " done" : "", s.game->assets().strings.get(a.title).c_str());
+            for (const Achievement& a : all) std::printf("          %s %d of %d%s  %s\n", a.id.c_str(), a.have, a.need, a.done ? " done" : "", (s.game->assets().strings.get(a.title) + ": " + s.game->assets().strings.get(a.text)).c_str());
+            // What is missing for each.
+            for (const Achievement& a : all) {
+                if (a.done) continue;
+                const Deeds& d = *s.game->deeds();
+                Story* const story = s.game->story();
+                for (const auto& i : a.stats) if (d.count(i.name) < i.count) std::printf("LACKS %s %s %d of %d%s\n", a.id.c_str(), i.name.c_str(), d.count(i.name), i.count, a.allStats ? "" : " or");
+                for (const auto& i : a.items) if (const int n = std::max(story ? story->count(i.name) : 0, d.count("item/" + i.name)); n < i.count) std::printf("LACKS %s %s %d of %d\n", a.id.c_str(), i.name.c_str(), n, i.count);
+                for (const std::string& r : a.races) if (!d.count("won/" + r)) std::printf("LACKS %s race %s%s\n", a.id.c_str(), r.c_str(), a.allRaces ? "" : " or");
+                for (const std::string& j : a.jobs) if (!story || story->jobs().state(j) != JobState::Completed) std::printf("LACKS %s job %s\n", a.id.c_str(), j.c_str());
+                for (const std::string& q : a.places) if (!d.count("place/" + q)) std::printf("LACKS %s place %s\n", a.id.c_str(), q.c_str());
+                for (const std::string& o : a.others) if (!d.count("reached/" + o)) std::printf("LACKS %s %s\n", a.id.c_str(), o.c_str());
+            }
             std::printf("%s", s.game->deeds()->text().c_str());
         } else if (c == "hint") {
             const std::string name = word();
@@ -2842,6 +3080,10 @@ int main(int argc, char** argv) {
                     // Drive out; and what has come up meanwhile, such as the end of a round, is only closed.
                     bool leads = false;
                     for (const Widget& w : garage->page({874, 402}).widgets) leads |= w.id == "do leave" && w.enabled;
+                    if (leads && !garageKey.empty()) {
+                        garage->press(garageKey), garage->page({874, 402});
+                        std::printf("%8.2f  drives out with %s\n", s.time(), garageKey.c_str());
+                    }
                     if (leads) garage->press("do leave");
                     else garage->press("close");
                     run(0.2f, {});
@@ -2865,8 +3107,52 @@ int main(int argc, char** argv) {
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
         } else if (c == "restart") {
-            if (!s.game->failed()) fail("restart: nothing failed");
-            else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
+            if (!s.game->failed()) {
+                if (!trying) fail("restart: nothing failed");
+            } else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, s.campaign->fits(s.assets))) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
+        } else if (c == "monkey" || c == "commute") {
+            // For so many seconds; "wild": also beside things that it did not walk to.
+            const double seconds = c == "monkey" ? double(number(60)) : 0;
+            const bool wild = at < todo.size() && todo[at] == "wild" && ++at;
+            const uint32_t seed = s.options.seed * 1000003u + uint32_t(at);
+            if (!s.campaign || saveFile.empty()) {
+                fail("monkey: only in the campaign, with --save");
+                continue;
+            }
+            const auto broke = [&](const std::string& what) { std::printf("%8.2f  MONKEY %s: %s\n", s.time(), what.c_str(), error.c_str()), ++s.broken, std::fflush(stdout); };
+            Monkey::Host host;
+            host.game = [&]() -> Game& { return *s.game; };
+            host.bot = [&]() -> Bot& { return *s.bot; };
+            host.picture = [&](float dt, const GameInput& in) { s.appPicture(dt, in); };
+            host.say = [&](const std::string& what) { std::printf("%8.2f  %s\n", s.time(), what.c_str()); };
+            host.menu = [&](const std::string& what) {
+                Campaign& c = *s.campaign;
+                if (what == "picture") return s.shot("monkey"), s.pictures;
+                if (what == "save") return s.save(error) || (broke("cannot save"), false);
+                const std::string was = c.map();
+                if (what == "travel") {
+                    c.leave(*s.game);
+                    if (!c.write(c.pack(), error)) broke("cannot save on the way");
+                } else if (what == "entrance") {
+                    const std::vector<std::string> files = c.entranceFiles();
+                    SaveInfo info;
+                    if (files.empty() || files[0].empty() || !c.saved(info, error, files[0])) return false;
+                    if (!c.goBack(files[0], error)) return broke("cannot go back"), false;
+                } else {
+                    SaveInfo info;
+                    if (!c.saved(info, error)) return false;
+                    if (!c.resume(error)) return broke("cannot go on from the save"), false;
+                }
+                if (what == "anew") s.forget();
+                if (!s.begin(error, what != "travel" && c.map() == was && c.fits(s.assets))) broke("cannot begin " + c.map()), std::exit(4);
+                std::printf("          in %s, %s\n", c.map().c_str(), what.c_str());
+                return true;
+            };
+            if (SaveInfo info; !s.campaign->saved(info, error)) s.save(error);  // so that there is one to go back to
+            std::printf("%8.2f  monkey %u%s\n", s.time(), seed, wild ? ", wild" : "");
+            Monkey monkey(host, seed, wild);
+            failures += (c == "monkey" ? monkey.play(seconds) : monkey.commute()) + std::exchange(s.broken, 0);
+            std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "goon") {
             // As the menu does it: on from the last save, in the level that is still there. "fresh": with nothing left of before.
             const std::string was = s.campaign ? s.campaign->map() : "";
@@ -2977,7 +3263,7 @@ int main(int argc, char** argv) {
         } else if (c == "car") {
             if (const Game::Car* v = s.game->car()) {
                 const Vec3 p = v->vehicle.position(), up = v->vehicle.up();
-                std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach");
+                std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s, %s%s\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach", v->vehicle.spec().entityDef.c_str(), v->vehicle.spec().throwsDriver ? ", throws one off" : "");
             } else std::printf("          no vehicle here\n");
         } else if (c == "rests") {
             // Into each thing of the level that moves at times, as if it had come down on him: does he get out of all of them?
@@ -3167,7 +3453,10 @@ int main(int argc, char** argv) {
                     const Bandit* b = s.game->driving() ? nullptr : s.bot->nearest(true);
                     if (b && n % 240 == 60 && s.game->hud().clip == 0 && s.game->hud().reserve == 0) s.game->selectWeapon("weapon/fists");
                     GameInput in;
+                    // Somebody is left who is not to be seen from here: one goes and looks for him.
+                    const Bandit* hidden = b || s.game->driving() || n < 8 * 60 ? nullptr : s.bot->nearest(false);
                     if (b) in = s.bot->toward(b->feet());
+                    else if (hidden && hidden->fighting() && length(hidden->feet() - s.game->playerFeet()) < 1500) in = s.bot->toward(hidden->feet());
                     else if (!s.game->driving() && n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0, s.bot->minds(in);  // off what one has climbed
                     s.bot->rearm(in);  // it may have found rounds since
                     s.step(in);
@@ -3176,16 +3465,21 @@ int main(int argc, char** argv) {
                 if (!h.foe.empty() && s.game->playerAlive() && !s.game->driving()) {
                     // Nobody gets past that one. New rounds come from a machine, if there is one.
                     const Entity* full = nullptr;
-                    if (h.clip + h.reserve == 0)
+                    int rockets = 0;
+                    const int launcher = s.bot->able ? s.bot->launcher(rockets) : -1;
+                    const bool spent = launcher >= 0 && rockets <= 0;  // a pistol would take for ever
+                    if (h.clip + h.reserve == 0 || spent)
                         for (const Entity& e : s.game->world().entities())
                             if (sameName(e.fields.text("scriptObject.type"), "rocket_dispenser") && e.present() && s.game->world().promptOf(e)) full = &e;
                     // With his fists up he may still have some.
-                    if (full && s.bot->armed()) {
+                    if (full && !spent && s.bot->armed()) {
                         GameInput in;
                         s.bot->rearm(in), s.step(in);
                         continue;
                     }
-                    s.step(full ? s.bot->reach(s.game->gripOf(*full)) : s.bot->foe(h));
+                    GameInput in = full ? s.bot->reach(s.game->gripOf(*full)) : s.bot->foe(h);
+                    if (rockets > 0 && s.game->inventory().weapons()[size_t(launcher)].name != s.game->inventory().heldName()) in.weapon = launcher;
+                    s.step(in);
                     continue;
                 }
                 if (!h.way) break;

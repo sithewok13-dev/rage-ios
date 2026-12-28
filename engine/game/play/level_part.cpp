@@ -12,6 +12,7 @@ constexpr float kSeen = 6000;      // farther beams are not drawn
 constexpr float kThinFrom = 250;     // units: nearer bolts look no wider than at this distance
 constexpr double kCalmStays = 0.7;   // seconds that a bolt keeps its way at least, with less flashing
 constexpr float kFailSeconds = 5;  // for reading what happened
+constexpr float kAtLeast = 0.5f;   // of his health, for somebody to look after when a save goes on. Our guess: the data has no word on it
 constexpr float kLostSeconds = 20;  // so long after a job failed the level may still start over
 
 // A strip from a to b; the mesh reaches from 0 to 1 along x.
@@ -38,6 +39,7 @@ class LevelPart : public GamePart {
             if (e.className == "idTarget_RestartMapForMissionFailure") restarts_ = true;
         }
         feet_ = game.playerFeet();
+        goesOn_ = game.world().resuming();
     }
 
     void step(Game& game, const GameInput&) override {
@@ -46,12 +48,18 @@ class LevelPart : public GamePart {
         lostFor_ = std::max(0.f, lostFor_ - kStep);
         shade_ = shade_ < black_ ? std::min(black_, shade_ + fadeStep_) : std::max(black_, shade_ - fadeStep_);
         health_.clear();
+        const bool goesOn = std::exchange(goesOn_, false);
         for (const EntityId id : tells_) {
             Entity* e = w.get(id);
             const auto* t = e && e->active ? dynamic_cast<const TargetHealthLogic*>(e->logic.get()) : nullptr;
             if (!t) continue;
             for (const EntityId who : t->tracked(w, *e)) {
-                const Actor& a = *w.get(who)->actor;
+                Actor& a = *w.get(who)->actor;
+                // Saved with next to nothing left he would be lost again and again. Not so whoever is to be beaten.
+                if (goesOn && a.health < kAtLeast * a.maxHealth && !game.hostile(who, w.player())) {
+                    game.log("somebody to look after had only " + std::to_string(int(a.health)) + " health left: " + w.get(who)->name);
+                    a.health = kAtLeast * a.maxHealth;
+                }
                 const int percent = int(std::ceil(100 * clampf(a.health / std::max(1.f, a.maxHealth), 0, 1)));
                 health_ += (health_.empty() ? "" : "\n") + std::string("Health of the target: ") + std::to_string(percent) + " %";
             }
@@ -156,7 +164,7 @@ class LevelPart : public GamePart {
     std::minstd_rand chance_;  // for the picture only
     Vec3 feet_;
     std::string health_;
-    bool failing_ = false, restarts_ = false;
+    bool failing_ = false, restarts_ = false, goesOn_ = false;
     float failedFor_ = 0, lostFor_ = 0;
     float shade_ = 0, black_ = 0, fadeStep_ = 1;
 };

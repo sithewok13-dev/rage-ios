@@ -4,6 +4,7 @@
 //
 // Whatever is made elsewhere is taken over a fixed number of steps later, however long it took, so that the same input
 // always gives the same game.
+#include <chrono>
 #include <future>
 
 #include "engine/game/play/part.h"
@@ -92,13 +93,13 @@ public:
             const Entity& e = *game.world().get(c.entity);
             const Vec3 to = e.origin + e.axis.toWorld(c.place.middle) - view.eye;
             const float distance = length(to);
-            if (c.loading.valid() && --c.wait <= 0) arrive(game, c);
+            if (c.loading.valid() && --c.wait <= 0 && done(c.loading)) arrive(game, c);
             if (!c.now.player) {
                 if (!c.loading.valid() && !c.hopeless && e.present() && distance < kLoaded) load(game, c);
                 continue;
             }
             if (distance > kDropped) {
-                if (painting_ == &c) finish();
+                if (painting_ == &c) painting_ = nullptr;  // what comes of it is thrown away
                 c.now = {}, c.picture = nullptr, c.painted = 0;
                 continue;
             }
@@ -107,8 +108,9 @@ public:
             const bool seen = e.present() && distance < kSeen && (distance < 150 || dot(to, forward) > 0.3f * distance);
             if (seen && c.now.player->version() != c.painted && (!next || c.when < next->when)) next = &c;
         }
-        if (painting_ && --paintWait_ <= 0) finish();
-        if (!painting_ && next) paint(*next);
+        // Some take a second or more. The game does not stand still for them; what was there stays until then.
+        if (work_.valid() && --paintWait_ <= 0 && done(work_)) finish();
+        if (!work_.valid() && next) paint(*next);
     }
 
     void draw(Game& game, DynamicFrame& frame, float) override {
@@ -214,9 +216,12 @@ private:
         });
     }
 
+    template <class T>
+    static bool done(const std::future<T>& of) { return of.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
+
     void finish() {
-        painting_->picture = work_.get();
-        ++painting_->version;
+        Picture picture = work_.get();
+        if (painting_) painting_->picture = std::move(picture), ++painting_->version;
         painting_ = nullptr;
     }
 

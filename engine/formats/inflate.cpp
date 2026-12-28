@@ -1,6 +1,8 @@
 #include "inflate.h"
 
+#include <algorithm>
 #include <cstring>
+#include <vector>
 
 namespace rage {
 namespace {
@@ -13,10 +15,20 @@ struct BitReader {
     const uint8_t* end;
     uint64_t bits = 0;
     int count = 0;
+    // For a stream: where more comes from, and the place for it.
+    const std::function<size_t(uint8_t*, size_t)>* source = nullptr;
+    std::vector<uint8_t> piece{};
+
+    bool more() {
+        if (!source) return false;
+        const size_t n = (*source)(piece.data(), piece.size());
+        p = piece.data(), end = p + std::min(n, piece.size());
+        return p < end;
+    }
 
     // Guarantees at least 48 valid bits unless the input is exhausted.
     void refill() {
-        while (count <= 56 && p < end) {
+        while (count <= 56 && (p < end || more())) {
             bits |= uint64_t(*p++) << count;
             count += 8;
         }
@@ -178,6 +190,7 @@ const char* inflateResultName(InflateResult result) {
         case InflateResult::BadData: return "corrupt deflate data";
         case InflateResult::TooMuchOutput: return "deflate data longer than declared";
         case InflateResult::TooLittleOutput: return "deflate data shorter than declared";
+        case InflateResult::Stopped: return "stopped";
     }
     return "unknown";
 }
@@ -253,6 +266,80 @@ InflateResult inflateRaw(const uint8_t* input, size_t inSize, uint8_t* out, size
         if (last && pos < outSize) return InflateResult::TooLittleOutput;
     }
     return InflateResult::Ok;
+}
+
+InflateResult inflateStream(const std::function<size_t(uint8_t*, size_t)>& read, uint64_t outSize, const std::function<bool(const uint8_t*, size_t)>& write) {
+    constexpr size_t kWindow = 32768, kLongest = 258;
+    BitReader in{nullptr, nullptr};
+    in.source = &read;
+    in.piece.resize(1 << 18);
+    // What was written last stays in front of what comes next: it is referred to.
+    std::vector<uint8_t> out(kWindow + (1 << 20));
+    size_t pos = 0, sent = 0;
+    uint64_t total = 0;
+    Huffman literals, distances;
+    const auto flush = [&] {
+        if (pos > sent && !write(out.data() + sent, pos - sent)) return false;
+        const size_t kept = std::min(pos, kWindow);
+        std::memmove(out.data(), out.data() + pos - kept, kept);
+        pos = sent = kept;
+        return true;
+    };
+    for (uint32_t last = 0; !last;) {
+        uint32_t type;
+        if (!in.take(1, last) || !in.take(2, type)) return InflateResult::TruncatedInput;
+        if (type == 0) {
+            uint32_t skipped, len, inverted, byte;
+            in.take(in.count & 7, skipped);
+            if (!in.take(16, len) || !in.take(16, inverted)) return InflateResult::TruncatedInput;
+            if ((len ^ inverted) != 0xffffu) return InflateResult::BadData;
+            if (len > outSize - total) return InflateResult::TooMuchOutput;
+            total += len;
+            while (len) {
+                if (pos == out.size() && !flush()) return InflateResult::Stopped;
+                if (in.count >= 8 || in.p == in.end) {
+                    if (!in.take(8, byte)) return InflateResult::TruncatedInput;
+                    out[pos++] = uint8_t(byte), --len;
+                    continue;
+                }
+                const size_t n = std::min({size_t(len), size_t(in.end - in.p), out.size() - pos});
+                in.bits = 0;  // all of it was used
+                std::memcpy(out.data() + pos, in.p, n);
+                in.p += n, pos += n, len -= uint32_t(n);
+            }
+            continue;
+        }
+        if (type == 3) return InflateResult::BadData;
+        if (type == 1) fixedTables(literals, distances);
+        else if (const InflateResult r = readTables(in, literals, distances); r != InflateResult::Ok) return r;
+        for (;;) {
+            if (out.size() - pos < kLongest && !flush()) return InflateResult::Stopped;
+            const int symbol = literals.decode(in);
+            if (symbol < 0) return symbol == -1 ? InflateResult::TruncatedInput : InflateResult::BadData;
+            if (symbol < 256) {
+                if (total == outSize) return InflateResult::TooMuchOutput;
+                out[pos++] = uint8_t(symbol), ++total;
+                continue;
+            }
+            if (symbol == 256) break;
+            if (symbol > 285) return InflateResult::BadData;
+            uint32_t extra;
+            if (!in.take(kLengthExtra[symbol - 257], extra)) return InflateResult::TruncatedInput;
+            const size_t len = kLengthBase[symbol - 257] + extra;
+            const int distSymbol = distances.decode(in);
+            if (distSymbol < 0) return distSymbol == -1 ? InflateResult::TruncatedInput : InflateResult::BadData;
+            if (distSymbol > 29) return InflateResult::BadData;
+            if (!in.take(kDistExtra[distSymbol], extra)) return InflateResult::TruncatedInput;
+            const size_t dist = kDistBase[distSymbol] + extra;
+            if (dist > pos) return InflateResult::BadData;
+            if (len > outSize - total) return InflateResult::TooMuchOutput;
+            uint8_t* const to = out.data() + pos;
+            for (size_t i = 0; i < len; ++i) to[i] = to[std::ptrdiff_t(i) - std::ptrdiff_t(dist)];
+            pos += len, total += len;
+        }
+    }
+    if (total < outSize) return InflateResult::TooLittleOutput;
+    return flush() ? InflateResult::Ok : InflateResult::Stopped;
 }
 
 }  // namespace rage

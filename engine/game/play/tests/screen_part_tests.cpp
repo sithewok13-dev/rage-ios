@@ -1,4 +1,8 @@
 // Consoles in a level: when their pictures are made, and what they are told. See screen_part.cpp.
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/world/entities_regime.h"
@@ -33,10 +37,12 @@ screens::Bytes console() {
 }
 
 struct Consoles : Rig {
-    int reads = 0;
+    std::atomic<int> reads{0};
+    std::atomic<bool> held{false};  // reading takes its time
     Consoles() {
         assets.screenFiles = [this](const std::string& path, std::vector<uint8_t>& out, std::string& error) {
             ++reads;
+            for (int i = 0; held && i < 2000; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
             if (path == "generated/swf/a.bswf") return out = console(), true;
             return error = path + " is missing", false;
         };
@@ -60,6 +66,12 @@ struct Consoles : Rig {
         const uint8_t* c = &(*p.pixels)[(size_t(kScreenSize / 2) * kScreenSize + kScreenSize / 2) * 4];
         return c[0] > 250 && c[3] == 255 ? "red" : c[1] > 250 && c[3] == 255 ? "green" : c[2] > 250 && c[3] == 128 ? "blue" : "?";
     }
+    // The game does not wait for what is read and painted beside it.
+    bool until(const std::function<bool()>& so) {
+        for (int i = 0; i < 4000 && !so(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5)), run(1.0 / 60);
+        return so();
+    }
+    bool becomes(const std::string& what) { return until([&] { return shows() == what; }); }
     uint64_t version = 0;
 };
 
@@ -73,8 +85,7 @@ TEST(a_console_shows_what_becomes_of_it) {
     Consoles r;
     CHECK(r.start(gui("near", 300, "a", "initialState = \"INIT_STATE_READY\"; usable = true;") + gui("far", 4900, "a")));
     CHECK(r.shows() == "none");
-    r.run(1);
-    CHECK(r.shows() == "red");
+    CHECK(r.becomes("red"));
     const uint64_t first = r.version;
     r.run(1);
     CHECK(r.shows() == "red" && r.version == first);  // nothing new, so not painted again
@@ -82,11 +93,9 @@ TEST(a_console_shows_what_becomes_of_it) {
     World& w = r.game->world();
     Entity* e = w.find("near");
     screenOf(e)->moveToState(w, *e, ScreenLogic::State::Offline);
-    r.run(0.2);
-    CHECK(r.shows() == "green" && r.version != first);
+    CHECK(r.becomes("green") && r.version != first);
     w.activateByName("near", w.player());
-    r.run(0.2);
-    CHECK(r.shows() == "blue");
+    CHECK(r.becomes("blue"));
     int beeps = 0, voices = 0;
     for (const SoundCue& s : r.game->takeSounds()) beeps += s.sound == "gui/beep", voices += s.sound == "vo/somebody";
     CHECK(beeps == 1 && voices == 0);
@@ -97,20 +106,34 @@ TEST(a_console_shows_what_becomes_of_it) {
 TEST(a_console_behind_the_player_is_not_painted) {
     Consoles r;
     CHECK(r.start(gui("near", -600, "a")));
+    CHECK(r.until([&] { return r.reads > 0; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
     r.run(1);
-    CHECK(r.reads > 0 && r.shows() == "none");
+    CHECK(r.shows() == "none");
     GameInput turn;
     turn.yaw = kPi;
     r.run(1.0 / 60, turn);
-    r.run(0.3);
-    CHECK(r.shows() == "red");
+    CHECK(r.becomes("red"));
 }
 
 TEST(a_console_without_its_file_stays_dark) {
     Consoles r;
     CHECK(r.start(gui("bad", 300, "missing")));
+    r.run(1);
+    CHECK(r.until([&] { return r.logged("generated/swf/missing.bswf is missing") > 0; }));
     r.run(3);
     CHECK(r.shows() == "none" && r.reads == 1 && r.logged("generated/swf/missing.bswf is missing") == 1);
+}
+
+TEST(the_game_does_not_wait_for_a_console) {
+    Consoles r;
+    CHECK(r.start(gui("near", 300, "a")));
+    r.held = true;
+    CHECK(r.until([&] { return r.reads == 1; }));
+    r.run(4);
+    CHECK(r.shows() == "none" && r.held);  // it would still stand there
+    r.held = false;
+    CHECK(r.becomes("red"));
 }
 
 TEST(a_console_that_was_set_off_is_so_after_loading) {
@@ -123,21 +146,18 @@ TEST(a_console_that_was_set_off_is_so_after_loading) {
     CHECK(r.start(level, o));
     r.game->world().activateByName("near", r.game->world().player());
     r.run(2);
-    CHECK(r.shows() == "blue");
+    CHECK(r.becomes("blue"));
     r.game->store();
     CHECK(r.start(level, o));
-    r.run(1);
-    CHECK(r.shows() == "blue");
+    CHECK(r.becomes("blue"));
     for (const SoundCue& s : r.game->takeSounds()) CHECK(s.sound != "gui/beep");  // that was then
     // Saves from before there were screens, and broken ones.
     for (const std::vector<uint8_t>& bytes : {std::vector<uint8_t>{}, {255, 255, 255, 255}, {2, 0, 0, 0, 1}}) {
         story.extras()["part consoles game/test"] = bytes;
         CHECK(r.start(level, o));
-        r.run(1);
-        CHECK(r.shows() == "red");
+        CHECK(r.becomes("red"));
     }
     story.extras().erase("part consoles game/test");
     CHECK(r.start(level, o));
-    r.run(1);
-    CHECK(r.shows() == "red");
+    CHECK(r.becomes("red"));
 }

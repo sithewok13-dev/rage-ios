@@ -464,8 +464,9 @@ void Menu::build() {
             else add(text(what, who));
         break;
     case MenuPage::Guide:
-        title_ = "Getting started";
-        for (const GuidePart& p : gettingStarted(facts_.device))
+    case MenuPage::Works:
+        title_ = page() == MenuPage::Works ? "What works so far" : "Getting started";
+        for (const GuidePart& p : page() == MenuPage::Works ? whatWorks() : gettingStarted(facts_.device))
             if (p.text.empty()) add(heading(p.title));
             else add(text(p.title, p.text));
         break;
@@ -481,6 +482,7 @@ void Menu::build() {
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
         if (!news().empty()) add(opens("New in this version", MenuPage::News));
         add(text("Updating", "Install a new version over this one. If you delete the app first, your saved games and the game files are gone."));
+        add(opens("What works so far", MenuPage::Works));
         add(opens("Getting started", MenuPage::Guide));
         add(action("Send feedback", Do::Feedback, "What you write, the version, the device, the place in the game and the log, but not who you are. You choose where it goes"));
         if (!facts_.met.empty() || !facts_.answers.empty()) {

@@ -613,9 +613,15 @@ private:
     void missCar();                      // watches for the latter
     bool carInPit() const;
     bool foughtHere() const;
+    // Things that the level set down leave the road from there on open for who walks, but too narrow for a vehicle.
+    bool barsCars(const std::vector<RoadPoint>& way, size_t from) const;
+    bool isBarrier(EntityId id) const;
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
+    bool thrownOff(Vec3 went);  // went: the vehicle's velocity before this step
+    void landThrown();
+    void offCar(Vec3 feet);
     std::string itemName(const std::string& item) const;
     void collectThings();
     void arm();
@@ -737,12 +743,14 @@ private:
     std::unordered_map<EntityId, Bandit*> banditOf_;
     std::mt19937 rng_, looksRng_;
     Phase phase_ = Phase::Playing;
-    uint64_t ticks_ = 0;
+    uint64_t ticks_ = 0, roomAgain_ = 0;
     float rest_ = 0;    // time not simulated yet
     float ahead_ = 1;   // where between the last two steps the picture is
 
     // Player.
     CharacterMotion motion_;
+    float thrownFor_ = 0;  // seconds in the air since the vehicle threw him off, 0: it did not
+    Vec3 thrownFrom_;
     MotionTuning tuning_;
     Vec3 before_;
     float eyeBefore_ = 0;
@@ -864,6 +872,7 @@ private:
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
     bool stirred_ = false;  // has walked or jumped since he is back
+    int64_t landed_ = -10;  // the tick when a fall last hurt him
     int fallen_ = 0;                          // times in the same fight
     // How often in a row he fell about here. From the third time on he finds rounds and bandages on himself, from the fifth
     // on enemies hurt him less, or whoever comes to a hard fight with nothing left would stay there for good. Not where
@@ -891,6 +900,8 @@ private:
     std::string stepSound_, music_;
     bool rising_ = false;
     bool carWedged_ = false;  // it stands in something
+    int putBack_ = 0;  // times in a row about putBackAt_
+    Vec3 putBackAt_;
     float pace_ = 1;
     float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;

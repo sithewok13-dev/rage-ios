@@ -58,15 +58,12 @@ public:
     // looks for a view of those it cannot get to.
     bool able = false;
     bool thrifty = false;  // changes weapon by itself, and keeps out of what would hurt it
-    void lookAround();  // to be called before every step of the game
-    // Plays as a person does on a phone; see person.h.
+    // Plays as a person does on a phone; see person.h. Then lookAround() has to be called before every step of the game.
     void beLike(const PhonePlayer& p, uint32_t seed) { person_ = p, rng_.seed(seed); }
+    void lookAround();
     // Knows what to do about a shield on somebody's arm: throws what bursts, else goes round him. It learns that by falling
     // to one, or from the hint.
     bool knowsShields = false;
-    // Goes round them until it fell at it once. From then on it fights them like anybody else, which went better wherever
-    // it was measured with several of them.
-    bool flanks = true;
     // Goes for a collector's card as soon as there is a way to it, if that is not longer than this.
     float collects = 0;
 
@@ -74,6 +71,11 @@ private:
     bool outflanks(GameInput& in, const Bandit& who);  // true if it has its hands full with that
     bool readiesBlast();                               // what bursts is what it throws next; false if it has nothing like that
     bool mayThrowAt(const Bandit* who);
+    bool stepsDown(GameInput& in, Vec3 goal);
+public:
+    int launcher(int& rounds) const;  // his that bursts, among the weapons; -1: none
+private:
+    float above_ = 0, down_ = 0, downYaw_ = 0, downFrom_ = 0;  // seconds right over it; left of walking off there, and which way
     bool takesLauncher(GameInput& in, const Bandit& who);  // true if it reaches for one
     void learns();
     NavPath round_;  // beside who has a shield
@@ -82,7 +84,6 @@ private:
     float circled_ = 0;                   // so long he has gone round somebody without getting past the shield
     float roundSide_ = 0, roundFor_ = 0, blastWait_ = 0, burning_ = 0;
     bool blast_ = false;
-    float flanked_ = 0;  // for so long after it went round one, a fall counts as from that
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
     bool hides(GameInput& in);
     int seenFrom(Vec3 feet, int enough = 1) const;  // by how many; counts no further than `enough`

@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #endif
 
+#include "engine/formats/game_files.h"
 #include "engine/formats/resources.h"
 
 namespace rage {
@@ -38,15 +39,17 @@ InstallationFile fileAt(const fs::path& root, const std::string& path) {
     InstallationFile f;
     f.path = path;
     std::error_code ec;
-    f.there = fs::is_regular_file(root / path, ec) && !ec;
-    if (f.there) f.size = fs::file_size(root / path, ec);
+    const std::string on = realPath(root.string(), path);
+    if (on != (root / path).string()) f.from = on.substr(std::min(on.size(), (root / "").string().size()));
+    f.there = fs::is_regular_file(on, ec) && !ec;
+    if (f.there) f.size = fs::file_size(on, ec);
     if (ec) f.there = false, f.size = 0;
     return f;
 }
 
 bool hasGame(const fs::path& folder) {
     std::error_code ec;
-    return fs::is_regular_file(folder / "base" / "gameresources.resources", ec) && !ec;
+    return fs::is_regular_file(realPath(folder.string(), "base/gameresources.resources"), ec) && !ec;
 }
 
 // "well" or "wasteland1/", for "game/wasteland1/well".
@@ -188,9 +191,9 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
     const std::string language = lowered(choice.language);
     std::vector<std::string> base{"base/gameresources.resources", "base/streamed.resources", "base/" + language + ".streamed"};
     std::error_code ec;
-    for (fs::directory_iterator it(fs::path(root) / "base", ec), end; !ec && it != end; it.increment(ec)) {
+    for (fs::directory_iterator it(realPath(root, "base"), ec), end; !ec && it != end; it.increment(ec)) {
         const std::string name = it->path().filename().string(), lower = lowered(name);
-        if (lower.rfind("gameresources_", 0) == 0 && endsWith(lower, ".patch")) base.push_back("base/" + name);
+        if (lower.rfind("gameresources_", 0) == 0 && endsWith(lower, ".patch")) base.push_back("base/" + lower);
         if (endsWith(lower, ".streamed")) out.languages.push_back(lower.substr(0, lower.size() - 9));
     }
     std::sort(base.begin() + 1, base.end());
@@ -211,13 +214,13 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
     }
     const auto pages = [&](const std::string& path) {
         InstallationFile f = fileAt(root, path);
-        if (f.there && !pagesWhole((fs::path(root) / path).string())) f.partly = true, f.there = false, f.size = 0;
+        if (f.there && !pagesWhole((fs::path(root) / (f.from.empty() ? path : f.from)).string())) f.partly = true, f.there = false, f.size = 0;
         return f;
     };
     // The pictures of people, things and menus. An extract has another name.
     const auto page = [&](const std::string& name) {
         const std::string found = game.virtualTexturePath(name, ".pages");
-        return found.size() > root.size() + 1 ? found.substr(root.size() + 1) : "virtualtextures/" + name + ".pages";
+        return found.size() > root.size() + 1 ? lowered(found.substr(root.size() + 1)) : "virtualtextures/" + name + ".pages";
     };
     out.files.push_back(pages(page("_vmtr")));
 
@@ -257,6 +260,14 @@ bool readFirstPart(const std::string& root, const std::string& language, Install
     return readInstallation(root, {language, {}}, out, error);
 }
 
+bool hasPictures(const Installation& what) {
+    return std::any_of(what.files.begin(), what.files.end(), [](const InstallationFile& f) { return (f.there || f.partly) && !f.levels.empty() && f.path.rfind("virtualtextures/", 0) == 0; });
+}
+
+bool hasStory(const Installation& what) {
+    return std::any_of(what.levels.begin(), what.levels.end(), [](const std::string& l) { return isOf(l, "wasteland1/"); });
+}
+
 bool holdsAll(const Installation& part, const Installation& whole, const std::vector<std::string>& maps) {
     // Both lists are in order.
     return std::none_of(maps.begin(), maps.end(), [&](const std::string& m) {
@@ -266,7 +277,7 @@ bool holdsAll(const Installation& part, const Installation& whole, const std::ve
 
 bool isInsideInstallation(const std::string& folder) {
     std::error_code ec;
-    if (fs::is_regular_file(fs::path(folder) / "gameresources.resources", ec)) return true;
+    if (fs::is_regular_file(realPath(folder, "gameresources.resources"), ec)) return true;
     for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
         if (endsWith(lowered(it->path().filename().string()), ".pages")) return true;
     return false;
@@ -275,7 +286,7 @@ bool isInsideInstallation(const std::string& folder) {
 double readSpeed(const std::string& root, const Installation& what, double seconds) {
     const auto largest = std::max_element(what.files.begin(), what.files.end(), [](const auto& a, const auto& b) { return a.size < b.size; });
     if (largest == what.files.end() || largest->size < (16u << 20)) return 0;
-    File in(std::fopen((fs::path(root) / largest->path).string().c_str(), "rb"));
+    File in(std::fopen((fs::path(root) / (largest->from.empty() ? largest->path : largest->from)).string().c_str(), "rb"));
     if (!in) return 0;
 #ifdef __APPLE__
     fcntl(fileno(in.get()), F_NOCACHE, 1);  // or a second look would find it in memory
@@ -291,6 +302,23 @@ double readSpeed(const std::string& root, const Installation& what, double secon
         if (n != piece.size()) break;
     }
     return took > 0 && read > 0 ? read / took : 0;
+}
+
+std::string summaryOf(const Installation& what) {
+    size_t there = 0, patches = 0;
+    uint64_t archive = 0;
+    std::string missing, partly, voices;
+    const auto add = [](std::string& to, const std::string& s) { to += (to.empty() ? "" : ", ") + s; };
+    for (const InstallationFile& f : what.files) {
+        const std::string name = f.path.substr(f.path.rfind('/') + 1);
+        if (f.partly) add(partly, name);
+        else if (!f.there) add(missing, name);
+        else ++there, patches += endsWith(name, ".patch");
+        if (name == "gameresources.resources") archive = f.size;
+    }
+    for (const std::string& l : what.languages) add(voices, l);
+    return std::to_string(there) + " of " + std::to_string(what.files.size()) + " files, " + std::to_string(what.levels.size()) + " levels, archive of " + std::to_string(archive) + " bytes, " + std::to_string(patches) +
+           (patches == 1 ? " patch" : " patches") + ", voices: " + (voices.empty() ? "none" : voices) + (missing.empty() ? "" : "; missing: " + missing) + (partly.empty() ? "" : "; only in part: " + partly);
 }
 
 void removeUnfinished(const std::string& outDir) {
@@ -319,7 +347,7 @@ bool copyInstallation(const std::string& root, const Installation& what, const s
             done += f.size;
             continue;
         }
-        const fs::path from = fs::path(root) / f.path, target = fs::path(outDir) / f.path, partial = partOf(target);
+        const fs::path from = fs::path(root) / (f.from.empty() ? f.path : f.from), target = fs::path(outDir) / f.path, partial = partOf(target);
         fs::create_directories(target.parent_path(), ec);
         const uint64_t had = goOnAt(from, target, f.size);
         const std::string state = stateOf(from);

@@ -227,6 +227,16 @@ TEST(past_a_vehicle_that_was_left_by_a_wall) {
     }
 }
 
+// All in one step: where nothing leads round it, that has to end.
+TEST(the_search_round_a_vehicle_ends_where_there_is_no_way) {
+    float walked = 0;
+    WayGuide g;
+    // Up to the walls of a yard he gets everywhere.
+    g.legs([&](Vec3 from, Vec3& to) { return walked += length(to - from), to.x < 390; });
+    g.plan(RoadNetwork(), NavMesh(), {380, 0, 0}, {3000, 0, 0}, false, flat, {}, {}, {{{400, -900, -10}, {1500, 900, 80}}});
+    CHECK(walked > 0 && walked < 40000);
+}
+
 // Looking for a way takes long, so one that still holds is taken again: but not for long, nor off it, nor once something is shut.
 TEST(the_way_is_not_looked_for_every_time) {
     int looks = 0;

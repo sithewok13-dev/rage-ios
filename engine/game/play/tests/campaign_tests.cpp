@@ -3,6 +3,7 @@
 
 #include "engine/game/play/campaign.h"
 #include "engine/game/story/save_history.h"
+#include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -798,6 +799,74 @@ TEST(a_vehicle_that_cannot_be_reached_comes_to_the_road) {
     }
 }
 
+// Two things on the road, with room between them for who walks but not for a vehicle. It is not brought to where it could
+// never leave again, and who has got stuck before them in it comes out behind. A gate, though, may open yet.
+TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
+    for (const char* const kind : {"", "idDynamicEntity", "idMover"}) {
+        Trip t;
+        const bool thing = *kind, stays = std::string(kind) == "idDynamicEntity";
+        t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {14000, 5000, 0}}, {{-4000, -1000, 0}, {-600, 1000, 600}}, {{1000, -180, 0}, {1400, -160, 300}}, {{1000, 160, 0}, {1400, 180, 300}}}));
+        const auto was = t.rig.assets.shapes;
+        t.rig.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/bar" ? makeShape(boxes({{{-15, -65, 0}, {15, 65, 100}}})) : was(name); };
+        t.rig.assets.nav = floorTo(12500);
+        t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{5000, 0, 0}}, {{12000, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(12000, 0, 0));
+        if (thing)
+            for (const int side : {-1, 1}) t.more += entity(side < 0 ? "right" : "left", kind, at(1200, float(side) * 95, 0) + "clipModelInfo = { clipModelName = \"test/bar\"; }");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.campaign.story().give(kKey, 1);
+        Vehicle& v = t.game().car()->vehicle;
+        const auto enter = [&] {
+            t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            t.rig.run(1);
+            CHECK(t.game().driving());
+        };
+        enter();
+        t.press(&GameInput::use);
+        CHECK(!t.game().driving() && v.moveTo({-1200, 0, 600}, 0));
+        t.game().placePlayer({-200, 0, 0}, kPi);
+        t.rig.run(60, forward());
+        CHECK(v.position().z < 100 && (v.position().x > 1200) == stays);
+        // As an earlier save may have it.
+        CHECK(v.moveTo({600, 0, 0}, 0));
+        enter();
+        for (int i = 0; i < 3; ++i) {
+            t.rig.run(5, forward());
+            CHECK(!thing || v.position().x < 1200);
+            t.press(&GameInput::recover);
+        }
+        CHECK((v.position().x > 1200) == (!thing || stays));
+    }
+}
+
+// Saved when one who has to live had next to nothing left: he gets a chance. Not so one who is to be beaten, nor any
+// whose health is not shown, or who has enough.
+TEST(whoever_has_to_live_has_a_chance_when_a_save_goes_on) {
+    Trip t;
+    const auto feels = [](const char* player) { return std::string("{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_") + player + "\"; } } } } }"; };
+    t.rig.files["faction/faction/town"] = feels("LIKE"), t.rig.files["faction/faction/gang"] = feels("HATE");
+    const auto one = [](const char* name, int y, const char* side) { return entity(name, "idAI2", at(-2500, y, 0) + "faction = { myFaction = \"faction/" + side + "\"; } health = 1000; maxHealth = 1000;"); };
+    t.more = one("weak", 0, "town") + one("well", 200, "town") + one("unshown", 400, "town") + one("foe", 600, "gang") +
+             entity("tell", "idTarget_ShowTargetHealth", "trackedTargets = { num = 3; item[0] = \"weak\"; item[1] = \"well\"; item[2] = \"foe\"; }");
+    CHECK(t.enter());
+    const auto health = [&](const char* name) -> float& { return t.game().world().find(name)->actor->health; };
+    t.game().world().activateByName("tell", kNoEntity);
+    for (const char* name : {"weak", "unshown", "foe"}) health(name) = 7;
+    health("well") = 800;
+    t.rig.run(1);
+    CHECK(health("weak") == 7);
+    CHECK(t.reload());
+    t.rig.run(0.2);
+    CHECK(health("weak") == 500 && health("well") == 800 && health("unshown") == 7 && health("foe") == 7);
+    health("weak") = 7;  // once only
+    t.rig.run(1);
+    CHECK(health("weak") == 7);
+}
+
 // It rolled into a pit that kills whoever jumps after it, and each fall would have begun the count of the seconds anew. On
 // the ground beside something that hurts it can stay.
 TEST(a_vehicle_in_a_deadly_pit_comes_back_at_once) {
@@ -1419,6 +1488,77 @@ TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
         CHECK(said == !there);
         CHECK(t.game().world().jobs().state("dig") == JobState::Accepted);  // the files may come later
     }
+}
+
+// A job that takes one elsewhere at once, while the files of that place are still missing. They come later.
+TEST(a_journey_that_could_not_be_made_begins_when_its_files_are_there) {
+    Trip t;
+    bool there = false;
+    t.options.noWayTo = [&](const std::string& map) { return map == "game/cave" && !there ? Campaign::missingText("game/cave", "virtualtextures/cave.pages") : std::string(); };
+    t.more = entity("taken", "idTarget_JobTriggered", "jobDecl = \"journey\"; jobStatus = \"JOBSTATUS_ACCEPTED\"; " + target("to_cave"));
+    CHECK(t.enter());
+    t.rig.run(3);
+    CHECK(!t.campaign.story().leaving());  // nobody has taken it
+    t.game().world().applyJob("journey", JobState::Accepted);
+    t.rig.run(3);
+    CHECK(!t.campaign.story().leaving() && t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos);
+    CHECK(t.reload());
+    t.rig.run(3);
+    CHECK(!t.campaign.story().leaving() && t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos);
+    there = true;
+    CHECK(t.reload());
+    t.rig.run(3);
+    CHECK(t.campaign.story().leaving());
+}
+
+// One that is nothing but a journey and may be made again and again.
+TEST(a_journey_for_its_own_sake_can_be_asked_for_again) {
+    Trip t;
+    t.options.noWayTo = [](const std::string&) { return Campaign::missingText("game/cave", "virtualtextures/cave.pages"); };
+    t.rig.files["job/fly"] = "{ edit = { jobType = \"JOBTYPE_JUSTGUI\"; jobAutoTransitionInfo = { acceptSpawnInfo = { mapName = \"game/cave\"; spawnSpot = \"mouth\"; } } } }";
+    CHECK(t.enter());
+    t.game().world().applyJob("fly", JobState::Accepted);
+    t.rig.run(12);
+    CHECK(!t.campaign.story().leaving() && t.game().world().jobs().state("fly") == JobState::Failed);
+}
+
+// What the level does with him while he lies there holds when he is up again.
+TEST(a_film_or_a_new_place_while_he_is_dead_holds) {
+    for (const bool film : {false, true}) {
+        Trip t;
+        t.more = entity("move", "idTarget_Teleport", at(700, 300, 10) + "targetActivator = true;") + entity("lens", "idInteractionCamera", at(0, 200, 90));
+        CHECK(t.enter());
+        t.rig.run(0.5);
+        World& w = t.game().world();
+        w.damage(w.player(), 1000, kNoEntity);
+        t.rig.run(0.2);
+        CHECK(!t.game().playerAlive());
+        if (film) w.emit(Event::Type::CinematicStarted, w.find("lens")->id, w.player());
+        else w.activateByName("move", w.player());
+        for (int i = 0; i < 300 && !(t.game().playerAlive() && t.game().phase() == Game::Phase::Playing); ++i) t.rig.run(0.1);
+        CHECK(t.game().playerAlive() && t.game().phase() == Game::Phase::Playing);
+        if (!film) CHECK(length(t.game().playerFeet() - Vec3{700, 300, 0}) < 60);
+        const Vec3 from = t.game().playerFeet();
+        GameInput on;
+        on.forward = 1;
+        for (int i = 0; i < 10; ++i) t.rig.run(0.1, on);
+        CHECK(length(t.game().playerFeet() - from) > 60);
+    }
+}
+
+TEST(whoever_is_dead_as_the_level_changes_arrives_well) {
+    Trip t;
+    CHECK(t.enter());
+    t.rig.run(0.5);
+    t.game().world().damage(t.game().world().player(), 1000, kNoEntity);
+    t.rig.run(0.2);
+    CHECK(!t.game().playerAlive());
+    t.game().world().activateByName("to_cave", t.game().world().player());
+    for (int i = 0; i < 60 && !t.game().leaving(); ++i) t.rig.run(0.1);
+    CHECK(t.game().leaving());
+    t.campaign.leave(t.game());
+    CHECK(t.enter());
+    CHECK(t.game().playerAlive() && t.game().hud().health == t.game().hud().maxHealth);
 }
 
 TEST(a_door_to_a_missing_place_says_so_before_one_is_there) {
