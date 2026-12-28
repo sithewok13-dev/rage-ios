@@ -2846,7 +2846,7 @@ int main(int argc, char** argv) {
                     if (b && n % 240 == 60 && s.game->hud().clip == 0 && s.game->hud().reserve == 0) s.game->selectWeapon("weapon/fists");
                     GameInput in;
                     if (b) in = s.bot->toward(b->feet());
-                    else if (!s.game->driving() && n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0;  // off what one has climbed
+                    else if (!s.game->driving() && n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0, s.bot->minds(in);  // off what one has climbed
                     s.bot->rearm(in);  // it may have found rounds since
                     s.step(in);
                 }

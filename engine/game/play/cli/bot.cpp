@@ -164,6 +164,9 @@ void Bot::keepOut(GameInput& in, const std::vector<Aabb>& of) const {
             in.forward = dot(go, ahead), in.right = dot(go, side), in.jump = in.sprint = false;
             return;
         }
+    // A jump carries further than one stops.
+    for (const Aabb& b : of)
+        if (flat(feet - Vec3{clampf(feet.x, b.min.x, b.max.x), clampf(feet.y, b.min.y, b.max.y), 0}) < 100 && feet.z < b.max.z && feet.z + 150 > b.min.z) in.jump = false;
     if (flat(way) < 0.05f) return;
     for (const Aabb& b : of)
         if (!within(b, feet) && (within(b, feet + normalize(way) * 25) || within(b, feet + normalize(way) * 50))) in.forward = in.right = 0;
