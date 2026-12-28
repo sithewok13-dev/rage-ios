@@ -299,7 +299,7 @@ TEST(what_moves_is_never_quite_dark) {
     CHECK_NEAR(mean(held), kLeastLightHeld, 1e-3);
     CHECK(thing.cube[4].x > thing.cube[5].x);
     // Where there is light enough, nothing is added.
-    f.samples[0].fill({0.4f, 0.4f, 0.3f});
+    f.samples[0].fill({0.3f, 0.3f, 0.25f});
     {
         // One bright side does not leave the others black.
         LightField one;
@@ -308,15 +308,34 @@ TEST(what_moves_is_never_quite_dark) {
         one.nodes[0].fill(LightField::kLeaf);
         one.scale = 1;
         const PlaceLight l = lightOnMoving(&one, env, {}, false);
-        CHECK(l.cube[0].x == 3 && l.cube[1].x > 0.2f && l.cube[1].x <= kLeastOfSide + 0.01f && l.cube[5].y > 0.2f);
+        CHECK(l.cube[0].x > 0.9f && l.cube[0].x <= kBrightLight + kBrightRoom + 1e-4f && l.cube[1].x > 0.2f && l.cube[1].x <= kLeastOfSide + 0.01f && l.cube[5].y > 0.2f);
     }
     const PlaceLight bright = lightAt(&f, env, {}), same = lightOnMoving(&f, env, {}, true);
     for (int i = 0; i < 6; ++i) CHECK(near(bright.cube[i], same.cube[i], 1e-6f));
+    // More light is always brighter, but never far more than white, and it keeps its colour.
+    float before = 0;
+    for (const float much : {0.2f, 0.35f, 0.5f, 0.8f, 1.2f}) {
+        f.samples[0].fill({much, much * 0.5f, much * 0.25f});
+        const Vec3 c = lightOnMoving(&f, env, {}, false).cube[4];
+        CHECK(c.x > before);
+        if (much > 0.7f) {
+            CHECK_NEAR(c.y / c.x, 0.5f, 1e-3f);
+            CHECK(c.x * 0.3f + c.y * 0.59f + c.z * 0.11f <= kBrightLight + kBrightRoom + 1e-4f);
+        }
+        before = c.x;
+    }
     f.samples[0].fill({2, 2, 2});
-    CHECK(lightOnMoving(&f, env, {}, true).cube[4].x < 1 && lightOnMoving(&f, env, {}, false).cube[4].x == 4);
+    const float full = lightOnMoving(&f, env, {}, false).cube[4].x;
+    CHECK(lightOnMoving(&f, env, {}, true).cube[4].x <= kMostLightHeld + 1e-4f && full > 0.95f && full <= kBrightLight + kBrightRoom + 1e-4f);
     // As near as the hands: the same, and no jump on the way there.
     const float near = lightOnMoving(&f, env, {}, false, 20).cube[4].x, middle = lightOnMoving(&f, env, {}, false, 60).cube[4].x;
-    CHECK(near == lightOnMoving(&f, env, {}, true).cube[4].x && middle > near + 1 && middle < 3 && lightOnMoving(&f, env, {}, false, 90).cube[4].x == 4);
+    CHECK(near == lightOnMoving(&f, env, {}, true).cube[4].x && middle > near + 0.05f && middle <= full && lightOnMoving(&f, env, {}, false, 90).cube[4].x == full);
+    float last = near;
+    for (float away = 20; away < 90; away += 1) {
+        const float now = lightOnMoving(&f, env, {}, false, away).cube[4].x;
+        CHECK(now >= last && now < last + 0.08f);
+        last = now;
+    }
 }
 
 TEST(surfaces_can_thin_out_up_close) {

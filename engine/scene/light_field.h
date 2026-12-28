@@ -103,6 +103,7 @@ PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p);
 PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away = 1e9f, bool portrait = false);
 constexpr float kLeastLight = 0.34f, kLeastLightHeld = 0.42f;  // mean brightness of the six colours, sun included
 constexpr float kLeastOfSide = 0.42f;                            // of each of the six, where it is bright
+constexpr float kBrightLight = 0.7f, kBrightRoom = 0.3f;         // of each of the six: from the first on it grows ever less, by the second at most
 constexpr float kMostLightHeld = 0.8f;                           // of each of the six
 constexpr float kHandsAway = 40, kHandsEnd = 80;                 // up to where that limit is whole, and from where on it is gone
 
