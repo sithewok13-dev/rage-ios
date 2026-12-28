@@ -13,6 +13,10 @@ if(TARGET rage_formats)
   add_test(NAME formats COMMAND rage_formats_tests ${CMAKE_CURRENT_BINARY_DIR})
 endif()
 
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME read_run_log COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../apple/scripts/read_run_log.py --self-test)
+endif()
 add_test(NAME version COMMAND ${CMAKE_COMMAND} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/version -P ${CMAKE_CURRENT_SOURCE_DIR}/version_test.cmake)
 
 # A made-up game, from its files to playing it. The race has no course, so it is over at once.

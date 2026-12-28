@@ -647,7 +647,7 @@ static const char* heatName() {
     return chosen > 0 ? chosen : _resolution.scale();
 }
 
-- (void)updateResolution {
+- (void)updateQuality {
     // Where the phone cannot keep up, less smoke as well.
     if (_renderer) {
         RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!(_extras.share() > 0), _extras.least());
@@ -657,6 +657,10 @@ static const char* heatName() {
         q.focus = focus && _extras.on() && _renderer->prepareFocus();
         _renderer->setQuality(q);
     }
+}
+
+- (void)updateResolution {
+    [self updateQuality];
     // Until the view is on a screen it does not know how fine that is.
     if (UIScreen* screen = self.view.window.windowScene.screen) {
         _view.contentScaleFactor = screen.nativeScale;
@@ -2486,7 +2490,7 @@ static uint64_t ownState(uint64_t* bytes) {
             runlog::line("Effects %s, heat %s, gpu %.1f ms of %.1f, this frame %.1f ms, picture %.0f%%",
                          _extras.on() ? "up: all that is set" : _extras.least() ? "down to the least: little smoke, no shadows" : "down: no glare, reflections, lights on walls",
                          heatName(), _renderer->stats().gpuMs, double(_resolution.budget()), double(dt) * 1000, double([self pictureScale]) * 100);
-        } else if (fading) [self updateResolution];
+        } else if (fading) [self updateQuality];
     }
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && !_extras.mayHelp(float(_renderer->stats().gpuMs), _resolution.budget()) && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
     [self watchOnePass:gpu != nullptr];
