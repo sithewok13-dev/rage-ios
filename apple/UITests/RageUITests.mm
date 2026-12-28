@@ -816,7 +816,6 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"defibrillator-hold"];
 }
 
-// What somebody says, and the answer to an offer.
 // Whether the name fits below the symbol can only be seen: the label that a test reads is never cut off.
 - (void)testNameOnTheHomeScreen {
     NSString* name = @(rage::app::kAppName);
@@ -863,6 +862,7 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-film-over"];
 }
 
+// What somebody says, and the answer to an offer.
 - (void)testConversation {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"talk" ]];
     XCUIElement* speech = _app.staticTexts[@"speech"];
