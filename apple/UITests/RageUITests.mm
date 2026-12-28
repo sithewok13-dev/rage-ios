@@ -852,8 +852,17 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertGreaterThan([[self status][@"film"] doubleValue], stoodAt - 0.1);
     [self press:goOn until:^BOOL { return !goOn.isHittable; }];
     XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && ![now[@"filmWaits"] boolValue] && [now[@"film"] doubleValue] > stoodAt + 1; }]);
-    [[_app.windows.firstMatch coordinateWithNormalizedOffset:CGVectorMake(0.3, 0.5)] tap];
-    XCTAssertTrue([skip waitForExistenceWithTimeout:30]);
+    XCUICoordinate* const middle = [_app.windows.firstMatch coordinateWithNormalizedOffset:CGVectorMake(0.3, 0.5)];
+    [middle tap];
+    if (![self within:20 comes:^BOOL { return skip.exists; }]) {
+        [self note:[NSString stringWithFormat:@"LOST TAP on the film, touching it again; before that %@", [self statusNow][@"presses"]]];
+        [middle tap];
+    }
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return skip.exists; }], @"the film was touched, and nothing came of it; %@", [self statusNow][@"presses"]);
+    // Who is impatient touches it twice more, and the button stays.
+    [middle doubleTap];
+    [NSThread sleepForTimeInterval:1];
+    XCTAssertTrue(skip.isHittable, @"%@", [self statusNow][@"presses"]);
     [self screenshot:@"look-film-skip"];
     [skip tap];
     XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && [now[@"film"] doubleValue] < 0 && ![now[@"panel"] boolValue]; }]);
