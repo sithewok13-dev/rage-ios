@@ -203,6 +203,8 @@ bool Bot::knows(EntityId who) const {
 }
 
 void Bot::lookAround() {
+    if (flanked_ > 0 && !game_.playerAlive() && std::exchange(flanks, false)) game_.log("test player no longer goes round shields");
+    if (game_.playerAlive()) flanked_ = std::max(0.0f, flanked_ - kStep);
     if (!person_ || !game_.playerAlive()) return noticed_.clear(), void(hitBy_ = kNoEntity);
     const HudState hud = game_.hud();
     const Vec3 eye = game_.playerEye();
@@ -560,16 +562,42 @@ void Bot::feel() {
     health_ = health;
 }
 
+bool Bot::card(Vec3& at, float& far) {
+    NavOptions o;
+    o.maxDrop = 420, o.snapDistance = 110;
+    o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
+    far = collects;
+    EntityId which = kNoEntity;
+    for (const Entity& e : game_.world().entities()) {
+        if (!e.present() || length(e.origin - game_.playerFeet()) > far || e.fields.text("inventoryDecl").find("collectorcard") == std::string::npos) continue;
+        if (const auto went = cards_.find(e.id); went != cards_.end() && went->second >= 3) continue;
+        NavPath way;
+        if (!game_.assets().nav.findPath(game_.playerFeet(), e.origin, o, scratch_, way) || !way.complete || way.points.empty() || length(way.points.back().position - e.origin) > 110) continue;
+        float all = 0;
+        for (size_t k = 1; k < way.points.size(); ++k) all += length(way.points[k].position - way.points[k - 1].position);
+        if (all < far) far = all, which = e.id, at = e.origin;
+    }
+    if (which != kNoEntity) ++cards_[which];
+    return which != kNoEntity;
+}
+
 // Rounds and the like that lie near, when nobody has been about for a while.
 bool Bot::gathers(Vec3& at) {
     if (quiet_ < 1.5f) return false;
     if (search_ <= 0) {
         if (searched_.size() > 60) searched_.clear();
+        if (collects > 0 && (cardLook_ -= 1) <= 0) {
+            cardLook_ = 2;
+            if (float far = 0; card(thing_, far)) return search_ = 8 + far / 100, forCard_ = true, at = thing_, true;
+        }
+        forCard_ = false;
         if (!find(450, searched_, thing_)) return quiet_ = 0, false;  // looks again a little later
         search_ = 6;
     }
     search_ -= kStep;
     Vec3 still;
+    if (forCard_ && search_ > 0 && !noWay_ && lies(thing_)) return at = thing_, true;
+    if (forCard_) return search_ = 0, false;
     if (search_ <= 0 || noWay_ || !find(length(thing_ - game_.playerFeet()) + 1, searched_, still) || length(still - thing_) > 5) return searched_.push_back(thing_), search_ = 0, false;
     return at = thing_, true;
 }
@@ -670,7 +698,7 @@ bool Bot::readiesBlast() {
 
 // Round him, near enough to be faster than he turns and out of reach of his kicks, until there is something to hit.
 bool Bot::outflanks(GameInput& in, const Bandit& who) {
-    if (!knowsShields || !who.behindShield()) return false;
+    if (!knowsShields || !flanks || !who.behindShield()) return false;
     // What bursts gets him from the front.
     if (ProjectileDef what; !game_.gun().def().hitscan && readProjectile(*game_.assets().decls, game_.gun().def().projectile, what) && what.blast > 0) return false;
     // Nor while somebody else has him in sight: whoever goes round the one has the other before him.
@@ -684,6 +712,7 @@ bool Bot::outflanks(GameInput& in, const Bandit& who) {
         if (circled_ > 3 * kCircles) circled_ = 0;
         return false;
     }
+    flanked_ = 5;
     // Once there is something to hit he fires, and goes on round him, who turns after him.
     const bool open = std::fabs(off) > Bandit::kShieldHalf + 0.05f;
     in.fire &= open;
