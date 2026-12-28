@@ -89,6 +89,7 @@ const char* kUsage =
     "  --knows-shields  the bot goes round who has a shield, or throws what bursts, before it has learnt that by falling\n"
     "  --person       the bot plays as slowly and unsteadily as somebody on a phone (guesses, see person.h), with the\n"
     "                 aim assist of the app; it is --able and --thrifty then, and gets up badly\n"
+    "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
@@ -485,7 +486,7 @@ public:
         if (Race* race = first.empty() ? nullptr : Race::of(*game)) first == "again" ? race->restart(*game) : race->leave(*game), askAll();
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects;
-        if (person) bot->beLike(PhonePlayer(), options.seed + uint32_t(steps));
+        if (person) bot->beLike(wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
         if (!sound && (!wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
             if (!table.empty()) sound->system().setReport(&fates[assets.map]);
@@ -932,6 +933,7 @@ public:
     size_t asked = 0;
     std::string first;  // what the menu does in a race before the first step
     bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false;
+    bool wary = false;  // and that person takes care, see waryPlayer()
     float collects = 0;
     bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
@@ -1084,6 +1086,7 @@ int main(int argc, char** argv) {
             s.deeds = Deeds::parse(std::string(std::istreambuf_iterator<char>(in), {}));
         }
         else if (o == "--files") s.files = true;
+        else if (o == "--wary") s.wary = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
         else if (o == "--walls") {
