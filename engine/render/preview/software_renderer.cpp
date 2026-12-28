@@ -134,7 +134,8 @@ struct ScreenReader : ScreenSource {
 };
 
 // The last step: see screen.h.
-void finishScreen(Image& image, const Scene& s, const ScreenEffects& e, unsigned threads) {
+// `further`: FocusTerms::level of each pixel, or empty.
+void finishScreen(Image& image, const Scene& s, const ScreenEffects& e, const std::vector<float>& further, unsigned threads) {
     const uint32_t W = image.width, H = image.height;
     DecodedTexture whole;
     whole.levels.push_back({int(W), int(H), image.rgba});
@@ -187,7 +188,7 @@ void finishScreen(Image& image, const Scene& s, const ScreenEffects& e, unsigned
     const auto row = [&](uint32_t y) {
         for (uint32_t x = 0; x < W; ++x) {
             const Vec2 at{(float(x) + 0.5f) / float(W), (float(y) + 0.5f) / float(H)};
-            Vec3 c = shadeScreen(e, plain, at);
+            Vec3 c = shadeScreen(e, plain, at, further.empty() ? 0 : further[size_t(y) * W + x]);
             for (const Placed& q : placed) {
                 if (at.y < q.y0 || at.y > q.y1) continue;
                 const Vec2 d = at - q.origin;
@@ -807,7 +808,17 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             }
         addGlare(out.rgba, mean, p.width, p.height, glare);
     }
-    if (shaded && p.dynamic && p.dynamic->screen.active()) finishScreen(out, s, p.dynamic->screen, threads);
+    std::vector<float> further;
+    if (const FocusTerms focus = focusTerms(look, shaded && p.quality.focus, p.height); focus.most > 0) {
+        further.resize(size_t(p.width) * p.height);
+        for (size_t y = 0; y < p.height; ++y)
+            for (size_t x = 0; x < p.width; ++x) {
+                const float d = depth[y * size_t(ss) * size_t(W) + x * size_t(ss)];
+                // What is in the hands stays sharp.
+                further[y * p.width + x] = split && d > kViewModelDepth ? 0 : focus.level((split ? kViewModelDepth : 1) * p.nearPlane / std::max(d, 1e-9f));
+            }
+    }
+    if (shaded && ((p.dynamic && p.dynamic->screen.active()) || !further.empty())) finishScreen(out, s, p.dynamic ? p.dynamic->screen : ScreenEffects(), further, threads);
     return out;
 }
 

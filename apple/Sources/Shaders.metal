@@ -651,10 +651,10 @@ fragment float4 glareBlurFragment(ScreenVaryings in [[stage_in]], constant Glare
     return float4(sum, 1);
 }
 
-fragment float4 screenFragment(ScreenVaryings in [[stage_in]], constant ScreenUniforms& e [[buffer(BufferMaterial)]],
-                               texture2d<float> scene [[texture(TextureScene)]], texture2d<float> glare [[texture(TextureGlare)]]) {
+// `blur`: which of the scene's smaller sizes is seen.
+static float4 finishedScreen(ScreenVaryings in, constant ScreenUniforms& e, float blur, texture2d<float> scene, texture2d<float> glare) {
     const float2 off = in.at * 2 - 1, apart = e.places.xy * saturate(0.8f - off * off), one = in.at + apart;
-    float3 c = scene.sample(clamped, one, level(e.levels.x)).rgb;
+    float3 c = scene.sample(clamped, one, level(blur)).rgb;
     if (e.levels.y > 0 && e.levels.z > 0) {
         constexpr int steps = 16;  // kRadialSteps
         float3 sum = 0;
@@ -667,10 +667,25 @@ fragment float4 screenFragment(ScreenVaryings in [[stage_in]], constant ScreenUn
         sum = min(sum * (4.0f / 3 / all), 1.0f);
         c = mix(c, sum, sqrt(saturate(saturate(dot(sum, float3(0.33f, 0.59f, 0.11f))) * e.levels.z)));
     }
-    if (any(e.places.xy != 0)) c = mix(c, scene.sample(clamped, in.at - apart, level(e.levels.x)).rgb, 0.5f);
+    if (any(e.places.xy != 0)) c = mix(c, scene.sample(clamped, in.at - apart, level(blur)).rgb, 0.5f);
     if (e.glare.x > 0) c = min(c + glare.sample(clamped, in.at, level(0)).rgb * e.glare.x, 1.0f);
     c = mix(c, float3(dot(c, float3(0.33f, 0.59f, 0.11f))), e.levels.w);
     return float4(c, 1);
+}
+
+fragment float4 screenFragment(ScreenVaryings in [[stage_in]], constant ScreenUniforms& e [[buffer(BufferMaterial)]],
+                               texture2d<float> scene [[texture(TextureScene)]], texture2d<float> glare [[texture(TextureGlare)]]) {
+    return finishedScreen(in, e, e.levels.x, scene, glare);
+}
+
+// The same with what is far, or near, out of focus: rage::FocusTerms::level().
+fragment float4 screenFocusFragment(ScreenVaryings in [[stage_in]], constant ScreenUniforms& e [[buffer(BufferMaterial)]],
+                                    texture2d<float> scene [[texture(TextureScene)]], texture2d<float> glare [[texture(TextureGlare)]],
+                                    depth2d<float> depths [[texture(TextureDepth)]]) {
+    const float d = depths.read(uint2(in.position.xy)), away = e.depths.x / max(d, 1e-9f) - e.focus.x;
+    const float share = min(1.0f, away < 0 ? -away * e.focus.y : away * e.focus.z);
+    const float further = d > e.depths.y ? 0.0f : log2(1 + (exp2(share * e.focus.w) - 1) * e.depths.z);
+    return finishedScreen(in, e, e.levels.x + further, scene, glare);
 }
 
 vertex ScreenVaryings screenPictureVertex(uint vid [[vertex_id]], constant ScreenPictureUniforms& p [[buffer(BufferMaterial)]]) {
@@ -684,9 +699,15 @@ vertex ScreenVaryings screenPictureVertex(uint vid [[vertex_id]], constant Scree
 
 static float2 mirrored(float2 at) { return 1 - abs(1 - 2 * at); }
 
+// The scene with the glare around what shines, as screenFragment shows it.
+static float3 behindGlass(texture2d<float> scene, texture2d<float> glare, float2 at, constant ScreenPictureUniforms& p) {
+    const float3 c = scene.sample(clamped, at, level(p.blur)).rgb;
+    return p.glare > 0 ? min(c + glare.sample(clamped, at, level(0)).rgb * p.glare, 1.0f) : c;
+}
+
 fragment float4 screenPictureFragment(ScreenVaryings in [[stage_in]], constant ScreenPictureUniforms& p [[buffer(BufferMaterial)]],
                                       texture2d<float> picture [[texture(TextureAlbedo)]], texture2d<float> other [[texture(TextureOther)]],
-                                      texture2d<float> scene [[texture(TextureScene)]]) {
+                                      texture2d<float> scene [[texture(TextureScene)]], texture2d<float> glare [[texture(TextureGlare)]]) {
     const float s = p.color.w;
     const float2 uv = p.rect.xy + in.uv * p.rect.zw;
     float3 c = 0;
@@ -699,7 +720,7 @@ fragment float4 screenPictureFragment(ScreenVaryings in [[stage_in]], constant S
         }
         case 1: {
             const float4 t = picture.sample(clamped, mirrored(in.uv));
-            c = (scene.sample(clamped, in.at, level(p.blur)).rgb + 0.2f) * t.rgb * p.color.rgb * 0.5f, a = smoothstep(1 - s, 1.27f - s, t.a);
+            c = (behindGlass(scene, glare, in.at, p) + 0.2f) * t.rgb * p.color.rgb * 0.5f, a = smoothstep(1 - s, 1.27f - s, t.a);
             break;
         }
         case 2: {
@@ -720,13 +741,13 @@ fragment float4 screenPictureFragment(ScreenVaryings in [[stage_in]], constant S
         }
         case 5: {
             const float4 t = picture.sample(clamped, uv);
-            c = scene.sample(clamped, in.at + (t.xy * 2 - 1) * p.bend, level(p.blur)).rgb * (p.color.rgb + t.z) + t.w;
+            c = behindGlass(scene, glare, in.at + (t.xy * 2 - 1) * p.bend, p) * (p.color.rgb + t.z) + t.w;
             a = saturate(1 - t.z * 1.65f) * s;
             break;
         }
         case 6: {
             const float4 t = picture.sample(clamped, uv);
-            c = scene.sample(clamped, in.at + (t.xy * 2 - 1) * (p.bend * t.w * s), level(p.blur)).rgb * p.color.rgb, a = saturate(t.w * s * 8);
+            c = behindGlass(scene, glare, in.at + (t.xy * 2 - 1) * (p.bend * t.w * s), p) * p.color.rgb, a = saturate(t.w * s * 8);
             break;
         }
     }

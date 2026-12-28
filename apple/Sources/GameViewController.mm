@@ -74,6 +74,7 @@ struct Level {
     MovingPicture film, console;  // see RageEffects
     uint32_t hurt = kNone;        // the same
     MadeUpBlasts blasts;          // see RageBlasts
+    uint32_t air = kNone;         // see RageAir
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -236,7 +237,7 @@ struct SavingTo {
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
     __weak GCController* _padInUse;  // the one that was used last, as there may be several
     BOOL _awake;  // the screen is kept on, see updateSleep
-    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts;
+    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts, _air;
     BOOL _copied;  // the version, a moment ago
     double _autoWalk;
 }
@@ -345,7 +346,7 @@ struct SavingTo {
     _scriptWait = 2;
     if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
     _hudPreview = [args boolForKey:@"RageHudPreview"];
-    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"], _blasts = [args boolForKey:@"RageBlasts"];
+    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"], _blasts = [args boolForKey:@"RageBlasts"], _air = [args boolForKey:@"RageAir"];
     if ([args stringForKey:@"RageTestSound"]) [self testSound];
     if (NSString* how = [args stringForKey:@"RageTestCrash"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [Diagnostics crashForTesting:how]; });
@@ -675,6 +676,9 @@ static const char* heatName() {
     if (_renderer) {
         RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on(), _extras.least());
         q.calm = _calm;
+        // What is far out of focus: only with this launch argument, not for players yet.
+        static const bool focus = [NSUserDefaults.standardUserDefaults boolForKey:@"RageFocus"];
+        q.focus = focus && _extras.on() && _renderer->prepareFocus();
         _renderer->setQuality(q);
     }
     // Until the view is on a screen it does not know how fine that is.
@@ -2000,7 +2004,8 @@ static uint64_t ownState(uint64_t* bytes) {
         _level.reset();
     }
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
-    const BOOL effects = _effects, onGlass = _onGlass, blasts = _blasts;
+    const BOOL effects = _effects, onGlass = _onGlass, blasts = _blasts, air = _air;
+    const bool haze = [NSUserDefaults.standardUserDefaults boolForKey:@"RageHaze"];  // hot air bends what is behind it; not for players yet
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     const std::string language = [self language];
     BOOL builtIn = !entry;
@@ -2027,6 +2032,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 scene = makeTestLevel();
                 if (effects) level->hurt = showWounded(scene), showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
                 if (blasts) level->blasts = showBlasts(scene);
+                if (air) level->air = showAir(scene);
                 if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
@@ -2044,6 +2050,7 @@ static uint64_t ownState(uint64_t* bytes) {
                     tell(Part::Mission, 0);
                     level->play = std::make_unique<PlaySession>();
                     ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, language, error);
+                    options.bends = haze;
                     if (ok) level->play->addTo(options);
                     options.collision = false;  // that is for looking around
                 }
@@ -2568,7 +2575,8 @@ static uint64_t ownState(uint64_t* bytes) {
         cam.view = _camera.view();
         cam.eye = _camera.eye();
     }
-    if (!moving && (_effects || _onGlass || _blasts)) moving = &_show;
+    if (!moving && _air && _level && _level->air != kNone) _show.screen.clear(), showAir(_level->air, cam.view, cam.eye, cam.fovY, _show.screen);
+    if (!moving && (_effects || _onGlass || _blasts || _air)) moving = &_show;
     // The capture is taken in the first frame, at time 0.
     cam.time = pictureTime(_time);
     _time += dt;

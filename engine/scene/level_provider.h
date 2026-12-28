@@ -37,6 +37,9 @@ struct LoadOptions {
     // screenTexture(entity), is clear, and waits for a MovingPicture.
     // Whether Scene::collision is wanted. A game that is played has solids of its own (game/play/solids.h).
     bool collision = true;
+    // Whether particles that only bend what is behind them, hot air and the waves of a blast, get their pictures: see
+    // DynamicFrame::bends. Not yet for players.
+    bool bends = false;
     // Fraction done and a short description. Return false to cancel. May be empty.
     std::function<bool(float, const char*)> progress;
 };

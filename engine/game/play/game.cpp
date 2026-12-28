@@ -4,6 +4,7 @@
 #include "engine/game/town/town_part.h"
 
 #include "engine/audio/sound_library.h"
+#include "engine/render/screen.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/script_machine.h"
 
@@ -2433,6 +2434,10 @@ float Game::goesOff() {
 
 void Game::draw(DynamicFrame& frame) {
     drawAll(frame);
+    if (!frame.bends.empty()) {
+        const GameView v = picture();
+        showBends(frame.bends, viewMatrix(v), v.eye, v.fovY, [&](Vec3 at) { return solids_->sees(v.eye, at); }, frame.screen);
+    }
     // See goesOff(). The first of a row shines as it should. Three a second would be more than people with photosensitive epilepsy can stand.
     constexpr double kFirst = 0.12;
     if (!world_ || !(calm_ || (seconds() > rowFrom_ + kFirst && seconds() < rowUntil_))) return;

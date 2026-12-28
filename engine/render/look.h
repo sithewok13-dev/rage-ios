@@ -42,6 +42,7 @@ struct RenderQuality {
     bool thrown = true;           // lights that flicker on the walls: engine/render/thrown.h
     bool softSmoke = true;        // smoke fades where it meets what is solid; every sample of it is shaded then
     bool reflections = true;      // of floors and walls: engine/render/shine.h
+    bool focus = false;           // what is far is blurred as the level says; see FocusTerms. Prepared: no player has it yet
     bool shadows = true;          // the soft ones under what moves
     uint32_t particles = 500;     // most sprites in a frame
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
@@ -52,7 +53,7 @@ struct RenderQuality {
     // as little as with low effects, but for the colours: everybody would see those change.
     RenderQuality spared(bool spare, bool least = false) const {
         RenderQuality q = *this;
-        if (spare || least) q.glare = q.thrown = q.reflections = q.softSmoke = false;
+        if (spare || least) q.glare = q.thrown = q.reflections = q.softSmoke = q.focus = false;
         if (!least) return q;
         const RenderQuality low = of(EffectLevel::Low);
         q.shadows = false;

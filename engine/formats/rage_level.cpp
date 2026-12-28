@@ -89,6 +89,7 @@ public:
 
     size_t maxImageSize = 16384;
     bool forSprites = false;  // for now; see kSpriteMeshes
+    bool bends = false;       // LoadOptions::bends
     std::string around;       // what drops of water reflect: see loadSurroundings()
     std::string screenOf;     // for now: the entity whose screen it is; empty: screens are left out
 
@@ -332,6 +333,15 @@ private:
                     look.kind = SurfaceLook::Kind::Plain;
                     look.material = dropMaterial(decl, *stage == "particleenvadd"), look.blended = true, look.vertexColor = true;
                     if (look.material == kNone) look.kind = SurfaceLook::Kind::Hidden;
+                    break;
+                }
+                if (forSprites && bends && stage && *stage == "particleheathaze" && decl.mainImage()) {
+                    look.material = imageMaterial(name, *decl.mainImage(), SurfaceBlend::Alpha, false, true, false);
+                    if (look.material == kNone) break;
+                    look.kind = SurfaceLook::Kind::Plain, look.blended = true;
+                    float scale[4] = {1, 0, 0, 0};
+                    decl.constant("distortionscale", scale);
+                    scene_.materials[look.material].bends = clampf(scale[0], 0.01f, 1);
                     break;
                 }
                 const std::string* blend = decl.program("blendprogram");
@@ -1413,6 +1423,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     // Materials, and with them the ordinary images.
     Materials materials(game, out, options.blockFormats, report);
     if (options.memoryBudget) materials.maxImageSize = 512;
+    materials.bends = options.bends;
     if (Look look; mood.look.empty() || !loadLook(game, mood.look, look, &materials.around) || materials.around.empty()) loadLook(game, "default", look, &materials.around);
     size_t vertices = 0, indices = 0;
     auto prepare = [&](const Model& m) {
