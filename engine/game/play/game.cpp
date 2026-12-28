@@ -2289,9 +2289,18 @@ void Game::markMan(DynamicFrame& frame) const {
     frame.add(assets_.effects.glow, m).tint = {0.03f, 0.5f, 1.6f, 0.6f + 0.4f * wave};
 }
 
+float Game::goesOff() {
+    constexpr double kRow = 1.3, kTogether = 0.05;
+    if (seconds() >= rowUntil_) rowFrom_ = seconds();
+    rowUntil_ = seconds() + kRow;
+    return calm_ || seconds() > rowFrom_ + kTogether ? 0.6f : 1.0f;
+}
+
 void Game::draw(DynamicFrame& frame) {
     drawAll(frame);
-    if (!calm_ || !world_) return;
+    // See goesOff(). The first of a row shines as it should. Three a second would be more than people with photosensitive epilepsy can stand.
+    constexpr double kFirst = 0.12;
+    if (!world_ || !(calm_ || (seconds() > rowFrom_ + kFirst && seconds() < rowUntil_))) return;
     const GameView v = picture();
     calmGlow_.apply(frame, assets_.effects.glow, v.eye, forwardFromAngles(v.yaw, v.pitch), v.fovY, seconds());
 }

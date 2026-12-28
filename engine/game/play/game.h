@@ -520,6 +520,8 @@ public:
     void setCalm(bool on) { calm_ = on; }    // shots and blasts hardly flash, see CalmGlow
     const SunMap* sun() const { return assets_.light && !assets_.light->sun.empty() ? &assets_.light->sun : nullptr; }
     bool lessFlashing() const { return calm_; }
+    // Something that flashes goes off: how large it may be, since what follows at once may not flash as much.
+    float goesOff();
     void setTears(bool on) { tears_ = on; }  // whether bodies come apart, see gore_part.cpp
     void splash(const char* particle, Vec3 at);  // one of addParticles() in game_effects.cpp, upwards
     void shotWent(Vec3 from, Vec3 to);           // tells the parts
@@ -737,6 +739,7 @@ private:
     CalmGlow calmGlow_;
     void drawAll(DynamicFrame& frame);
     double nextSplatter_ = 0;
+    double rowFrom_ = -10, rowUntil_ = -10;  // see goesOff()
     bool tears_ = true, tore_ = false;  // tore_: the last hit took a body apart
     std::unique_ptr<Allegiance> sides_;
     EncounterBoard board_;
@@ -1091,6 +1094,7 @@ private:
     std::string handsAlias_;
     std::shared_ptr<const AnimClip> restClip_;  // how bare hands hang down; null for weapons
     float muzzleFlash_ = 0;
+    bool blastFollows_ = false;       // on a shot of it
     std::optional<FxPart> ownFlash_;  // what the gun in hand shows when it fires
     void findOwnFlash();
     std::vector<JointMatrix> joints_, palette_;

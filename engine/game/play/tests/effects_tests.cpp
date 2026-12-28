@@ -261,3 +261,20 @@ TEST(an_explosion_looks_as_its_own_fx_has_it) {
     r.run(3);
     CHECK(drawn(r) == 0);
 }
+
+// Two that go off at once are large, one that follows is smaller, and after a pause it begins anew.
+TEST(blasts_in_a_row_are_smaller) {
+    Rig r;
+    CHECK(r.start(""));
+    r.run(2);
+    CHECK(r.game->goesOff() == 1 && r.game->goesOff() == 1);
+    r.run(0.5);
+    CHECK(r.game->goesOff() < 1);
+    r.run(1.2);
+    CHECK(r.game->goesOff() < 1);
+    r.run(1.5);
+    CHECK(r.game->goesOff() == 1);
+    r.game->setCalm(true);
+    r.run(2);
+    CHECK(r.game->goesOff() < 1);
+}
