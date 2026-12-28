@@ -201,7 +201,8 @@ private:
     float steer_ = 0, previousSteer_ = 0, throttle_ = 0, boost_ = 1, sinceBoost_ = 1e9f, scraping_ = 0, sinceCrash_ = 1e9f;
     bool boosting_ = false, boostSpent_ = false, braking_ = false, recoverHeld_ = false, triedAhead_ = false, triedBack_ = false;
     float airborne_ = 0, fall_ = 0;
-    float stuckFor_ = 0, overFor_ = 0, goneFor_ = 0, sinceSafe_ = 0;
+    float stuckFor_ = 0, overFor_ = 0, goneFor_ = 0, sinceSafe_ = 0, offFor_ = 0;
+    bool droveIn_ = false;   // under what is over it, on its wheels
     Vec3 stuckAt_;
     Vec3 pocketAt_;          // where it has been going to and fro
     std::deque<Vec3> bad_;  // from where it was put back lately

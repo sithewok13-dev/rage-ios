@@ -1,6 +1,7 @@
 // Bodies that come apart. The body, its pieces and the decls are made up.
 #include "engine/game/play/gore.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/play/tumble.h"
 
 using namespace rig;
 
@@ -22,7 +23,7 @@ struct Butcher : Rig {
         files["breakable/breakable/arm"] = "{ model models/arm.lwo }";
         files["entitydef/prop/head"] = "{ edit = { renderModelInfo = { model = \"models/head.lwo\"; } } }";
         assets.gore["test"] = readGore(*assets.decls, "test", [](const std::string& model) {
-            return model == "models/all.lwo" ? std::vector<Mat4>{Mat4::translation({0, 0, 20}), Mat4::translation({0, 0, 60})} : model == "models/arm.lwo" ? std::vector<Mat4>{Mat4::translation({0, 0, 50})} : std::vector<Mat4>();
+            return model == "models/all.lwo" ? std::vector<BrokenPiece>{Mat4::translation({0, 0, 20}), Mat4::translation({0, 0, 60})} : model == "models/arm.lwo" ? std::vector<BrokenPiece>{Mat4::translation({0, 0, 50})} : std::vector<BrokenPiece>();
         });
         assets.props = {{"models/stub.lwo", kStub}, {"models/head.lwo", kHead}, {"models/arm.lwo#0", kArm}, {"models/all.lwo#0", kChunk}, {"models/all.lwo#1", kChunk}};
         auto m = std::make_shared<CharacterModel>();
@@ -232,4 +233,90 @@ TEST(blood_lands_behind_who_is_hit) {
     CHECK(marks() == 2);
     r.run(4);
     CHECK(marks() == 0);
+}
+
+// Things that break do so with the blast and the pieces that their decl names.
+TEST(a_thing_breaks_into_burning_pieces) {
+    Butcher r;
+    r.files["breakable/breakable/tank"] = "{\n model models\\all.lwo\n bouncyness 0.1\n gravity 0 0 -1000\n maxSimulationTime 3\n trail {\n pieces { 1 }\n particleTrail test/fire\n trailSpacing 4\n minTrailVelocity 0\n duration 2\n }\n"
+                                          " explosion {\n position 0 0 0\n radius 100\n fx Test/Blast\n }\n}";
+    const auto two = [](const std::string&) { return std::vector<BrokenPiece>{Mat4::translation({0, 0, 20}), Mat4::translation({0, 0, 60})}; };
+    const BreakDef& d = r.assets.breakables["breakable/tank"] = readBreakable(*r.assets.decls, "Breakable/Tank", two);
+    CHECK(d.pieces.size() == 2 && d.blast == "test/blast" && d.gravity == 1000 && d.bounce == 0.1f && d.seconds == 3);
+    if (d.pieces.size() != 2) return;
+    CHECK(d.pieces[0].trail == "test/fire" && d.pieces[0].trailEvery == 4 && d.pieces[0].trailFor == 2 && !d.pieces[0].trails && d.pieces[1].trail.empty());
+    CHECK(readBreakable(*r.assets.decls, "nothing", two).pieces.empty() && readBreakable(*r.assets.decls, "", {}).blast.empty());
+    FxDef blast;
+    std::string error;
+    CHECK(parseFx("{\n FXVersion 1\n {\n startCondition FX_NONE\n particle \"test/puff\"\n duration 1\n }\n}", blast, error));
+    r.assets.effectDecls.add("test/blast", std::move(blast));
+    ParticleDef puff;
+    CHECK(parseParticle("{\n \"stage\" {\n count 10\n material m\n time constant \"1.0\"\n sizeX constant \"5.0\"\n }\n}", {}, puff, error));
+    for (ParticleStage& s : puff.stages) s.sceneMaterial = 0;
+    r.assets.particles.put("test/puff", std::move(puff));
+    std::string level;
+    for (const auto& [name, x] : {std::pair<const char*, float>{"one", 400.0f}, {"two", 440.0f}, {"far", 900.0f}}) level += entity(name, "idProp_Breakable", at(x, 0, 0) + "health = 10; breakable = \"breakable/tank\";\n");
+    CHECK(r.start(level));
+    World& w = r.game->world();
+    const auto seen = [&] {
+        DynamicFrame frame;
+        r.game->draw(frame);
+        return frame.sprites.size();
+    };
+    CHECK(r.drawn(kChunk) == 0 && seen() == 0);
+    w.activateByName("one", w.player()), r.run(0.35);
+    CHECK(r.drawn(kChunk) == 2);
+    const size_t once = seen();
+    CHECK(once > 1 && once < 6);
+    w.activateByName("two", w.player()), r.run(0.05);  // beside it: pieces, but no more smoke
+    CHECK(r.drawn(kChunk) == 4);
+    const size_t beside = seen();
+    CHECK(beside <= once + 1);
+    w.activateByName("far", w.player()), r.run(0.35);
+    CHECK(r.drawn(kChunk) == 6 && seen() >= beside + 5);  // three more of the first, and all of its own
+    r.run(6);
+    CHECK(r.drawn(kChunk) == 0 && seen() == 0);
+}
+
+// A weapon that lies about is seen until it is taken.
+TEST(what_has_joints_lies_about_too) {
+    Butcher r;
+    const std::string gun = "renderModelInfo = { model = \"test/man.md6\"; scale = { x = 2; } }\n";
+    CHECK(r.start(entity("gun", "idProp_Moveable", at(300, 0, 0) + gun) + entity("other", "idMover", at(300, 90, 0) + gun)));
+    const int with = r.drawn(kBody);
+    World& w = r.game->world();
+    if (Entity* e = w.find("gun")) w.remove(e->id);
+    r.run(0.1);
+    CHECK(with > 0 && r.drawn(kBody) == with - 1);
+}
+
+// A heap that is searched falls apart.
+TEST(a_heap_falls_apart_when_it_is_searched) {
+    Butcher r;
+    r.files["breakable/breakable/bones"] = "{\n model models/all.lwo\n}";
+    r.assets.breakables["breakable/bones"] = readBreakable(*r.assets.decls, "breakable/bones", [](const std::string&) { return std::vector<BrokenPiece>{Mat4::translation({0, 0, 20})}; });
+    CHECK(r.start(entity("heap", "idProp_BreakableLoot", at(300, 0, 0) + "effectsDef = { parts = { num = 1; item[0] = \"breakable/bones\"; } }\n")));
+    World& w = r.game->world();
+    Entity* heap = w.find("heap");
+    CHECK(heap && heap->logic);
+    if (!heap || !heap->logic) return;
+    heap->logic->use(w, *heap, w.player()), r.run(0.1);
+    CHECK(r.drawn(kChunk) == 1 && !w.find("heap"));
+}
+
+// A board that falls on its end does not stay standing there.
+TEST(boards_lie_down) {
+    Rig r;
+    CHECK(r.start(""));
+    Tumbling t;
+    t.at = t.before = r.game->playerFeet() + Vec3{100, 0, 60}, t.half = {20, 4, 1}, t.radius = 0.5f;
+    t.axis = {{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}};
+    const float floor = r.game->playerFeet().z;
+    TraceHit hit;
+    for (int i = 0; i < 300; ++i) {
+        t.step(r.game->solids(), 1 / 60.0f, hit);
+        CHECK(t.at.z > floor);
+    }
+    CHECK(t.rests && std::fabs(t.axis.z.z) > 0.999f && std::fabs(length(t.axis.x) - 1) < 0.01f && std::fabs(dot(t.axis.x, t.axis.y)) < 0.01f);
+    CHECK_NEAR(double(t.at.z - floor), 1, 0.3);
 }

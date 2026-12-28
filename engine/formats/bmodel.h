@@ -88,6 +88,8 @@ struct BrokenModel {
 bool parseDModel(const uint8_t* data, size_t size, BrokenModel& out, std::string* error = nullptr);
 // A model of one of its pieces alone, about its own middle. Without surfaces if there is no such piece.
 Model onePiece(const BrokenModel& whole, size_t piece);
+// All of it, as it was before it came apart.
+Model allPieces(const BrokenModel& whole);
 
 // The surface of dynamic water (.wmodel): a grid, laid out in squares of 16 by 16 corners. Its colours are masks:
 // red where it churns, green where there is foam, alpha where there is water at all.

@@ -69,7 +69,7 @@ public:
     // `lever`, `next`: members of the script object. `next` may also be the name of an entity.
     BreakerLogic(const char* lever, const char* begins, const char* next) : lever_(lever), begins_(begins), next_(next) {}
     void spawn(World&, Entity& self) override { ready_ = self.fields.boolean("scriptObject.enabled"); }
-    const char* prompt(World&, const Entity&) override { return ready_ ? "Switch on the power" : nullptr; }
+    const char* prompt(World&, const Entity&) override { return ready_ ? "Turn on the power" : nullptr; }
     void use(World& world, Entity& self, EntityId) override {
         if (!ready_) return;
         ready_ = false;

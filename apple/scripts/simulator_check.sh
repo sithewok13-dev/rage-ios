@@ -18,7 +18,16 @@ docs=$(xcrun simctl get_app_container "$udid" $bundle data)/Documents
 launch() {
   xcrun simctl terminate "$udid" $bundle 2>/dev/null || true
   rm -f "$docs/status.json" "$docs/capture.png"
-  xcrun simctl launch "$udid" $bundle -RageStatus YES "$@"
+  pid=
+  local said
+  said=$(xcrun simctl launch "$udid" $bundle -RageStatus YES "$@") || { echo "$said"; return 1; }
+  echo "$said"
+  pid=${said##* }
+}
+# Until the app has ended by itself; the next start would end it in the middle of what it writes.
+gone() {
+  for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; done
+  echo "it is still running"
 }
 wait_for() {  # wait_for FILE SECONDS
   for _ in $(seq "$2"); do [ -s "$1" ] && return 0; sleep 1; done
@@ -34,14 +43,27 @@ screenshot() {
   xcrun simctl io "$udid" screenshot "$out/$1.png"
   "$here/upright.sh" "$out/$1.png"
 }
+# The machine may be slow, and the app writes its status anew twice a second: so there is time for it to come true. An error
+# of the GPU fails at once, where it counts.
 check() {  # check PYTHON_EXPRESSION, with the status as s
   python3 - "$docs/status.json" "$1" <<'PY'
-import json, sys
-s = json.load(open(sys.argv[1]))
+import json, sys, time
+end = time.time() + 40
+while True:
+    s = json.load(open(sys.argv[1]))
+    good = eval(sys.argv[2], {"s": s})
+    if good or time.time() > end or (s.get("gpuError") and "gpuError" in sys.argv[2]):
+        break
+    time.sleep(0.5)
 print(json.dumps(s))
-if not eval(sys.argv[2], {"s": s}):
+if not good:
     sys.exit("status check failed: " + sys.argv[2])
 PY
+}
+logged() {  # logged TEXT
+  for _ in $(seq 40); do grep "$1" "$log" && return 0; sleep 1; done
+  echo "the log does not say: $1"
+  return 1
 }
 
 echo "== no game folder: instructions"
@@ -54,8 +76,8 @@ check 's["panel"] and not s["folderFound"] and s["frames"] > 10 and not s["gpuEr
 echo "== drawing in one pass does not work here, and two passes take over by themselves"
 log="$docs/Rage log.txt"
 check 's["twoPasses"] and s["onePassFailure"]'
-grep "Drawing: trying one pass" "$log"
-grep "Drawing: one pass does not work here" "$log"
+logged "Drawing: trying one pass"
+logged "Drawing: one pass does not work here"
 
 echo "== with a Rage folder"
 mkdir -p "$docs/Rage/base"
@@ -64,7 +86,7 @@ wait_for "$docs/status.json" 60
 sleep 4
 screenshot folder-found
 check 's["panel"] and s["folderFound"] and s["twoPasses"]'
-grep "Drawing: two passes, as one did not work before" "$log"
+logged "Drawing: two passes, as one did not work before"
 rm -rf "$docs/Rage"
 
 echo "== walking through the test level"
@@ -77,11 +99,11 @@ cp "$docs/status.json" "$out/status.json"
 
 echo "== the first frame fails, and the picture is still right"
 read -r name pos yaw pitch extra < <(grep -v '^#' "$here/poses.txt")
-launch -RageAutoStart YES -RageTestDrawing fail -RageCapture YES -RagePose "$pos,$yaw,$pitch" $([ "$extra" = effects ] && echo "-RageEffects YES") $([ "$extra" = screen ] && echo "-RageScreen YES")
+launch -RageAutoStart YES -RageTestDrawing fail -RageCapture YES -RagePose "$pos,$yaw,$pitch" $([ "$extra" = effects ] && echo "-RageEffects YES") $([ "$extra" = screen ] && echo "-RageScreen YES") $([ "$extra" = blasts ] && echo "-RageBlasts YES")
 wait_for "$docs/capture.png" 60
 wait_for "$docs/status.json" 10
 check 's["twoPasses"] and "first frame" in s["onePassFailure"] and s["frames"] > 0 and not s["gpuError"]'
-grep "does not work here (the first frame failed" "$log"
+logged "does not work here (the first frame failed"
 cp "$docs/capture.png" "$out/capture-switched.png"
 python3 "$here/compare_images.py" "$refs/$name.png" "$out/capture-switched.png" "$out/diff-switched.png"
 
@@ -90,25 +112,30 @@ launch -RageAutoStart YES -RageTestDrawing late
 wait_for "$docs/status.json" 60
 sleep 4
 check 'not s["twoPasses"] and s["frames"] > 10 and not s["gpuError"]'
-grep "an error in one pass, after it had worked" "$log"
+logged "an error in one pass, after it had worked"
 launch
 wait_for "$docs/status.json" 60
 check 's["twoPasses"]'
-grep "Drawing: two passes, as one did not work before" "$log"
+logged "Drawing: two passes, as one did not work before"
 
 echo "== the app ends while one pass is tried"
+# On a slow machine it takes a while to get that far, and the next start would end it before.
+tries() { grep -c "Drawing: trying one pass" "$log" || true; }
+before=$(tries)
 launch -RageTestDrawing die || true
-sleep 5
+for _ in $(seq 60); do [ "$(tries)" -gt "$before" ] && break; sleep 1; done
+[ "$(tries)" -gt "$before" ] || { echo "it was never tried"; exit 1; }
+gone
 launch
 wait_for "$docs/status.json" 60
 check 's["twoPasses"]'
-grep "the app ended while it was tried" "$log"
+logged "the app ended while it was tried"
 
 echo "== the log tells of a crash"
 for how in signal exception; do
   launch -RageAutoStart YES -RageTestCrash $how
   for _ in $(seq 60); do grep -q -E 'CRASH|!! ERROR' "$log" && break; sleep 1; done
-  sleep 2
+  gone
   launch
   wait_for "$docs/status.json" 60
   sleep 3
@@ -126,7 +153,7 @@ cat "$out"/log-*.txt
 
 echo "== comparing with the software renderer"
 while read -r name pos yaw pitch extra <&3; do
-  launch -RageAutoStart YES -RageCapture YES -RagePose "$pos,$yaw,$pitch" $([ "$extra" = effects ] && echo "-RageEffects YES") $([ "$extra" = screen ] && echo "-RageScreen YES")
+  launch -RageAutoStart YES -RageCapture YES -RagePose "$pos,$yaw,$pitch" $([ "$extra" = effects ] && echo "-RageEffects YES") $([ "$extra" = screen ] && echo "-RageScreen YES") $([ "$extra" = blasts ] && echo "-RageBlasts YES")
   wait_for "$docs/capture.png" 60
   wait_for "$docs/status.json" 10
   check 's["frames"] > 0 and not s["gpuError"]'

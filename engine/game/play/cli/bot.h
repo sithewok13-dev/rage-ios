@@ -11,6 +11,7 @@ namespace rage::game {
 
 class Bot {
 public:
+    bool headOf(Bandit& b, Vec3& at) const;
     explicit Bot(Game& game) : game_(game), begun_(game.ticks()) {}
 
     // The next step's input for walking to `goal` while dealing with whoever is in the way. `fight` false:
@@ -105,7 +106,6 @@ private:
     void keepOut(GameInput& in, const std::vector<Aabb>& of) const;
     // The nearest place it can walk to that no enemy sees (`hidden`), or from which one is to be seen.
     bool viewpoint(Vec3& at);
-    bool headOf(Bandit& b, Vec3& at) const;
     void turn(GameInput& in, float yaw, float pitch, float rate);
     bool turnedTo(float within) const { return std::fabs(offYaw_) < within && std::fabs(offPitch_) < within; }  // after turn()
     bool knows(EntityId who) const;

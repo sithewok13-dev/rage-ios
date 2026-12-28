@@ -291,9 +291,9 @@ public:
     }
     void hud(const Game&, HudState& h) override {
         h.gadget = shownName_, h.gadgets = shownCount_, h.stronger = boostLeft_;
-        if (reach_ && h.prompt.empty()) h.prompt = "Take it back";
+        if (reach_ && h.prompt.empty()) h.prompt = "Pick it up";
         if (!remote_) return;
-        h.remote = true, h.signal = remote_->signal, h.prompt = "Set it off";
+        h.remote = true, h.signal = remote_->signal, h.prompt = "Blow it up";
         h.speed = std::fabs(remote_->vehicle.speed()) / 39.37f * 3.6f;
         h.fade = std::max(h.fade, 0.75f * (1 - remote_->signal));
     }

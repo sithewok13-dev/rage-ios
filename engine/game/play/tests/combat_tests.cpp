@@ -855,6 +855,33 @@ TEST(a_shaft_leaves_one_on_the_lift) {
     CHECK(std::fabs(r.game->playerFeet().z - 200) < 5 && r.game->playerFeet().x < 652);
 }
 
+// The lift that brought him up has crashed since: whoever falls before he was safe up there does not wake up on it below.
+TEST(who_falls_after_a_ride_does_not_go_down_with_the_lift) {
+    for (const bool goes : {true, false}) {
+        Rig r;
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/lift" ? makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}, 0x1}})) : was(name); };
+        r.assets.solids.build(boxes({{{-900, -900, -20}, {900, 900, 0}}, {{-600, -300, 580}, {-60, 300, 600}}}));
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1)) + entity("lift", "idMover", at(0, 0, 10) + "clipModelInfo = { clipModelName = \"test/lift\"; }")));
+        r.game->placePlayer({0, 0, 11}, kPi), r.run(0.5);
+        Entity* lift = r.game->world().find("lift");
+        MoverLogic* m = moverOf(lift);
+        m->setTimes(3, 0.5f, 0.5f), m->moveTo(r.game->world(), *lift, {0, 0, 600});
+        r.run(3.2);
+        CHECK(r.game->playerFeet().z > 595);
+        r.run(0.8, forward());
+        CHECK(r.game->playerFeet().x < -80 && r.game->playerFeet().z > 595);
+        if (goes) m->setTimes(0.5f, 0.1f, 0.1f), m->moveTo(r.game->world(), *lift, {0, 0, 10});
+        r.run(0.7);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.2);
+        CHECK(!r.game->playerAlive());
+        r.game->respawn();
+        r.run(0.5);
+        CHECK(r.game->playerAlive() && r.game->playerFeet().z > 595 && r.logged("the lift has gone down since") == int(goes));
+    }
+}
+
 // A place from which one only falls out of the level is not kept for ever.
 TEST(nobody_falls_for_ever) {
     Rig r;

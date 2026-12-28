@@ -26,8 +26,8 @@ Bandit* Bot::nearest(bool seen) const {
         const float away = length(b->feet() - game_.playerFeet());
         if (seen && !knows(b->entity())) continue;
         // Rounds are wasted on a shield as long as there is somebody without. Something that bursts is for him first.
-        const float d = away + (able && seen && b->behindShield() && !(blast_ && away < 800) ? 5000 : 0);
-        if (d >= distance || (seen && (away > (closer_ > 0 ? 900 : 2200) || (!open(b->chest()) && !open(b->eye()))))) continue;
+        const float d = away + (able && seen && b->behindShield() && !(blast_ && away < 800) ? 5000 : 0) - (able && b->packed() ? 4000 : 0);  // who comes down on a jet pack is an easy one, for a moment
+        if (d >= distance || (seen && (away > (closer_ > 0 ? 900 : b->packed() ? 3500 : 2200) || (!open(b->chest()) && !open(b->eye()))))) continue;
         best = b.get(), distance = d;
     }
     return best;

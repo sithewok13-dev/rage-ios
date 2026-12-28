@@ -199,6 +199,8 @@ class Game {
 public:
     static constexpr float kStandHeight = 88, kCrouchHeight = 50;
     static constexpr float kHipFov = 80;  // degrees across a 16:9 picture; films that end in the player's own view end at this
+    static constexpr float kBlowFov = 0.75f;  // of that, for the hands in a blow: wider, and the arms are seen to end
+    static constexpr float kFlashLens = 55;  // degrees: flashes at the muzzle are as large in the picture as under this angle
     enum class Phase : uint8_t { Playing, Cinematic, Dead, Complete };
 
     explicit Game(const GameAssets& assets);
@@ -219,6 +221,7 @@ public:
     // The settings while the game goes on. `skill` counts for enemies that appear from now on.
     void tune(float damageToPlayer, float aimAssist, int skill, bool help) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill, options_.help = help; }
     int skill() const { return options_.skill; }
+    bool helps() const { return options_.help; }  // for who falls again and again
     float mercy();  // what is left of the harm that enemies do to him
     int fallsHere() const { return inRow_; }  // one after another in the same place
     static constexpr const char* kLostShows = "own/lost_shows";  // a state of the campaign: how many in a row
@@ -517,10 +520,14 @@ public:
     void setPlaces(bool on) { places_ = on; }  // whether the smoke and fire of the level are drawn, see level_effects.cpp
     bool places() const { return places_; }
     void setCalm(bool on) { calm_ = on; }    // shots and blasts hardly flash, see CalmGlow
+    const SunMap* sun() const { return assets_.light && !assets_.light->sun.empty() ? &assets_.light->sun : nullptr; }
     bool lessFlashing() const { return calm_; }
+    // Something that flashes goes off: how large it may be, since what follows at once may not flash as much.
+    float goesOff();
     void setTears(bool on) { tears_ = on; }  // whether bodies come apart, see gore_part.cpp
     void splash(const char* particle, Vec3 at);  // one of addParticles() in game_effects.cpp, upwards
     void shotWent(Vec3 from, Vec3 to);           // tells the parts
+    bool burst(const ProjectileDef& def, Vec3 at);  // what its own fx shows; false if that is nothing
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
@@ -606,6 +613,7 @@ private:
     void letGo(struct Zipline line);
     Fits wayFits() const;
     bool openGround() const;
+    bool ontoRoad(Vec3& on, bool& toCar) const;
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -733,6 +741,7 @@ private:
     CalmGlow calmGlow_;
     void drawAll(DynamicFrame& frame);
     double nextSplatter_ = 0;
+    double rowFrom_ = -10, rowUntil_ = -10;  // see goesOff()
     bool tears_ = true, tore_ = false;  // tore_: the last hit took a body apart
     std::unique_ptr<Allegiance> sides_;
     EncounterBoard board_;
@@ -811,6 +820,7 @@ private:
     } ejector_;
     float lock_ = 0, barrelAt_ = 0, barrelSpeed_ = 0;
     float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, throwOut_ = 0.17f, grenadeWait_ = 8;
+    float blowSeen_ = 0;  // 0 to 1: the hands are shown as in a blow
     bool combatHeld_ = false, thrown_ = false;
     std::vector<Vec3> ride_;  // the rest of the zipline
     EntityId rideOn_ = kNoEntity;
@@ -846,8 +856,9 @@ private:
         Vec3 at;
         float tried = 0;  // seconds of wanting to get away from there
         WedgeSearch search;
-    } wedged_;
+    } wedged_, niche_;
     void stepWedged(float wish);
+    void stepNiche(float wish);
     float filledFor_ = 0;  // seconds of wanting to get away from where something has come to rest on him
     Vec3 filledAt_;
     void stepFilled(float wish);
@@ -883,6 +894,20 @@ private:
     // on enemies hurt him less, or whoever comes to a hard fight with nothing left would stay there for good. Not where
     // it is a contest.
     int inRow_ = 0;
+    int abyss_ = 0;  // of those by a fall or the like, on foot
+    EntityId abyssBy_ = kNoEntity;  // what did that
+    int sameAbyss_ = 0;             // and how often in a row the same one
+    bool wakeByCar();
+    bool wakeBeyond();
+    // Off a lift, that is where he comes back to if it has gone down without him since: it may never come again.
+    struct OffLift {
+        EntityId lift = kNoEntity;
+        Vec3 at, stop;        // where he got off, and where it stood then
+        float yaw = 0, rests = 0;
+        bool off = false;     // else `at` is still on it
+    } offLift_;
+    void watchLift(bool taken);
+    void leaveLostLift();
     Vec3 fellAt_;
     EntityId felledBy_ = kNoEntity;
     static constexpr int kHardPlace = 3, kHarderPlace = 5;
@@ -1072,6 +1097,7 @@ private:
     std::string handsAlias_;
     std::shared_ptr<const AnimClip> restClip_;  // how bare hands hang down; null for weapons
     float muzzleFlash_ = 0;
+    bool blastFollows_ = false;       // on a shot of it
     std::optional<FxPart> ownFlash_;  // what the gun in hand shows when it fires
     void findOwnFlash();
     std::vector<JointMatrix> joints_, palette_;

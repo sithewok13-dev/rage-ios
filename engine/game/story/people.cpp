@@ -18,7 +18,6 @@ const float kMostLookYaw = radians(50), kMostLookPitch = radians(35);
 const float kTurnRate = radians(170);
 constexpr int kFaceChannel = 7;
 constexpr float kSidestep = 12;      // a clip that goes less far is no step to another place
-const char* const kVoiceLanguage = "english";
 
 float angleBetween(float to, float from) { return std::remainder(to - from, 2 * kPi); }
 float yawTo(Vec3 from, Vec3 to) { return std::atan2(to.y - from.y, to.x - from.x); }
@@ -69,7 +68,8 @@ PeopleSources peopleFromGame(std::shared_ptr<const GameData> game, std::shared_p
         std::vector<uint8_t> bytes;
         std::string error;
         const GameData::Hit hit = game->find("voicetrack", lowerName(tracks[pick % tracks.size()]));
-        return hit && game->read(hit, bytes, error) && parseVoiceTrack(bytes, kVoiceLanguage, out, error);
+        // A few lines were not recorded in every language: then there is only the text, for as long as it takes in English.
+        return hit && game->read(hit, bytes, error) && (parseVoiceTrack(bytes, game->language(), out, error) || parseVoiceTrack(bytes, "english", out, error));
     };
     return s;
 }
@@ -371,10 +371,12 @@ void Person::lineOver(People& all, World& world) {
 
 // The first after `after` that can be taken now.
 void Person::showErrand(People& all, World& world, const Interaction& i, const std::string& after) {
-    auto next = i.errands.begin();
-    if (!after.empty()) next = std::find(i.errands.begin(), i.errands.end(), after), next += next != i.errands.end();
-    next = std::find_if(next, i.errands.end(), [&](const std::string& job) { return world.jobs().available(job, all.story_.query()); });
-    if (next == i.errands.end()) return;
+    const bool again = i.errands.empty();
+    const std::vector<std::string>& jobs = again ? i.again : i.errands;
+    auto next = jobs.begin();
+    if (!after.empty()) next = std::find(jobs.begin(), jobs.end(), after), next += next != jobs.end();
+    next = std::find_if(next, jobs.end(), [&](const std::string& job) { return world.jobs().available(job, all.story_.query(), again); });
+    if (next == jobs.end()) return;
     const auto text = [&](const std::string& key) { return all.sources_.text && !key.empty() ? all.sources_.text(key) : key; };
     waiting_ = true;
     all.offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), name_, {}};
@@ -735,6 +737,9 @@ void People::answer(World& world, bool accept) {
                 if (i.name == p->item_ && std::find(i.errands.begin(), i.errands.end(), job) != i.errands.end()) p->showErrand(*this, world, i, job);
         return;
     }
+    if (p)
+        for (const Interaction& i : p->interactions_.list)
+            if (i.name == p->item_ && std::find(i.again.begin(), i.again.end(), job) != i.again.end()) world.jobs().takeAgain(job);
     world.applyJob(job, JobState::Accepted);
     if (!p) return;
     for (const Interaction& i : p->interactions_.list)

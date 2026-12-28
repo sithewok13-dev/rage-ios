@@ -25,6 +25,7 @@ NSString* str(const std::string& s) {
     if ((self = [super initWithFrame:frame])) {
         self.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
         self.hidden = YES;
+        self.accessibilityViewIsModal = YES;
         _scroll = [UIScrollView new];
         _scroll.showsHorizontalScrollIndicator = NO;
         _scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
@@ -36,7 +37,8 @@ NSString* str(const std::string& s) {
 
 - (UIButton*)button:(NSString*)title detail:(NSString*)detail on:(BOOL)on tag:(NSInteger)tag bold:(BOOL)bold {
     UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
-    [b setTitle:detail.length ? [NSString stringWithFormat:@"%@  %@", title, detail] : title forState:UIControlStateNormal];
+    NSString* const shown = detail.length ? [NSString stringWithFormat:@"%@  %@", title, detail] : title;
+    [b setTitle:on ? [@"✓ " stringByAppendingString:shown] : shown forState:UIControlStateNormal];
     b.titleLabel.font = [UIFont systemFontOfSize:bold ? 15 : 13 weight:bold ? UIFontWeightBold : UIFontWeightMedium];
     b.titleLabel.numberOfLines = 2;
     b.titleLabel.textAlignment = NSTextAlignmentCenter;
@@ -46,7 +48,7 @@ NSString* str(const std::string& s) {
     b.backgroundColor = on ? [UIColor colorWithRed:0.78 green:0.36 blue:0.16 alpha:0.9] : [UIColor colorWithWhite:bold ? 0.16 : 0.08 alpha:0.85];
     b.layer.cornerRadius = 9;
     b.accessibilityLabel = title;
-    b.accessibilityValue = on ? @"on" : detail;
+    b.accessibilityValue = on ? (detail.length ? [detail stringByAppendingString:@", chosen"] : @"chosen") : detail;
     b.tag = tag;
     b.layer.borderColor = UIColor.whiteColor.CGColor;
     [b addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
@@ -86,7 +88,10 @@ NSString* str(const std::string& s) {
     const CGFloat most = std::max<CGFloat>(0, _scroll.contentSize.width - _scroll.bounds.size.width);
     _scroll.contentOffset = CGPointMake(std::clamp<CGFloat>(CGFloat(_held) * (kColumn + kGap) + kColumn / 2 - _scroll.bounds.size.width / 2, 0, most), 0);
     [self paintFocus];
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self);
 }
+
+- (BOOL)accessibilityPerformEscape { return [self close], YES; }
 
 - (std::vector<rage::app::ArmsColumn>)columns {
     std::vector<rage::app::ArmsColumn> all;

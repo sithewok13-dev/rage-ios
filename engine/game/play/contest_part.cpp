@@ -85,7 +85,7 @@ public:
             const Field& f = self->fields;
             if (e.text == "contest start") {
                 contest_.start(f.text("phaseName"), f.boolean("actuallyTime", true) ? float(f.number("parTime")) * 60 : 0, int(clampf(float(f.number("cashPerScore")), 0, 1000)), int(clampf(float(f.number("numPhases")), 0, 99)), f.text("continueTarget"));
-                if (g.mercy() < 1 && contest_.rounds().size() == 1) g.message({}, "Help: they hit less hard", 4);
+                if (g.mercy() < 1 && contest_.rounds().size() == 1) g.message({}, "The mutants now hit you less hard", 4);
                 g.log("contest: round " + std::to_string(contest_.rounds().size()) + " " + text_(f.text("phaseName")));
             } else if (e.text == "contest stop") {
                 contest_.stop();
@@ -93,6 +93,7 @@ public:
                 contest_.scored();
             } else if (e.text == "contest money") {
                 contest_.prize(int(clampf(e.value, 0, 10000)));
+                if (contest_.begun() && contest_.rounds().back().paid) pay(g);  // found after the round was over
             }
         }
     }
@@ -190,6 +191,14 @@ private:
         if (!heard.empty()) g.sound(heard, g.playerFeet());
     }
 
+    void pay(Game& g) {
+        const int won = contest_.pay();
+        if (won > 0) g.give(kDollars, won, true);
+        earned_ += won;
+        if (g.deeds() && g.story()) g.deeds()->most("RAGE_STAT_BASH_TV_BUCKS_HIGHSCORE", earned_);
+        g.log("contest: paid " + std::to_string(won));
+    }
+
     void asked(Game& g) {
         const auto [id, which] = owed_;
         const Entity* const by = g.world().get(id);
@@ -199,11 +208,7 @@ private:
             if (!contest_.begun() || contest_.rounds().back().paid) return void(owed_ = {kNoEntity, {}});
             const std::string onwards = contest_.rounds().back().onwards;
             open(g, roundCard(contest_, text_), kRoundSound, [this, onwards](Game& to) {
-                const int won = contest_.pay();
-                if (won > 0) to.give(kDollars, won, true);
-                earned_ += won;
-                if (to.deeds() && to.story()) to.deeds()->most("RAGE_STAT_BASH_TV_BUCKS_HIGHSCORE", earned_);
-                to.log("contest: paid " + std::to_string(won));
+                pay(to);
                 to.world().activateByName(onwards, to.world().player());
             });
         } else if (which == "SHOWGUI_BASHTV_RESULTS") {
@@ -213,7 +218,7 @@ private:
         } else if (which == "SHOWGUI_BASHTV_BONUS") {
             ContestCard c;
             c.title = "Bonus round", c.button = "Start";
-            c.text = "Each hit on the target makes one wheel stand still. A prize is yours to keep. A mutant ends the game, and then they come. The wheels turn faster each time.";
+            c.text = "Each hit on the target stops one wheel. You keep every prize. A mutant ends the game, and then the mutants come. The wheels turn faster each time.";
             const std::string onwards = self.fields.text("acceptTarget");
             open(g, std::move(c), "", [onwards](Game& to) { to.world().activateByName(onwards, to.world().player()); });
         } else {

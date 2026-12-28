@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 namespace rage::game {
 namespace {
@@ -44,9 +45,9 @@ void Contest::stop() {
 
 int Contest::pay() {
     Round* r = now();
-    if (!r || r->paid) return 0;
+    if (!r) return 0;
     r->paid = true;
-    return r->total();
+    return r->total() - std::exchange(r->handed, r->total());
 }
 
 int Contest::total() const {
@@ -84,7 +85,7 @@ const Vec3* ContestWay::next(Vec3 feet, int roundsOver) {
 
 ContestCard roundCard(const Contest& c, const ContestText& text) {
     ContestCard out;
-    out.button = "Go on";
+    out.button = "Continue";
     if (!c.begun()) return out;
     const Contest::Round& r = c.rounds().back();
     out.title = "Round over";

@@ -102,6 +102,7 @@ bool readVehicleOrders(DeclLibrary& decls, const Field& fields, VehicleOrders& o
     out.backFrom = number(*s, "death.minBackgroundDistance", out.backFrom, 500, 20000);
     out.startMin = number(fields, "minStartDelay", 0, 0, 600), out.startMax = std::max(out.startMin, number(fields, "maxStartDelay", 0, 0, 600));
     out.startActive = fields.boolean("startActive", true);
+    out.next = s->text("death.triggerAfterWave"), out.nextAfter = number(*s, "death.triggerAfterWaveMilliSec", 0, 0, 600000) / 1000;
     return true;
 }
 

@@ -111,7 +111,9 @@ struct MenuFacts {
     bool race = false;       // one is being run
     bool map = false;        // there is one of this place
     bool measurements = false;
+    bool miles = false;      // are what the region of the device uses
     int displayRate = 60;    // what the display can do
+    std::vector<std::string> languages;  // whose voices are there
     bool controller = false; // one is connected
     std::string notice;      // on the first page: how the app ended last time
     std::vector<std::pair<std::string, std::string>> credits;  // a part and who did it; without the second: a headline
@@ -139,6 +141,7 @@ struct MenuRow {
     std::string title, detail, value;
     float fraction = 0;    // of a slider
     bool on = false;       // a toggle; a tick for others
+    std::string onWord = "chosen";  // what the tick means, for those who do not see it
     bool enabled = true;
     bool danger = false, primary = false;
 

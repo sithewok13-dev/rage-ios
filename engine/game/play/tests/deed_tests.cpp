@@ -85,6 +85,21 @@ TEST(achievements_know_how_far_one_is) {
     CHECK(r.at(4).done && r.logged("achievement achievement_05") == 1);
 }
 
+TEST(a_plan_that_a_better_one_replaced_still_counts) {
+    Hall r;
+    r.one("item = { num = 2; item[0] = { itemDecl = \"inventory/recipes/thing\"; count = 1; } item[1] = { itemDecl = \"inventory/recipes/thing_two\"; count = 1; } }");
+    r.files["inventoryitem/inventory/recipes/thing"] = "{ edit = { recipe = \"thing\"; } }";
+    r.files["inventoryitem/inventory/recipes/thing_two"] = "{ edit = { recipe = \"thing_two\"; } }";
+    r.files["recipe/thing"] = "{ edit = { } }";
+    r.files["recipe/thing_two"] = "{ edit = { recipeToReplace = \"inventory/recipes/thing\"; } }";
+    CHECK(r.begin(""));
+    CHECK(r.at(0).have == 0 && r.at(0).need == 2);
+    r.story->give("inventory/recipes/thing", 1);
+    CHECK(r.at(0).have == 1 && !r.at(0).done);
+    r.story->give("inventory/recipes/thing", -1), r.story->give("inventory/recipes/thing_two", 1);
+    CHECK(r.at(0).done);
+}
+
 TEST(places_count_once_and_the_end_by_its_difficulty) {
     Hall r;
     r.one("trigger = { num = 1; item[0] = \"TAID_ROOM\"; }");

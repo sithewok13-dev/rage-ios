@@ -302,6 +302,29 @@ bool unpackGameZip(const std::string& zipPath, const std::string& outDir, std::s
     return true;
 }
 
+bool isUnpacked(const std::string& zipPath, const std::string& outDir, const std::function<bool(float)>& progress) {
+    std::error_code ec;
+    const uint64_t fileSize = fs::file_size(zipPath, ec);
+    const File in(ec ? nullptr : std::fopen(zipPath.c_str(), "rb"));
+    std::vector<Entry> entries;
+    std::string error;
+    if (!in || !readDirectory(in.get(), fileSize, entries, error) || !chooseGame(entries, error)) return false;
+    uint64_t total = 0, done = 0;
+    for (const Entry& e : entries) total += e.size;
+    std::vector<uint8_t> piece(1 << 20);
+    bool stop = false;
+    for (const Entry& e : entries) {
+        const fs::path target = fs::path(outDir) / e.name;
+        uint32_t crc = 0;
+        const auto tell = [&](size_t n) {
+            done += n;
+            if (progress && !progress(float(double(done) / double(total)))) stop = true;
+        };
+        if (stop || !there(target, e.size) || !crcOfFile(target, e.size, piece, crc, tell) || (crc ^ 0xffffffffu) != e.crc) return false;
+    }
+    return !stop;
+}
+
 GameZip lookIntoZip(const std::string& zipPath, const std::string& outDir) {
     GameZip z;
     std::error_code ec;
@@ -311,13 +334,18 @@ GameZip lookIntoZip(const std::string& zipPath, const std::string& outDir) {
     std::string error;
     if (!in) return z.error = "it could not be opened", z;
     if (!readDirectory(in.get(), fileSize, entries, error)) return z.error = error, z;
-    const size_t all = entries.size();
+    const size_t all = size_t(std::count_if(entries.begin(), entries.end(), [](const Entry& e) {
+        const std::string name = e.name.substr(e.name.rfind('/') + 1);
+        return e.name.compare(0, 9, "__MACOSX/") != 0 && name != ".DS_Store";
+    }));
     if (!chooseGame(entries, error)) {
         if (!entries.empty()) z.error = error;
         return z;
     }
     z.game = true, z.files = entries.size(), z.others = all - entries.size(), z.left = bytesLeft(entries, outDir);
-    for (const Entry& e : entries) z.bytes += e.size, z.archive |= e.name == "base/gameresources.resources", z.voices |= e.name == "base/english.streamed";
+    for (const Entry& e : entries) z.bytes += e.size, z.archive |= e.name == "base/gameresources.resources";
+    for (const Entry& e : entries)
+        if (const std::string l = voicesIn(e.name); !l.empty()) z.languages.push_back(l);
     return z;
 }
 

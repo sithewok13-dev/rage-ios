@@ -1,5 +1,7 @@
 #import "GameHudView.h"
 
+#include "engine/game/app/units.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -379,19 +381,19 @@ static CGPathRef risePath(bool arrow) {
     _arrow.affineTransform = CGAffineTransformMakeRotation(-hud.wayYaw);
     [CATransaction commit];
 
-    NSString* far = !way ? @"" : hud.wayMeters < 1000 ? [NSString stringWithFormat:@"%d m", int(hud.wayMeters)] : [NSString stringWithFormat:@"%.1f km", double(hud.wayMeters) / 1000];
+    NSString* far = !way ? @"" : text(rage::app::distanceText(hud.wayMeters, _miles));
     put(_distance, way && !hud.wayName.empty() ? [NSString stringWithFormat:@"%@, %@", text(hud.wayName), far] : far);
     put(_health, hud.film ? @"" : [NSString stringWithFormat:@"%d", int(std::ceil(hud.health))]);
     NSString* count = hud.reloading ? [NSString stringWithFormat:@"- / %d", hud.reserve] : [NSString stringWithFormat:@"%d / %d", hud.clip, hud.reserve];
     if (hud.fists || hud.film) count = @"";
-    if (hud.driving && !hud.film) count = [NSString stringWithFormat:@"%d km/h", int(std::round(hud.speed))];
+    if (hud.driving && !hud.film) count = text(rage::app::speedText(hud.speed, _miles));
     put(_ammo, count);
     _ammo.textColor = hud.clip == 0 && !hud.reloading && !hud.driving ? UIColor.systemRedColor : UIColor.whiteColor;
     NSMutableArray<NSString*>* gear = [NSMutableArray array];
     if (hud.film) {
         // nothing: a cinematic has the picture to itself
     } else if (hud.remote) {
-        [gear addObject:[NSString stringWithFormat:@"%d km/h   Signal %d%%", int(std::round(hud.speed)), int(std::round(hud.signal * 100))]];
+        [gear addObject:[NSString stringWithFormat:@"%@   Signal %d%%", text(rage::app::speedText(hud.speed, _miles)), int(std::round(hud.signal * 100))]];
     } else if (hud.driving) {
         [gear addObject:[NSString stringWithFormat:@"Boost %d%%", int(std::round(hud.boost * 100))]];
         if (hud.vehicleMaxHealth > 0) [gear addObject:[NSString stringWithFormat:@"Vehicle %d%%", int(std::ceil(hud.vehicleHealth / hud.vehicleMaxHealth * 100))]];

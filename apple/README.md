@@ -9,7 +9,7 @@ Set your team on the `RageApp` target to run it on a device. CI (`.github/workfl
 produces an unsigned `.ipa` to sign yourself.
 
 The app looks for a folder named `Rage` in its Documents (Files app: On My iPhone > Rage).
-Uncompressed zips named `rage-*.zip` next to it are unpacked into it at launch and then deleted.
+Zips of the game next to it are unpacked into it at launch. They stay: the app asks whether to delete them, and does it only after reading every file that came from them once more.
 The app has to stay open for that and needs as much free room as is in the largest zip. If it is ended
 in between it goes on where it was, and a zip goes only when all of it is there with the right checksums.
 Level readers plug in through `engine/scene/level_provider.h`.
@@ -98,6 +98,8 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestDrawing fail`, `late` or `die` | pretend that the first frame drawn in one pass failed, or a later one, or end while it is tried |
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |
+| `-AppleLocale en_US` | the system's own: this region, so miles instead of kilometers unless `units` says otherwise |
+| `-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityL` | the system's own: it writes this large, and what is said and hinted while playing follows |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |
 | `-RageTestFilm PATH` | show this film first |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |

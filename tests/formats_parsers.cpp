@@ -54,6 +54,16 @@ TEST(bimage_layout) {
         CHECK(!parseBImage(std::vector<uint8_t>(b.b.begin(), b.b.begin() + long(n)), image));
 }
 
+TEST(water_says_how_its_waves_lie) {
+    Vec4 waves[3] = {{1, 1, 0, 0}, {2, 3, 0.5f, 0.25f}, {1, 1, 0.05f, -0.01f}};
+    MaterialDecl m;
+    CHECK(parseMaterial("w", "{\nstageprogram watersurface\nwavebumpscalebias1 { 5.0, 1.0, -0.0251, 999 }\nwavebumpscalebias3.xy { 0.5, 0.25, 0.0, 0.0 }\n}", m));
+    readWaterWaves(m, waves);
+    CHECK(waves[0].x == 5 && waves[0].y == 1 && waves[0].z == -0.025f && waves[0].w == 10);
+    CHECK(waves[1].x == 2 && waves[1].w == 0.25f);                          // it says nothing of these
+    CHECK(waves[2].x == 0.5f && waves[2].y == 0.25f && waves[2].z == 0.05f);  // only how many
+}
+
 TEST(materials_find_their_pages) {
     MaterialDecl m;
     CHECK(parseMaterial("maps/x/mega.decl", "{\nstageProgram landUniqueBump\nlandDimensions 64\nlandPageFile \"x\"\n}", m));

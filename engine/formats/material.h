@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "engine/core/math.h"
+
 namespace rage {
 
 enum class BlendFactor : uint8_t {
@@ -86,7 +88,6 @@ enum class SurfaceBlend {
     Multiply,       // dst colour, zero
     MultiplyAlpha,  // dst colour, 1 - src alpha
     InverseMultiply,// zero, 1 - src colour
-    Stain,          // of blood: the picture multiplies what is below, and is white where there is none
     Other,
 };
 
@@ -163,5 +164,8 @@ struct PageAddress {
 };
 // pagesWide is the page file's width in pages at level 0: landDimensions * 8, or 512 for _vmtr.
 bool locatePage(float vs, float vt, int pagesWide, int level, PageAddress& out);
+
+// Material::waterWaves of water. What it does not say stays as it is.
+void readWaterWaves(const MaterialDecl& decl, Vec4 waves[3]);
 
 }  // namespace rage

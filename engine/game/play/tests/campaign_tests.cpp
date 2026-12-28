@@ -799,6 +799,24 @@ TEST(a_vehicle_that_cannot_be_reached_comes_to_the_road) {
     }
 }
 
+// The nearest place of the road is the middle of a bridge, and a gorge between: to where the bridge begins.
+TEST(the_arrow_does_not_lead_over_an_edge_to_the_road) {
+    for (const bool gorge : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-4000, -2000, -50}, {-500, 2000, 0}}, {{-500, 500, -50}, {400, 2000, 0}}, {{-500, -100, -50}, {4000, 100, 0}}, {{-500, -2000, gorge ? -1500.0f : -50.0f}, {4000, 2000, gorge ? -1450.0f : 0.0f}}}));
+        t.rig.assets.roads.build({{"road", {{{-3500, 0, 0}}, {{0, 0, 0}}, {{3500, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(3500, 0, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-300, 800, 0}, 0);
+        t.rig.run(1.5);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(line.size() > 2 && (line[1].x < -500) == gorge && std::fabs(line[1].y) < 120);
+    }
+}
+
 // Two things on the road, with room between them for who walks but not for a vehicle. It is not brought to where it could
 // never leave again, and who has got stuck before them in it comes out behind. A gate, though, may open yet.
 TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
@@ -894,6 +912,96 @@ TEST(a_vehicle_in_a_deadly_pit_comes_back_at_once) {
         const Vec3 car = v.position();
         if (deep) CHECK(std::fabs(car.z) < 100 && std::fabs(car.y - 1200) < 100 && v.freeAhead());
         else CHECK(car.z < -1900);
+    }
+}
+
+// The only way leads through what kills him, as over the shaft of a lift that is gone: in the end he comes back behind it.
+TEST(whoever_dies_again_and_again_on_the_only_way_comes_back_behind_it) {
+    for (const bool there : {true, false}) {
+        Trip t;
+        t.rig.assets.nav = floorTo(1500);
+        t.rig.assets.volumes = [was = t.rig.assets.volumes](const std::string& name, ClipVolume& v) {
+            if (name != "test/across") return was(name, v);
+            v.pieces.push_back({{{-60, -700, -50}, {60, 700, 50}}, {}});  // no way round it
+            return true;
+        };
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(1400, 0, 0)) + entity("pit", "idTrigger_Hurt", at(1150, 0, 0) + "triggerOnce = false; clipModelInfo = { clipModelName = \"test/across\"; }");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        World& w = t.game().world();
+        t.game().placePlayer({0, 0, 1}, 0), t.rig.run(5);
+        const Aabb box = w.find("pit")->clipBounds;
+        for (int falls = 1; falls <= 6; ++falls) {
+            CHECK(t.game().playerFeet().x < box.min.x);
+            t.game().placePlayer({box.min.x - 60, 0, 1}, 0), t.rig.run(0.6);
+            w.damage(w.player(), 1000, there ? w.find("pit")->id : kNoEntity);
+            t.rig.run(0.2);
+            CHECK(!t.game().playerAlive());
+            t.game().respawn(), t.rig.run(0.2);
+        }
+        CHECK(t.rig.logged("no other way than through") == int(there) && (t.game().playerFeet().x > box.max.x) == there);
+    }
+}
+
+// On the run-up of a leap, whose road ends at the edge: nobody walks on from there, so the arrow leads to the vehicle.
+TEST(the_arrow_leads_to_the_vehicle_where_only_a_leap_leads_on) {
+    for (const bool his : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-4000, -2000, -50}, {500, 2000, 0}}, {{500, -2000, -1500}, {1500, 2000, -1450}}, {{1500, -2000, -950}, {9000, 2000, -900}}}));
+        t.rig.assets.roads.build({{"road", {{{1700, 0, -900}}, {{5000, 0, -900}}, {{8500, 0, -900}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(5000, 0, -900));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        Vehicle& v = t.game().car()->vehicle;
+        if (his) {
+            t.campaign.story().give(kKey, 1);
+            t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            t.rig.run(1);
+            t.press(&GameInput::use);
+        }
+        CHECK(!t.game().driving() && v.moveTo({-600, 0, 0}, 0));
+        t.game().placePlayer({200, 0, 0}, 0);
+        t.rig.run(1.5);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(!line.empty() && (length(line.back() - v.position()) < 100) == his);
+    }
+}
+
+// Again and again over the same edge: the third time he comes back by his vehicle, if it is his and not far.
+TEST(who_falls_there_again_and_again_comes_back_by_the_vehicle) {
+    for (const bool his : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {500, 5000, 0}}, {{500, -5000, -2050}, {3000, 5000, -2000}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 1200, 0}}, {{-5000, 1200, 0}}, {{-11000, 1200, 0}}}}});
+        CHECK(t.enter());
+        if (his) t.campaign.story().give(kKey, 1);
+        Vehicle& v = t.game().car()->vehicle;
+        if (his) {
+            t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            t.rig.run(1);
+            CHECK(t.game().driving());
+            t.press(&GameInput::use);
+        }
+        CHECK(!t.game().driving() && v.moveTo({-1500, 900, 0}, 0));
+        t.game().placePlayer({300, 0, 0}, 0);
+        t.rig.run(1);
+        const auto toCar = [&] { return length(v.position() - t.game().playerFeet()); };
+        for (int falls = 1; falls <= 3; ++falls) {
+            GameInput in = forward();
+            in.yaw = -t.game().yaw();
+            t.rig.run(1 / 60.0, in);
+            for (int i = 0; i < 100 && t.game().playerAlive(); ++i) t.rig.run(0.1, forward());
+            CHECK(!t.game().playerAlive());
+            for (int i = 0; i < 200 && !t.game().playerAlive(); ++i) t.rig.run(0.1);
+            CHECK(t.game().playerAlive() && (toCar() < 200) == (his && falls == 3));
+            if (falls < 3) t.game().placePlayer({300, 0, 0}, 0), t.rig.run(1);
+        }
     }
 }
 

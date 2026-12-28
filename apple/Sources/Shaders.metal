@@ -178,6 +178,8 @@ fragment ScenePixel sceneFragment(Varyings in [[stage_in]],
     half4 c = half4(mat.baseColor) * in.color;
     if (virtualTextured) c *= sampleVirtual(in.uv, frame, mat, table, pool, pages);
     else c *= albedo.sample(repeating, in.uv);
+    // edgeSteepness() in engine/render/look.h
+    if (plainTextured && alphaMask && mat.softEdge > 0.5f) c.a = saturate((c.a - 0.5h) * half(clamp(0.5f * exp2(-albedo.calculate_unclamped_lod(repeating, in.uv)), 1.0f, 64.0f)) + 0.5h);
     if (alphaMask && c.a < half(mat.alphaCutoff)) discard_fragment();
     c.rgb = finishColor(c.rgb, in.depth, half(mat.glow), mat.sky, frame);
     if (blended) {
@@ -563,7 +565,8 @@ fragment half4 tintFragment(Varyings in [[stage_in]], constant MaterialUniforms&
 
 // ---- Lights that are thrown on the walls: engine/render/thrown.h ----------------------------------------
 //
-// The far sides of the box of such a light are drawn; what is seen before them tells where in the box it stands.
+// The far or the near sides of the box of such a light are drawn; how far away what is seen there is tells where in the box
+// it stands.
 
 constexpr sampler clamped(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
 
@@ -738,6 +741,7 @@ struct WaterVaryings {
     float3 world;
     float depth;
     half4 masks;  // red: churns, green: foam, alpha: there is water
+    float2 uv;
 };
 
 vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -751,13 +755,16 @@ vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]
     out.world = at.xyz;
     out.depth = out.position.w;
     out.masks = half4(uchar4(v.color)) / 255.0h;
+    out.uv = float2(v.uv);
     return out;
 }
 
 // The same steps as shadeWater() in engine/render/effects.cpp.
 fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
                               constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
-                              texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+                              texture2d<float> picture [[texture(TextureAlbedo)]], texturecube<half> around [[texture(TextureAround)]],
+                              sampler repeating [[sampler(SamplerRepeat)]]) {
+    constexpr sampler cube(filter::linear, mip_filter::nearest, address::clamp_to_edge);
     const float4 waves[4] = {float4(0.80f, 0.60f, 1.00f, 0.100f), float4(-0.55f, 0.84f, 1.73f, 0.090f),
                              float4(0.25f, -0.97f, 3.10f, 0.085f), float4(-0.92f, -0.39f, 5.30f, 0.070f)};
     const float speeds[4] = {175, 255, 366, 493};  // so often in kPictureSeconds: see engine/render/effects.h
@@ -768,11 +775,11 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
     float2 slope = float2(0.0f);
     float foam = 0, white = 1;
     if (mat.textured > 0) {
-        float2 p = in.world.xy / (4 * ripple);
+        const float4 large = mat.waterWaves[0], small = mat.waterWaves[1], white3 = mat.waterWaves[2];
         float t = frame.eye.w;
-        float2 a = picture.sample(repeating, p * 0.6f + float2(-0.03f, 0.01f) * t).xy, b = picture.sample(repeating, p * 2 + float2(0.012f, -0.025f) * t).xy;
+        float2 a = picture.sample(repeating, in.uv * large.xy + large.zw * t).xy, b = picture.sample(repeating, in.uv * small.xy + small.zw * t).xy;
         slope = (a + b - 1) * (1.2f + 3 * float(in.masks.r));
-        float4 f = picture.sample(repeating, p + slope * 0.03f + float2(0, 0.01f) * t);
+        float4 f = picture.sample(repeating, in.uv * white3.xy + slope * 0.03f + white3.zw * t);
         foam = saturate(f.z * 1.6f) * float(in.masks.g), white = 0.6f + 1.2f * f.w;
     } else {
         for (uint i = 0; i < 4; ++i) {
@@ -791,7 +798,9 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
     float mirror = 0.04f + 0.96f * pow(1 - saturate(abs(dot(n, v))), 5.0f);
     float glint = pow(saturate(dot(n, normalize(v + frame.toSun.xyz))), 300.0f) * calm;
     float up = saturate(2 * dot(n, v) * n.z - v.z);
-    float3 c = mix(mat.baseColor.xyz, mat.reflection.xyz * (0.75f + 0.5f * up), mirror) * clamp(1 - 0.8f * dot(slope, v.xy), 0.4f, 2.0f) + frame.sunColor.xyz * glint;
+    float3 shown = mat.reflection.xyz * (0.75f + 0.5f * up);
+    if (mat.waterLevel >= 0) shown = float3(around.sample(cube, n * (2 * dot(n, v)) - v, level(mat.waterLevel)).rgb);
+    float3 c = mix(mat.baseColor.xyz, shown, mirror) * clamp(1 - 0.8f * dot(slope, v.xy), 0.4f, 2.0f) + frame.sunColor.xyz * glint;
     c = mix(c, mat.reflection.xyz * white, foam);
     float a = saturate(mat.baseColor.w + (1 - mat.baseColor.w) * mirror + glint + foam) * float(in.masks.a);
     c = float3(finishColor(half3(c), in.depth, 0.0h, 0.0f, frame));

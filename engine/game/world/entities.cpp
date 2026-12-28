@@ -745,6 +745,7 @@ DoorLogic* doorOf(Entity* e) { return e && e->active ? dynamic_cast<DoorLogic*>(
 void registerMissionClasses(World& w) {
     w.registerClass("idPlayerStart", make<InertLogic>());
     w.registerClass("idTrigger", make<TriggerLogic>());
+    w.registerClass("idSoundTrigger", make<TriggerLogic>());  // two, each for a loudspeaker
     w.registerClass("idTrigger_Hurt", make<HurtTriggerLogic>());
     w.registerClass("idTarget_Count", make<CountLogic>());
     w.registerClass("idTarget_Show", make<ShowHideLogic>(false));

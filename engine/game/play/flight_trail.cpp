@@ -86,10 +86,11 @@ void FlightTrail::step(float dt) {
     smoke_.erase(std::remove_if(smoke_.begin(), smoke_.end(), [](const Smoke& s) { return s.age > s.seconds; }), smoke_.end());
 }
 
-void FlightTrail::draw(const std::string& fx, const Way& way, Vec3 at, Vec3 forward, float late, DynamicFrame& frame) const {
+void FlightTrail::draw(const std::string& fx, const Way& way, Vec3 at, Vec3 forward, float late, DynamicFrame& frame, const SunMap* sun) const {
     const Kind* k = kind(fx);
     if (!k) return;
     ParticlePlay p;
+    p.sun = sun;
     axesAlong(forward, 0, p.axis);
     // They have burnt for a while when they come out: the first moment would show nothing.
     p.goesOn = true, p.age = way.age + late + 1, p.seed = way.seed;
@@ -105,8 +106,9 @@ void FlightTrail::draw(const std::string& fx, const Way& way, Vec3 at, Vec3 forw
     frame.sprites.push_back(o);
 }
 
-void FlightTrail::drawSmoke(Vec3 eye, float late, DynamicFrame& frame) const {
+void FlightTrail::drawSmoke(Vec3 eye, float late, DynamicFrame& frame, const SunMap* sun) const {
     ParticlePlay p;
+    p.sun = sun;
     for (const Smoke& s : smoke_) {
         const float away = length(s.at - eye);
         if (away > kFarthest || away < kBeforeEyes) continue;

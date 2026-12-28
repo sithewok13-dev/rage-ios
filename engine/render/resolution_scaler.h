@@ -19,6 +19,7 @@ public:
     float scale() const { return kSteps[step_]; }
     // How much of the smoke and fire to draw. Much of it on top of each other is what costs most.
     bool behind() const { return step_ > 0; }
+    bool farBehind() const { return step_ > 1; }
     float effectShare() const { return step_ < 2 ? 1 : 1 - 0.2f * float(step_ - 1); }
     void reset() { *this = ResolutionScaler(budget_); }
 
@@ -61,36 +62,40 @@ private:
 };
 
 // Whether there is time for what is only nice to have: the glare, the lights on walls. They are the first to go when the
-// device gets warm or falls behind, and are slow to come back, so that they do not go on and off all the time.
+// device gets warm or falls behind, and are slow to come back, so that they do not go on and off all the time. If that
+// does not help for some seconds, much of the smoke, the marks and the shadows go as well, and come back with them.
 class ExtraEffects {
 public:
-    static constexpr float kWait = 60, kLongestWait = 600;  // seconds
+    static constexpr float kWait = 60, kLongestWait = 600, kNoHelp = 10;  // seconds
     bool on() const { return on_; }
+    bool least() const { return least_; }
     void reset() { *this = ExtraEffects(); }
     // Once per frame, with the GPU time of the latest finished one and what it may take. `behind`: the picture is made
-    // smaller already. `warm`: the device says that it is hot. True if on() has changed.
-    bool add(float gpuMs, float budgetMs, bool behind, bool warm, float dt) {
+    // smaller already, `far`: much smaller. `warm`: the device says that it is hot. True if on() or least() has changed.
+    bool add(float gpuMs, float budgetMs, bool behind, bool far, bool warm, float dt) {
         if (!(dt > 0)) return false;
         dt = std::min(dt, 0.1f);
         if (gpuMs > 0) average_ = average_ > 0 ? average_ + (std::min(gpuMs, budgetMs * 6) - average_) * std::min(1.0f, dt / 0.25f) : gpuMs;
         slow_ = average_ > budgetMs * 0.95f ? slow_ + dt : 0;
-        const bool trouble = behind || warm || slow_ > 0.25f;
+        const bool hard = far || warm || slow_ > 0.25f, trouble = hard || behind;
+        hard_ = hard ? hard_ + dt : 0;
         since_ += dt;
         calm_ = trouble ? 0 : calm_ + dt;
         if (on_ && trouble) {
             // If they did not last, wait longer before the next time.
             wait_ = tried_ && since_ < kWait ? std::min(wait_ * 2, kLongestWait) : kWait;
-            on_ = false, since_ = 0;
+            on_ = false, since_ = hard_ = 0;
             return true;
         }
+        if (!on_ && !least_ && hard_ > kNoHelp) return least_ = true;
         if (on_ || calm_ < wait_) return false;
-        on_ = tried_ = true, since_ = 0;
+        on_ = tried_ = true, least_ = false, since_ = 0;
         return true;
     }
 
 private:
-    bool on_ = true, tried_ = false;
-    float average_ = 0, slow_ = 0, calm_ = 0, since_ = 0, wait_ = kWait;
+    bool on_ = true, tried_ = false, least_ = false;
+    float average_ = 0, slow_ = 0, hard_ = 0, calm_ = 0, since_ = 0, wait_ = kWait;
 };
 
 }  // namespace rage

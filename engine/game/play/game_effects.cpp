@@ -204,13 +204,34 @@ void Game::layOnGround(Sprite& s) const {
     s.over = std::move(over);
 }
 
+bool Game::burst(const ProjectileDef& def, Vec3 at) {
+    const auto fx = def.fxDecl.empty() ? nullptr : assets_.effectDecls.fx(def.fxDecl);
+    if (!fx) return false;
+    TraceHit ground;
+    const bool stands = solids_ && solids_->trace(at + Vec3{0, 0, 12}, at - Vec3{0, 0, 60}, kSeen, ground);
+    std::string surface = impactSurface(stands ? ground.surfaceType : 0);
+    for (char& c : surface) c = char(std::toupper(static_cast<unsigned char>(c)));
+    const Vec3 up = stands ? ground.normal : Vec3{0, 0, 1}, from = stands ? ground.position + up : at;
+    bool shown = false;
+    const bool any = std::any_of(fx->parts.begin(), fx->parts.end(), [&](const FxPart& p) { return !p.onScreen && !p.particle.empty() && explodesWith(*fx, p, surface); });
+    const float large = any ? goesOff() : 1.0f;
+    for (const FxPart& p : fx->parts) {
+        if (p.onScreen || !explodesWith(*fx, p, surface)) continue;
+        if (const auto particle = p.particle.empty() ? nullptr : assets_.particles.find(p.particle)) show_.start(particle, from + up * std::max(p.offset.z, 0.0f), up, large), shown = true;
+        if (stands && !p.mark.empty())
+            if (Sprite* s = show_.mark(assets_.particles.mark(p.mark), ground.position, ground.normal, clampf(p.size > 0 ? p.size : p.markSize * 2, 20, 340), 60, looks(0, 6.28f))) layOnGround(*s);
+    }
+    return shown;
+}
+
 bool Game::burst(Vec3 at, bool big) {
     const auto def = assets_.particles.find(big ? kBigBlast : kBlast);
     if (!def) return false;
     TraceHit ground;
     const bool stands = solids_ && solids_->trace(at + Vec3{0, 0, 12}, at - Vec3{0, 0, 60}, kSeen, ground);
-    show_.start(def, stands ? ground.position + ground.normal : at, stands ? ground.normal : Vec3{0, 0, 1}, big ? 1.5f : 1.0f);
-    if (const auto light = assets_.particles.find(kBlastLight)) show_.start(light, at, Vec3{0, 0, 1});
+    const float large = goesOff();
+    show_.start(def, stands ? ground.position + ground.normal : at, stands ? ground.normal : Vec3{0, 0, 1}, (big ? 1.5f : 1.0f) * large);
+    if (const auto light = assets_.particles.find(kBlastLight)) show_.start(light, at, Vec3{0, 0, 1}, large);
     if (stands)
         if (Sprite* s = show_.mark(assets_.particles.mark(kScorch), ground.position, ground.normal, big ? 340.0f : 230.0f, 60, looks(0, 6.28f))) layOnGround(*s);
     return true;
@@ -219,6 +240,8 @@ bool Game::burst(Vec3 at, bool big) {
 void Game::findOwnFlash() {
     ownFlash_.reset();
     const WeaponDef& w = gun_.def();
+    ProjectileDef flies;
+    blastFollows_ = !w.hitscan && assets_.decls && readProjectile(*assets_.decls, w.projectile, flies) && flies.blast > 0;
     const auto fx = w.fx.empty() ? nullptr : assets_.effectDecls.fx(w.fx);
     if (!fx) return;
     for (const FxPart& p : fx->parts)
@@ -250,7 +273,9 @@ bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
     ParticleShow one{uint32_t(shots_ * 977)};
     // One that comes many times a second has to stay small, or it is more than people with photosensitive epilepsy can
     // stand: a quarter of what one sees at a glance, three times a second (measured with rage_play --flashes).
-    one.start(def, at, axis, scale * wider * (calm_ ? 0.7f : gun_.def().automatic ? 1.0f : 1.6f));
+    // Where a blast follows, that makes two at once.
+    // For the same reason it is as large in the picture whatever the angle the hands are seen under.
+    one.start(def, at, axis, scale * std::tan(v.fovY * 0.5f) / std::tan(radians(kFlashLens * 0.5f)) * (calm_ || blastFollows_ ? 0.7f : gun_.def().automatic ? 1.0f : 1.6f));
     one.update((1 - muzzleFlash_) * 0.05f);
     const size_t from = frame.sprites.size();
     one.draw(frame);

@@ -131,10 +131,12 @@ struct WaterPlace {
     float churns = 0, foam = 0, covers = 1;  // the masks there
     const Vec4* rings = nullptr;             // DynamicFrame::rings
     size_t ringCount = 0;
-    // The texture at so many repeats; `repeats` is how many there are along a unit of the world.
-    std::function<Vec4(Vec2 uv, float repeats)> texture;
+    Vec2 uv;                                 // of the mesh
+    // The texture there; `repeats`: how many of it there are where the mesh has one.
+    std::function<Vec4(Vec2 uv, Vec2 repeats)> texture;
 };
-Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place = {});
+// `mirrors`: it shows what is around it, if the material says what; else only the mean colour of that.
+Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place = {}, bool mirrors = true);
 
 // A small arrangement of all of this near a place, for tests and pictures.
 void showEffects(DynamicFrame& frame, Vec3 at, float unitsPerMeter);
@@ -146,5 +148,13 @@ void showWater(Scene& scene, Vec3 middle);
 // Something with wounds, before the scene goes to the renderer, and then in every frame. Nothing if the scene has no such box.
 uint32_t showWounded(Scene& scene);
 void showWounded(DynamicFrame& frame, uint32_t mesh, Vec3 at);
+// Made-up blood on a wall and the floor, each kind of blast, a tank that bursts and a crate that breaks, at places of the
+// test level: made_up_blasts.cpp. The first before the scene goes to the renderer, the second in every frame.
+struct MadeUpBlasts {
+    uint32_t blood = kNone, fire = kNone, light = kNone, smoke = kNone, scorch = kNone, splinter = kNone;  // materials
+    uint32_t tank = kNone, shell = kNone, crate = kNone;                                    // meshes
+};
+MadeUpBlasts showBlasts(Scene& scene);
+void showBlasts(DynamicFrame& frame, const MadeUpBlasts& blasts);
 
 }  // namespace rage

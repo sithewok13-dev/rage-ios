@@ -4,6 +4,16 @@
 
 namespace rage::game {
 
+namespace {
+// Whether a quotation mark is the last one of a text: `s` is what comes after it.
+bool ends(std::string_view s) {
+    const size_t i = s.find_first_not_of(" \t");
+    if (i == s.npos) return true;
+    s.remove_prefix(i);
+    return s[0] == '\n' || s[0] == '\r' || s[0] == '}' || s.substr(0, 2) == "//" || s.substr(0, 2) == "\"#";
+}
+}  // namespace
+
 size_t StringTable::load(std::string_view s) {
     size_t i = 0;
     std::string key;
@@ -18,7 +28,7 @@ size_t StringTable::load(std::string_view s) {
         bool closed = false;
         while (i < s.size()) {
             const char c = s[i++];
-            if (c == '"') {
+            if (c == '"' && (!haveKey || ends(s.substr(i)))) {
                 closed = true;
                 break;
             }

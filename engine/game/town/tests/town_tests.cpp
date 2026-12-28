@@ -649,7 +649,7 @@ TEST(town_strum_screen) {
     std::vector<int> seen;
     std::vector<std::string> heard;
     int before = -1;
-    for (int i = 0; i < 60 * 30 && s->page(kPhone).find("say")->text != "Now you"; ++i) {
+    for (int i = 0; i < 60 * 30 && s->page(kPhone).find("say")->text != "Your turn"; ++i) {
         s->step(1 / 60.0f);
         const Page p = s->page(kPhone);
         if (i % 20 == 0) checkPage(p, kPhone);
@@ -841,7 +841,7 @@ TEST(town_turret_guards_and_comes_back) {
     t.run(6);
     CHECK(t.game->bandits().size() == 1);
     if (!t.game->bandits().empty()) CHECK(t.game->bandits()[0]->dead());
-    CHECK(t.game->hud().prompt == "Take it back");
+    CHECK(t.game->hud().prompt == "Pick it up");
     t.use();
     t.run(0.1);
     CHECK(t.game->inventory().count("deployable/thing") == 1 && t.game->hud().prompt.empty());

@@ -341,6 +341,9 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
     id<MTLBuffer> staging = [device newBufferWithLength:r->stagingSize(white) + r->stagingSize(effects) options:MTLResourceStorageModeShared];
     NSUInteger offset = 0;
     r->white_ = r->uploadTexture(white, blit, staging, offset);
+    MTLTextureDescriptor* nothing = [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm size:1 mipmapped:NO];
+    nothing.storageMode = MTLStorageModePrivate, nothing.usage = MTLTextureUsageShaderRead;
+    r->nothingAround_ = [device newTextureWithDescriptor:nothing];
     r->effects_ = r->uploadTexture(effects, blit, staging, offset);
     [blit endEncoding];
     [cmd commit];
@@ -895,6 +898,12 @@ struct MetalRenderer::Pass {
                 }
             } else if (!feedback) {
                 [enc setFragmentTexture:m.albedoTexture == kNone ? r.white_ : g.textures[m.albedoTexture] atIndex:TextureAlbedo];
+                if (m.water > 0) {
+                    for (int i = 0; i < 3; ++i) u.waterWaves[i] = v4(m.waterWaves[i]);
+                    id<MTLTexture> all = r.quality_.reflections && m.waterAround < g.around.size() ? g.around[m.waterAround] : nil;
+                    u.waterLevel = all ? float(std::clamp(m.waterRough - int(g.environment.around[m.waterAround].first), 0, int(all.mipmapLevelCount) - 1)) : -1;
+                    [enc setFragmentTexture:all ? all : r.nothingAround_ atIndex:TextureAround];
+                }
             }
             [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
             [enc setVertexBytes:&u length:sizeof(u) atIndex:BufferMaterial];
@@ -959,7 +968,6 @@ struct MetalRenderer::Pass {
         if (lights.empty() || !wanted) return;
         [enc setRenderPipelineState:pipeline = wanted];
         [enc setCullMode:MTLCullModeNone];
-        [enc setDepthStencilState:r.depthBefore_];
         static_assert(sizeof(Vec3) == 12, "packed_float3 in the shader");
         for (const ThrownDraw& t : lights) {
             if (t.corners.empty() || t.corners.size() > kMostThrownCorners) continue;
@@ -967,6 +975,7 @@ struct MetalRenderer::Pass {
             u.across = v4(t.across), u.up = v4(t.up), u.along = v4(t.along);
             u.turned[0] = v4(t.turned[0]), u.turned[1] = v4(t.turned[1]);
             u.color = v4(t.color, t.shades ? 1 : 0), u.fogged = simd_make_float4(t.fogged ? 1 : 0, 0, 0, 0);
+            [enc setDepthStencilState:t.nearSides ? r.depthTest_ : r.depthBefore_];
             [enc setVertexBytes:t.corners.data() length:t.corners.size() * sizeof(Vec3) atIndex:BufferVertices];
             [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
             [enc setFragmentTexture:t.picture < g.textures.size() ? g.textures[t.picture] : r.white_ atIndex:TextureAlbedo];

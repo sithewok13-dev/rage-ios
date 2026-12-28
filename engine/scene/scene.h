@@ -122,6 +122,7 @@ struct DynamicInstance {
 struct Sprite {
     Vec3 position;            // of the middle
     Vec3 normal;              // zero, or unit length
+    bool inAir = false;       // with a normal: a leaf or a splinter in the air, seen from both sides, not something on a surface
     Vec3 stretch;             // drawn out along this vector, for sparks and drops, and shadows on the ground
     float size = 1;           // from edge to edge
     float aspect = 1;         // height by width
@@ -334,6 +335,8 @@ enum class AlphaMode : uint8_t { Opaque, Mask, Blend };
 enum class Glare : uint8_t { None, Light, Particle };
 
 // What of a material changes with the time: signs that scroll, lamps that blink, clouds.
+class PictureUse;  // engine/render/cutout.h
+
 struct MaterialMotion {
     Motion across, down;  // the fourth number of each is added to the texture coordinate
     Motion color;         // screen space, instead of Material::baseColor
@@ -358,6 +361,7 @@ struct Material {
     Glare glare = Glare::None;
     bool sky = false;                // neither fog nor the light around it changes it; behind all other Blend surfaces
     std::shared_ptr<const MaterialMotion> motion;  // of albedoTexture and baseColor; may be null
+    std::shared_ptr<const PictureUse> use;         // Blend only: where albedoTexture shows anything; may be null
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     bool reflects = false;            // what is around it, as the second picture of the pages says: engine/render/shine.h
@@ -365,10 +369,15 @@ struct Material {
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 
     // A water surface when above 0: the length of its longer ripples in world units. Its albedoTexture, if it has one,
-    // repeats over the world: slopes in red and green, foam in blue and how bright that is in alpha. baseColor is what is seen looking straight down, `reflection` what a flat view shows.
+    // is seen three times over the mesh, as waterWaves says: slopes in red and green, foam in blue and how bright that is in alpha. baseColor is what is seen looking straight down, `reflection` what a flat view shows.
     // Its vertex colours are masks: red where it churns, green where there is foam, alpha where there is any.
     float water = 0;
     Vec3 reflection{0.3f, 0.35f, 0.4f};
+    std::string waterShows;           // the picture of its surroundings that this water reflects, if it has its own
+    uint32_t waterAround = kNone;     // the same in Environment::around; without it `reflection` is all it shows
+    // Large waves, small ones, foam: repeats along the two sides of the mesh, and how many drift by in a second.
+    Vec4 waterWaves[3] = {{0.05f, 0.05f, -0.025f, -0.002f}, {0.07f, 0.07f, 0.03f, -0.009f}, {1, 1, 0.05f, -0.01f}};
+    int waterRough = 3;               // how blurred: see lookAround()
 
     bool mirrors() const { return mirror.x > 0 || mirror.y > 0 || mirror.z > 0; }
 };

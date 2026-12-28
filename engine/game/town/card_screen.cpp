@@ -56,7 +56,7 @@ public:
         Box body;
         std::string title = text_("#str_swf_cardgame_heading_0");
         if (title.empty() || title[0] == '#') title = "Cards";
-        Page p = beginPage(size, rules_ ? "How it is played" : title, dollars(purse_.count(kDollars)), body);
+        Page p = beginPage(size, rules_ ? "Rules" : title, dollars(purse_.count(kDollars)), body);
         if (rules_) return rules(std::move(p), body);
         switch (table_.stage()) {
         case Stage::Opponent: return opponents(std::move(p), body);
@@ -218,9 +218,9 @@ private:
 
     // ---- Pictures of cards. The art has a strip for the name at the top, and at the bottom places for the damage, the
     // points and the health.
-    void card(Page& p, const std::string& id, Box at, const CardDef& c, int damage, int health, Tone tone, bool enabled, bool chosen, bool scrolls, bool points) const {
+    void card(Page& p, const std::string& id, Box at, const CardDef& c, int damage, int health, Tone tone, bool enabled, bool chosen, bool scrolls, bool points, std::string state) const {
         Widget w;
-        w.kind = Kind::Tile, w.id = id, w.at = at, w.picture = c.picture, w.tone = tone, w.enabled = enabled, w.chosen = chosen, w.scrolls = scrolls;
+        w.kind = Kind::Tile, w.id = id, w.at = at, w.picture = c.picture, w.tone = tone, w.enabled = enabled, w.chosen = chosen, w.scrolls = scrolls, w.side = std::move(state);
         w.text = words(c.title) + ", " + std::to_string(health) + " health, " + (c.heal > 0 ? "heals " + std::to_string(c.heal) : std::to_string(damage) + " damage") + (points ? ", " + std::to_string(c.points) + " points" : "");
         p.widgets.push_back(w);
         const auto put = [&](const char* what, float x, float y, float wide, float high, const std::string& s, float size, Tone t) {
@@ -238,7 +238,7 @@ private:
     // What the card does, in a few words.
     std::string about(const CardDef& c) const {
         std::string s;
-        if (c.explosive()) s = "Explodes when it is played.";
+        if (c.explosive()) s = "Explodes when you play it.";
         else if (c.vehicle()) s = "The other side shoots at it first. Does not attack.";
         else if (c.heal > 0) s = "Heals another card. Does not attack.";
         else if (c.attack == CardDef::Attack::Across) s = "Hits the card opposite.";
@@ -329,14 +329,14 @@ private:
             const bool in = plan.has(own[i].name), fits = in || plan.check(own[i]) == DeckPlan::Refusal::None;
             const Box at{step * float(int(k) % across) + (step - wide) / 2, 4 + (tall + 10) * float(int(k) / across), wide, tall};
             const std::string id = "own " + std::to_string(i);
-            card(p, id, at, own[i], own[i].damage, own[i].health, fits ? Tone::Plain : Tone::Dim, true, in, true, true);
+            card(p, id, at, own[i], own[i].damage, own[i].health, fits ? Tone::Plain : Tone::Dim, true, in, true, true, in ? "in your deck" : fits ? "" : "not enough points left");
             if (!in) continue;
             Widget mark = symbol(id + " in", {at.right() - 24, at.y - 4, 26, 26}, "checkmark.circle.fill", Tone::Good);
             mark.scrolls = true;
             p.widgets.push_back(std::move(mark));
         }
         p.listHeight = 8 + (tall + 10) * float((int(own.size()) + across - 1) / across);
-        if (own.empty()) p.widgets.push_back(textAt("none", {p.list.x, p.list.y, p.list.w, 60}, "You have no cards. They are sold as a set, and some lie about in the world.", 16, 0, Tone::Dim, -1, 3));
+        if (own.empty()) p.widgets.push_back(textAt("none", {p.list.x, p.list.y, p.list.w, 60}, "You have no cards. Shops sell a set of them, and you can find more out in the world.", 16, 0, Tone::Dim, -1, 3));
 
         const float x = body.right() - right, y = body.bottom() - kFoot, small = (right - kGap) / 2;
         const Box side{x, body.y, right, body.h - 2 * kFoot - 2 * kGap};
@@ -348,7 +348,7 @@ private:
         odds(p, {in, side.y + 34, room, 40}, table_.chosen());
         const float below = side.y + 80;
         if (refused_ != DeckPlan::Refusal::None) {
-            p.widgets.push_back(textAt("refused", {in, below, room, side.bottom() - below - 8}, refused_ == DeckPlan::Refusal::Full ? std::to_string(kDeckCards) + " cards are the most. Take one out first." : "Not enough points left. Take one out first.", 14, 1, Tone::Bad, -1, 4));
+            p.widgets.push_back(textAt("refused", {in, below, room, side.bottom() - below - 8}, refused_ == DeckPlan::Refusal::Full ? "A deck can have " + std::to_string(kDeckCards) + " cards. Take one out first." : "Not enough points left. Take one out first.", 14, 1, Tone::Bad, -1, 4));
         } else if (size_t(looked_) < own.size()) {
             const CardDef& c = own[size_t(looked_)];
             p.widgets.push_back(textAt("card name", {in, below, room, 22}, words(c.title), 16, 1));
@@ -397,7 +397,10 @@ private:
                 if (hit) tone = Tone::Bad;
                 else if (about && now->type == Event::Type::Healed) tone = Tone::Good;
                 else if (about && now->type == Event::Type::Died) tone = Tone::Dim;
-                card(p, id, at, *s.card, s.damage, s.health, tone, target, side == kMe && i == acting, false, false);
+                card(p, id, at, *s.card, s.damage, s.health, tone, target, side == kMe && i == acting, false, false,
+                     std::string(side == kMe ? "yours" : "theirs") + (side == kMe && i == acting ? ", its turn" : "") + (target ? ", can be chosen" : "") + (s.covered ? ", in cover" : "") + (s.stunned ? ", stunned" : ""));
+                // Not by the color of the edge alone.
+                if (target) p.widgets.push_back(symbol(id + " target", {at.x + wide * 0.36f, at.y + tall * 0.56f, wide * 0.28f, wide * 0.28f}, side == kThem ? "scope" : "cross.fill", Tone::Accent));
                 if (target && (first.empty() || side == kThem)) first = first.empty() ? id : first;
                 if (s.covered) p.widgets.push_back(symbol(id + " cover", {at.x + wide * 0.3f, at.y + tall * 0.32f, wide * 0.4f, wide * 0.4f}, "shield.lefthalf.filled", Tone::Plain));
                 if (s.stunned) p.widgets.push_back(symbol(id + " stun", {at.x + wide * 0.62f, at.y + tall * 0.16f, wide * 0.3f, wide * 0.3f}, "zzz", Tone::Accent));
@@ -426,14 +429,14 @@ private:
         if (over) {
             const Result r = table_.result();
             head = r == Result::Won ? "You win" : r == Result::Lost ? "You lose" : "A tie", tone = r == Result::Won ? Tone::Good : r == Result::Lost ? Tone::Bad : Tone::Plain;
-            more = r == Result::Lost ? "Your " + dollars(table_.opponent().cost) + " are gone." : "You get " + dollars(table_.won()) + ".";
+            more = r == Result::Lost ? "You lost your " + dollars(table_.opponent().cost) + "." : "You get " + dollars(table_.won()) + ".";
         } else if (leaving_) {
-            head = "Give up?", more = "Your " + dollars(table_.opponent().cost) + " are lost then.";
+            head = "Give up?", more = "You will lose your " + dollars(table_.opponent().cost) + ".";
         } else if (acting >= 0) {
             const CardDef& c = *table_.at(kMe, acting).card;
             const bool heals = c.heal > 0, aims = !first.empty();
             head = words(c.title);
-            more = !aims ? "It can reach nobody. Take cover." : heals ? "Choose the card it heals." : c.attack == CardDef::Attack::Choose ? "Choose the card it hits." : "Choose the card it hits.";
+            more = !aims ? "It cannot reach anyone. Take cover." : heals ? "Choose the card it heals." : c.attack == CardDef::Attack::Choose ? "Choose the card it hits." : "Choose the card it hits.";
             if (const std::string note = words(c.note); !note.empty()) more += "\n" + note;
         } else {
             const int whose = now ? now->side : kThem;
@@ -445,17 +448,17 @@ private:
         const float small = (right - kGap) / 2;
         if (over) {
             p.widgets.push_back(buttonAt("back", {x, y, small, kFoot}, "Back", "B", true, Tone::Dim));
-            p.widgets.push_back(buttonAt("again", {x + small + kGap, y, small, kFoot}, "Again", "A"));
+            p.widgets.push_back(buttonAt("again", {x + small + kGap, y, small, kFoot}, "Play again", "A"));
             first = "again";
         } else if (leaving_) {
             p.widgets.push_back(buttonAt("leave", {x, y, small, kFoot}, "Give up", "", true, Tone::Dim));
-            p.widgets.push_back(buttonAt("stay", {x + small + kGap, y, small, kFoot}, "Play on", "B"));
+            p.widgets.push_back(buttonAt("stay", {x + small + kGap, y, small, kFoot}, "Continue", "B"));
             first = "stay";
         } else {
             const bool cover = waits && std::any_of(choices.begin(), choices.end(), [](const Choice& c) { return c.kind == Choice::Kind::Cover; });
             // Cover is a choice only where there is nothing better to do.
             if (waits) p.widgets.push_back(buttonAt("cover", {x, y - kFoot - 8, right, kFoot}, "Take cover", "X", cover));
-            else p.widgets.push_back(buttonAt("hurry", {x, y - kFoot - 8, right, kFoot}, "Go on", "A", true, Tone::Dim));
+            else p.widgets.push_back(buttonAt("hurry", {x, y - kFoot - 8, right, kFoot}, "Continue", "A", true, Tone::Dim));
             p.widgets.push_back(buttonAt("quit", {x, y, right, kFoot}, "Give up", "B", true, Tone::Dim));
             if (first.empty()) first = waits ? "cover" : "hurry";
         }

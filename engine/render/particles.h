@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/scene/light_field.h"
 #include "engine/scene/scene.h"
 
 namespace rage {
@@ -25,7 +26,7 @@ struct ParticleParm {
 struct ParticleStage {
     enum class Shape : uint8_t { Box, Cylinder, Sphere } shape = Shape::Box;
     enum class Aim : uint8_t { Cone, Outward, Speed } aim = Aim::Cone;
-    enum class Facing : uint8_t { Viewer, Trail, Along, Flat } facing = Facing::Viewer;
+    enum class Facing : uint8_t { Viewer, Trail, Along, Flat, AcrossX, AcrossY, Tumbling } facing = Facing::Viewer;
     enum class Frames : uint8_t { Spread, Once, Loop } play = Frames::Spread;
     std::string name, material;
     uint32_t sceneMaterial = kNone;  // stages without one are not drawn
@@ -44,6 +45,13 @@ struct ParticleStage {
     float outward = 0;               // added to z of the direction away from the middle
     ParticleParm size{ParticleParm::Kind::Fixed, 4, 0, 0, nullptr}, aspect{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr};  // half the width; height by width
     ParticleParm angle, turning;     // degrees, degrees per second; an angle of 0 means any
+    ParticleParm rolling[2];         // the same about the other two axes, for what tumbles
+    bool angled = false;             // such a one does not tumble: how the game counts its angles is not in its data
+    // The model it is a picture on, and half the sides of that where it is flat: then the size is a factor on those, with one
+    // of its own for the height. Nothing is known of the others, whose files the game does not have.
+    std::string model;
+    float plate[2] = {0, 0};
+    ParticleParm high{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, tilt[2];  // tilt: about the model's y and z axes, as `angle` is about x
     float trail = 0;                 // seconds of its way that a trail covers
     float pivot = 0;                 // how far it is moved along its way, in halves of its height
     uint32_t frames = 1, rows = 1;
@@ -52,6 +60,10 @@ struct ParticleStage {
     int firstFrame = 0;              // -1: any
     float fadeIn = 0.1f, fadeOut = 0.25f;  // shares of its life
     float soft = 0;  // softParticleAlphaScale, for Sprite::soft (its meaning is a guess: it grows with the size of the smoke)
+    // How bright it is where the sun does not get to, 1 in the sun: useGlobalShadows with a minShadowVal. Many have only
+    // the first; how dark the game makes those is not in its data, so they stay as they are.
+    bool shaded = false;
+    float inShade = 1;
     bool hasFadeColor = false;
     Vec4 fadeColor{0, 0, 0, 0};
     ParticleParm color[4] = {{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}};
@@ -76,6 +88,7 @@ struct ParticlePlay {
     Vec3 spread{1, 1, 1};                // factor on where they begin
     Vec4 color{1, 1, 1, 1};
     float largest = 1e9f;                // stages whose pictures get larger than this are left out
+    const SunMap* sun = nullptr;         // for ParticleStage::inShade; null: everything is in the sun
 };
 size_t drawParticles(const ParticleDef& def, const ParticlePlay& play, DynamicFrame& frame);  // how many
 
@@ -107,7 +120,7 @@ public:
     // What it gives back is only for filling in Sprite::over; null if there is no such material.
     Sprite* mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn);
     void update(float dt);
-    void draw(DynamicFrame& frame) const;
+    void draw(DynamicFrame& frame, const SunMap* sun = nullptr) const;
     void clear() { running_.clear(), marks_.clear(); }
     size_t running() const { return running_.size(); }
     size_t marks() const { return marks_.size(); }

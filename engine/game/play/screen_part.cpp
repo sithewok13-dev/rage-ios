@@ -2,8 +2,8 @@
 // told what becomes of the entity: that it was set off, or is ready, online, on standby or offline. The pictures are made
 // on another thread, one at a time, and only of what is in view and has changed.
 //
-// Whatever is made elsewhere is taken over a fixed number of steps later, however long it took, so that the same input
-// always gives the same game.
+// Whatever is made elsewhere is taken over a fixed number of steps later, or as soon as it is done if it takes longer. When
+// that is may only change what one sees and hears, for the same input has to give the same game.
 #include <chrono>
 #include <future>
 
