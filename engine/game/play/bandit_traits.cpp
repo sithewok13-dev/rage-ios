@@ -89,6 +89,7 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         t.kick = damageOf(decls, b->text("closeMeleeKickDamage"));
         t.punchPush = pushOf(decls, b->text("closeMeleePunchDamage")), t.kickPush = pushOf(decls, b->text("closeMeleeKickDamage"));
     }
+    t.clan = edit.text("aiEditable.behaviors.declBehaviorVo");
     whole = decls.find("aibehaviorvo", edit.text("aiEditable.behaviors.declBehaviorVo"));
     if (const Field* v = whole ? whole->find("edit") : nullptr)
         for (const Field& group : v->children)
@@ -98,6 +99,9 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
                 if (line.voiceOver.empty() && line.sound.empty()) continue;
                 line.chance = std::clamp(float(event.number("playChance", 100)) / 100, 0.0f, 1.0f);
                 line.wait = span(event, "interval", 0);
+                line.waitMost = std::max(line.wait, span(event, "intervalMax", 0));
+                line.own = event.text("controller") == "VC_SELF";
+                line.alone = !event.boolean("dontPlayIfGroupDead", true);
                 line.priority = priorityOf(event.text("priority"));
                 t.lines[group.key + "." + event.key] = std::move(line);
             }

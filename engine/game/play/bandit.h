@@ -138,6 +138,7 @@ public:
     // The place it is in or on its way to; null if none.
     const Vec3* coverSpot() const { return state_ == State::Cover ? &spot_ : nullptr; }
     void comment(Game& game, const char* event, float chance) { say(game, event, chance); }
+    void lost(const Bandit& other) { felled_ += other.traits_.clan == traits_.clan; }  // he saw a comrade die
     bool searched = false;  // the player took what the body had
 
     // See bandit_kind.cpp.
@@ -295,7 +296,10 @@ private:
     Vec3 local(Vec3 p) const;  // of a point in the world, without what placement() smooths
     Vec3 muzzle();
     // "awareness.enemySighted"; silent if its kind has no such line.
-    void say(Game& game, const char* event, float chance = 1);
+    bool say(Game& game, const char* event, float chance = 1);
+    // See bandit_talk.cpp.
+    void remark(Game& game, float dt);
+    Bandit* comrade(Game& game, float within, bool blind = false) const;  // the nearest one of his clan; blind: who does not see the enemy
     // The alias of an animation for the weapon it holds, or the one for any weapon; empty if neither exists.
     const std::string& named(const Game& game, const std::string& what);
 
@@ -315,7 +319,10 @@ private:
     int grenades_ = 0;
     BanditTraits traits_;
     std::map<std::string, std::string> names_;     // see named()
-    std::map<std::string, double> said_;           // seconds since the level began
+    std::map<std::string, double> said_;           // from when on he may say it again, for what each has his own time for
+    int felled_ = 0;                               // of his comrades, before his eyes
+    float remarkWait_ = 0, comes_ = 0;             // comes_: for how long the enemy has come nearer; below 0, gone further away
+    bool calledCharge_ = false, calledFew_ = false, calledLimp_ = false;
     double speaking_ = 0;
     int speakingPriority_ = 0;
     bool telling_ = false;  // a line of a scene, which goes on

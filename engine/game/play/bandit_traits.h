@@ -38,10 +38,13 @@ struct BanditTraits {
 
     struct Line {
         std::string voiceOver, sound;             // one of the two
-        float chance = 1, wait = 0;               // seconds until it may be said again
+        float chance = 1, wait = 0, waitMost = 0;  // seconds until it may be said again, a random time between the two
+        bool own = false;                         // each has his own time for it, and not the whole clan one
+        bool alone = true;                        // said also when nobody is left to hear it
         int priority = 1;
     };
     std::map<std::string, Line> lines;            // "awareness.enemySighted"
+    std::string clan;                             // the declaration these are from
 };
 
 // `edit` are the fields of an idAI2 entity, `prefix` says which gun it holds ("pistol", "rifle").

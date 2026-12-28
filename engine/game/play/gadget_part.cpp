@@ -99,6 +99,7 @@ public:
     Vec3 middle() const override { return motion.feet + Vec3{0, 0, height() * 0.6f}; }
     float radius() const override { return height() * 0.7f; }
     bool hostile() const override { return false; }
+    const char* calledOut() const override { return bot() ? "squadEnemyTracking.spottedSentry" : "squadEnemyTracking.spottedTurret"; }
     bool ofPlayer() const override { return dead < 0; }
     bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override { return meets(a, b, motion.feet, half(), height(), fraction, normal); }
     void struck(Game& g, const Harm& harm, Vec3 at, Vec3, EntityId by) override {

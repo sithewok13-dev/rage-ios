@@ -30,6 +30,7 @@
 #include "engine/game/play/loot.h"
 #include "engine/game/play/openers.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/play/talk.h"
 #include "engine/game/play/target.h"
 #include "engine/game/play/floor_way.h"
 #include "engine/game/play/last_stretch.h"
@@ -467,6 +468,7 @@ public:
     // `how`: the damage declaration, for what he feels of it.
     void hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& how = {});
     Senses& senses() { return senses_; }
+    Talk& talk() { return talk_; }
     bool stand() const { return stand_; }    // the player shoots from one, and does nothing else
     bool spared() const { return sparedFor_ > 0; }  // back a moment ago: nobody sees or harms him yet
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
@@ -775,6 +777,7 @@ private:
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
     bool killMark_ = false;
     Senses senses_;
+    Talk talk_;  // of those who fight
     struct Hurt {
         float amount, yaw;
         std::string how;

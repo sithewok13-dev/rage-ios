@@ -552,7 +552,7 @@ TEST(bandits_use_cover_and_look_out_of_it) {
         "{ edit = { forwardCoverCaps = { pistolCoverCaps = { crouchCaps = { fireLeanLeft = true; fireLeanRight = true; fireOver = true; } } }"
         " takeCoverBehaviors = { minWaitInCoverTime = { setting = { setting[1] = 800; } } maxWaitInCoverTime = { setting = { setting[1] = 1200; } } } } }";
     r.files["weapon/weapon/pistol"].insert(10, "animPrefix = \"pistol_\"; ");
-    r.files["aibehaviorvo/hider"] = "{ edit = { individualActions = { takingCover = { shader = \"down\"; priority = \"AIVOICEPRIORITY_HIGH\"; } } awareness = { enemySighted = { shader = \"there\"; } } } }";
+    r.files["aibehaviorvo/hider"] = "{ edit = { individualActions = { takingCover = { shader = \"down\"; priority = \"AIVOICEPRIORITY_HIGH\"; dontPlayIfGroupDead = false; } } awareness = { enemySighted = { shader = \"there\"; } } } }";
     GameOptions o;
     o.damageToPlayer = 0;
     CHECK(r.start(guy("guy", 750, 200, carries("weapon/pistol") + "health = 60; aiEditable = { behaviors = { decl = \"hider\"; declBehaviorVo = \"hider\"; } }"), o));

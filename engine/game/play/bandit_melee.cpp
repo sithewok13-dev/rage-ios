@@ -217,7 +217,7 @@ void Bandit::strike(Game& game, float dt) {
     if (player_.clip() ? !player_.finished() : strikeFor_ <= 1) return;
     strikeWait_ = game.random(traits_.meleeWaitMin, traits_.meleeWaitMax);
     const float chance = !struck_ ? 0 : foe_.alive ? traits_.tauntsHit : traits_.tauntsKill;
-    if (mutant_ && game.random(0, 1) < chance && react(game, {"combat/ragetaunt", "combat/ragetaunt2", "combat/rage", "combat/rage2", "combat/rage3", "combat/rage4"})) return say(game, "chatter.tauntChatter");
+    if (mutant_ && game.random(0, 1) < chance && react(game, {"combat/ragetaunt", "combat/ragetaunt2", "combat/rage", "combat/rage2", "combat/rage3", "combat/rage4"})) return void(say(game, "chatter.tauntChatter"));
     enter(game, State::Chase);
 }
 

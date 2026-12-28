@@ -231,22 +231,6 @@ const std::string& Bandit::named(const Game& game, const std::string& what) {
     return it->second;
 }
 
-void Bandit::say(Game& game, const char* event, float chance) {
-    const auto line = traits_.lines.find(event);
-    if (line == traits_.lines.end()) return;
-    const BanditTraits::Line& l = line->second;
-    const double now = game.seconds();
-    // One thing at a time, unless it matters more. Cries come over everything.
-    const bool cry = std::string_view(event).compare(0, 13, "painAndDeath.") == 0;
-    if (!cry && speaking_ > now && l.priority <= speakingPriority_) return;
-    if (const auto last = said_.find(event); !cry && last != said_.end() && now - last->second < double(l.wait)) return;
-    if (chance * l.chance < 1 && game.random(0, 1) > chance * l.chance) return;
-    said_[event] = now;
-    speaking_ = now + 1.6, speakingPriority_ = l.priority;
-    if (!l.voiceOver.empty()) game.voice(l.voiceOver, eye(), uint64_t(entity_));
-    else game.sound(l.sound, eye(), uint64_t(entity_), "voice");
-}
-
 void Bandit::enter(Game& game, State s) {
     if (state_ == State::Dead || (told_.on && !heeds(game, s))) return;
     if (state_ == State::Enter && s != State::Enter) game.silence(uint64_t(entity_));  // the zipline's hum
@@ -1162,6 +1146,7 @@ void Bandit::think(Game& game, float dt) {
             lastKnown_ = player, sinceSeen_ = 0;
             enter(game, State::Chase);
         } else {
+            say(game, "searching.giveupSearch");
             enter(game, State::Idle);
             notice_ = 0.5f;
         }
@@ -1320,6 +1305,7 @@ void Bandit::step(Game& game, float dt) {
         reload_ -= dt;
         if (reload_ <= 0) reload_ = 0, clip_ = weapon_.clipSize, alias_.clear();
     }
+    remark(game, dt);
     if (told_.on) serve(game, dt);
     else if (errand_) follow(game, dt, *errand_, std::min(kRun, maxSpeed_));
     else if (!shuns(game)) think(game, dt);
