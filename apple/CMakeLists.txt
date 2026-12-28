@@ -61,6 +61,7 @@ if(RAGE_UI_TESTS)
   add_library(RageUITests MODULE ${CMAKE_CURRENT_SOURCE_DIR}/UITests/RageUITests.mm)
   add_dependencies(RageUITests RageApp)
   target_link_libraries(RageUITests PRIVATE "-framework CoreGraphics" "-framework UIKit")
+  target_include_directories(RageUITests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine/game)
   target_compile_options(RageUITests PRIVATE -fobjc-arc)
   set_target_properties(RageUITests PROPERTIES
     BUNDLE ON
