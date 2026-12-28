@@ -2126,7 +2126,7 @@ HudState Game::hud() const {
         const Bandit* const man = wayMan();
         if (wayToCar_) h.wayName = "Your vehicle";
         // The arrow only turns to the sides, and he may stand on a gallery.
-        else if (man) h.wayName = std::fabs(man->feet().z - motion_.feet.z) < kOtherFloor ? "Enemy" : man->feet().z > motion_.feet.z ? "Enemy above" : "Enemy below";
+        else if (man) h.wayName = whereIs(*man);
         h.wayWaits = !driving() && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
             const Entity* e = b.get() == man || b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
             return e && e->present() && length(b->feet() - motion_.feet) < kFightNear;
@@ -2139,6 +2139,11 @@ HudState Game::hud() const {
     }
     for (const auto& p : parts_) p->hud(*this, h);
     return h;
+}
+
+const char* Game::whereIs(const Bandit& man) const {
+    const float up = man.feet().z - motion_.feet.z;
+    return std::fabs(up) < kOtherFloor ? "Enemy" : up > 0 ? "Enemy above" : "Enemy below";
 }
 
 const Bandit* Game::wayMan() const {

@@ -186,6 +186,27 @@ TEST(who_loses_a_contest_again_and_again_is_hurt_less) {
         }
 }
 
+TEST(the_arrow_leads_to_who_is_left_when_a_round_has_gone_quiet) {
+    AllyRig r;
+    r.files["job/jobs/test/show"] = "{ edit = { } }";
+    CHECK(r.begin(entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + entity("first", "idTarget_JobTimerStart", "phaseName = \"One\"; parTime = 1; numPhases = 2;") +
+                  entity("over", "idTarget_JobTimerStop", "") + entity("foe", "idAI2", at(2500, 0, 0) + facing(1, 0) + "health = 40;" + carries("weapon/rifle"))));  // behind the wall
+    r.run(35);
+    CHECK(!r.game->hud().way);  // no round yet
+    r.activate("first");
+    r.run(25);
+    CHECK(!r.game->hud().way);
+    r.run(10);
+    CHECK(r.game->hud().way && r.game->hud().wayName == "Enemy");
+    r.game->world().damage(r.game->world().find("foe")->id, 1, r.game->world().player());
+    r.run(1);
+    CHECK(r.game->hud().wayName.empty());  // it goes on
+    r.run(35);
+    CHECK(r.game->hud().wayName == "Enemy");
+    r.activate("over"), r.run(1);
+    CHECK(r.game->hud().wayName.empty());
+}
+
 TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {
     AllyRig r;
     r.files["job/jobs/test/show"] = "{ edit = { completion = { num = 1; item[0] = { triggerMessage = \"Win\"; } } } }";
