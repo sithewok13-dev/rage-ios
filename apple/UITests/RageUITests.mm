@@ -731,6 +731,8 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertFalse([s[@"thumb"] boolValue], @"%@", what);
         if (waits) {
             XCTAssertFalse([s[@"sounding"] boolValue], @"%@", what);
+            XCTAssertEqualObjects(s[@"pausedBy"], n == 4 ? @"Paused: headphones disconnected" : @"Paused: a call, an alarm or Siri", @"%@", what);
+            if (n != 3) [self screenshot:n == 2 ? @"look-paused-call" : @"look-paused-headphones"];
             // A phone that is put down may go dark.
             XCTAssertFalse([s[@"awake"] boolValue], @"%@", what);
             [self note:[NSString stringWithFormat:@"interruptions: %@, the app keeps the screen on: %@, the system: %@, busy: %@", what, s[@"awake"], s[@"systemAwake"], [s[@"busy"] componentsJoinedByString:@" "]]];
@@ -787,6 +789,8 @@ static const NSTimeInterval kPatience = 90;
     [self note:[NSString stringWithFormat:@"interruptions: %@", t[@"happened"]]];
     t = [self status];
     XCTAssertGreaterThan([(NSString*)t[@"menu"] length], 0, @"controller: %@", t);
+    XCTAssertEqualObjects(t[@"pausedBy"], @"Paused: controller disconnected");
+    [self screenshot:@"look-paused-controller"];
     XCTAssertFalse([t[@"thumb"] boolValue] || [t[@"sounding"] boolValue], @"controller: %@", t);
     if (resume.exists) [self pressAway:resume];
     [self checkStanding:@"after the controller"];
@@ -829,7 +833,7 @@ static const NSTimeInterval kPatience = 90;
 - (void)testFilm {
     NSString* const film = NSProcessInfo.processInfo.environment[@"RAGE_FILM"];
     if (!film) return [self note:@"no film to play"];
-    [self launch:@[ @"-RageTestFilm", film ]];
+    [self launch:@[ @"-RageTestFilm", film, @"-RageTestFilmReset", @"6" ]];
     XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"film"] doubleValue] > 1; }]);
     XCUIElement *skip = _app.buttons[@"Skip"], *goOn = _app.buttons[@"Continue"];
     XCTAssertFalse(skip.isHittable || goOn.isHittable);
@@ -843,6 +847,10 @@ static const NSTimeInterval kPatience = 90;
     const double stoodAt = [[self status][@"film"] doubleValue];
     [NSThread sleepForTimeInterval:2];
     XCTAssertEqualWithAccuracy([[self status][@"film"] doubleValue], stoodAt, 0.1);
+    [self press:goOn until:^BOOL { return !goOn.isHittable; }];
+    // The player of the system dies: the film waits where it was, with a new one.
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"filmWaits"] boolValue]; }], @"the player died");
+    XCTAssertGreaterThan([[self status][@"film"] doubleValue], stoodAt - 0.1);
     [self press:goOn until:^BOOL { return !goOn.isHittable; }];
     XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && ![now[@"filmWaits"] boolValue] && [now[@"film"] doubleValue] > stoodAt + 1; }]);
     [[_app.windows.firstMatch coordinateWithNormalizedOffset:CGVectorMake(0.3, 0.5)] tap];

@@ -13,6 +13,7 @@
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
 #include "engine/game/app/first_start.h"
+#include "engine/game/app/guide.h"
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
 #include "engine/game/app/news.h"
@@ -730,6 +731,32 @@ TEST(a_race_can_be_left_from_the_menu) {
     CHECK(press(m, "Start the race over").kind == Do::RaceAgain);
     CHECK(press(m, "Leave the race").kind == Do::None && m.page() == MenuPage::Confirm);
     CHECK(press(m, "Leave").kind == Do::LeaveRace);
+}
+
+TEST(menu_says_what_paused_the_game) {
+    MenuFacts f = playing();
+    Menu m;
+    m.open(f, {});
+    CHECK(m.rows()[0].title == "Resume" && m.rows()[0].detail.empty());
+    f.paused = Pause::Controller;  // told of only after the menu came
+    m.update(f);
+    CHECK(m.rows()[0].title == "Resume" && m.rows()[0].detail == "Paused: controller disconnected");
+}
+
+// The app has a name of its own, and its folder in Files that name: every sentence that leads there says it.
+TEST(ways_to_the_files_name_the_app) {
+    const std::string way = "On My iPad, then " + std::string(kAppName);
+    CHECK(addFilesText("iPad").find(way) != std::string::npos);
+    std::string all;
+    for (const GuidePart& p : gettingStarted("iPad")) all += p.text + "\n";
+    CHECK(all.find(way) != std::string::npos && all.find("onto " + std::string(kAppName)) != std::string::npos);
+    MenuFacts f = playing();
+    f.device = "iPad", f.notHere = {{"A place", "a.pages", "game/a"}};
+    Menu m;
+    m.open(f, {}, MenuPage::NotHere);
+    bool said = false;
+    for (const MenuRow& r : m.rows()) said |= r.detail.find(way) != std::string::npos;
+    CHECK(said);
 }
 
 TEST(start_menu_goes_on_with_the_latest_game) {
