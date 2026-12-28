@@ -854,6 +854,7 @@ private:
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
     bool stirred_ = false;  // has walked or jumped since he is back
+    int64_t landed_ = -10;  // the tick when a fall last hurt him
     int fallen_ = 0;                          // times in the same fight
     // How often in a row he fell about here. From the third time on he finds rounds and bandages on himself, from the fifth
     // on enemies hurt him less, or whoever comes to a hard fight with nothing left would stay there for good. Not where

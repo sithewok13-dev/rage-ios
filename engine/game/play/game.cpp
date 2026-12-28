@@ -198,7 +198,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     kicking_ = sprints_ = false, healWait_ = sprintWait_ = 0;
     pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
-    fallen_ = deadlyPlace_ = inRow_ = 0, stirred_ = false, earlier_.clear();
+    fallen_ = deadlyPlace_ = inRow_ = 0, stirred_ = false, landed_ = -10, earlier_.clear();
     fall_ = {}, wedged_ = {}, begins_ = true;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
@@ -982,6 +982,7 @@ void Game::movePlayer(const GameInput& in) {
             const char* const how = fallSpeed_ > kFatalFall ? "fatalfall" : fallSpeed_ > kHardFall ? "hardfall" : "softfall";
             const Field* harm = assets_.decls->find("damage", std::string("damage/code_referenced/") + how);
             const float fallback = fallSpeed_ > kFatalFall ? 300 : fallSpeed_ > kHardFall ? 40 : 20;
+            landed_ = world_->tick();
             world_->damage(world_->player(), harm ? clampf(float(harm->number("edit.maxDamage", double(fallback))), 0, 1000) : fallback, kNoEntity);
         }
         fallSpeed_ = 0;
@@ -1682,7 +1683,9 @@ void Game::handle(const Event& e) {
             phase_ = Phase::Dead;
             deadFor_ = 0, felledBy_ = e.other;
             inRow_ = driving() ? 0 : inRow_ && length(motion_.feet - fellAt_) < kSamePlace ? inRow_ + 1 : 1, fellAt_ = motion_.feet;
-            if (const Entity* by = world_->get(e.other); sinceBack_ < kDeadlyWithin && (by ? !by->actor : belowTheLevel())) deadlyPlace_ += stirred_ ? 1 : kDeadly;
+            // An abyss may have a floor.
+            const bool fell = belowTheLevel() || world_->tick() - landed_ <= 1;
+            if (const Entity* by = world_->get(e.other); sinceBack_ < kDeadlyWithin && (by ? !by->actor : fell)) deadlyPlace_ += stirred_ ? 1 : kDeadly;
             else deadlyPlace_ = 0;
             ride_.clear();
             sound("player_death", playerEye(), uint64_t(e.entity));
