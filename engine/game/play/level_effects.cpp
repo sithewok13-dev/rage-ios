@@ -31,6 +31,7 @@ constexpr float kLargest = 420;            // a picture of this size hides the e
 constexpr int kSightsPerStep = 3;
 constexpr float kLongAgo = 40;             // what burns from the start has done so for a while
 constexpr size_t kMostRunning = 48;
+constexpr float kOneBlast = 0.4f, kBeside = 130;  // seconds and units
 constexpr const char* const kThingEvents[] = {"FX_PROP_SPAWN", "FX_PROP_USE", "FX_PROP_BREAK"};
 
 // The values of `key = "..."` in a text.
@@ -146,6 +147,12 @@ class EffectsPart : public GamePart {
             }
         } else if (e.text == "break") {
             start(g, *self, fxOf(*self), "FX_PROP_BREAK", false);
+            if (const auto into = g.assets().breakables.find(lowerName(e.text2)); into != g.assets().breakables.end()) {
+                // Those that stand together go off as one: the smoke of each would cover the picture again and again, and soot on soot is black.
+                const std::string& blast = into->second.blast;
+                const bool joins = std::any_of(running_.begin(), running_.end(), [&](const Running& r) { return r.name == blast && r.age < kOneBlast && r.particle && lengthSq(r.at - self->origin) < kBeside * kBeside; });
+                start(g, *self, blast, "", false, joins);
+            }
         } else if (e.text == "whiplash") {
             const float radius = std::max(1.0f, float(self->fields.number("radius", 128))), away = length(g.playerEye() - self->origin);
             if (away < radius) g.senses().jolt(clampf(float(self->fields.number("magnitude", 1)), 0, 4) * (1 - 0.5f * away / radius));
@@ -158,13 +165,13 @@ class EffectsPart : public GamePart {
         return fx && std::any_of(fx->parts.begin(), fx->parts.end(), [&](const FxPart& p) { return p.startsWith(begun) && p.stopsWith(stopped); });
     }
 
-    void start(Game& g, const Entity& e, const std::string& name, const std::string& condition, bool onlyLasting) {
+    void start(Game& g, const Entity& e, const std::string& name, const std::string& condition, bool onlyLasting, bool onlyFelt = false) {
         const auto fx = name.empty() ? nullptr : g.assets().effectDecls.fx(name);
         if (!fx) return;
         for (size_t i = 0; i < fx->parts.size(); ++i) {
             const FxPart& p = fx->parts[i];
             if (p.stopsWith(condition)) finish(g, e.id, name, i);
-            if (p.extra || !p.startsWith(condition) || (onlyLasting && !p.looping)) continue;
+            if (p.extra || !p.startsWith(condition) || (onlyLasting && !p.looping) || (onlyFelt && !(p.particle.empty() && p.mark.empty()))) continue;
             Running r;
             r.id = e.id, r.name = name, r.fx = fx, r.part = i, r.seed = ++seed_ * 7919;
             r.wait = g.looks(p.delay[0], std::max(p.delay[0], p.delay[1]));
@@ -465,6 +472,17 @@ void findLevelEffects(const GameData& game, DeclLibrary& decls, const std::strin
     size_t n = 0;
     for (const std::string& k : kinds)
         if (++n <= kMostKinds) particles.add(game, k);
+}
+
+void addBlast(const GameData& game, const std::string& name, EffectLibrary& effects, ParticleLibrary& particles, SenseAssets& senses) {
+    const auto fx = name.empty() ? nullptr : effects.fx(name);
+    if (!fx) return;
+    for (const FxPart& p : fx->parts) {
+        if (!p.start.empty() || p.extra) continue;
+        if (p.onScreen) loadLensEffect(game, p.particle, senses);
+        else if (!p.particle.empty()) particles.add(game, p.particle);
+        if (!p.mark.empty()) particles.addMark(p.mark);
+    }
 }
 
 void feelEffect(Game& game, const FxPart& p, Vec3 at) {

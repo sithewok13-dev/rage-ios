@@ -550,6 +550,15 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (e.className == "idDoor_Animated" || (e.className == "idRaceSpectator" && out.race)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idAnimCamera" || (e.className == "idMover" && hasJoints(e.renderModel))) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idHugeMutant") wanted.insert(lowerName(e.renderModel)), out.props[kGiantRock] = kNone, out.particles.addMark(edit ? fieldsFrom(edit).text("targetDecal.decalMat") : "");
+        if (e.className == "idProp_Breakable" && edit)
+            if (const std::string into = lowerName(fieldsFrom(edit).text("breakable")); !into.empty() && !out.breakables.count(into)) {
+                const BreakDef& d = out.breakables[into] = readBreakable(*out.decls, into, [&](const std::string& broken) { return brokenPieces(*game, broken); });
+                for (const GoreDef::Piece& p : d.pieces) {
+                    out.props[p.model] = kNone;
+                    if (!p.trail.empty()) out.particles.add(*game, p.trail);
+                }
+                addBlast(*game, d.blast, out.effectDecls, out.particles, out.senses);
+            }
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
             if (isWeapon(item) || isThrowable(item)) playerItems.insert(item);

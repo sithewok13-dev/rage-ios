@@ -17,14 +17,16 @@ std::string modelName(std::string name) {
 }
 
 // Those of a breakable, with the marks that they leave.
-std::vector<GoreDef::Piece> piecesOf(DeclLibrary& decls, const std::string& name, const BrokenSource& broken) {
+std::vector<GoreDef::Piece> piecesOf(DeclLibrary& decls, const std::string& name, const BrokenSource& broken, bool body = true) {
     std::vector<GoreDef::Piece> out;
     const Field* d = name.empty() ? nullptr : decls.find("breakable", lowerName(name));
     const std::string model = d ? modelName(d->text("model")) : std::string();
     if (model.empty() || !broken) return out;
     for (const Mat4& m : broken(model)) {
         if (out.size() >= kMostPieces) break;
-        out.push_back({model + "#" + std::to_string(out.size()), m, {}, 0, 0, false});
+        GoreDef::Piece p;
+        p.model = model + "#" + std::to_string(out.size()), p.place = m;
+        out.push_back(std::move(p));
     }
     // Counted from 1.
     const auto each = [&](const Field& block, auto&& f) {
@@ -37,7 +39,14 @@ std::vector<GoreDef::Piece> piecesOf(DeclLibrary& decls, const std::string& name
             }
     };
     for (const Field& c : d->children) {
-        if (sameName(c.key, "trail")) each(c, [](GoreDef::Piece& p) { p.trails = true; });
+        if (sameName(c.key, "trail")) {
+            const std::string what = modelName(c.text("particleTrail"));
+            const float every = clampf(float(c.number("trailSpacing", 8)), 1, 1000), from = clampf(float(c.number("minTrailVelocity")), 0, 10000), lasts = clampf(float(c.number("duration")), 0, 20);
+            each(c, [&](GoreDef::Piece& p) {
+                if (body) p.trails = true;
+                else p.trail = what, p.trailEvery = every, p.trailFrom = from, p.trailFor = lasts;
+            });
+        }
         const Field* materials = sameName(c.key, "decal") ? c.child("materials") : nullptr;
         if (!materials || materials->children.empty()) continue;
         const Field& first = materials->children[0];
@@ -85,6 +94,20 @@ std::vector<Mat4> brokenPieces(const GameData& game, const std::string& model) {
     return out;
 }
 
+BreakDef readBreakable(DeclLibrary& decls, const std::string& name, const BrokenSource& broken) {
+    BreakDef out;
+    const Field* d = name.empty() ? nullptr : decls.find("breakable", lowerName(name));
+    if (!d) return out;
+    out.pieces = piecesOf(decls, name, broken, false);
+    out.blast = lowerName(d->text("explosion.fx"));
+    // "0 0 -750": what counts is the last one.
+    const std::string pull = d->text("gravity");
+    if (const float down = -std::strtof(pull.c_str() + (pull.rfind(' ') + 1), nullptr); down > 0) out.gravity = std::min(down, 4000.0f);
+    out.bounce = clampf(float(d->number("bouncyness", 0.3)), 0, 0.9f);
+    out.seconds = clampf(float(d->number("maxSimulationTime", 7)), 0.5f, 20);
+    return out;
+}
+
 GoreDef readGore(DeclLibrary& decls, const std::string& name, const BrokenSource& broken) {
     GoreDef out;
     const Field* d = name.empty() ? nullptr : decls.find("gore", name);
@@ -104,7 +127,7 @@ GoreDef readGore(DeclLibrary& decls, const std::string& name, const BrokenSource
         const std::string what = f->text("spawnEntity");
         if (what.compare(0, 10, "breakable/") == 0) l.pieces = piecesOf(decls, what, broken);
         else if (const Field* prop = what.empty() ? nullptr : decls.entityDef(what))
-            if (const std::string model = modelName(prop->text("edit.renderModelInfo.model")); !model.empty()) l.pieces.push_back({model, Mat4(), {}, 0, 0, true}), l.whole = true;
+            if (const std::string model = modelName(prop->text("edit.renderModelInfo.model")); !model.empty()) l.pieces.emplace_back(), l.pieces.back().model = model, l.pieces.back().trails = true, l.whole = true;
         out.limbs.push_back(std::move(l));
     }
     return out;

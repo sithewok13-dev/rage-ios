@@ -1,4 +1,4 @@
-// How a body comes apart: the decls of the type "gore". What it comes apart into are models that lie as the parts of a
+// How a body comes apart, and what a thing breaks into: the decls of the types "gore" and "breakable". What it comes apart into are models that lie as the parts of a
 // body do that stands with its arms down, looking along -y.
 #pragma once
 #include <functional>
@@ -21,6 +21,9 @@ struct GoreDef {
         std::string stain;  // material of the mark that it leaves where it first hits something; may be empty
         float stainMin = 0, stainMax = 0;
         bool trails = false;  // blood, as it flies
+        // Only of a thing: what it leaves behind, one every so many units, from a speed on and for so many seconds.
+        std::string trail;
+        float trailEvery = 0, trailFrom = 0, trailFor = 0;
     };
     struct Limb {
         std::string joint, holder;        // where it is cut off, and what it hung on
@@ -40,9 +43,16 @@ struct GoreDef {
     std::vector<std::string> models() const, stains() const;
 };
 
+struct BreakDef {
+    std::vector<GoreDef::Piece> pieces;
+    std::string blast;  // an fx; may be empty
+    float gravity = 750, bounce = 0.3f, seconds = 7;
+};
+
 // Where the pieces of a broken model belong in the whole.
 using BrokenSource = std::function<std::vector<Mat4>(const std::string& model)>;
 std::vector<Mat4> brokenPieces(const GameData& game, const std::string& model);
 GoreDef readGore(DeclLibrary& decls, const std::string& name, const BrokenSource& broken);  // empty if there is no such decl
+BreakDef readBreakable(DeclLibrary& decls, const std::string& name, const BrokenSource& broken);  // the same
 
 }  // namespace rage::game

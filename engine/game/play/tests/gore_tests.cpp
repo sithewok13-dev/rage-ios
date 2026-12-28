@@ -233,3 +233,46 @@ TEST(blood_lands_behind_who_is_hit) {
     r.run(4);
     CHECK(marks() == 0);
 }
+
+// Things that break do so with the blast and the pieces that their decl names.
+TEST(a_thing_breaks_into_burning_pieces) {
+    Butcher r;
+    r.files["breakable/breakable/tank"] = "{\n model models\\all.lwo\n bouncyness 0.1\n gravity 0 0 -1000\n maxSimulationTime 3\n trail {\n pieces { 1 }\n particleTrail test/fire\n trailSpacing 4\n minTrailVelocity 0\n duration 2\n }\n"
+                                          " explosion {\n position 0 0 0\n radius 100\n fx Test/Blast\n }\n}";
+    const auto two = [](const std::string&) { return std::vector<Mat4>{Mat4::translation({0, 0, 20}), Mat4::translation({0, 0, 60})}; };
+    const BreakDef& d = r.assets.breakables["breakable/tank"] = readBreakable(*r.assets.decls, "Breakable/Tank", two);
+    CHECK(d.pieces.size() == 2 && d.blast == "test/blast" && d.gravity == 1000 && d.bounce == 0.1f && d.seconds == 3);
+    if (d.pieces.size() != 2) return;
+    CHECK(d.pieces[0].trail == "test/fire" && d.pieces[0].trailEvery == 4 && d.pieces[0].trailFor == 2 && !d.pieces[0].trails && d.pieces[1].trail.empty());
+    CHECK(readBreakable(*r.assets.decls, "nothing", two).pieces.empty() && readBreakable(*r.assets.decls, "", {}).blast.empty());
+    FxDef blast;
+    std::string error;
+    CHECK(parseFx("{\n FXVersion 1\n {\n startCondition FX_NONE\n particle \"test/puff\"\n duration 1\n }\n}", blast, error));
+    r.assets.effectDecls.add("test/blast", std::move(blast));
+    ParticleDef puff;
+    CHECK(parseParticle("{\n \"stage\" {\n count 10\n material m\n time constant \"1.0\"\n sizeX constant \"5.0\"\n }\n}", {}, puff, error));
+    for (ParticleStage& s : puff.stages) s.sceneMaterial = 0;
+    r.assets.particles.put("test/puff", std::move(puff));
+    std::string level;
+    for (const auto& [name, x] : {std::pair<const char*, float>{"one", 400.0f}, {"two", 440.0f}, {"far", 900.0f}}) level += entity(name, "idProp_Breakable", at(x, 0, 0) + "health = 10; breakable = \"breakable/tank\";\n");
+    CHECK(r.start(level));
+    World& w = r.game->world();
+    const auto seen = [&] {
+        DynamicFrame frame;
+        r.game->draw(frame);
+        return frame.sprites.size();
+    };
+    CHECK(r.drawn(kChunk) == 0 && seen() == 0);
+    w.activateByName("one", w.player()), r.run(0.35);
+    CHECK(r.drawn(kChunk) == 2);
+    const size_t once = seen();
+    CHECK(once > 1 && once < 6);
+    w.activateByName("two", w.player()), r.run(0.05);  // beside it: pieces, but no more smoke
+    CHECK(r.drawn(kChunk) == 4);
+    const size_t beside = seen();
+    CHECK(beside <= once + 1);
+    w.activateByName("far", w.player()), r.run(0.35);
+    CHECK(r.drawn(kChunk) == 6 && seen() >= beside + 5);  // three more of the first, and all of its own
+    r.run(6);
+    CHECK(r.drawn(kChunk) == 0 && seen() == 0);
+}
