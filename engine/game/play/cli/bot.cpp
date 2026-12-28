@@ -298,6 +298,8 @@ GameInput Bot::reach(Vec3 thing) {
     const Entity* there = game_.world().get(game_.useTarget());
     const bool held = flat(d) < 150 && stuck_ >= 0.3f && there && length(game_.gripOf(*there) - thing) < 5;
     if (flat(d) > 85 && !at && !held) return toward(thing, false);
+    // Below the floor he stands on it is near, too, but the way there is down the stairs.
+    if (thing.z < game_.playerFeet().z - 60 && !(there && length(game_.gripOf(*there) - thing) < 5)) return toward(thing, false);
     GameInput in;
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     // Straight above him nobody has to look at it.
