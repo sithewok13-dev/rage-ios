@@ -1,4 +1,5 @@
 // What is taken from an installation, and what is not. All of it is made up.
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -282,14 +283,28 @@ TEST(a_file_that_is_no_good_is_brought_again) {
     std::ofstream(g.root() + "/virtualtextures/town.pages", std::ios::binary) << std::string(300000, 't');
     std::ofstream(g.root() + "/virtualtextures/pit.pages", std::ios::binary) << quiet;  // has zeros of its own
     Installation all;
-    CHECK(readInstallation(g.root(), {}, all, error) && copyInstallation(g.root(), all, g.out(), error) && damagedCopies(g.root(), all, g.out()).empty());
+    CHECK(readInstallation(g.root(), {}, all, error) && copyInstallation(g.root(), all, g.out(), error) && markDamaged(g.root(), all, g.out()) == 0);
     std::ofstream(g.out() + "/virtualtextures/town.pages", std::ios::binary) << std::string(200000, 't') + std::string(100000, '\0');
     const auto archive = fs::file_size(g.out() + "/base/gameresources.resources");
     std::ofstream(g.out() + "/base/gameresources.resources", std::ios::binary) << std::string(size_t(archive), 'x');
-    const std::vector<InstallationFile> bad = damagedCopies(g.root(), all, g.out());
-    CHECK(bad.size() == 2 && all.bytesLeft(g.out()) == 0);
-    setAside(bad, g.out());
-    CHECK(all.bytesLeft(g.out()) == archive + 300000 && copyInstallation(g.root(), all, g.out(), error) && damagedCopies(g.root(), all, g.out()).empty() && read(g.out() + "/virtualtextures/town.pages") == std::string(300000, 't'));
+    const std::string old = read(g.out() + "/virtualtextures/town.pages");
+    CHECK(all.bytesLeft(g.out()) == 0 && markDamaged(g.root(), all, g.out()) == 2);
+    // The app is ended while the new one comes: the old one is still there, and it goes on.
+    if (const pid_t other = fork(); other == 0) {
+        copyInstallation(g.root(), all, g.out(), error, [&](float) {
+            if (fs::exists(g.out() + "/virtualtextures/town.pages.part")) _exit(7);
+            return true;
+        });
+        _exit(1);
+    } else {
+        int how = 0;
+        CHECK(other > 0 && waitpid(other, &how, 0) == other && WIFEXITED(how) && WEXITSTATUS(how) == 7);
+    }
+    CHECK(read(g.out() + "/virtualtextures/town.pages") == old && markDamaged(g.root(), all, g.out()) == 1);
+    CHECK(all.bytesLeft(g.out()) <= 300000);
+    std::ofstream(g.out() + "/base/gameresources.resources", std::ios::binary) << std::string(size_t(archive), 'x');
+    fs::remove(g.out() + "/virtualtextures/town.pages.part");
+    CHECK(markDamaged(g.root(), all, g.out()) == 2 && all.bytesLeft(g.out()) == archive + 300000 && copyInstallation(g.root(), all, g.out(), error) && markDamaged(g.root(), all, g.out()) == 0 && read(g.out() + "/virtualtextures/town.pages") == std::string(300000, 't'));
 }
 
 TEST(installation_leaves_nothing_half_done_behind) {

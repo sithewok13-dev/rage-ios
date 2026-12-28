@@ -8,6 +8,7 @@
 #include <memory>
 #include <system_error>
 
+#include <unistd.h>
 #ifdef __APPLE__
 #include <fcntl.h>
 #endif
@@ -63,6 +64,7 @@ bool isOf(const std::string& level, const std::string& only) {
 }
 
 bool complete(const std::string& outDir, const InstallationFile& f) {
+    if (f.again) return false;
     std::error_code ec;
     const uint64_t size = fs::file_size(fs::path(outDir) / f.path, ec);
     // Sounds that are longer here than there are from a better copy, and stay.
@@ -325,14 +327,15 @@ std::string summaryOf(const Installation& what) {
            (patches == 1 ? " patch" : " patches") + ", voices: " + (voices.empty() ? "none" : voices) + (missing.empty() ? "" : "; missing: " + missing) + (partly.empty() ? "" : "; only in part: " + partly);
 }
 
-std::vector<InstallationFile> damagedCopies(const std::string& root, const Installation& what, const std::string& outDir) {
+size_t markDamaged(const std::string& root, Installation& what, const std::string& outDir) {
     constexpr uint64_t kPiece = 1 << 16, kPlaces = 3;
-    std::vector<InstallationFile> out;
+    size_t found = 0;
     std::vector<uint8_t> a(kPiece), b(kPiece);
-    for (const InstallationFile& f : what.files) {
+    for (InstallationFile& f : what.files) {
+        f.again = false;
         if (!f.there || f.size == 0 || !complete(outDir, f) || f.partly) continue;
         if (GameData game; f.path == "base/gameresources.resources") {
-            if (std::string error; !game.open(outDir, GameData::Mode::SinglePlayer, error)) out.push_back(f);
+            if (std::string error; !game.open(outDir, GameData::Mode::SinglePlayer, error)) f.again = true, ++found;
             continue;
         }
         const File here(std::fopen((fs::path(outDir) / f.path).string().c_str(), "rb"));
@@ -345,19 +348,11 @@ std::vector<InstallationFile> damagedCopies(const std::string& root, const Insta
             if (!original) original.reset(std::fopen((fs::path(root) / (f.from.empty() ? f.path : f.from)).string().c_str(), "rb"));
             if (!original || !seek(original.get(), at) || std::fread(b.data(), 1, n, original.get()) != n) break;
             if (std::equal(a.begin(), a.begin() + std::ptrdiff_t(n), b.begin())) continue;
-            out.push_back(f);
+            f.again = true, ++found;
             break;
         }
     }
-    return out;
-}
-
-void setAside(const std::vector<InstallationFile>& files, const std::string& outDir) {
-    std::error_code ec;
-    for (const InstallationFile& f : files) {
-        const fs::path target = fs::path(outDir) / f.path;
-        fs::remove(noteOf(target), ec), fs::rename(target, partOf(target), ec);  // without a note it is begun anew
-    }
+    return found;
 }
 
 Reach reachOf(const std::string& folder) {
@@ -422,6 +417,8 @@ bool copyInstallation(const std::string& root, const Installation& what, const s
             }
             if (problem.empty() && progress && !progress(float(double(done) / double(total)))) problem = "was not copied, as asked";
         }
+        // Really on the disk before it gets its name, and before the one that had it goes: the battery may give out.
+        if (copy && problem.empty() && (std::fflush(copy.get()) != 0 || fsync(fileno(copy.get())) != 0)) problem = "cannot be written; is the disk full?";
         if (copy && std::fclose(copy.release()) != 0 && problem.empty()) problem = "cannot be written; is the disk full?";
         if (problem.empty() && had && (fs::file_size(partial, ec) != f.size || ec || stateOf(from) != state || !goOnAt(from, target, f.size))) {
             fs::remove(partial, ec), fs::remove(noteOf(target), ec);

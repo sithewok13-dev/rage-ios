@@ -22,7 +22,6 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
     NSURL* _folder;
     NSData* _mark;  // leads to the folder again when the drive was pulled out and put back in
     BOOL _open, _had, _again;
-    std::vector<rage::InstallationFile> _damaged;
     std::string _root;
     rage::Installation _everything, _beginning;
     std::vector<std::string> _zips;
@@ -114,7 +113,7 @@ static NSString* told(const char* what, NSString* text) {
         rage::runlog::line("In the folder that was chosen: %zu files are not on this device, %.0f MB", away.files, double(away.bytes) / 1e6);
         return text(rage::app::notLoadedText(away.files, away.bytes));
     }
-    _zips.clear(), _damaged.clear();
+    _zips.clear();
     _root = rage::findInstallation(_folder.fileSystemRepresentation);
     if (rage::isMultiplayerHalf(_folder.fileSystemRepresentation) || (_root.empty() && rage::isInsideInstallation(_folder.fileSystemRepresentation)))
         return told("one inside the game", @"This is one of the folders inside the game. Please choose the one around it. Steam calls it “RAGE”.");
@@ -142,13 +141,10 @@ static NSString* told(const char* what, NSString* text) {
     _stray = _noPictures ? rage::strayPictures(_root) : std::string();
     if (!rage::readFirstPart(_root, {}, _beginning, error)) _beginning = _everything;
     NSURL* target = [GameImport target];
+    // The old ones stay until the new ones are complete, so both take room.
+    if (const size_t damaged = rage::markDamaged(_root, _everything, target.fileSystemRepresentation)) rage::runlog::line("Of the game on this device %zu files are damaged", damaged);
+    rage::markDamaged(_root, _beginning, target.fileSystemRepresentation);
     _all = _everything.bytesLeft(target.fileSystemRepresentation), _first = _beginning.bytesLeft(target.fileSystemRepresentation);
-    _damaged = rage::damagedCopies(_root, _everything, target.fileSystemRepresentation);
-    for (const rage::InstallationFile& f : _damaged) {
-        rage::runlog::line("On this device, but damaged: %s", f.path.c_str());
-        _all += f.size;
-        for (const rage::InstallationFile& b : _beginning.files) _first += b.path == f.path ? f.size : 0;
-    }
     [self lookForRoom];
     _speed = _all ? rage::readSpeed(_root, _everything, 1) : 0;
     _languages = _everything.languages;
@@ -239,12 +235,6 @@ static void dawdle() {
     if (_mark) [NSUserDefaults.standardUserDefaults setObject:_mark forKey:kUnfinished];
     _outOfReach = NO;
     const std::string target = [GameImport target].fileSystemRepresentation;
-    std::vector<rage::InstallationFile> damaged;
-    for (const rage::InstallationFile& f : _damaged)
-        for (const rage::InstallationFile& w : (_onlyFirst ? _beginning : _everything).files)
-            if (w.path == f.path) damaged.push_back(f);
-    rage::setAside(damaged, target);
-    _damaged.clear();
     const uint64_t all = [self leftBelow:target];
     // While the phone was locked or another app open, the drive or the network let go of the file. If they are still there it
     // goes on by itself: always once, and again for as long as that brings more.
@@ -267,7 +257,11 @@ static void dawdle() {
 }
 
 - (uint64_t)leftBelow:(const std::string&)target {
-    if (_zips.empty()) return (_onlyFirst ? _beginning : _everything).bytesLeft(target);
+    if (_zips.empty()) {
+        rage::Installation& what = _onlyFirst ? _beginning : _everything;
+        rage::markDamaged(_root, what, target);  // those that were brought are good now
+        return what.bytesLeft(target);
+    }
     uint64_t sum = 0;
     for (const std::string& path : _zips) sum += rage::lookIntoZip(path, target).left;
     return sum;
