@@ -334,6 +334,8 @@ enum class AlphaMode : uint8_t { Opaque, Mask, Blend };
 enum class Glare : uint8_t { None, Light, Particle };
 
 // What of a material changes with the time: signs that scroll, lamps that blink, clouds.
+class PictureUse;  // engine/render/cutout.h
+
 struct MaterialMotion {
     Motion across, down;  // the fourth number of each is added to the texture coordinate
     Motion color;         // screen space, instead of Material::baseColor
@@ -358,6 +360,7 @@ struct Material {
     Glare glare = Glare::None;
     bool sky = false;                // neither fog nor the light around it changes it; behind all other Blend surfaces
     std::shared_ptr<const MaterialMotion> motion;  // of albedoTexture and baseColor; may be null
+    std::shared_ptr<const PictureUse> use;         // Blend only: where albedoTexture shows anything; may be null
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     bool reflects = false;            // what is around it, as the second picture of the pages says: engine/render/shine.h

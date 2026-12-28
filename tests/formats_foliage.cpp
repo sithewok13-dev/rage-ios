@@ -1,7 +1,7 @@
 // The .bfoliage parser, on a made-up file.
 #include <random>
 
-#include "engine/formats/cutout.h"
+#include "engine/render/cutout.h"
 #include "engine/formats/foliage.h"
 #include "tests/check.h"
 #include "tests/formats_data.h"

@@ -14,7 +14,7 @@
 #include "engine/formats/bcm.h"
 #include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
-#include "engine/formats/cutout.h"
+#include "engine/render/cutout.h"
 #include "engine/formats/environment.h"
 #include "engine/formats/foliage.h"
 #include "engine/formats/particle_decl.h"
@@ -464,6 +464,7 @@ private:
             m.baseColor = {0.2f, 0.2f, 0.2f, 1};
         }
         m.albedoTexture = it->second;
+        if (const auto use = uses_.find(it->second); use != uses_.end() && m.alphaMode == AlphaMode::Blend && !m.filter) m.use = use->second;
         return addMaterial(m);
     }
 
@@ -594,6 +595,12 @@ private:
         Texture t;
         BImage image;
         std::vector<uint8_t> bytes, px;
+        const bool adds = blend == SurfaceBlend::Add || blend == SurfaceBlend::AddAlpha;
+        std::shared_ptr<const PictureUse> use;
+        const auto keep = [&](uint32_t texture) {
+            if (use) uses_[texture] = std::move(use);
+            return texture;
+        };
         std::string error;
         uint32_t w = 4, h = 4;
         if (startsWith(wanted, "_white") || startsWith(wanted, "constantcolor")) {
@@ -627,8 +634,9 @@ private:
                     ok = from && from->size == t.mips[l].size;
                     if (ok) std::memcpy(t.data.data() + t.mips[l].offset, image.pixels(*from), from->size);
                 }
-                if (ok && isSupported(t.format, formats_)) return addTexture(std::move(t), wanted);
-                if (ok) return pack(std::move(t), wanted, [formats = formats_](Texture x) { return convertTexture(std::move(x), formats); });
+                if (ok && blend != SurfaceBlend::Opaque && !sky && decodeBImage(image, *base, px)) use = std::make_shared<PictureUse>(px, w, h, adds);
+                if (ok && isSupported(t.format, formats_)) return keep(addTexture(std::move(t), wanted));
+                if (ok) return keep(pack(std::move(t), wanted, [formats = formats_](Texture x) { return convertTexture(std::move(x), formats); }));
                 t = Texture();
             }
             if (!decodeBImage(image, *base, px)) return kNone;
@@ -662,10 +670,11 @@ private:
             const float x = (float(i / 4 % w) + 0.5f) * 2 / float(w) - 1, y = (float(i / 4 / w) + 0.5f) * 2 / float(h) - 1, d = std::min(1.0f, (x * x + y * y) * (x * x + y * y) * 1.25f);  // nothing at the rim
             px[i + 3] = uint8_t(float(px[i + 3]) * std::max(0.0f, 1 - d * d) + 0.5f);
         }
+        if (blend != SurfaceBlend::Opaque && !sky) use = std::make_shared<PictureUse>(px, w, h, adds);
         t = makeTextureRGBA8("", w, h, std::move(px));
         if (w % 4 == 0 && h % 4 == 0 && formats_ != BlockFormats::None)
-            return pack(std::move(t), wanted, [alpha = alphaTest || blend != SurfaceBlend::Opaque, formats = formats_](const Texture& x) { return compressTexture(x, alpha, formats); });
-        return addTexture(std::move(t), wanted);
+            return keep(pack(std::move(t), wanted, [alpha = alphaTest || blend != SurfaceBlend::Opaque, formats = formats_](const Texture& x) { return compressTexture(x, alpha, formats); }));
+        return keep(addTexture(std::move(t), wanted));
     }
 
     uint32_t screenPicture() {
@@ -700,6 +709,7 @@ private:
     std::map<uint32_t, std::shared_ptr<PageFileSource>> pageFiles_;  // by virtual texture
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
+    std::map<uint32_t, std::shared_ptr<const PictureUse>> uses_;  // by texture
     std::map<std::string, std::shared_ptr<const MotionTable>> tables_;
     std::map<std::string, uint32_t> waters_;
     Surroundings surroundings_;
