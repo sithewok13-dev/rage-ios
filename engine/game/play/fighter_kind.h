@@ -47,6 +47,8 @@ struct KindOrder {
     bool loop = false;
     bool travels = false;   // the clip moves it
     float turn = 1;         // how fast it turns to the enemy, of what it can
+    float spin = 0;         // while it stands: turns by itself, radians a second
+    std::string spinClip;   // what it plays for that; may be empty
     float speed = 0;        // units a second; 0: as the kind of clip wants
     int side = 0;           // 1 left, -1 right
     bool fire = false;      // one shot now
@@ -74,6 +76,7 @@ public:
     bool shielded = false;                   // the shield is up, on the left arm
     float renews = 0;                        // set when the shield comes back: the share of it; whoever acts on it clears it
     float turnRate = 0;                      // radians a second; 0: as usual
+    float eases = 1;                         // so many times as long as its clip a turn on the spot takes, where the game is to be easier than the data
 };
 
 // What a kind needs to know of the model: whether it has a clip, and how long that is. 0: it has none.

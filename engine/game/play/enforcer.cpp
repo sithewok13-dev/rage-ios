@@ -10,13 +10,14 @@
 namespace rage::game {
 namespace {
 
-constexpr float kTurns = 0.8f, kTurnsFree = 2.6f;  // radians a second, behind the shield and without it
+constexpr float kTurns = kPi, kTurnsFree = 2.6f;  // radians a second: walking with the shield (bodyTurnRate.minRange), and without it. The second is a guess
 constexpr float kDazed = 5;                        // seconds without it after a blast. Guess
 
 class ShieldBearer : public FighterKind {
 public:
     ShieldBearer(const KindData& d, const WeaponDef& weapon, const ClipSeconds& clips) : clips_(clips) {
-        // Slow enough to be got round: running does it at once, walking when he kneels. Guess.
+        // So far he lets the enemy get off to the side before he turns on the spot.
+        holds_ = std::clamp(d.turning(1, "maxAngle", 0.5f), 0.05f, 1.0f);
         shielded = true, turnRate = kTurns;
         range_ = std::min(weapon.range, 1024.0f);
         near_ = std::clamp(weapon.optimalMin, 120.0f, 400.0f), far_ = std::clamp(weapon.optimalMax, near_ + 60, 600.0f);
@@ -105,10 +106,22 @@ public:
         const bool in = s.sees && s.distance <= far_;
         order_.what = !in ? KindOrder::Do::Approach : s.distance < 0.6f * near_ ? KindOrder::Do::BackOff : KindOrder::Do::Stand;
         order_.low = low_ = in && kneels_ && has("shield/combat/crouch/idle");
-        order_.turn = low_ ? 0.5f : 1;
         order_.gait = low_ ? "shield/combat/crouch" : "shield/combat";
+        // Near by he turns with the clips for it: to where the enemy was when the turn began, in the time of the clip
+        // whatever the angle. So whoever runs round him close enough gets ahead of the shield. That reading is a guess.
+        order_.turn = in ? 0 : 1;
+        if (!in) turnFor_ = 0;
+        else if (turnFor_ <= 0 && std::fabs(s.angle) > holds_) {
+            order_.spinClip = order_.gait + (std::fabs(s.angle) > 2.1f ? "/turn157" : "/turn90") + (s.angle > 0 ? "left" : "right");
+            turnFor_ = clips_(order_.spinClip);
+            if (turnFor_ < 0.2f) turnFor_ = 0.55f, order_.spinClip.clear();
+            turnFor_ *= eases;
+            turnBy_ = s.angle / turnFor_;
+        }
+        order_.spin = turnFor_ > 0 ? turnBy_ : 0;
+        turnFor_ -= s.dt;
         order_.speed = !in && s.distance > 1.6f * far_ ? 0 : 95;  // walks when near
-        if (s.sees && s.mayFire && s.distance <= range_ && std::fabs(s.angle) < 0.25f && fireWait_ <= 0) {
+        if (s.sees && s.mayFire && s.distance <= range_ && turnFor_ <= 0 && std::fabs(s.angle) < std::max(holds_, 0.25f) && fireWait_ <= 0) {
             order_.fire = true;
             fireWait_ = std::uniform_real_distribution<float>(restLeast_, restMost_)(rng);
         }
@@ -132,6 +145,8 @@ private:
     std::string next_;
     bool down_ = false, raises_ = false, low_ = false, kneels_ = false;
     float range_, near_, far_, restLeast_, restMost_, close_, blow_, back_, comesBack_;
+    float holds_ = 0.5f;                // radians the enemy may be off before he turns
+    float turnFor_ = 0, turnBy_ = 0;    // seconds left of the turn, and its radians a second
     float gone_ = 0, fireWait_ = 1, strikeWait_ = 0, kneelFor_ = 0, pain_ = 0, unseen_ = 1e9f;
 };
 

@@ -1383,9 +1383,35 @@ void Game::unlockSafePlace() {
         }
         return true;
     };
-    if (leads(from)) return;
+    // Paths that do not go on to where he fell say nothing about the rest of the way. His own steps do: what stands across
+    // them now has shut behind him.
+    size_t past = 0;
+    for (size_t i = end + 1; i < count; ++i) {
+        const Vec3 up{0, 0, 40}, a = lately_[i - 1].feet + up, b = lately_[i].feet + up;
+        for (const Aabb& box : solid) {
+            // What he may have climbed over or onto has shut nothing.
+            if (box.max.z < std::max(a.z, b.z) + 60 || box.min.z > std::min(a.z, b.z)) continue;
+            const Aabb wide{box.min - Vec3{2, 2, 2}, box.max + Vec3{2, 2, 2}};
+            float in = 0, out = 1;
+            for (int k = 0; k < 3; ++k) {
+                const float from1 = (&a.x)[k], way = (&b.x)[k] - from1, low = (&wide.min.x)[k], high = (&wide.max.x)[k];
+                if (std::fabs(way) < 0.01f) {
+                    if (from1 < low || from1 > high) out = -1;
+                    continue;
+                }
+                const float t = (low - from1) / way, u = (high - from1) / way;
+                in = std::max(in, std::min(t, u)), out = std::min(out, std::max(t, u));
+            }
+            TraceHit hit;
+            EntityId what = kNoEntity;
+            // From side to side of it, not only into it.
+            if (in < out && in > 0 && out < 1 && solids_->trace(a + (b - a) * in, a + (b - a) * out, kContentsSolid | kContentsPlayerClip, hit, &what) && what != kNoEntity) past = i;
+        }
+    }
+    if (past == 0 && leads(from)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0;
+    if (past > 0) shut = end = past;
     while (shut < end) {
         const size_t middle = (shut + end) / 2;
         if (leads(lately_[middle].feet)) end = middle;
@@ -1441,7 +1467,7 @@ bool Game::wakeOn(EntityId lift) {
 }
 
 // Rather to where he was before, than to a start of the level: that may be far back, behind a lift that has gone since.
-void Game::leaveDeadlyPlace() {
+void Game::leaveDeadlyPlace(bool astray) {
     deadlyPlace_ = 0;
     const Vec3 bad = safePlace_;
     while (!earlier_.empty()) {
@@ -1454,6 +1480,15 @@ void Game::leaveDeadlyPlace() {
     const Entity* start = nullptr;
     for (const Entity& e : world_->entities())
         if (e.present() && e.className == "idPlayerStart" && lengthSq(e.origin - bad) > 50 * 50 && (!start || lengthSq(e.origin - bad) < lengthSq(start->origin - bad))) start = &e;
+    // Nor to a start that nothing leads on from any more, if he went into the danger by himself and can leave it alone.
+    if (start && !astray && !assets_.nav.empty()) {
+        const std::vector<Aabb> boxes = solids_->obstacles(Mover::Player);
+        NavOptions now;
+        now.maxDrop = 320, now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
+        NavScratch scratch;
+        NavPath path;
+        if (!assets_.nav.findPath(start->origin, bad, now, scratch, path) || !path.complete) return log("stays where it is deadly: nothing leads here from the start");
+    }
     if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
 }
 
@@ -1501,7 +1536,7 @@ void Game::respawn() {
         return;
     }
     // Whoever came back only to die there again, and by nobody's hand, would do so for ever. A careless step beside an abyss is no reason yet.
-    if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace();
+    if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace(!stirred_);
     // Nor where the floor was only there for a while, as over the shaft of a lift.
     const auto floorThere = [&] {
         const Entity* const on = world_->get(safeOn_);

@@ -1,5 +1,6 @@
 // The gunner on his mounted gun, and what keeps only some from passing.
 #include "engine/game/play/part.h"
+#include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/play/turret.h"
 
@@ -200,4 +201,46 @@ TEST(pieces_of_the_scenery_that_are_entities_are_solid) {
     CHECK(std::fabs(r.game->playerFeet().x - (280 - 16)) < 4);
     // Ways go around it without being told.
     CHECK(s.obstacles(Mover::Player).empty() && s.obstacles().empty());
+}
+
+// He looks along x, the player stands at right angles to that.
+TEST(the_level_says_how_wide_somebody_sees) {
+    for (const auto& [width, seen] : {std::pair{"", false}, {"fieldOfView = { value = 120; }", false}, {"fieldOfView = { value = 240; }", true}, {"fieldOfView = { value = 0; }", false}}) {
+        Rig r;
+        CHECK(r.start(entity("man", "idAI2", at(0, 700, 0) + facing(1, 0) + "health = 100; " + carries("weapon/pistol") + "aiEditable = { perception = { " + width + " } }")));
+        r.run(3);
+        CHECK(r.bandit("man").fighting() == seen);
+    }
+}
+
+TEST(who_may_wander_goes_about_near_his_place) {
+    for (const auto& [radius, told] : {std::pair{0, ""}, {256, ""}, {256, "spawnSettings = { initialState = \"AIOVERRIDE_FORCE_AWARENESS_OF_PLAYER\"; }"}}) {
+        Rig r;
+        r.assets.nav = floorTo(1000);
+        CHECK(r.start(entity("man", "idAI2", at(-900, 0, 0) + facing(-1, 0) + "health = 100; " + carries("weapon/club") + "aiEditable = { movement = { wanderRadius = " + std::to_string(radius) + "; } " + told + " }")));
+        r.game->placePlayer({1900, 4000, 0}, 0);  // out of his sight
+        float far = 0;
+        for (int i = 0; i < 80; ++i) {
+            r.run(0.5);
+            const Vec3 d = r.bandit("man").feet() - Vec3{-900, 0, 0};
+            far = std::max(far, std::sqrt(d.x * d.x + d.y * d.y));
+        }
+        CHECK(radius ? far > 60 && far < 300 : far < 5);
+        CHECK(!r.bandit("man").fighting());  // whoever was told has given up by now
+    }
+}
+
+// Somebody busy with something else, whom the level lets notice nobody.
+TEST(who_is_to_notice_nobody_waits_until_he_is_hit_or_touched_or_hears_something) {
+    for (const std::string how : {"", "sees", "hit", "touched", "shot past"}) {
+        Rig r;
+        CHECK(r.start(entity("man", "idAI2", at(700, 0, 0) + facing(-1, 0) + "health = 100; " + carries("weapon/club") + "aiEditable = { perception = { " + (how == "sees" ? "" : "actorPerceptionRadius = 0; ") + "fieldOfView = { value = 180; } } }")));
+        r.run(4);
+        CHECK(r.bandit("man").fighting() == (how == "sees"));
+        if (how == "hit") r.shoot(r.bandit("man").chest());
+        if (how == "touched") r.game->placePlayer({650, 0, 1}, 0);
+        if (how == "shot past") r.shoot({0, 700, 60});
+        r.run(1.5);
+        CHECK(r.bandit("man").fighting() == !how.empty());
+    }
 }

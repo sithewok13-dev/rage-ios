@@ -57,6 +57,7 @@ public:
     bool bearsShield() const { return kind_ && armour_.carried; }   // whether it is up or not
     bool heldOff() const { return heldOff_; }                       // the shield on his arm took the last hit
     float yaw() const { return yaw_; }
+    static constexpr int kHard = 2;  // from this difficulty on they fire as often, and turn as fast, as the data says
     static constexpr float kShieldHalf = 0.55f;  // radians to each side that a carried shield covers: from further round, pictures show him beside it
     void calm(Game& game);              // back to its post, as at the start: after the player died
     void moveHome(Game& game);          // if a gate has shut between it and its post: to this side of it
@@ -141,6 +142,7 @@ public:
 
     // See bandit_kind.cpp.
     float takes(Game& game, const HitBox* where, float damage, Vec3 from, bool blast, bool& stopped);
+    void limp(Game& game, const HitBox* where);  // after a hit: whether it is a wounded man now
     // On the side of the player, or on none that minds them.
     bool friendly() const { return friendly_; }  // does nothing to the player
     // Somebody it is after by name, who may be no fighter: a workman for one, whom it leaves alone otherwise.
@@ -201,6 +203,7 @@ private:
     bool charging_ = false;        // goes for the enemy, whatever else it likes
     bool stays_ = false;           // does not give up looking
     bool strolls(Game& game, float dt);
+    bool wander(Game& game, float dt);
     Vec3 strollTo_;
     float stroll_ = 0, strollWait_ = 4;
     bool sniper_ = true;  // on a stand only those whom the level sends as one
@@ -319,6 +322,14 @@ private:
     std::vector<std::string> entrance_;  // clips that bring it into the level
     bool mutant_ = false;   // comes running, in numbers, and does not care
     float run_ = 230;       // how fast it goes at the player
+    // Wounded: which part was hit most, and the clip and share of the speed it leaves for running.
+    bool canLimp_ = false, limps_ = false;
+    float healthBefore_ = 0, limp_ = 1;
+    std::map<std::string, float> harmed_;
+    std::string limping_;
+    bool blind_ = false;  // until it is hit, touched, sent or hears something
+    float halfView_ = 1.2f;  // radians to either side, before it is alarmed. Guess where the level does not say
+    float wanders_ = 0;      // so far from its place while it has nothing to do
     std::string running_ = "combat/runforward";
     std::shared_ptr<const MoveTable> moves_;  // may be null
     std::vector<int> moveOf_;                 // by number of the path data's traversal; -1: cannot
@@ -342,6 +353,7 @@ private:
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player
     float lookout(Game& game) const;  // that, as things are where it stands
     static float attention(Game& game, Vec3 at);  // the share of the usual distance at which one is noticed there
+    static constexpr float kTouches = 80;
     static constexpr float kSightRange = 2000;     // before it is alarmed
     float lookout_ = 0;     // looks out all around as far as this; 0: like most
     float maxSpeed_ = 260, turnRate_ = 6;
@@ -433,6 +445,7 @@ private:
         std::vector<std::string> clips;
         size_t at = 0;
         int traversal = -1;
+        bool comes = false;      // into the level, from where it was sent
         State after = State::Chase;
         Vec3 place, off, miss;   // where the clips alone would have it, and what is added at the start and by the end
         float yaw = 0, turn = 0; // the same for the direction

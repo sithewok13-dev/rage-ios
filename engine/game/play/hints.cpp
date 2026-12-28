@@ -198,7 +198,8 @@ private:
     void tellOfShield(Game& g, const char* name) {
         Hint h;
         h.name = name, h.walking = true, h.seconds = 8;
-        h.touch = h.pad = "His shield stops bullets. Go round him, or throw a grenade.";
+        // From Hard on he turns too fast for the second way.
+        h.touch = h.pad = g.skill() >= Bandit::kHard ? "His shield stops bullets. A grenade knocks him down: shoot him then." : "His shield stops bullets. Throw a grenade, or run round him close by.";
         want(g, std::move(h));
     }
 

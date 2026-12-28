@@ -3,6 +3,7 @@
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/tests/clips.h"
+#include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -93,6 +94,19 @@ TEST(weapons_come_from_their_decls) {
     CHECK(w.pellets == 1 && w.clipSize == 2 && w.damage == 70);
     CHECK(readWeapon(d, "weapon/fists", w));
     CHECK(w.melee && w.blow.damage == 30 && w.blow.reach == 100);
+}
+
+// The second set of a gun leaves out the least pause that the first one names.
+TEST(a_pause_that_is_left_out_is_that_of_the_others) {
+    Rig r;
+    const auto gun = [](const char* second) { return std::string("{ edit = { skillSettings = { skillSettings[0] = { minRepullTriggerInterval = 900; maxRepullTriggerInterval = 1000; } skillSettings[1] = { maxRepullTriggerInterval = 1000; ") + second + " } } } }"; };
+    r.files["weapon/weapon/a"] = gun(""), r.files["weapon/weapon/b"] = gun("minRepullTriggerInterval = 500;");
+    WeaponDef w;
+    CHECK(readWeapon(*r.assets.decls, "weapon/a", w) && std::fabs(w.pauseMin - 0.9f) < 1e-4f && w.pauseMax == 1);
+    CHECK(readWeapon(*r.assets.decls, "weapon/b", w) && w.pauseMin == 0.5f);
+    // A harder set may leave out the longest one, too.
+    r.files["weapon/weapon/c"] = "{ edit = { skillSettings = { skillSettings[1] = { minRepullTriggerInterval = 2500; maxRepullTriggerInterval = 3000; } skillSettings[2] = { minRepullTriggerInterval = 1500; } } } }";
+    CHECK(readWeapon(*r.assets.decls, "weapon/c", w, {}, 2) && w.pauseMin == 1.5f && w.pauseMax == 3);
 }
 
 TEST(only_the_rifle_has_its_own_scope) {
@@ -475,6 +489,26 @@ TEST(grenades_bounce_and_go_off) {
     CHECK(r.bandit("near").dead() && !r.bandit("behind").dead());  // the wall is in between
 }
 
+// Thrown at whom one looks at it comes down before his feet, near by as well as further off, and does not fly through him.
+TEST(a_grenade_comes_down_on_whom_one_looks_at) {
+    for (const float away : {250.0f, 400.0f, 500.0f}) {
+        Rig r;
+        stock(r);
+        CHECK(r.start(guy("him", away, 0, carries("weapon/club") + "health = 60;", 1)));
+        ProjectileDef bomb;
+        CHECK(readProjectile(*r.assets.decls, projectileOf(*r.assets.decls, "throwable/bomb"), bomb));
+        CHECK(r.game->give("throwable/bomb") == 1 && r.game->selectThrowable("throwable/bomb"));
+        const Vec3 d = r.bandit("him").chest() - r.game->playerEye();
+        r.game->placePlayer(r.game->playerFeet(), std::atan2(d.y, d.x));
+        r.run(kTick, press(&GameInput::throwItem));
+        for (int i = 0; i < 60 && r.game->flying().empty(); ++i) r.run(kTick);
+        CHECK(r.game->flying().size() == 1);
+        r.run(bomb.fuse - 0.2);
+        CHECK(r.game->flying().size() == 1);
+        if (!r.game->flying().empty()) CHECK_NEAR(r.game->flying()[0].position().x, away, 130);
+    }
+}
+
 // It launches its parts in the middle of its own step, which must not move it away from under itself.
 TEST(a_grenade_may_fall_apart_into_others) {
     Rig r;
@@ -718,6 +752,32 @@ TEST(a_door_shut_behind_a_place_without_paths_counts_too) {
     }
 }
 
+// The paths reach to before the gate, but not to where he falls. Then his own steps tell whether he was through.
+TEST(a_gate_shut_across_his_own_steps_counts_where_paths_end) {
+    Rig r;
+    floorPaths(r, {});
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        if (name == "test/hill") return makeShape(boxes({{{-300, -400, 0}, {300, 400, 220}, 0x1}}));
+        return name == "test/gate" ? makeShape(boxes({{{-10, -2100, 0}, {10, 2100, 400}, 0x1}})) : was(name);
+    };
+    for (const float gate : {300.0f, 100.0f, 1200.0f}) for (const bool shut : {false, true}) {
+        // At 300 he has been through it, and at 1200 never; the one at 100 the paths know of themselves.
+        CHECK(r.start(entity("gate", "idDynamicEntity", at(gate, 0, 0) + "hide = true; clipModelInfo = { clipModelName = \"test/gate\"; }") +
+                      entity("hill", "idDynamicEntity", at(700, 0, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/hill\"; }")));
+        r.game->placePlayer({-100, 0, 1}, 0), r.run(5);
+        for (const float x : {200.0f, 210.0f}) r.game->placePlayer({x, 0, 40}, 0), r.run(1);
+        for (const float x : {600.0f, 640.0f, 680.0f}) r.game->placePlayer({x, 0, 260}, 0), r.run(1);
+        r.game->world().setHidden(r.game->world().find("gate")->id, !shut);
+        r.run(0.1);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        const float x = r.game->playerFeet().x;
+        CHECK(!shut || gate > 1000 ? std::fabs(x + 100) < 5 : x > gate + 20);
+    }
+}
+
 // Whoever stands half over the shaft when the lift comes up is on it afterwards, and not in it.
 TEST(a_lift_takes_along_who_is_in_its_way) {
     for (const bool pushes : {true, false}) {
@@ -832,6 +892,29 @@ TEST(a_careless_step_does_not_cost_the_way) {
     };
     CHECK(step() > 700 && step() > 700 && fell == 2);
     CHECK(std::fabs(step() + 600) < 50);  // but not for ever: then to where he was before
+}
+
+// Who begins beside a fire, as after loading, and goes into it time and again: back to a start of the level only if something leads on from there.
+TEST(a_start_that_is_shut_off_is_no_way_back) {
+    for (const bool shut : {false, true}) {
+        Rig r;
+        r.files["damage/doom"] = "{ edit = { maxDamage = 500; } }";
+        r.assets.nav = floorTo(1000);
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/gate" ? makeShape(boxes({{{-20, -600, 0}, {20, 600, 200}, 0x1}})) : was(name); };
+        CHECK(r.start(entity("here", "idPlayerStart", at(0, 0, 1)) + entity("begin", "idPlayerStart", at(-800, 0, 1)) + (shut ? entity("gate", "idMover", at(-400, 0, 0) + "clipModelInfo = { clipModelName = \"test/gate\"; }") : "") +
+                      entity("doom", "idTrigger_Hurt", at(300, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } damageDecl = \"doom\"; triggerOnce = false; wait = 0.1;")));
+        r.run(1);
+        CHECK(std::fabs(r.game->playerFeet().x) < 5);
+        for (int i = 0; i < 4 && r.game->playerFeet().x > -100; ++i) {
+            GameInput in;
+            in.forward = 1;
+            for (int k = 0; k < 80 && r.game->phase() != Game::Phase::Dead; ++k) r.run(0.1, in);
+            CHECK(r.game->phase() == Game::Phase::Dead);
+            r.game->respawn();
+        }
+        CHECK(std::fabs(r.game->playerFeet().x + (shut ? 0 : 800)) < 50);
+    }
 }
 
 // Nor one in the middle of something that kills at once; but a fight that goes on there is no reason to leave it.

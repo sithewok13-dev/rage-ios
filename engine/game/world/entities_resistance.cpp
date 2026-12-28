@@ -166,6 +166,7 @@ class RideCameraLogic : public EntityLogic {
         tell(world, self);
     }
     void resumed(World& world, Entity& self) override {
+        on_ = on_ && world.resuming();  // whoever comes back into the level is not on board any more
         if (on_) tell(world, self);
     }
     void tell(World& world, const Entity& self) const { world.emit(Type::Signal, self.id, world.player(), "ride camera", "", on_); }
