@@ -25,7 +25,7 @@ struct FrameUniforms {
     float ringCount;
     float pad[2];
     simd_float4 rings[8];  // rage::DynamicFrame::rings
-    simd_float4 around;    // Surroundings::first of the two that are reflected, and the share of the first one: engine/render/shine.h
+    simd_float4 around;    // Surroundings::first of the two that are reflected, the share of the first one, and RenderQuality::extras: engine/render/shine.h
 };
 
 struct InstanceUniforms {

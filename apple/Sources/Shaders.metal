@@ -260,7 +260,7 @@ static ScenePixel reflecting(ReflectVaryings in, bool front, constant FrameUnifo
         const float rough = floor(clamp((1 - float(shine.b)) * 4, 0.0f, 3.0f));
         half3 light = around.sample(cube, d, level(max(rough - frame.around.x, 0.0f))).rgb;
         if (frame.around.z < 1) light = mix(before.sample(cube, d, level(max(rough - frame.around.y, 0.0f))).rgb, light, half(frame.around.z));
-        more = light * shine.a;
+        more = light * (shine.a * half(frame.around.w));
     }
     // reflectionOfLit() and reflection()
     if (mat.lit > 0.5f) c.rgb = (c.rgb + more) * in.color.rgb * half3(lightOn(n, instances[in.instance], frame.toSun.xyz));
@@ -296,7 +296,7 @@ fragment half4 mirrorFragment(ReflectVaryings in [[stage_in]], bool front [[fron
     const float3 n = normalize(in.normal) * (front ? 1 : -1), d = in.ray - n * (2 * dot(in.ray, n));
     half3 light = around.sample(cube, d, level(0)).rgb;
     if (frame.around.z < 1) light = mix(before.sample(cube, d, level(0)).rgb, light, half(frame.around.z));
-    light *= half3(mat.mirror.xyz) * mix(half3(1), picture.sample(repeating, in.uv).rgb, half(mat.mirror.w));
+    light *= half(frame.around.w) * half3(mat.mirror.xyz) * mix(half3(1), picture.sample(repeating, in.uv).rgb, half(mat.mirror.w));
     return half4(finishColor(light, in.depth, 1, 0, frame), 0);
 }
 
@@ -820,7 +820,7 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
     float glint = pow(saturate(dot(n, normalize(v + frame.toSun.xyz))), 300.0f) * calm;
     float up = saturate(2 * dot(n, v) * n.z - v.z);
     float3 shown = mat.reflection.xyz * (0.75f + 0.5f * up);
-    if (mat.waterLevel >= 0) shown = float3(around.sample(cube, n * (2 * dot(n, v)) - v, level(mat.waterLevel)).rgb);
+    if (mat.waterLevel >= 0) shown = mix(shown, float3(around.sample(cube, n * (2 * dot(n, v)) - v, level(mat.waterLevel)).rgb), frame.around.w);
     float3 c = mix(mat.baseColor.xyz, shown, mirror) * clamp(1 - 0.8f * dot(slope, v.xy), 0.4f, 2.0f) + frame.sunColor.xyz * glint;
     c = mix(c, mat.reflection.xyz * white, foam);
     float a = saturate(mat.baseColor.w + (1 - mat.baseColor.w) * mirror + glint + foam) * float(in.masks.a);

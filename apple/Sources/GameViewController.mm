@@ -650,8 +650,8 @@ static const char* heatName() {
 - (void)updateResolution {
     // Where the phone cannot keep up, less smoke as well.
     if (_renderer) {
-        RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on(), _extras.least());
-        q.calm = _calm;
+        RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!(_extras.share() > 0), _extras.least());
+        q.calm = _calm, q.extras = _extras.share();
         // What is far out of focus: only with this launch argument, not for players yet.
         static const bool focus = [NSUserDefaults.standardUserDefaults boolForKey:@"RageFocus"];
         q.focus = focus && _extras.on() && _renderer->prepareFocus();
@@ -2480,14 +2480,15 @@ static uint64_t ownState(uint64_t* bytes) {
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
     if (gpu && playing && !_loading) {
         const bool warm = NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious;
+        const bool fading = _extras.fading();
         if (_extras.add(float(_renderer->stats().gpuMs), _resolution.budget(), _settings.pictureScale() == 0 && _resolution.behind(), _settings.pictureScale() == 0 && _resolution.farBehind(), warm, dt)) {
             [self updateResolution];
             runlog::line("Effects %s, heat %s, gpu %.1f ms of %.1f, this frame %.1f ms, picture %.0f%%",
                          _extras.on() ? "up: all that is set" : _extras.least() ? "down to the least: little smoke, no shadows" : "down: no glare, reflections, lights on walls",
                          heatName(), _renderer->stats().gpuMs, double(_resolution.budget()), double(dt) * 1000, double([self pictureScale]) * 100);
-        }
+        } else if (fading) [self updateResolution];
     }
-    if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
+    if (gpu && playing && !_loading && _settings.pictureScale() == 0 && !_extras.mayHelp(float(_renderer->stats().gpuMs), _resolution.budget()) && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
     [self watchOnePass:gpu != nullptr];
     _renderer->skipBehindWalls(_settings.walls == app::Walls::Automatic ? _walls.on() : _settings.walls == app::Walls::On);
     _renderer->draw(view, gpu, cam, moving);

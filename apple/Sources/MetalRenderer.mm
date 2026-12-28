@@ -1117,7 +1117,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     throwLights(g.thrown, dynamic, look, quality_, cam.time, viewProjection_, cam.eye, cam.fovY, thrown_);
     // It needs a way to the screen that is not tried before the picture itself has been seen to work.
     const bool way = glarePipeline_ && screenPipeline_ && screenPicturePipeline_ && !shared_->screenFailed && (twoPasses_ || shared_->onePassWorked);
-    glareStrength_ = quality_.glare && way && glareInView(g) ? glareStrength(look) : 0;
+    glareStrength_ = quality_.glare && way && glareInView(g) ? glareStrength(look) * quality_.extras : 0;
     particlesShine_ = clampf(look.glareOfParticles, 0, 8);
     focus_ = focusTerms(look, quality_.focus && way && focusPipeline_, uint32_t(height)), nearPlane_ = cam.nearPlane;
     u.fogColor = v4(f.look.fogColor, f.look.exposure);
@@ -1144,6 +1144,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
         if (!aroundBefore_) aroundBefore_ = around_;
         u.around = simd_make_float4(float(all[look.around].first), share < 1 ? float(all[look.aroundBefore].first) : 0, share, 0);
     }
+    u.around.w = clampf(quality_.extras, 0, 1);
     u.derivativeScale = 1;
     uint8_t* uniforms = static_cast<uint8_t*>(slot.uniforms.contents);
     memcpy(uniforms + UniformsWorld * kUniformStride, &u, sizeof(u));
