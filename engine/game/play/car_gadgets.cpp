@@ -114,7 +114,7 @@ public:
             if (use && wait_ <= 0 && !chosen_.empty()) useIt(g);
         }
         if (shield_ > 0) {
-            if (!here || shield_ <= kDt) shield_ = 0, g.silence(kSound + 2), g.log("the shield is gone");
+            if (!here || shield_ <= kDt) shield_ = 0, g.silence(kSound), g.log("the shield is gone");
             else if (shell_.player.clip()) shell_.player.update(kDt);
         }
         for (size_t i = 0; i < mines_.size();)
@@ -208,7 +208,7 @@ private:
         if (!g.spend(def.item, 1)) return;
         wait_ = kBetween;
         g.log("used " + def.item);
-        g.sound(def.sound, g.playerEye(), kSound + 2);
+        g.sound(def.sound, g.playerEye(), def.kind == Kind::Shield ? kSound : kSound + 2);  // that of a shield goes on until it is gone
         const Vec3 back = v.middle() - v.forward() * 85;
         switch (def.kind) {
         case Kind::Mine: {
