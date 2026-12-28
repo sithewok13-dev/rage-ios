@@ -189,15 +189,17 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
     if (!game.open(root, GameData::Mode::SinglePlayer, error)) return false;
 
     const std::string language = lowered(choice.language);
-    std::vector<std::string> base{"base/gameresources.resources", "base/streamed.resources", "base/" + language + ".streamed"};
+    std::vector<std::string> base{"base/gameresources.resources", "base/streamed.resources"};
     std::error_code ec;
     for (fs::directory_iterator it(realPath(root, "base"), ec), end; !ec && it != end; it.increment(ec)) {
         const std::string name = it->path().filename().string(), lower = lowered(name);
         if (lower.rfind("gameresources_", 0) == 0 && endsWith(lower, ".patch")) base.push_back("base/" + lower);
         if (endsWith(lower, ".streamed")) out.languages.push_back(lower.substr(0, lower.size() - 9));
     }
-    std::sort(base.begin() + 1, base.end());
     std::sort(out.languages.begin(), out.languages.end());
+    if (!language.empty() || out.languages.empty()) base.push_back("base/" + (language.empty() ? "english" : language) + ".streamed");
+    else for (const std::string& l : out.languages) base.push_back("base/" + l + ".streamed");
+    std::sort(base.begin() + 1, base.end());
     // The files of sounds do not say how long they are, but the archives say what is in them.
     std::map<std::string, uint64_t> sounds;
     for (const auto& archive : game.archives())

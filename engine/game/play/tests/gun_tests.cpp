@@ -54,7 +54,7 @@ TEST(the_player_takes_a_mounted_gun_and_lets_go) {
     r.run(0.5);
     CHECK(r.game->hud().prompt == "Use the gun" && !r.game->seated());
     press(r, &GameInput::use);
-    CHECK(r.game->seated() && r.game->hud().prompt == "Let go" && r.game->hud().throwables == 0);
+    CHECK(r.game->seated() && r.game->hud().prompt == "Leave the gun" && r.game->hud().throwables == 0);
     // He stands behind it, and walking does not take him away.
     r.run(0.5, forward());
     CHECK(r.game->playerFeet().x < 40 && r.game->playerFeet().x > -20 && r.game->playerGrounded());
@@ -101,9 +101,9 @@ TEST(a_mounted_gun_hits_and_overheats) {
     CHECK(heard(r.game->takeSounds(), "hush"));
     CHECK(r.game->hud().heat > 0);
     r.run(2.1, holding(&GameInput::fire));
-    CHECK(r.logged("too hot") == 1 && r.game->hud().weapon == "Too hot" && heard(r.game->takeSounds(), "hush"));
+    CHECK(r.logged("too hot") == 1 && r.game->hud().weapon == "Overheated" && heard(r.game->takeSounds(), "hush"));
     r.run(1.2);
-    CHECK(r.game->hud().weapon != "Too hot" && r.game->hud().heat < 0.2f);
+    CHECK(r.game->hud().weapon != "Overheated" && r.game->hud().heat < 0.2f);
 }
 
 TEST(heat) {

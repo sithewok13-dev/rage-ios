@@ -10,6 +10,8 @@
 @implementation GameFolder
 
 + (NSURL*)documents {
+    // For the check in the simulator, as if that were it.
+    if (NSString* path = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestDocuments"]) return [NSURL fileURLWithPath:path isDirectory:YES];
     return [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
 }
 
@@ -17,8 +19,8 @@
     NSURL* note = [[self documents] URLByAppendingPathComponent:@"Put the Rage folder here.txt"];
     if ([NSFileManager.defaultManager fileExistsAtPath:note.path]) return;
     NSString* text = @"Copy the folder of your own copy of RAGE (2011, for Windows) here. The folders \"base\"\n"
-                     @"and \"virtualtextures\" must be inside it. A zip of it can be put here as it is: the app\n"
-                     @"unpacks it. It sees by itself when the files are there.\n";
+                     @"and \"virtualtextures\" must be inside it. You can also put a zip of it here: the app\n"
+                     @"unpacks it. It notices when the files are here.\n";
     [text writeToURL:note atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
@@ -72,6 +74,7 @@ static NSURL* inside(NSURL* folder) {
 }
 
 static NSString* const kUnpacked = @"RageUnpackedZips";
+static NSString* const kKept = @"RageKeptZips";
 
 // So that one that stays is not unpacked again. If it is exchanged for another, it is.
 static NSString* markOf(NSURL* zip) {
@@ -83,9 +86,20 @@ static NSString* markOf(NSURL* zip) {
     return [NSString stringWithFormat:@"%@ %@ %.0f", zip.lastPathComponent, size, date.timeIntervalSince1970];
 }
 
-static void remember(NSURL* zip) {
-    NSArray* const known = [NSUserDefaults.standardUserDefaults stringArrayForKey:kUnpacked] ?: @[];
-    if (![known containsObject:markOf(zip)]) [NSUserDefaults.standardUserDefaults setObject:[known arrayByAddingObject:markOf(zip)] forKey:kUnpacked];
+static BOOL isIn(NSString* list, NSURL* zip) { return [[NSUserDefaults.standardUserDefaults stringArrayForKey:list] containsObject:markOf(zip)]; }
+
+static void put(NSURL* zip, NSString* list, BOOL in) {
+    NSMutableArray* const all = [([NSUserDefaults.standardUserDefaults stringArrayForKey:list] ?: @[]) mutableCopy];
+    [all removeObject:markOf(zip)];
+    if (in) [all addObject:markOf(zip)];
+    [NSUserDefaults.standardUserDefaults setObject:all forKey:list];
+}
+
+static NSArray<NSURL*>* zipsHere() {
+    NSMutableArray<NSURL*>* zips = [NSMutableArray array];
+    for (const std::string& path : rage::findGameZips([GameFolder documents].fileSystemRepresentation))
+        [zips addObject:[NSURL fileURLWithPath:[NSFileManager.defaultManager stringWithFileSystemRepresentation:path.c_str() length:path.size()]]];
+    return zips;
 }
 
 static NSURL* unpackTo() { return [GameFolder find] ?: [[GameFolder documents] URLByAppendingPathComponent:@"Rage" isDirectory:YES]; }
@@ -94,14 +108,12 @@ static BOOL isNamedAsOurs(NSURL* zip) { return [zip.lastPathComponent.lowercaseS
 
 + (NSArray<NSURL*>*)packs {
     NSMutableArray<NSURL*>* packs = [NSMutableArray array];
-    NSArray<NSString*>* const known = [NSUserDefaults.standardUserDefaults stringArrayForKey:kUnpacked] ?: @[];
-    for (const std::string& path : rage::findGameZips([self documents].fileSystemRepresentation)) {
-        NSURL* const zip = [NSURL fileURLWithPath:[NSFileManager.defaultManager stringWithFileSystemRepresentation:path.c_str() length:path.size()]];
+    for (NSURL* zip in zipsHere()) {
         // Unless the game was deleted since, and the zip is there to bring it back.
-        if ([known containsObject:markOf(zip)] && !rage::findInstallation(unpackTo().fileSystemRepresentation).empty()) continue;
+        if (isIn(kUnpacked, zip) && !rage::findInstallation(unpackTo().fileSystemRepresentation).empty()) continue;
         // All of it is there, perhaps copied in another way.
-        if (![self isOurs:zip] && rage::lookIntoZip(path, unpackTo().fileSystemRepresentation).left == 0) {
-            remember(zip);
+        if (rage::lookIntoZip(zip.fileSystemRepresentation, unpackTo().fileSystemRepresentation).left == 0) {
+            put(zip, kUnpacked, YES);
             continue;
         }
         [packs addObject:zip];
@@ -113,8 +125,27 @@ static BOOL isNamedAsOurs(NSURL* zip) { return [zip.lastPathComponent.lowercaseS
     return packs;
 }
 
-+ (BOOL)isOurs:(NSURL*)pack {
-    return isNamedAsOurs(pack) && rage::lookIntoZip(pack.fileSystemRepresentation, unpackTo().fileSystemRepresentation).others == 0;
++ (NSArray<NSURL*>*)spareZips {
+    NSMutableArray<NSURL*>* spare = [NSMutableArray array];
+    for (NSURL* zip in zipsHere())
+        if (isIn(kUnpacked, zip) && !isIn(kKept, zip)) [spare addObject:zip];
+    return spare;
+}
+
++ (size_t)othersIn:(NSURL*)zip { return rage::lookIntoZip(zip.fileSystemRepresentation, unpackTo().fileSystemRepresentation).others; }
+
++ (void)keepZip:(NSURL*)zip { put(zip, kKept, YES); }
+
++ (BOOL)deleteZip:(NSURL*)zip progress:(void (^)(float))progress {
+    if (!rage::isUnpacked(zip.fileSystemRepresentation, unpackTo().fileSystemRepresentation, [progress](float share) { return progress(share), true; })) {
+        rage::runlog::line("The zip was not deleted: not all of it is here as it should be");
+        return NO;
+    }
+    NSError* error = nil;
+    const BOOL done = [NSFileManager.defaultManager removeItemAtURL:zip error:&error];
+    if (done) rage::runlog::line("The zip was deleted, as the player wished");
+    else rage::runlog::line("The zip was not deleted: error %ld", long(error.code));
+    return done;
 }
 
 + (NSString*)unpack:(NSURL*)pack progress:(void (^)(float))progress {
@@ -122,8 +153,7 @@ static BOOL isNamedAsOurs(NSURL* zip) { return [zip.lastPathComponent.lowercaseS
     const bool done = rage::unpackGameZip(pack.fileSystemRepresentation, unpackTo().fileSystemRepresentation, error, [progress](float share) { return progress(share), true; });
     [self find];  // keeps it out of backups
     if (!done) return [NSString stringWithUTF8String:error.c_str()];
-    if ([self isOurs:pack]) [NSFileManager.defaultManager removeItemAtURL:pack error:nil];
-    else remember(pack);
+    put(pack, kUnpacked, YES), put(pack, kKept, NO);
     return nil;
 }
 

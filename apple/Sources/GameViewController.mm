@@ -111,6 +111,7 @@ struct SavingTo {
     TownView* _townView;
     PanelView* _panel;
     MenuView* _menuView;
+    int _menuWaits;  // how often it was put off, see refreshMenuUnasked
     LoadingView* _loadingView;
     PhoneHaptics* _phoneHaptics;
     GameHudView* _gameHud;
@@ -151,6 +152,7 @@ struct SavingTo {
     app::PadKeys _padKeys;   // in the menu and on the panel
     int _slot;               // of the campaign that is played, or was last
     std::array<std::string, app::Settings::kDifficulties> _difficultyNames;
+    std::vector<std::string> _languages;          // whose voices are there
     std::vector<app::MenuFacts::Place> _notHere;  // what is missing of the game on this device
     std::string _storyProblem;  // why the campaign cannot be played from the start
     std::string _mapOf;      // the level that _areaMap is of, or will be
@@ -211,7 +213,8 @@ struct SavingTo {
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
-    NSURL* _spareZip;            // what was in it is unpacked, and it takes room
+    NSArray<NSURL*>* _spareZips;  // what was in them is unpacked, and they take room
+    size_t _othersInZips;         // files in them that are not of the game
     GameImport* _lookedAt;       // the folder that the panel is about, as long as that asks for something
     FolderWatch _watch;          // of it, or of the app's own
     dispatch_queue_t _watcher;   // reads it
@@ -315,6 +318,7 @@ struct SavingTo {
     [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidConnectNotification object:nil];
     [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidBecomeCurrentNotification object:nil];
     [nc addObserver:self selector:@selector(applySettings) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+    [nc addObserver:self selector:@selector(applySettings) name:UIContentSizeCategoryDidChangeNotification object:nil];
     if (@available(iOS 16.4, *)) [nc addObserver:self selector:@selector(applySettings) name:(__bridge NSString*)kMADimFlashingLightsChangedNotification object:nil];
     [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
 
@@ -518,7 +522,7 @@ static const char* deviceWord() {
     std::string more;
     for (const app::Question& q : app::questions())
         if (q.id == question) more = q.more;
-    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Add a line" message:str(more) preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Add a comment" message:str(more) preferredStyle:UIAlertControllerStyleAlert];
     NSString* const before = str(now->words);
     [ask addTextFieldWithConfigurationHandler:^(UITextField* field) {
         field.placeholder = @"In a few words";
@@ -750,13 +754,20 @@ static NSString* onePassVersion() {
     }
 }
 
+// The United States and the United Kingdom, or who chose their units in the settings of the system.
+static bool regionHasMiles() {
+    NSString* const system = [NSLocale.currentLocale objectForKey:NSLocaleMeasurementSystem];
+    return [system isEqualToString:@"U.S."] || [system isEqualToString:@"U.K."];
+}
+
 - (void)applySettings {
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
     const BOOL left = _settings.leftHanded || ([args boolForKey:@"RageHudPreview"] && [args boolForKey:@"RageLeftHanded"]);
     _controls.leftHanded = _gameHud.leftHanded = left;
     [_gameButtons setSize:_settings.buttonSize leftHanded:left];
     _gameButtons.aimHolds = _settings.aimHolds(false), _gameButtons.crouchHolds = _settings.crouchHolds();
-    _gameHud.textScale = CGFloat(_settings.textScale());
+    _gameHud.textScale = CGFloat(_settings.textScale(float([UIFontMetrics.defaultMetrics scaledValueForValue:100] / 100)));
+    _gameHud.miles = _settings.miles(regionHasMiles());
     [NSLayoutConstraint deactivateConstraints:left ? _actionsRight : _actionsLeft];
     [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
@@ -873,11 +884,11 @@ static uint64_t ownState(uint64_t* bytes) {
     }
     const std::string saveFile = app::slotFile([self saveFolder], _slot);
     const BOOL withoutZips = _withoutZips;
+    const std::string language = [self language];
     dispatch_async(_loader, ^{
-        NSURL* spare = nil;
         // What changes from here on may not be seen below, so it is looked at again.
         const uint64_t before = ownState(nullptr);
-        if (NSString* problem = withoutZips ? nil : [self unpackPacks:&spare]) {
+        if (NSString* problem = withoutZips ? nil : [self unpackPacks]) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 --self->_checks;
                 self->_watch = FolderWatch(before);
@@ -885,7 +896,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 [self showPanel:@"Could not unpack a zip" body:problem];
                 [self->_panel addButton:@"Try again" primary:YES action:^{ [weak checkFolder]; }];
                 // The game may be there without it, or the zip still be on its way.
-                [self->_panel addButton:@"Go on without it" primary:NO action:^{
+                [self->_panel addButton:@"Continue without it" primary:NO action:^{
                     GameViewController* me = weak;
                     if (!me) return;
                     me->_withoutZips = YES;
@@ -897,6 +908,9 @@ static uint64_t ownState(uint64_t* bytes) {
         }
         const uint64_t state = ownState(nullptr);
         NSURL* folder = [GameFolder find];
+        NSArray<NSURL*>* const spare = [GameFolder spareZips];
+        size_t others = 0;
+        for (NSURL* zip in spare) others += [GameFolder othersIn:zip];
         std::string note;
         std::vector<LevelRegistry::Entry> levels;
         std::shared_ptr<game::Campaign> campaign;
@@ -909,6 +923,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 campaign = nullptr;
             }
         }
+        if (campaign) campaign->setLanguage(language);
         std::string storyProblem;
         std::vector<app::MenuFacts::Place> notHere;
         rage::Installation here;
@@ -948,7 +963,8 @@ static uint64_t ownState(uint64_t* bytes) {
             self->_campaign = campaign;  // a level that is still there keeps its own
             self->_storyProblem = storyProblem;
             self->_notHere = notHere;
-            if (spare) self->_spareZip = spare;
+            self->_languages = here.languages;
+            self->_spareZips = spare, self->_othersInZips = others;
             self->_difficultyNames = names;
             if (self->_loading || self->_copying || !self->_panelBlocksPlay) return;
             [self showFolderPanel:problem titled:problemTitle];
@@ -958,7 +974,7 @@ static uint64_t ownState(uint64_t* bytes) {
 
 // Unpacks zips of game files the user put next to the game folder. Off the main thread. Returns
 // what went wrong, or nil. One that cannot be used does not keep the others back.
-- (NSString*)unpackPacks:(NSURL**)spare {
+- (NSString*)unpackPacks {
     NSMutableArray<NSString*>* problems = [NSMutableArray array];
     NSArray<NSURL*>* packs = [GameFolder packs];
     for (NSUInteger i = 0; i < packs.count; ++i) {
@@ -978,7 +994,6 @@ static uint64_t ownState(uint64_t* bytes) {
         // Without its name, which is the player's.
         runlog::line("Unpacking %lu of %lu: %s", (unsigned long)i + 1, (unsigned long)packs.count, problem ? problem.UTF8String : "done");
         if (problem) [problems addObject:str(app::zipFailedText(packs[i].lastPathComponent.UTF8String ?: "?", problem.UTF8String))];
-        else if ([NSFileManager.defaultManager fileExistsAtPath:packs[i].path]) *spare = packs[i];
     }
     return problems.count ? [problems componentsJoinedByString:@"\n\n"] : nil;
 }
@@ -1028,7 +1043,7 @@ static uint64_t ownState(uint64_t* bytes) {
             }
             runlog::line("Copying the game: %.1f MB for all, %.1f MB for the first part, %.0f MB free", double(copy.all) / 1e6, double(copy.first) / 1e6, double(copy.room) / 1e6);
             app::CopyFacts facts;
-            facts.all = copy.all, facts.first = copy.first, facts.room = copy.room, facts.bytesPerSecond = copy.speed, facts.voices = copy.voices;
+            facts.all = copy.all, facts.first = copy.first, facts.room = copy.room, facts.bytesPerSecond = copy.speed, facts.languages = copy.languages;
             facts.storyIsFirst = [copy firstPartHolds:game::Campaign::openMaps()];
             for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
             for (NSString* f in copy.partly) facts.partly.push_back(f.UTF8String);
@@ -1095,10 +1110,44 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)showNotHere:(const std::string&)map file:(const std::string&)file {
     __weak GameViewController* weak = self;
     [self showPanel:@"This place is not here yet"
-               body:[NSString stringWithFormat:@"“%s” was not copied. It is part of %s of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved and goes on afterwards.\n\nIts file is %s.",
+               body:[NSString stringWithFormat:@"“%s” was not copied. It is part of %s of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved, and you can continue afterwards.\n\nThe missing file is %s.",
                                                levelTitle(map).c_str(), game::Campaign::inFirstPart(map) ? "the first part" : "the rest", file.c_str()]];
     [_panel addButton:@"Choose the game's folder" primary:YES action:^{ [weak chooseGameFolder]; }];
     [_panel addButton:@"Menu" primary:NO action:^{ [weak checkFolder]; }];
+}
+
+// Nothing of somebody's is deleted unless all that came from it is there, to the last byte.
+- (void)deleteZips:(NSArray<NSURL*>*)zips {
+    _copying = YES;
+    NSString* const title = @"Checking the files";
+    NSString* const note = zips.count == 1 ? @"The app deletes the zip file only if every file from it is on this device and correct." : @"The app deletes a zip file only if every file from it is on this device and correct.";
+    [self showPanel:title body:note];
+    __weak GameViewController* weak = self;
+    dispatch_async(_loader, ^{
+        __block int shown = -1;
+        NSUInteger left = 0;
+        for (NSUInteger i = 0; i < zips.count; ++i) {
+            const BOOL done = [GameFolder deleteZip:zips[i] progress:^(float share) {
+                const int percent = int((float(i) + share) * 100 / float(zips.count));
+                if (percent == shown) return;
+                shown = percent;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    GameViewController* me = weak;
+                    if (me && me->_copying) [me->_panel setTitle:title body:[NSString stringWithFormat:@"%d %%\n\n%@", percent, note]];
+                });
+            }];
+            if (!done) ++left, [GameFolder keepZip:zips[i]];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GameViewController* me = weak;
+            if (!me) return;
+            me->_copying = NO;
+            if (left == 0) return [me checkFolder];
+            [me showPanel:zips.count == 1 ? @"The zip file was not deleted" : [NSString stringWithFormat:@"%lu of %lu zip files were not deleted", (unsigned long)left, (unsigned long)zips.count]
+                     body:@"A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.\n\nYou can delete it yourself in the Files app."];
+            [me->_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
+        });
+    });
 }
 
 - (void)showFolderPanel:(NSString*)problem titled:(NSString*)problemTitle {
@@ -1107,22 +1156,26 @@ static uint64_t ownState(uint64_t* bytes) {
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"RageTestStuck"]) return [self offerWayOutTo:"Name of a Level" lost:2000];
     if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) return [self showNotHere:"game/wasteland2/pit" file:file.UTF8String];
     BOOL readable = !_levels.empty();
-    if (NSURL* zip = readable ? _spareZip : nil) {
-        _spareZip = nil;
-        NSNumber* size = nil;
-        [zip getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-        [self showPanel:@"Delete the zip file?" body:str(app::zipDoneText(zip.lastPathComponent.UTF8String ?: "?", size.unsignedLongLongValue))];
-        [_panel addButton:@"Keep it" primary:YES action:^{ [weak checkFolder]; }];
-        [_panel addButton:@"Delete the zip" primary:NO action:^{
-            if (NSError* e = nil; ![NSFileManager.defaultManager removeItemAtURL:zip error:&e]) runlog::line("The zip was not deleted: error %ld", long(e.code));
+    if (NSArray<NSURL*>* const zips = readable && _spareZips.count ? _spareZips : nil) {
+        unsigned long long bytes = 0;
+        for (NSURL* zip in zips) {
+            NSNumber* size = nil;
+            [zip getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+            bytes += size.unsignedLongLongValue;
+        }
+        const BOOL one = zips.count == 1;
+        [self showPanel:one ? @"Delete the zip file?" : @"Delete the zip files?" body:str(app::zipDoneText(zips.count, zips[0].lastPathComponent.UTF8String ?: "?", bytes, _othersInZips))];
+        [_panel addButton:one ? @"Keep it" : @"Keep them" primary:YES action:^{
+            for (NSURL* zip in zips) [GameFolder keepZip:zip];
             [weak checkFolder];
         }];
+        [_panel addButton:one ? @"Delete the zip" : @"Delete the zips" primary:NO action:^{ [weak deleteZips:zips]; }];
         return;
     }
     if (!_copyLater)
         if (GameImport* copy = [GameImport unfinished]) {
-            [self showPanel:@"Go on copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is there already stays, and it goes on from there.\n\nFirst connect the drive, or make sure that the computer is awake."];
-            [_panel addButton:@"Go on" primary:YES action:^{ [weak offerCopy:copy]; }];
+            [self showPanel:@"Continue copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.\n\nFirst connect the drive, or make sure that the computer is awake."];
+            [_panel addButton:@"Continue" primary:YES action:^{ [weak offerCopy:copy]; }];
             [_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
             [_panel addButton:@"Do not ask again" primary:NO action:^{
                 [GameImport forget];
@@ -1133,8 +1186,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (readable) {
         // Coming back from Files, the menu stays where it was.
         if (!_menuView.hidden && !_menuView.menu.facts().playing) {
-            _menuView.menu.update([self facts]);
-            [_menuView refresh];
+            [self refreshMenuUnasked];
         } else {
             [self openMenuAt:app::MenuPage::Game];
         }
@@ -1201,6 +1253,7 @@ static uint64_t ownState(uint64_t* bytes) {
     app::MenuFacts f;
     f.playing = !_panelBlocksPlay && _level;
     f.notHere = _notHere;
+    f.languages = _languages, f.miles = regionHasMiles();
     f.place = _level ? _level->name : "";
     if ([self mission]) {
         app::tellOfGame(f, _level->play->game());
@@ -1273,6 +1326,18 @@ static uint64_t ownState(uint64_t* bytes) {
     [_menuView refresh];
 }
 
+// Not because of what the player pressed. While a finger is on something the rows under it stay where they are, or it would
+// choose another one. A press that never ends does not hold it up for long.
+- (void)refreshMenuUnasked {
+    if (_menuView.hidden) return;
+    if (!_menuView.pressed || ++_menuWaits > 40) {
+        _menuWaits = 0;
+        return [self refreshMenu];
+    }
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshMenuUnasked) object:nil];
+    [self performSelector:@selector(refreshMenuUnasked) withObject:nil afterDelay:0.1];
+}
+
 // Only for somebody who has played an earlier version: whoever is new here has no use for it.
 - (BOOL)newsWaiting {
     NSUserDefaults* kept = NSUserDefaults.standardUserDefaults;
@@ -1288,9 +1353,11 @@ static uint64_t ownState(uint64_t* bytes) {
     [NSUserDefaults.standardUserDefaults setObject:str(app::newsKey()) forKey:kNewsRead];
 }
 
+- (std::string)language { return rage::voiceLanguages()[size_t(_settings.language)]; }
+
 - (void)forgetCopy {
     _copied = NO;
-    [self refreshMenu];
+    [self refreshMenuUnasked];
 }
 
 // What the menu asks for. It has already moved on by itself.
@@ -1300,6 +1367,8 @@ static uint64_t ownState(uint64_t* bytes) {
         _settings = _menuView.menu.settings();
         saveAppSettings(_settings);
         [self applySettings];
+        // Not that of a level which is played: that has read its own words.
+        if (_campaign) _campaign->setLanguage([self language]);
     }
     switch (c.kind) {
     case Do::None:
@@ -1521,7 +1590,7 @@ static uint64_t ownState(uint64_t* bytes) {
         _slot = saving->slot;
         [self rememberSlot:_slot];
         _justSaved = YES, _toldNotSaved = 0;
-        return [self refreshMenu];
+        return [self refreshMenuUnasked];
     }
     _justSaved = NO;
     runlog::line("Could not save: %s", saving->error.c_str());
@@ -1611,7 +1680,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (!(back ? _campaign->goBack(file, error) : _campaign->resume(error, file))) {
         _level.reset();
         __weak GameViewController* weak = self;
-        [self showPanel:@"Could not go on from the saved game" body:str(error)];
+        [self showPanel:@"Could not load the saved game" body:str(error)];
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
@@ -1664,7 +1733,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self finishSaving];
     std::shared_ptr<game::Campaign> c = _campaign->trying(name, arc4random());
     if (!c) {
-        [self showPanel:@"This cannot be tried" body:@"Files that it needs are missing in your copy of the game."];
+        [self showPanel:@"This does not work yet" body:@"It needs files that are missing from your copy of the game."];
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
@@ -1699,9 +1768,9 @@ static uint64_t ownState(uint64_t* bytes) {
     [self endCampaignLevel:NO];
     _panelBlocksPlay = YES;
     __weak GameViewController* weak = self;
-    [self showPanel:what ? str(what->title) : @"" body:@"It is over. Nothing of it is saved."];
-    [_panel addButton:@"Once more" primary:YES action:^{ [weak tryOut:name]; }];
-    [_panel addButton:@"Something else" primary:NO action:^{ [weak openMenuAt:app::MenuPage::TryOut]; }];
+    [self showPanel:what ? str(what->title) : @"" body:@"That was it. Nothing from this is saved."];
+    [_panel addButton:@"Play again" primary:YES action:^{ [weak tryOut:name]; }];
+    [_panel addButton:@"Try something else" primary:NO action:^{ [weak openMenuAt:app::MenuPage::TryOut]; }];
     if (latest >= 0) [_panel addButton:@"Back to my game" primary:NO action:^{ [weak continueCampaign:latest earlier:-1]; }];
     else [_panel addButton:@"To the menu" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Game]; }];
 }
@@ -1824,6 +1893,7 @@ static uint64_t ownState(uint64_t* bytes) {
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
     const BOOL effects = _effects, onGlass = _onGlass;
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
+    const std::string language = [self language];
     BOOL builtIn = !entry;
     const bool opening = campaign && campaign->opening();
     const std::set<std::string> tripLayers = campaign ? campaign->tripLayers() : std::set<std::string>{};
@@ -1862,7 +1932,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 if (campaign || game::isPlayable(e.info.id)) {
                     tell(Part::Mission, 0);
                     level->play = std::make_unique<PlaySession>();
-                    ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, error);
+                    ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, language, error);
                     if (ok) level->play->addTo(options);
                     options.collision = false;  // that is for looking around
                 }
@@ -1985,7 +2055,7 @@ static uint64_t ownState(uint64_t* bytes) {
     __weak GameViewController* weak = self;
     const int slot = _slot;
     [self showPanel:@"You keep dying here"
-               body:[NSString stringWithFormat:@"If there is no way on from the last save, go back to where you came into “%@”. What you did and picked up since then is undone: %@ of play.\n\nThe menu has more ways back, and the difficulty.",
+               body:[NSString stringWithFormat:@"If you cannot get any further from the last save, go back to where you entered “%@”. You lose what you did and picked up since then: %@ of playing time.\n\nIn the menu you can also go back further, or change the difficulty.",
                                                str(place), str(app::roughTime(seconds))]];
     [_panel addButton:@"Try again" primary:YES action:^{ [weak restart]; }];
     [_panel addButton:@"Go back" primary:NO action:^{ [weak backToEntrance:0 of:slot]; }];
@@ -2008,7 +2078,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self showPanel:@"Mission complete"
                body:[NSString stringWithFormat:@"%d bandits down in %d minutes and %d seconds.", g.hud().kills, seconds / 60, seconds % 60]];
     __weak GameViewController* weak = self;
-    [_panel addButton:@"Look around" primary:NO action:^{ [weak hidePanel]; }];
+    [_panel addButton:@"Keep exploring" primary:NO action:^{ [weak hidePanel]; }];
     [_panel addButton:@"Play again" primary:NO action:^{ [weak restart]; }];
     [_panel addButton:@"Choose a place" primary:YES action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
 }
@@ -2221,7 +2291,7 @@ static uint64_t ownState(uint64_t* bytes) {
 // Its batteries may be empty in the middle of a fight.
 - (void)controllerLeft {
     if ([self gamepad]) return;  // there is another one
-    if (_usingPad) [self waitForPlayer:"The controller is gone"];
+    if (_usingPad) [self waitForPlayer:"The controller is disconnected"];
     [self setUsingPad:NO];
 }
 
@@ -2244,7 +2314,7 @@ static uint64_t ownState(uint64_t* bytes) {
         pad.buttonOptions.preferredSystemGestureState = GCSystemGestureStateAlwaysReceive;
     }
     [self updateControlsVisibility];
-    [self refreshMenu];
+    [self refreshMenuUnasked];
 }
 
 - (GCExtendedGamepad*)gamepad {
@@ -2479,7 +2549,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
-        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
+        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : _menuView.presses ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],

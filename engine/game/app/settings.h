@@ -13,6 +13,8 @@ enum class Assist : int { Off, Slight, Normal, Strong, Count };
 enum class Picture : int { Automatic, Full, High, Medium, Low, Count };
 enum class Detail : int { Low, Medium, High, Count };
 enum class Press : int { Usual, Hold, Tap, Count };  // of a button that stays on
+enum class TextSize : int { Automatic, Large, Largest, Normal, Count };  // as saved: before there was the first, 0 was what nobody had touched
+enum class Units : int { Automatic, Miles, Kilometers, Count };
 enum class Calm : int { Automatic, On, Off, Count };
 enum class Walls : int { Automatic, On, Off, Count };
 
@@ -30,7 +32,9 @@ struct Settings {
     float music = 1, effects = 1, voices = 1;
     float echo = 1;          // of rooms
     bool subtitles = true;
-    int textSize = 0;    // of subtitles, hints and messages while playing; each step is larger
+    int language = 0;    // of the voices and words of the game, one of voiceLanguages(); if the copy has it
+    TextSize textSize = TextSize::Automatic;  // of subtitles, hints and messages while playing; automatic: as in the settings of the system
+    Units units = Units::Automatic;           // of speeds and distances; automatic: as in the region of the device
     bool hints = true;  // for new players: which button does what
     bool help = true;   // for who falls again and again in the same place
     // Picture.
@@ -50,7 +54,7 @@ struct Settings {
     // Whether a new game starts with waking up and the ride to the first settlement, or there.
     bool opening = true;
 
-    static constexpr int kDifficulties = 4, kTextSizes = 3;
+    static constexpr int kDifficulties = 4;
     static constexpr float kSlowest = 0.3f, kFastest = 2.5f, kSmallest = 0.8f, kLargest = 1.4f;
 
     std::string text() const;
@@ -59,7 +63,8 @@ struct Settings {
 
     // ---- What they mean.
     float lookScale(bool stick, bool aiming) const { return (stick ? stickSpeed : touchSpeed) * (aiming ? aimSpeed : 1); }
-    float textScale() const { return 1 + 0.2f * float(textSize); }
+    float textScale(float system) const;  // `system`: how much larger than usual it writes
+    bool miles(bool region) const { return units == Units::Automatic ? region : units == Units::Miles; }
     bool aimHolds(bool pad) const { return aim == Press::Usual ? pad : aim == Press::Hold; }
     bool crouchHolds() const { return crouch == Press::Hold; }
     // How much the picture shakes, 0..1. `lessMotion`: what the system is set to.

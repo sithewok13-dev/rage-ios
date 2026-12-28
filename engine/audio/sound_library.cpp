@@ -65,8 +65,8 @@ private:
 
 }  // namespace
 
-std::unique_ptr<SoundSource> makeGameSoundSource(const GameData& game, std::string language) {
-    return std::make_unique<GameSoundSource>(game, std::move(language));
+std::unique_ptr<SoundSource> makeGameSoundSource(const GameData& game) {
+    return std::make_unique<GameSoundSource>(game, game.language());
 }
 
 SoundLibrary::SoundLibrary(std::unique_ptr<SoundSource> source, Options options)

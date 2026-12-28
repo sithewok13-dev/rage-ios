@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/game/app/menu_layout.h"
+#include "engine/render/run_log.h"
 
 using namespace rage;
 using namespace rage::app;
@@ -117,6 +118,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         if (!_sliding && !_slider.isTracking) _slider.value = r.fraction;
         _slider.accessibilityLabel = str(r.title);
         _slider.accessibilityValue = str(r.value);
+        _slider.accessibilityHint = str(r.detail);
     }
 
     _base = r.primary ? accent() : words ? UIColor.clearColor : [UIColor colorWithWhite:1 alpha:0.06];
@@ -129,7 +131,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     self.isAccessibilityElement = r.kind != Kind::Slider;
     self.accessibilityLabel = str(r.title.empty() ? r.detail : r.title);
     self.accessibilityHint = r.title.empty() ? nil : str(r.detail);
-    self.accessibilityValue = r.value.empty() && r.on ? @"chosen" : str(r.value);
+    self.accessibilityValue = str(r.on && r.kind != Kind::Toggle && !r.onWord.empty() ? r.value.empty() ? r.onWord : r.value + ", " + r.onWord : r.value);
     self.accessibilityTraits = heading ? UIAccessibilityTraitHeader : words ? UIAccessibilityTraitStaticText : r.enabled ? UIAccessibilityTraitButton : UIAccessibilityTraitButton | UIAccessibilityTraitNotEnabled;
 }
 
@@ -174,7 +176,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         self.isAccessibilityElement = YES;
         self.accessibilityLabel = @"Map";
         _wait = label(self, font(15, false), [UIColor colorWithWhite:1 alpha:0.6]);
-        _wait.text = @"Reading the map";
+        _wait.text = @"Loading the map";
         _wait.textAlignment = NSTextAlignmentCenter;
         _picture = [UIImageView new];
         [self addSubview:_picture];
@@ -212,9 +214,10 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     return l;
 }
 
-- (void)image:(UIImage*)image map:(const AreaMap&)map marks:(const MapMarks&)marks {
+- (void)image:(UIImage*)image map:(const AreaMap&)map marks:(const MapMarks&)marks miles:(bool)miles {
     _picture.image = image;
     _map = map, _marks = marks;
+    self.accessibilityValue = str(inWords(marks, miles));
     _shownFor = CGSizeZero;
     [self setNeedsLayout];
 }
@@ -295,6 +298,10 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     UIScrollView* _list;
     NSMutableArray<UIButton*>* _tabs;
     NSMutableArray<MenuRowView*>* _rows;
+    NSMutableArray<NSString*>* _tabsShown;  // what each was made for
+    NSMutableArray<NSString*>* _presses;
+    NSUInteger _arrived;  // touches that came to the menu at all
+    NSTimeInterval _arrivedAt;
     MapPane* _pane;
     std::string _shownTitle;
     MenuPage _shownPage;
@@ -327,6 +334,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         _pane.hidden = YES;
         [self addSubview:_pane];
         _tabs = [NSMutableArray array];
+        _tabsShown = [NSMutableArray array], _presses = [NSMutableArray array];
         _rows = [NSMutableArray array];
     }
     return self;
@@ -338,8 +346,36 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     b.tintColor = UIColor.whiteColor;
     b.accessibilityLabel = name;
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    [b addTarget:self action:@selector(down:) forControlEvents:UIControlEventTouchDown];
+    [b addTarget:self action:@selector(up:) forControlEvents:UIControlEventTouchUpInside];
+    [b addTarget:self action:@selector(slipped:) forControlEvents:UIControlEventTouchUpOutside];
+    [b addTarget:self action:@selector(cancelled:) forControlEvents:UIControlEventTouchCancel];
     [self addSubview:b];
     return b;
+}
+
+- (void)note:(NSString*)what of:(UIButton*)b {
+    [_presses addObject:[NSString stringWithFormat:@"%@ %@", b.accessibilityLabel, what]];
+    if (_presses.count > 6) [_presses removeObjectAtIndex:0];
+}
+- (void)down:(UIButton*)b { [self note:@"down" of:b]; }
+- (void)up:(UIButton*)b { [self note:@"up" of:b]; }
+- (void)slipped:(UIButton*)b { [self note:@"left" of:b]; }
+- (void)cancelled:(UIButton*)b {
+    [self note:@"cancelled" of:b];
+    rage::runlog::line("In the menu a press of \"%s\" was cancelled by the system", b.accessibilityLabel.UTF8String);
+}
+
+- (NSString*)presses {
+    return [NSString stringWithFormat:@"%lu touches came; %@", (unsigned long)_arrived, [_presses componentsJoinedByString:@", "]];
+}
+
+- (BOOL)pressed {
+    const auto held = [](UIControl* c) { return !c.hidden && (c.tracking || c.highlighted); };
+    if (held(_back) || held(_close)) return YES;
+    for (UIButton* b in _tabs) if (held(b)) return YES;
+    for (MenuRowView* r in _rows) if (held(r) || r.sliding) return YES;
+    return NO;
 }
 
 - (Menu&)menu {
@@ -364,7 +400,14 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
     if (_onTouch && event && !self.hidden && _showsFocus) _onTouch();
-    return [super hitTest:point withEvent:event];
+    // It is asked more than once for the same touch.
+    if (event.type == UIEventTypeTouches && event.timestamp != _arrivedAt) _arrivedAt = event.timestamp, ++_arrived;
+    UIView* const hit = [super hitTest:point withEvent:event];
+    if (hit != self && hit != _card && ![hit isDescendantOfView:_card]) return hit;
+    // Beside the small ones in the head there is nothing else to hit.
+    for (UIButton* b in @[ _back, _close ])
+        if (!b.hidden && CGRectContainsPoint(CGRectInset(b.frame, -10, -10), point)) return b;
+    return hit;
 }
 
 - (void)layoutSubviews {
@@ -409,6 +452,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         _shown = YES, _shownPage = _menu.page(), _shownTitle = _menu.title();
         [_list setContentOffset:CGPointMake(0, _layout.scrollTo(_menu.focus(), 0)) animated:NO];
         if (_onPage) _onPage();
+        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _title);
     } else if (_list.contentOffset.y > std::max(0.0f, _layout.listHeight - _layout.list.h) && !_list.isTracking) {
         [_list setContentOffset:CGPointMake(0, std::max(0.0f, _layout.listHeight - _layout.list.h)) animated:NO];
     }
@@ -422,6 +466,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         [b addTarget:self action:@selector(tapTab:) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:b];
         [_tabs addObject:b];
+        [_tabsShown addObject:@""];
     }
     for (NSUInteger i = 0; i < _tabs.count; ++i) {
         UIButton* b = _tabs[i];
@@ -430,6 +475,10 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         const MenuPage page = _menu.tabs()[i];
         const BOOL on = int(i) == _menu.tab(), wide = _layout.tabs[i].w > 80;
         b.frame = rect(_layout.tabs[i]);
+        // Only made anew when it is another one: a finger may be on it.
+        NSString* const made = [NSString stringWithFormat:@"%d %d %d", int(page), on, wide];
+        if ([_tabsShown[i] isEqualToString:made]) continue;
+        _tabsShown[i] = made;
         b.backgroundColor = on ? accent() : UIColor.clearColor;
         UIButtonConfiguration* c = [UIButtonConfiguration plainButtonConfiguration];
         c.image = [UIImage systemImageNamed:@(Menu::tabSymbol(page))
@@ -468,6 +517,13 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     dispatch_async(dispatch_get_main_queue(), ^{ [self setNeedsLayout]; });  // onto the step it stands for
 }
 
+// VoiceOver's gesture for the way back.
+- (BOOL)accessibilityPerformEscape {
+    if (!_menu.isOpen() || (!_menu.canGoBack() && !_menu.facts().playing)) return NO;
+    [self done:_menu.back()];
+    return YES;
+}
+
 - (void)key:(MenuKey)key {
     if (!_pane.hidden) {
         constexpr float kStep = 70;
@@ -502,7 +558,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 }
 
 - (void)setMapImage:(UIImage*)image map:(const AreaMap&)map marks:(const MapMarks&)marks {
-    [_pane image:image map:map marks:marks];
+    [_pane image:image map:map marks:marks miles:_menu.settings().miles(_menu.facts().miles)];
 }
 
 @end

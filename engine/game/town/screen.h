@@ -24,9 +24,9 @@ struct Widget {
         Tab,      // of a group of which one is chosen
         Row,      // of the list: picture, text over detail, side at the right
         Picture,  // `picture` is a material of the game
-        Symbol,   // `picture` is the name of a system symbol
+        Symbol,   // `picture` is the name of a system symbol; `text` is only said, to those who cannot see it
         Bar,      // filled to `value`
-        Tile,     // for pressing: nothing but `picture`, which `text` says to those who cannot see it
+        Tile,     // for pressing: nothing but `picture`; `text` and `side` are said to those who cannot see it
     };
     enum class Tone : uint8_t { Plain, Dim, Accent, Good, Bad };  // of a tile: its edge
     Kind kind = Kind::Text;

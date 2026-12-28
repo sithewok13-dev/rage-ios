@@ -18,6 +18,12 @@ const char* const kRepair = "In Steam: right-click RAGE, Properties, Installed F
 bool isAddition(const std::string& file) { return file.find("sewer_") != std::string::npos || file.find("online_") != std::string::npos; }
 }  // namespace
 
+std::string languageName(const std::string& language) {
+    std::string out = language;
+    if (!out.empty() && out[0] >= 'a' && out[0] <= 'z') out[0] = char(out[0] - 'a' + 'A');
+    return out;
+}
+
 std::string sizeText(uint64_t bytes) {
     char s[32];
     if (bytes >= 100'000'000) std::snprintf(s, sizeof s, "%.1f GB", double(bytes) / 1e9);
@@ -58,8 +64,8 @@ CopyOffer copyOffer(const CopyFacts& f) {
     };
     const auto takes = [&](uint64_t bytes) { return sizeText(bytes) + (f.bytesPerSecond > 0 ? ", " + roughTime(double(bytes) / f.bytesPerSecond) : std::string()); };
     if (f.all == 0) {
-        o.title = "Everything is there already";
-        o.body = "All that this folder has of the game is on this device.";
+        o.title = "Everything is already here";
+        o.body = "Everything in this folder that belongs to the game is on this device.";
     } else {
         const bool parts = f.first > 0 && f.first < f.all;
         const uint64_t least = parts ? f.first : f.all;
@@ -72,19 +78,21 @@ CopyOffer copyOffer(const CopyFacts& f) {
         else o.body = (f.first == 0 ? "The rest of the game: " : "The game: ") + takes(f.all) + ".\n";
         o.body += "Free on this device: " + sizeText(f.room) + ".\n\n";
         if (!o.everything && !o.first) {
-            o.body += "Please make " + sizeText(least + kSpare - std::min(f.room, least)) + " more room" + (parts ? " for the first part" : "") + ", then check again. Large apps and videos are listed in the Settings app under General, " + f.device + " Storage.";
+            o.body += "Please free up " + sizeText(least + kSpare - std::min(f.room, least)) + " more" + (parts ? " for the first part" : "") + ", then check again. Large apps and videos are listed in the Settings app under General, " + f.device + " Storage.";
             named();
             return o;
         }
-        if (parts && !o.everything) o.body += "There is not enough room for everything. ";
-        if (parts) o.body += f.storyIsFirst ? "In this version of the app the story needs only the first part. The rest are places to look around in, and can follow later." : "The story goes on after the first part, but that is enough to begin with. The rest can follow later.";
+        if (parts && !o.everything) o.body += "There is not enough space for everything. ";
+        if (parts) o.body += f.storyIsFirst ? "In this version of the app the story needs only the first part. The rest are places to look around in. You can copy them later." : "The story continues after the first part, but that is enough to begin with. You can copy the rest later.";
         else if (f.first == 0 && f.storyIsFirst) o.body += "In this version of the app the story does not lead there yet. These are places to look around in.";
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
-        o.body += "Keep the app open, and do not lock the screen. If it stops, you can go on later. Nothing is changed in the folder you chose.";
+        o.body += "Keep the app open, and do not lock the screen. If it stops, you can continue later. The app changes nothing in the folder you chose.";
         if (f.zip && f.room >= f.all + kSpare) o.title = "Unpack your game?";
     }
-    if (!f.voices) o.body += "\n\nThis copy has no English voices, so you will not hear anybody talk. Steam lets you choose the language in the properties of the game.";
+    if (f.languages.empty()) o.body += "\n\nThis copy has no voices, so you will not hear anyone talk. " + std::string(kRepair);
+    else if (std::find(f.languages.begin(), f.languages.end(), "english") == f.languages.end())
+        o.body += "\n\nIn this copy people speak " + languageName(f.languages.front()) + ", and the text of the game is in that language too. The menus of this app are in English. For English voices, set the language of RAGE in Steam to English, then copy again.";
     if (std::any_of(f.missing.begin(), f.missing.end(), isAddition)) o.body += "\n\nThe sewers were an extra part of the game. This copy does not have them. You can play everything else.";
     named();
     return o;
@@ -93,10 +101,10 @@ CopyOffer copyOffer(const CopyFacts& f) {
 std::string addFilesText(const std::string& device) {
     return "You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.\n\n"
            "Put the game's folder on a drive, or share it from your computer, so that the Files app shows it. Then choose it here. A zip of it is fine too: choose the folder it is in. "
-           "The app copies what it needs: about 9 GB to begin with, or 15 GB for everything. Over a cable that takes some minutes, "
+           "The app copies what it needs: about 9 GB to begin with, or 15 GB for everything. From a drive that takes a few minutes, "
            "over a slow network up to an hour. You see the size and the time before it starts.\n\n"
            "Or copy the folder by hand: in the Files app, open On My " + device + ", then " + kAppName + ", and put it there. "
-           "The folders “base” and “virtualtextures” must be inside it. A zip can go there as it is.\n\n"
+           "The folders “base” and “virtualtextures” must be inside it. You can also put a zip there; the app unpacks it.\n\n"
            "Until then you can walk around in a small test level.";
 }
 
@@ -104,8 +112,8 @@ std::string unreadableText(const std::string& root, const std::string& error, bo
     std::string what = error;
     // Where that is on a device tells nobody anything.
     for (size_t at; !root.empty() && (at = what.find(root)) != std::string::npos;) what.erase(at, root.size() + (what.size() > at + root.size() && what[at + root.size()] == '/' ? 1 : 0));
-    std::string s = ours ? "The game is on this device, but one of its main files is not complete. Most likely the copy stopped too early.\n\nIf it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: the app copies again what is not right."
-                         : std::string("The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.\n\nWait until that is done, then check again. If it was done already, it can be repaired. ") + kRepair;
+    std::string s = ours ? "The game is on this device, but one of its main files is not complete. Most likely the copy stopped too early.\n\nIf it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: the app copies the damaged files again."
+                         : std::string("The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.\n\nWait until that is done, then check again. If it was already done, you can repair the game. ") + kRepair;
     return s + "\n\nWhat was found: " + what;
 }
 
@@ -118,7 +126,7 @@ std::string wrongFolderText(const WrongFolder& what, bool ours) {
     using K = WrongFolder::Kind;
     const std::string name = "“" + what.name + "”", again = ours ? "check again" : "choose the folder again";
     static const std::string kWindows = "You need RAGE from 2011 for Windows, for example from Steam.";
-    static const std::string kTake = "Then take the folder “RAGE” that is on that computer afterwards. Steam keeps it in “steamapps”, then “common”.";
+    static const std::string kTake = "Then copy the folder “RAGE” from that computer. Steam keeps it in “steamapps”, then “common”.";
     switch (what.kind) {
     case K::Nothing: return "";
     case K::Console: return name + " belongs to a game for a PlayStation or an Xbox. The app cannot read that version.\n\n" + kWindows;
@@ -126,11 +134,11 @@ std::string wrongFolderText(const WrongFolder& what, bool ours) {
     case K::BaseFiles:
         return std::string("The files from the folder “base” are here, but not the folder itself. The app needs the whole folder “RAGE”, with “base” in it.\n\n") +
                (ours ? "Copy the whole folder “RAGE” again. Or make a new folder “base” in the Files app, and move all these files into it." : "Choose the folder around it. If there is none, copy the whole folder “RAGE” from the computer again.");
-    case K::Loading: return name + " is not finished. The download still runs, or it stopped too early.\n\nWait until it is done, then " + again + ".";
+    case K::Loading: return name + " is not finished. It is still downloading, or the download stopped too early.\n\nWait until it is done, then " + again + ".";
     case K::Zip:
         return what.why.empty() ? name + " is a zip file, but RAGE is not in it.\n\nMake a zip of the whole folder “RAGE”, or copy that folder as it is. The folders “base” and “virtualtextures” must be inside. Then " + again + "."
                                 : name + " is a zip file, but the app cannot use it: " + what.why + ".\n\nThen " + again + ".";
-    case K::HalfZip: return name + " is a zip file, but it is not complete. It is still being copied or downloaded, or that stopped too early.\n\nWait until it is done. If it was done already, copy or download it again. Then " + again + ".";
+    case K::HalfZip: return name + " is a zip file, but it is not complete. It is still being copied or downloaded, or that stopped too early.\n\nWait until it is done. If it was already done, copy or download it again. Then " + again + ".";
     case K::Packed: return "If the game is in " + name + ", unpack it on a computer first. " + "Then copy the folder “RAGE” that comes out of it.";
     case K::Disc: return name + " is a copy of a disc. The game on it has to be installed first, on a Windows computer.\n\n" + kTake;
     case K::Installer: return name + " is a program that installs something on a Windows computer. It is not the game itself.\n\nInstall RAGE on that computer first. " + kTake;
@@ -145,12 +153,12 @@ std::string wrongFolderText(const WrongFolder& what, bool ours) {
 
 std::string notLoadedText(size_t files, uint64_t bytes) {
     return std::to_string(files) + (files == 1 ? " file of the game is" : " files of the game are") + " not on this device yet" + (bytes ? ", " + sizeText(bytes) + " in all" : "") +
-           std::string(files == 1 ? ". It is" : ". They are") + " still in iCloud or another online storage.\n\nIn the Files app, hold your finger on the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there, then check again.\n\n"
-           "This needs room for the game twice until it is copied. With a drive it needs that only once.";
+           std::string(files == 1 ? ". It is" : ". They are") + " still in iCloud or another online storage.\n\nIn the Files app, touch and hold the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there, then check again.\n\n"
+           "Until it is copied, this takes twice the space of the game. From a drive it takes that space only once.";
 }
 
 std::string arrivingText(uint64_t bytes) {
-    return sizeText(bytes) + " so far. Keep the app open. When all of it is there, the app goes on by itself.";
+    return sizeText(bytes) + " so far. Keep the app open. When everything is here, the app continues by itself.";
 }
 
 std::string otherEditionText() {
@@ -161,23 +169,27 @@ std::string picturesText(const std::string& stray, bool ours) {
     if (stray.empty())
         return std::string("The folder “virtualtextures” is missing, or it is empty. It has all the pictures of the game, and without it you see only gray.\n\nIt is next to “base” in the folder “RAGE” on the computer. ") +
                (ours ? "Copy it to the same place here." : "Copy the whole folder “RAGE”, then check again.");
-    return "The files that end in “.pages” are in the folder “" + stray + "”. They belong in a folder with the name “virtualtextures”, next to “base”.\n\n" +
+    return "The files that end in “.pages” are in the folder “" + stray + "”. They belong in a folder called “virtualtextures”, next to “base”.\n\n" +
            (ours ? "Move them there in the Files app." : "Move them there, or copy the whole folder “RAGE” again. Then check again.");
 }
 
-std::string zipDoneText(const std::string& name, uint64_t bytes) {
-    return "The zip file “" + name + "” is unpacked. It is still in the app's folder and takes " + sizeText(bytes) + ". The app does not need it any more.\n\nDelete it only if you do not need it either.";
+std::string zipDoneText(size_t zips, const std::string& name, uint64_t bytes, size_t others) {
+    const bool one = zips == 1;
+    const std::string them = one ? "it" : "them";
+    return "The game is unpacked. " + (one ? "The zip file “" + name + "” is" : std::to_string(zips) + " zip files are") + " still in the app's folder and " + (one ? "takes" : "take") + " up " + sizeText(bytes) + ".\n\n" +
+           (others == 0 ? std::string() : (others == 1 ? "There is also 1 file" : "There are also " + std::to_string(others) + " files") + " in " + them + " that the app did not unpack.\n\n") +
+           "The app does not need " + them + " anymore. If you do not need " + them + " either, the app can delete " + them + ". This cannot be undone.";
 }
 
 std::string zipFailedText(const std::string& name, const std::string& error) {
     std::string s = "“" + name + "”: " + error + ".";
     if (error.find("free space") != std::string::npos)
-        s += "\n\nThe zip and the unpacked game need room at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.";
+        s += "\n\nThe zip and the unpacked game must fit on this device at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.";
     return s;
 }
 
 std::string copyFailedText(const std::string& error) {
-    std::string s = "What was copied so far stays, and it goes on from there. This happens when the screen is locked, another app is opened, or the drive is pulled out.";
+    std::string s = "What was copied so far stays, and the copy continues from there. This happens when the screen is locked, another app is opened, or the drive is pulled out.";
     if (error.find("read") != std::string::npos) s += " Make sure that the drive or the computer with the game is still connected and awake.";
     if (error.find("written") != std::string::npos || error.find("space") != std::string::npos) s += " Make sure that there is enough free space on this device.";
     return s + "\n\nWhat happened: " + error;

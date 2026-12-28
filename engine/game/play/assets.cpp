@@ -319,7 +319,7 @@ bool isPlayable(const std::string& level) {
     return level.compare(0, 3, "sp:") == 0 && mapOfLevel(level) == "game/wasteland1/ghost_hideout";
 }
 
-bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers) {
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers, const std::string& language) {
     out.paths_ = nullptr;  // ends what may still work on the old ones
     out = GameAssets();
     const Clock::time_point begun = Clock::now();
@@ -328,6 +328,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     if (map == "game/wasteland1/ghost_hideout") out.playerStart = "player_start_1";
     auto game = std::make_shared<GameData>();
     if (!game->open(gameDir, GameData::Mode::SinglePlayer, error)) return false;
+    game->preferLanguage(language);
     out.game = game;
     out.screenFiles = [game](const std::string& path, std::vector<uint8_t>& to, std::string& why) { return game->readFile(path, to, why); };
     std::vector<uint8_t> bytes;
@@ -348,8 +349,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     loadSenses(*game, *out.decls, out.senses);
     out.volumes = clipsFromGame(*game);
     out.shapes = shapesFromGame(*game);
-    if (game->readFile("strings/english.lang", bytes, ignored))
-        out.strings.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    game->readStrings([&](std::string_view text) { out.strings.load(text); });
     if (game->readFile("maps/" + map + ".script", bytes, ignored)) {
         const std::string script(bytes.begin(), bytes.end());
         out.music = readMusicCues(script);

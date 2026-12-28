@@ -84,7 +84,7 @@ const Vec3* ContestWay::next(Vec3 feet, int roundsOver) {
 
 ContestCard roundCard(const Contest& c, const ContestText& text) {
     ContestCard out;
-    out.button = "Go on";
+    out.button = "Continue";
     if (!c.begun()) return out;
     const Contest::Round& r = c.rounds().back();
     out.title = "Round over";

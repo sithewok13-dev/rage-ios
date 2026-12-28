@@ -2,7 +2,7 @@
 
 RAGE opens with a film and closes with one: `base/video/rage_intro.bik` and `rage_outro.bik`. Nothing on an iPhone or iPad
 plays that kind of file, and the app has no decoder for it. If you convert your own two files, the app shows the first before
-a new game (with "With the opening" on) and the second before the names of the makers. Without them nothing else is missing.
+a new game (with "Play the opening" on) and the second before the names of the makers. Without them nothing else is missing.
 
 You need [ffmpeg](https://ffmpeg.org), version 4 or newer, on a computer. In the folder `base/video` of your copy, on a Mac or Linux:
 

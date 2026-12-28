@@ -14,6 +14,7 @@
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
+        self.accessibilityViewIsModal = YES;
         UIVisualEffectView* card =
             [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterialDark]];
         card.layer.cornerRadius = 18;
@@ -102,6 +103,7 @@
     _scroll.contentOffset = CGPointZero;
     [self layoutIfNeeded];
     [_scroll flashScrollIndicators];
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _title);
 }
 
 - (void)appendBody:(NSString*)text {

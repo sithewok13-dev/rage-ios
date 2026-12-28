@@ -13,7 +13,7 @@
 class PlaySession {
 public:
     // First three on a background thread, in this order, around loading the level.
-    bool load(const std::string& gameFolder, const std::string& levelId, const rage::game::CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers, std::string& error);  // opening: see Campaign::opening()
+    bool load(const std::string& gameFolder, const std::string& levelId, const rage::game::CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers, const std::string& language, std::string& error);  // opening: see Campaign::opening()
     void addTo(rage::LoadOptions& options) { assets_.addTo(options); }
     bool bind(rage::Scene& scene, std::string& error);
     const std::string& loadTimes() const { return assets_.loadTimes; }  // after bind()

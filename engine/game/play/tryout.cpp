@@ -21,7 +21,7 @@ const char* raceOf(const std::string& name) {
 
 const std::vector<TryOut>& tryOuts() {
     static const std::vector<TryOut> all{
-        {"race", "A race", "Three laps against three others", "game/tracks/dusty8"},
+        {"race", "A race", "Three laps against three other drivers", "game/tracks/dusty8"},
         {"clock", "A race against the clock", "Three laps alone, to learn how to drive", "game/tracks/dusty8"},
         {"show", "Mutant Bash TV", "The whole show, from the first round to the last", "game/wasteland1/bash_tv"},
         {"cards", "The card game", "At the table in the first town, with a set of cards", kTown},

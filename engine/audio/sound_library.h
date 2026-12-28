@@ -33,7 +33,7 @@ public:
 };
 
 // The game must stay open for as long as the source exists.
-std::unique_ptr<SoundSource> makeGameSoundSource(const GameData& game, std::string language = "english");
+std::unique_ptr<SoundSource> makeGameSoundSource(const GameData& game);  // in its language
 
 // One recording, perhaps still being loaded.
 class SoundSample {

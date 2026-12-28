@@ -97,10 +97,10 @@ static const NSTimeInterval kPatience = 90;
     [button tap];
     if ([self within:20 comes:came]) return;
     if (button.exists && button.isHittable && !came()) {
-        [self note:[NSString stringWithFormat:@"LOST TAP on \"%@\", pressing it again", name]];
+        [self note:[NSString stringWithFormat:@"LOST TAP on \"%@\", pressing it again; in the menu %@", name, [self statusNow][@"presses"]]];
         [button tap];
     }
-    XCTAssertTrue([self within:kPatience comes:came], @"\"%@\" was pressed, and nothing came of it; the app %@", name, [self stateOfTheApp]);
+    XCTAssertTrue([self within:kPatience comes:came], @"\"%@\" was pressed, and nothing came of it; the app %@; in the menu %@", name, [self stateOfTheApp], [self statusNow][@"presses"]);
 }
 
 - (void)press:(XCUIElement*)button for:(XCUIElement*)next {
@@ -268,9 +268,9 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([fire waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(_app.staticTexts[@"What the mission asks for"].exists);
     XCTAssertFalse(_app.buttons[@"Fly"].exists);
-    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Pause", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammo", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Bandage", @"Pause", @"Next weapon", @"Throw Grenades", @"Choose what to throw", @"Next ammo", @"Melee attack" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     [self screenshot:@"mission-controls"];
-    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammo", @"Strike" ]];
+    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Bandage", @"Next weapon", @"Throw Grenades", @"Choose what to throw", @"Next ammo", @"Melee attack" ]];
 
     // Firing, and looking around with the finger that fires.
     [fire tap];
@@ -291,7 +291,7 @@ static const NSTimeInterval kPatience = 90;
     s = [self status];
     XCTAssertTrue([s[@"aiming"] boolValue] && [s[@"crouching"] boolValue]);
     XCTAssertTrue(_app.buttons[@"Scope"].isHittable);
-    [self checkApart:@[ @"Scope", @"Aim", @"Fire", @"Next ammo", @"Heal", @"Pause" ]];
+    [self checkApart:@[ @"Scope", @"Aim", @"Fire", @"Next ammo", @"Bandage", @"Pause" ]];
     [self screenshot:@"scope"];
     [_app.buttons[@"Jump"] tap];
     [_app.buttons[@"Aim"] tap];
@@ -306,10 +306,10 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertEqual([s[@"taps"][2] intValue], 1);
     XCTAssertEqual([s[@"taps"][3] intValue], 1);
     XCTAssertTrue(_app.staticTexts[@"12 / 38"].exists);
-    [_app.buttons[@"Heal"] tap];
+    [_app.buttons[@"Bandage"] tap];
     [self status];
-    XCTAssertFalse(_app.buttons[@"Heal"].exists);
-    for (NSString* name in @[ @"Next weapon", @"Throw Grenades", @"Strike" ]) [_app.buttons[name] tap];
+    XCTAssertFalse(_app.buttons[@"Bandage"].exists);
+    for (NSString* name in @[ @"Next weapon", @"Throw Grenades", @"Melee attack" ]) [_app.buttons[name] tap];
     s = [self status];
     for (int i = 0; i < 3; ++i) XCTAssertEqual([s[@"more"][i] intValue], 1);
     XCTAssertFalse(_app.buttons[@"Boost"].exists || _app.buttons[@"Accept"].exists);
@@ -325,14 +325,14 @@ static const NSTimeInterval kPatience = 90;
 }
 
 - (void)testDrivingControls {
-    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive" ]];
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive", @"-AppleLocale", @"en_US" ]];
     XCTAssertTrue([_app.buttons[@"Boost"] waitForExistenceWithTimeout:kPatience]);
-    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
-    XCTAssertTrue(_app.staticTexts[@"64 km/h"].exists && _app.staticTexts[@"340 m"].exists);
+    XCTAssertTrue(_app.staticTexts[@"40 mph"].exists && _app.staticTexts[@"0.2 mi"].exists);
     XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Press the boost button to boost.");
     [self screenshot:@"driving-controls"];
-    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ]];
+    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]];
     [_app.buttons[@"Boost"] pressForDuration:0.4];
     [_app.buttons[@"Handbrake"] tap];
     NSDictionary* s = [self status];
@@ -343,15 +343,17 @@ static const NSTimeInterval kPatience = 90;
 
 // Pictures of what is tight on a small screen and lost on a large one. The workflow runs it on several devices.
 - (void)testLooksOnThisDevice {
-    NSArray* const driving = @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ];
+    NSArray* const driving = @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ];
     // The right hand last, for what follows.
     for (NSString* left in @[ @"YES", @"NO" ]) {
         NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageLeftHanded", left ];
         NSString* const look = left.boolValue ? @"look-left-" : @"look-";
-        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"drive" ]]];
+        // Once as chosen, once as the region has it.
+        [self launch:[preview arrayByAddingObjectsFromArray:left.boolValue ? @[ @"-RageHudScene", @"drive", @"-RageSettings", @"units 200" ] : @[ @"-RageHudScene", @"drive", @"-AppleLocale", @"en_US" ]]];
         XCUIElement* hint = _app.staticTexts[@"hint"];
         XCTAssertTrue([hint waitForExistenceWithTimeout:kPatience]);
         [self screenshot:[look stringByAppendingString:@"drive"]];
+        XCTAssertTrue(_app.staticTexts[left.boolValue ? @"64 km/h" : @"40 mph"].exists && _app.staticTexts[left.boolValue ? @"340 m" : @"0.2 mi"].exists);
         for (NSString* name in driving) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
         XCTAssertEqual(CGRectGetMidX(_app.buttons[@"Fire"].frame) < CGRectGetMidX(_app.windows.firstMatch.frame), left.boolValue);
         [self checkApart:driving];
@@ -390,8 +392,13 @@ static const NSTimeInterval kPatience = 90;
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-controls"];
     [self pressAway:_app.buttons[@"Back"]];
+    [self press:_app.buttons[@"Sound and text"] for:_app.buttons[@"Text size"]];
+    for (int i = 0; i < 3 && !_app.buttons[@"Speed and distance"].isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-sound"];
+    [self pressAway:_app.buttons[@"Back"]];
     XCUIElement* walls = _app.buttons[@"Skip what walls hide"];
-    [self press:_app.buttons[@"Picture"] for:walls];
+    [self press:_app.buttons[@"Graphics"] for:walls];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-picture"];
     // All of the row, not only its upper edge: as far up as a small screen lets it come.
@@ -451,6 +458,13 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([speech waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-talk"];
     [self checkClear:speech];
+    const CGFloat usual = CGRectGetHeight(speech.frame);
+    // As large as the system writes, without a choice in the app.
+    [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"talk", @"-UIPreferredContentSizeCategoryName", @"UICTContentSizeCategoryAccessibilityL" ]]];
+    XCTAssertTrue([speech waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-system-talk"];
+    XCTAssertGreaterThan(CGRectGetHeight(speech.frame), usual);
+    [self checkClear:speech];
 }
 
 // No simulator has a controller. The app presses the keys itself, see playScript, and names the buttons as asked.
@@ -497,7 +511,7 @@ static const NSTimeInterval kPatience = 90;
     [NSThread sleepForTimeInterval:1];
     XCTAssertTrue(next.isHittable);
     [self screenshot:@"look-answered"];
-    [self press:_app.buttons[@"Back"] for:_app.buttons[@"Go on"]];
+    [self press:_app.buttons[@"Back"] for:_app.buttons[@"Continue"]];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-answers"];
     [self pressAway:[self rowOf:@"Delete my answers"]];
@@ -567,7 +581,7 @@ static const NSTimeInterval kPatience = 90;
     [self launch:start];
     [self pressAway:[self rowOf:@"New game"]];
     [self pressAway:[self rowOf:@"Slot 1"]];
-    [[self rowOf:@"With the opening"] tap];
+    [[self rowOf:@"Play the opening"] tap];
     [self pressAway:[self rowOf:@"Gentle"]];
     [self waitFor:@"ownGame" toBe:@YES];
     [self waitFor:@"playing" toBe:@YES];
@@ -607,15 +621,15 @@ static const NSTimeInterval kPatience = 90;
     [self openMenu];
     [self pressAway:[self rowOf:@"Try something"]];
     [self pressAway:[self rowOf:@"A race against the clock"]];
-    XCUIElement* const again = _app.buttons[@"Once more"];
+    XCUIElement* const again = _app.buttons[@"Play again"];
     XCUIElement* const back = _app.buttons[@"Back to my game"];
     XCTAssertTrue([again waitForExistenceWithTimeout:kPatience]);
-    XCTAssertTrue(again.isHittable && back.isHittable && _app.buttons[@"Something else"].isHittable);
+    XCTAssertTrue(again.isHittable && back.isHittable && _app.buttons[@"Try something else"].isHittable);
     [self screenshot:@"look-try-over"];
     [again tap];  // it is over at once, so the panel may be back before anyone has seen it gone
     [NSThread sleepForTimeInterval:3];
     XCTAssertTrue([again waitForExistenceWithTimeout:kPatience]);
-    [self pressAway:_app.buttons[@"Something else"]];
+    [self pressAway:_app.buttons[@"Try something else"]];
     [self pressAway:[self rowOf:@"A race against the clock"]];
     XCTAssertTrue([back waitForExistenceWithTimeout:kPatience]);
     [self pressAway:back];
@@ -644,7 +658,7 @@ static const NSTimeInterval kPatience = 90;
     [self pressAway:[self rowOf:@"Saved games"]];
     [self pressAway:[self rowOf:@"Slot 1"]];
     // A heading is no static text to the system, so whatever kind it is.
-    XCUIElement* const came = [_app descendantsMatchingType:XCUIElementTypeAny][@"Where you came in"];
+    XCUIElement* const came = [_app descendantsMatchingType:XCUIElementTypeAny][@"Places you entered"];
     XCTAssertTrue([came waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-stuck-saves"];
 }
@@ -676,7 +690,7 @@ static const NSTimeInterval kPatience = 90;
     if (!film) return [self note:@"no film to play"];
     [self launch:@[ @"-RageTestFilm", film ]];
     XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"film"] doubleValue] > 1; }]);
-    XCUIElement *skip = _app.buttons[@"Skip"], *goOn = _app.buttons[@"Go on"];
+    XCUIElement *skip = _app.buttons[@"Skip"], *goOn = _app.buttons[@"Continue"];
     XCTAssertFalse(skip.isHittable || goOn.isHittable);
     [self screenshot:@"look-film"];
     [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
@@ -819,8 +833,8 @@ static const NSTimeInterval kPatience = 90;
     // And ended by the system meanwhile.
     [_app terminate];
     [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestBreak", @"YES" ]];
-    told(@"Go on copying your game?", @"9-go-on");
-    press(@"Go on", @"Copy your game?");
+    told(@"Continue copying your game?", @"9-go-on");
+    press(@"Continue", @"Copy your game?");
     press(@"Copy everything", @"The copy stopped");
     told(@"The copy stopped", @"10-broken-off");
 
@@ -854,19 +868,77 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([_app.staticTexts[@"The game is not here yet"] waitForExistenceWithTimeout:kPatience]);
     [NSThread sleepForTimeInterval:2];
     put(playable, deep);
+    if ([_app.staticTexts[@"Files are arriving"] waitForExistenceWithTimeout:20]) [self screenshot:@"look-first-13-arriving"];
+    else [self note:@"the files arrived too fast to be told about"];
     XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+
+    // What the panel tells about is mended meanwhile, or there is room when the player comes back. Nothing has to be pressed
+    // either.
+    put(game, chosen);
+    cut(chosen, @"base/gameresources.resources", 100);
+    NSString* const room = [here stringByAppendingPathComponent:@"room"];
+    XCTAssertTrue([@"1000" writeToFile:room atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    put(nil, present);
+    [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present, @"-RageTestWatch", @"YES", @"-RageTestRoom", room ]];
+    press(choose, @"The game is in this folder, but");
+    put(game, chosen);
+    XCTAssertTrue([_app.staticTexts[@"Not enough free space"] waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([@"60000000000" writeToFile:room atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    [self goHome];
+    [_app activate];
+    XCTAssertTrue([_app.staticTexts[@"Copy your game?"] waitForExistenceWithTimeout:kPatience]);
 
     // A zip, made by the system itself as in the Files app, on what stands for a drive.
     put(nil, chosen);
+    NSString* const packed = [here stringByAppendingPathComponent:@"RAGE"];
+    put(playable, packed);
     __block BOOL zipped = NO;
     NSError* error = nil;
-    [[NSFileCoordinator new] coordinateReadingItemAtURL:[NSURL fileURLWithPath:deep] options:NSFileCoordinatorReadingForUploading error:&error byAccessor:^(NSURL* zip) {
+    [[NSFileCoordinator new] coordinateReadingItemAtURL:[NSURL fileURLWithPath:packed] options:NSFileCoordinatorReadingForUploading error:&error byAccessor:^(NSURL* zip) {
         zipped = [files copyItemAtPath:zip.path toPath:[chosen stringByAppendingPathComponent:@"My holiday.zip"] error:nil];
     }];
-    XCTAssertTrue(zipped);
+    XCTAssertTrue(zipped, @"%@", error);
+    // The same in the app's own folder. It is asked about, also at the next start if there was no answer, but only once.
+    NSString* const own = [here stringByAppendingPathComponent:@"own"];
+    NSString* const zip = [own stringByAppendingPathComponent:@"My holiday.zip"];
+    put(chosen, own);
+    [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", own ]];
+    told(@"Delete the zip file?", @"16-delete-zip");
+    [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", own ]];
+    XCTAssertTrue([_app.staticTexts[@"Delete the zip file?"] waitForExistenceWithTimeout:kPatience]);
+    [self pressAway:_app.buttons[@"Keep it"]];
+    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience] && [files fileExistsAtPath:zip]);
+    [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", own ]];
+    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+    // The game is gone: the zip brings it back. Then somebody damages a file, and the zip stays; then it may go.
+    NSString* const file = [own stringByAppendingPathComponent:@"Rage/virtualtextures/wellspring.pages"];
+    NSData* const good = [NSData dataWithContentsOfFile:file];
+    XCTAssertTrue(good.length && [files removeItemAtPath:[own stringByAppendingPathComponent:@"Rage"] error:nil]);
+    [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", own ]];
+    XCUIElement* const remove = _app.buttons[@"Delete the zip"];
+    XCTAssertTrue([remove waitForExistenceWithTimeout:kPatience]);
+    NSMutableData* const bad = [good mutableCopy];
+    [bad resetBytesInRange:NSMakeRange(good.length / 2, good.length - good.length / 2)];
+    XCTAssertTrue(![bad isEqual:good] && [bad writeToFile:file atomically:YES]);
+    [self press:remove for:_app.staticTexts[@"The zip file was not deleted"]];
+    [self screenshot:@"look-first-17-zip-stays"];
+    XCTAssertTrue([files fileExistsAtPath:zip]);
+    XCTAssertTrue([files removeItemAtPath:[own stringByAppendingPathComponent:@"Rage"] error:nil]);
+    [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", own ]];
+    [self pressAway:remove];
+    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue(![files fileExistsAtPath:zip] && [[NSData dataWithContentsOfFile:file] isEqual:good]);
+
+    // And on what stands for a drive. The app is closed in the middle of it.
     put(nil, present);  // where it is unpacked to
-    [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present ]];
+    [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present, @"-RageTestSlow", @"YES" ]];
     press(choose, @"Unpack your game?");
+    press(@"Unpack it", @"Unpacking your game");
+    [NSThread sleepForTimeInterval:2];
+    [_app terminate];
+    [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present ]];
+    XCTAssertTrue([_app.staticTexts[@"Continue copying your game?"] waitForExistenceWithTimeout:kPatience]);
+    press(@"Continue", @"Unpack your game?");
     told(@"Unpack your game?", @"14-zip");
     [self pressAway:_app.buttons[@"Unpack it"]];
     [self pressAway:[self rowOf:@"Help and log"]];
@@ -919,7 +991,7 @@ static const NSTimeInterval kPatience = 90;
     [self press:first for:_app.buttons[@"Try again"]];
     [self screenshot:@"copy-broken-off"];
     [self launch:@[]];
-    XCUIElement* const on = _app.buttons[@"Go on"];
+    XCUIElement* const on = _app.buttons[@"Continue"];
     XCTAssertTrue([on waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"copy-go-on"];
     [self pressAway:on];

@@ -2229,7 +2229,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
     const Person* p = people_ && people_->usable() != kNoEntity ? people_->find(people_->usable()) : nullptr;
     if (p && (best == pickups_.size() || facingTo(p->head(), 1) > facing)) {
         useTarget_ = p->entity();
-        prompt_ = p->talking() ? "Go on" : !p->name().empty() ? "Talk to " + p->name() : "Talk";
+        prompt_ = p->talking() ? "Continue" : !p->name().empty() ? "Talk to " + p->name() : "Talk";
         if (pressed) people_->use(*world_);
         return true;
     }
@@ -2243,7 +2243,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
     };
     if (const EntityId way = transitionAt(*world_, motion_.feet, yaw_, &key); way != kNoEntity && !looksAtCar(way)) {
         prompt_ = key.empty() ? "" : assets_.strings.get(key);
-        if (prompt_.empty()) prompt_ = "Go on";
+        if (prompt_.empty()) prompt_ = "Continue";
         useTarget_ = way;
         if (pressed) world_->use(way, world_->player());
         return true;
@@ -2459,7 +2459,7 @@ void Game::fetchCar(bool anyway) {
         float z = at.z;
         if (flat(at) < 200 || !floorAt(at + Vec3{0, 0, 60}, z) || !v.moveTo({at.x, at.y, z}, std::atan2(d.y, d.x))) continue;
         v.beginHere();
-        if (anyway) news_.push_back({"", "Your vehicle was out of reach. It is on the road nearby now.", 6}), missed_ = 0;
+        if (anyway) news_.push_back({"", "Your vehicle was out of reach. It is now on the road nearby.", 6}), missed_ = 0;
         return log("the vehicle is brought near, to " + std::to_string(int(at.x)) + " " + std::to_string(int(at.y)));
     }
 }

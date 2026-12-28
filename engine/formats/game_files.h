@@ -11,8 +11,13 @@ namespace rage {
 std::string realPath(const std::string& folder, const std::string& path);
 
 // Where a file belongs below the game's folder, by its name alone: "RAGE copy\Base\streamed.resources" is
-// "base/streamed.resources". Empty for all that is not needed: programs, videos, the half for several players, other voices.
+// "base/streamed.resources". Empty for all that is not needed: programs, videos, the half for several players.
 std::string placeInGame(const std::string& path);
+
+// Those that RAGE was sold with voices in, in small letters. English is the first.
+const std::vector<std::string>& voiceLanguages();
+// Of a file such as "base/german.streamed"; empty for others.
+std::string voicesIn(const std::string& path);
 
 // Files of the game that are only a promise: they are in iCloud or another storage of that kind, not on this device.
 struct NotLoaded {

@@ -72,12 +72,24 @@ std::string realPath(const std::string& folder, const std::string& path) {
     return at.string();
 }
 
+const std::vector<std::string>& voiceLanguages() {
+    static const std::vector<std::string> all{"english", "french", "german", "italian", "japanese", "polish", "russian", "spanish"};
+    return all;
+}
+
+std::string voicesIn(const std::string& path) {
+    const std::string name = lowered(path.substr(path.find_last_of("/\\") + 1)), end = ".streamed";
+    if (!endsWith(name, end)) return {};
+    const std::string language = name.substr(0, name.size() - end.size());
+    return std::count(voiceLanguages().begin(), voiceLanguages().end(), language) ? language : std::string();
+}
+
 std::string placeInGame(const std::string& path) {
     const std::vector<std::string> p = parts(lowered(path));
     if (p.empty() || std::any_of(p.begin(), p.end(), [](const std::string& s) { return s == "mp" || s == "__macosx" || s == ".." || s == "."; })) return {};
     const std::string& name = p.back();
     if (name[0] == '.') return {};  // a Mac's notes about a file have its name, with "._" in front
-    if (name == "streamed.resources" || name == "english.streamed" || name == "gameresources.resources" || (name.compare(0, 14, "gameresources_") == 0 && endsWith(name, ".patch"))) return "base/" + name;
+    if (name == "streamed.resources" || !voicesIn(name).empty() || name == "gameresources.resources" || (name.compare(0, 14, "gameresources_") == 0 && endsWith(name, ".patch"))) return "base/" + name;
     if (name == "rage_intro.mp4" || name == "rage_outro.mp4") return "base/video/" + name;
     if (!endsWith(name, ".pages")) return {};
     if (p.size() >= 4 && p[p.size() - 4] == "dlc" && p[p.size() - 2] == "virtualtextures") return "dlc/" + p[p.size() - 3] + "/virtualtextures/" + name;

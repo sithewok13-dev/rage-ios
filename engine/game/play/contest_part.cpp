@@ -85,7 +85,7 @@ public:
             const Field& f = self->fields;
             if (e.text == "contest start") {
                 contest_.start(f.text("phaseName"), f.boolean("actuallyTime", true) ? float(f.number("parTime")) * 60 : 0, int(clampf(float(f.number("cashPerScore")), 0, 1000)), int(clampf(float(f.number("numPhases")), 0, 99)), f.text("continueTarget"));
-                if (g.mercy() < 1 && contest_.rounds().size() == 1) g.message({}, "Help: they hit less hard", 4);
+                if (g.mercy() < 1 && contest_.rounds().size() == 1) g.message({}, "The mutants now hit you less hard", 4);
                 g.log("contest: round " + std::to_string(contest_.rounds().size()) + " " + text_(f.text("phaseName")));
             } else if (e.text == "contest stop") {
                 contest_.stop();
@@ -213,7 +213,7 @@ private:
         } else if (which == "SHOWGUI_BASHTV_BONUS") {
             ContestCard c;
             c.title = "Bonus round", c.button = "Start";
-            c.text = "Each hit on the target makes one wheel stand still. A prize is yours to keep. A mutant ends the game, and then they come. The wheels turn faster each time.";
+            c.text = "Each hit on the target stops one wheel. You keep every prize. A mutant ends the game, and then the mutants come. The wheels turn faster each time.";
             const std::string onwards = self.fields.text("acceptTarget");
             open(g, std::move(c), "", [onwards](Game& to) { to.world().activateByName(onwards, to.world().player()); });
         } else {

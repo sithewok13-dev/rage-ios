@@ -99,13 +99,13 @@ std::vector<MenuFacts::Place> missingPlaces(const Installation& here) {
         if (f.levels.empty()) {
             const bool sounds = f.path.find(".streamed") != std::string::npos;
             p.title = sounds ? "Voices" : name == "streamed" ? "Sounds and music" : name.find("_vmtr") == 0 ? "People, things and menus" : name;
-            p.without = sounds ? (f.partly ? "Some are not heard" : "Nobody is heard talking") : name == "streamed" ? (f.partly ? "Some are not heard" : "It is silent") : name.find("_vmtr") == 0 ? "They have no pictures" : "";
+            p.without = sounds ? (f.partly ? "Some are silent" : "Nobody is heard talking") : name == "streamed" ? (f.partly ? "Some are silent" : "It is silent") : name.find("_vmtr") == 0 ? "They have no pictures" : "";
         } else {
             std::string where;
             for (const std::string& map : f.levels)
                 if (game::Campaign::finished(map) && where.find(levelTitle(map)) == std::string::npos) where += (where.empty() ? "" : ", ") + levelTitle(map);
             if (where.empty()) continue;  // nobody gets there
-            p.title = "A part of " + where, p.without = "That part is gray";
+            p.title = "Part of " + where, p.without = "That part is gray";
         }
         out.push_back(std::move(p));
     }

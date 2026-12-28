@@ -129,8 +129,10 @@ Page ListScreen::page(const ScreenSize& size) {
         const std::string id = "fact " + std::to_string(i);
         const float at = factsTop + factsHeight * float(i), push = f.picture.empty() ? 0.0f : 28.0f;
         if (push > 0) p.widgets.push_back(picture(id + " picture", {left, at + 1, 22, 22}, f.picture));
-        p.widgets.push_back(textAt(id, {left + push, at, width * 0.72f - push, factsHeight}, f.name, 14, 0, Tone::Dim));
-        p.widgets.push_back(textAt(id + " value", {left + width * 0.72f, at, width * 0.28f, factsHeight}, f.value, 14, 1, f.tone, 1));
+        // A number takes little room, "Minigun Ammo ×800" more than its name does.
+        const float value = width * std::clamp(float(f.value.size()) * 8 / width, 0.28f, 0.68f);
+        p.widgets.push_back(textAt(id, {left + push, at, width - value - push, factsHeight}, f.name, 14, 0, Tone::Dim));
+        p.widgets.push_back(textAt(id + " value", {left + width - value, at, value, factsHeight}, f.value, 14, 1, f.tone, 1));
     }
     const float textTop = c.y + in + 56 + 8, textHeight = factsTop - 6 - textTop;
     const int lines = int(textHeight / 18);
@@ -192,7 +194,7 @@ protected:
     }
     std::vector<Tab> tabs() const override { return {{"buy", "Buy"}, {"sell", "Sell"}}; }
     std::string nothing(const std::string& tab) const override {
-        return tab == "sell" ? "You have nothing that " + (name_.empty() ? "the shop" : name_) + " would buy." : (name_.empty() ? "The shop" : name_) + " has nothing to sell now.";
+        return tab == "sell" ? "You have nothing that " + (name_.empty() ? "the shop" : name_) + " wants to buy." : (name_.empty() ? "The shop" : name_) + " has nothing to sell now.";
     }
     static std::string price(const Offer& o) { return o.cost == 0 ? "free" : o.money == kCertificates ? std::to_string(o.cost) + (o.cost == 1 ? " certificate" : " certificates") : dollars(o.cost); }
 
@@ -256,7 +258,7 @@ protected:
         if (const std::string more = tab == "buy" ? alongWith(line) : std::string(); !more.empty()) a.facts.push_back({"Comes with", more, Tone::Good, ""});
         const std::string for_ = (o->count > 1 ? std::to_string(o->count) + " for " : "for ") + price(*o);
         if (tab == "buy") {
-            if (o->state == State::Owned) a.note = o->cost == 0 && o->money == kCertificates ? "You have it. The garage puts it on" : "You have it already";
+            if (o->state == State::Owned) a.note = o->cost == 0 && o->money == kCertificates ? "You have it. Install it in the garage" : "You have it already";
             else if (o->state == State::Full) a.note = "You cannot carry more";
             else if (o->state == State::TooDear) a.note = o->money == kCertificates ? "Win more certificates in races" : "Not enough money";
             a.actions.push_back({"buy", (o->cost == 0 ? "Take it" : "Buy " + for_), "A", o->state == State::Ok});
@@ -304,7 +306,7 @@ protected:
     std::string money() const override { return ""; }
     std::vector<Tab> tabs() const override { return {{"make", "Make"}, {"use", "Use"}}; }
     std::string nothing(const std::string& tab) const override {
-        return tab == "make" ? "You have no schematics yet. Shops sell them, and people give them for jobs." : "You have nothing to use. Make something, or buy it.";
+        return tab == "make" ? "You have no schematics yet. Shops sell them, and you get some as rewards for jobs." : "You have nothing to use. Make something, or buy it.";
     }
     std::vector<Line> lines(const std::string& tab) override {
         std::vector<Line> out;
@@ -457,6 +459,7 @@ public:
             const bool down = game_.down(i) && !(busy && game_.face(i) != Face::None);
             const std::string id = std::to_string(i);
             p.widgets.push_back(picture("mutant " + id, {x - mark / 2, table.y + 14, mark, mark}, down ? "xmark" : "figure.walk", Kind::Symbol, down ? Tone::Dim : Tone::Bad));
+            p.widgets.back().text = "Mutant " + std::to_string(i + 1) + (down ? ", down" : ", coming");
             const Face f = game_.face(i);
             const bool thrown = busy ? !game_.down(i) || f != Face::None : f != Face::None;
             if (!thrown || phase == Phase::Betting || shaking()) continue;
@@ -467,7 +470,7 @@ public:
         Tone tone = Tone::Plain;
         if (busy) say = "";
         else if (phase == Phase::Won) say = "All four are down. You get " + dollars(game_.payout(bet_)) + ".", tone = Tone::Good;
-        else if (phase == Phase::Lost) say = "They got the sheriff. Your " + dollars(bet_) + " are gone.", tone = Tone::Bad;
+        else if (phase == Phase::Lost) say = "They got the sheriff. You lost your " + dollars(bet_) + ".", tone = Tone::Bad;
         else if (phase == Phase::Playing && game_.rolls() > 0) say = std::to_string(game_.standing()) + (game_.standing() == 1 ? " is" : " are") + " still coming. Roll " + std::to_string(game_.rolls() + 1) + " of 3.";
         else if (phase == Phase::Playing) say = "Roll 1 of 3.";
         p.widgets.push_back(textAt("say", {table.x + 14, table.bottom() - 52, table.w - 28, 44}, say, 15, 1, tone, 0, 2));
@@ -535,7 +538,8 @@ public:
         if (phase != Phase::Betting) {
             p.widgets.push_back(textAt("round", {x, table.y + 8, third, 24}, "Round " + std::to_string(game_.round()) + " of " + std::to_string(Fillet::kRounds), 15, 1, Tone::Dim));
             for (int i = 0; i < Fillet::kStrikes; ++i)
-                p.widgets.push_back(picture("strike " + std::to_string(i), {table.x + table.w / 2 - 36 + 26 * float(i), table.y + 10, 20, 20}, i < game_.strikes() ? "xmark" : "circle", Kind::Symbol, i < game_.strikes() ? Tone::Bad : Tone::Dim));
+                p.widgets.push_back(picture("strike " + std::to_string(i), {table.x + table.w / 2 - 36 + 26 * float(i), table.y + 10, 20, 20}, i < game_.strikes() ? "xmark" : "circle", Kind::Symbol, i < game_.strikes() ? Tone::Bad : Tone::Dim)),
+                    p.widgets.back().text = i ? "" : std::to_string(game_.strikes()) + " of " + std::to_string(Fillet::kStrikes) + " strikes";
             p.widgets.push_back(textAt("pot", {x + 2 * third, table.y + 8, third, 24}, phase == Phase::Lost ? "Lost" : "Now " + dollars(game_.pot(bet_)), 15, 1, Tone::Accent, 1));
         }
         // Five fingers as bars, with the spaces around them, and the knife above.
@@ -561,14 +565,14 @@ public:
         if (phase == Phase::Betting) say = "Stab when the knife is above the marked space. Three strikes and you lose.";
         else if (phase == Phase::Warmup) say = count();
         else if (phase == Phase::Playing) say = std::to_string(Fillet::kStabs - game_.stabs()) + " to go";
-        else if (phase == Phase::Choice) say = "Round won. The next one is faster and makes it " + dollars(game_.next(bet_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Choice) say = "Round won. The next one is faster and raises it to " + dollars(game_.next(bet_)) + ".", tone = Tone::Good;
         else if (phase == Phase::Won) say = "You take " + dollars(won_) + ".", tone = Tone::Good;
-        else say = "Three strikes. Your bet is gone.", tone = Tone::Bad;
+        else say = "Three strikes. You lost your bet.", tone = Tone::Bad;
         p.widgets.push_back(textAt("say", {x, table.bottom() - 34, table.w - 28, 26}, say, 15, 1, tone, 0));
         const Box low{body.x, body.bottom() - 52, body.w, 52};
         std::string start;
         if (phase == Phase::Choice) {
-            p.widgets.push_back(buttonAt("ride", {low.x, low.y, low.w * 0.5f - 7, 52}, "Play on", "A"));
+            p.widgets.push_back(buttonAt("ride", {low.x, low.y, low.w * 0.5f - 7, 52}, "Keep playing", "A"));
             p.widgets.push_back(buttonAt("take", {low.x + low.w * 0.5f + 7, low.y, low.w * 0.5f - 7, 52}, "Take " + dollars(game_.pot(bet_)), "X", true, Tone::Dim));
             start = "ride";
         } else if (on) {
@@ -665,17 +669,17 @@ public:
         }
         std::string say;
         Tone tone = Tone::Plain;
-        if (phase == Phase::Betting) say = "Listen, then play the same. One wrong note and your bet is gone.";
+        if (phase == Phase::Betting) say = "Listen, then play the same. One wrong note and you lose your bet.";
         else if (phase == Phase::Listening) say = "Listen...";
-        else if (phase == Phase::Playing) say = game_.left() < 0.4f ? "Go on, play!" : "Now you", tone = game_.left() < 0.4f ? Tone::Bad : Tone::Accent;
-        else if (phase == Phase::Choice) say = "Round won. The next tune is longer and makes it " + dollars(game_.next(bet_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Playing) say = game_.left() < 0.4f ? "Hurry, your turn!" : "Your turn", tone = game_.left() < 0.4f ? Tone::Bad : Tone::Accent;
+        else if (phase == Phase::Choice) say = "Round won. The next tune is longer and raises it to " + dollars(game_.next(bet_)) + ".", tone = Tone::Good;
         else if (phase == Phase::Won) say = "You take " + dollars(won_) + ".", tone = Tone::Good;
-        else say = slow_ ? "Too slow. Your bet is gone." : "That was number " + std::to_string(right_ + 1) + ". Your bet is gone.", tone = Tone::Bad;
+        else say = slow_ ? "Too slow. You lost your bet." : "That was number " + std::to_string(right_ + 1) + ". You lost your bet.", tone = Tone::Bad;
         p.widgets.push_back(textAt("say", {x, table.bottom() - 34, table.w - 28, 26}, say, 15, 1, tone, 0));
         const Box low{body.x, body.bottom() - 52, body.w, 52};
         std::string start;
         if (phase == Phase::Choice) {
-            p.widgets.push_back(buttonAt("ride", {low.x, low.y, low.w * 0.5f - 7, 52}, "Play on", "A"));
+            p.widgets.push_back(buttonAt("ride", {low.x, low.y, low.w * 0.5f - 7, 52}, "Keep playing", "A"));
             p.widgets.push_back(buttonAt("take", {low.x + low.w * 0.5f + 7, low.y, low.w * 0.5f - 7, 52}, "Take " + dollars(game_.pot(bet_)), "X", true, Tone::Dim));
             start = "ride";
         } else if (onBets()) {
