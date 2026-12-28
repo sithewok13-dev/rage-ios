@@ -644,15 +644,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     float z = t.depthBase + t.depthScale * float(iw * t.nearPlane);
                     size_t at = size_t(yi) * W + xi;
                     if (t.thrown != kNone) {
-                        // The far side of its box, seen through what stands before it.
-                        if (!(depth[at] > t.depthBase) || z >= depth[at]) continue;
+                        // The far side of its box, seen through what stands before it, or the near one.
+                        const ThrownDraw& l = thrown[t.thrown];
+                        if (l.nearSides ? z <= depth[at] : z >= depth[at]) continue;
+                        ++blendedHere;  // the work is the same whether something stands in the box or not
+                        if (!(depth[at] > t.depthBase)) continue;
                         const float w = t.depthScale * t.nearPlane / (depth[at] - t.depthBase);
                         const Vec3 ray = right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2) - back;
-                        const ThrownDraw& l = thrown[t.thrown];
                         Vec2 uv;
                         float along;
                         if (!inThrown(l, p.eye + ray * w, uv, along)) continue;
-                        ++blendedHere;
                         const auto show = [&](uint32_t i, Vec2 q) { return i == kNone ? Vec4{1, 1, 1, 1} : sampleClamped(*textures[i], q, 0); };
                         const Vec3 f = thrownFactor(l, show(l.picture, uv), show(l.falloff, {along, 0.5f}), fogLeft(look, w));
                         color[at] = vmin(color[at] * f, {1, 1, 1});

@@ -565,7 +565,8 @@ fragment half4 tintFragment(Varyings in [[stage_in]], constant MaterialUniforms&
 
 // ---- Lights that are thrown on the walls: engine/render/thrown.h ----------------------------------------
 //
-// The far sides of the box of such a light are drawn; what is seen before them tells where in the box it stands.
+// The far or the near sides of the box of such a light are drawn; how far away what is seen there is tells where in the box
+// it stands.
 
 constexpr sampler clamped(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
 

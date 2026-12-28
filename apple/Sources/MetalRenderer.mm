@@ -959,7 +959,6 @@ struct MetalRenderer::Pass {
         if (lights.empty() || !wanted) return;
         [enc setRenderPipelineState:pipeline = wanted];
         [enc setCullMode:MTLCullModeNone];
-        [enc setDepthStencilState:r.depthBefore_];
         static_assert(sizeof(Vec3) == 12, "packed_float3 in the shader");
         for (const ThrownDraw& t : lights) {
             if (t.corners.empty() || t.corners.size() > kMostThrownCorners) continue;
@@ -967,6 +966,7 @@ struct MetalRenderer::Pass {
             u.across = v4(t.across), u.up = v4(t.up), u.along = v4(t.along);
             u.turned[0] = v4(t.turned[0]), u.turned[1] = v4(t.turned[1]);
             u.color = v4(t.color, t.shades ? 1 : 0), u.fogged = simd_make_float4(t.fogged ? 1 : 0, 0, 0, 0);
+            [enc setDepthStencilState:t.nearSides ? r.depthTest_ : r.depthBefore_];
             [enc setVertexBytes:t.corners.data() length:t.corners.size() * sizeof(Vec3) atIndex:BufferVertices];
             [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
             [enc setFragmentTexture:t.picture < g.textures.size() ? g.textures[t.picture] : r.white_ atIndex:TextureAlbedo];

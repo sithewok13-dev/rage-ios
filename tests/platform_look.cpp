@@ -659,6 +659,26 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     CHECK(out.empty());
 }
 
+// From outside the near sides are enough, and a wall before them spares all the work.
+TEST(a_lamp_behind_a_wall_costs_nothing) {
+    const RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    Look look;
+    look.exposure = 1;
+    ThrownLight l;
+    l.fogged = false, l.color = Motion(Vec4{0.4f, 0.4f, 0.4f, 1}), l.extent = {4, 4, 4};
+    const auto sides = [&](float away) {
+        l.center = p.eye + Vec3{away, 0, 0};
+        std::vector<ThrownDraw> out;
+        throwLights({l}, nullptr, look, p.quality, 0, vp, p.eye, p.fovY, out);
+        CHECK(out.size() == 1 && !out[0].corners.empty());
+        return out.at(0);
+    };
+    const ThrownDraw outside = sides(12), within = sides(1), almost = sides(4 + p.nearPlane);
+    CHECK(outside.nearSides && !within.nearSides && !almost.nearSides);
+    for (const Vec3& v : outside.corners) CHECK(v.x < p.eye.x + 8.1f);  // straight ahead it is one side only
+}
+
 // All of the picture must not flash many times a second.
 TEST(what_flickers_all_around_is_calm) {
     ThrownLight l;
