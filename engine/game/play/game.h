@@ -198,6 +198,7 @@ class Game {
 public:
     static constexpr float kStandHeight = 88, kCrouchHeight = 50;
     static constexpr float kHipFov = 80;  // degrees across a 16:9 picture; films that end in the player's own view end at this
+    static constexpr float kBlowFov = 0.75f;  // of that, for the hands in a blow: wider, and the arms are seen to end
     static constexpr float kFlashLens = 55;  // degrees: flashes at the muzzle are as large in the picture as under this angle
     enum class Phase : uint8_t { Playing, Cinematic, Dead, Complete };
 
@@ -797,6 +798,7 @@ private:
     } ejector_;
     float lock_ = 0, barrelAt_ = 0, barrelSpeed_ = 0;
     float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, throwOut_ = 0.17f, grenadeWait_ = 8;
+    float blowSeen_ = 0;  // 0 to 1: the hands are shown as in a blow
     bool combatHeld_ = false, thrown_ = false;
     std::vector<Vec3> ride_;  // the rest of the zipline
     EntityId rideOn_ = kNoEntity;

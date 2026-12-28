@@ -64,6 +64,19 @@ int roundsFor(const WeaponDef& gun, const std::function<int(const std::string& a
     return n;
 }
 
+// How the hands are seen where the data does not say: a guess for each gun, by eye, at the shape of a phone and at 4:3. Wider
+// shows more of the hand and less of the gun. In a blow the angle is never wider than Game::kBlowFov.
+struct Held {
+    const char* weapon;
+    float fov, low;
+};
+constexpr Held kHeld[] = {
+    {"weapon/pistol", 1, 0},         // or the hand is out of the picture
+    {"weapon/crossbow", 1, 3.5f},    // or it is in the way, as the next two
+    {"weapon/plasmarifle", 1, 0},
+    {"weapon/regimerocketlauncher", 0.9f, 0},
+};
+
 bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, const std::string& wantedAmmo, int skill) {
     out = WeaponDef();
     out.name = name;
@@ -88,6 +101,8 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     out.range = float(w->number("maxRange", out.range));
     out.recoilPitch = radians(float(-w->number("recoilAngles.pitch")));
     out.zoomFov = radians(float(w->number("ironSightZoom.zoomedFOV")));
+    for (const Held& h : kHeld)
+        if (sameName(out.name, h.weapon)) out.handsFov = h.fov, out.handsLow = h.low;
     out.handsFov = clampf(float(w->number("handsFovScale", out.handsFov)), 0.3f, 1);
     out.zoomSeconds = std::max(0.02f, seconds(*w, "ironSightZoom.zoomTime", out.zoomSeconds));
     out.zoomTurn = float(w->number("ironSightZoom.sensitivity_scale", 1));

@@ -665,6 +665,7 @@ void Game::step(const GameInput& input) {
     sparedFor_ = std::max(0.0f, sparedFor_ - kStep), sinceBack_ += kStep;
     stirred_ |= input.forward != 0 || input.right != 0 || input.jump;
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
+    blowSeen_ = clampf(blowSeen_ + (blowFor_ > 0 ? kStep / 0.05f : -kStep / 0.25f), 0, 1);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
     if (messageFor_ <= 0) title_.clear(), text_.clear();
     if (gotFor_ > 0) gotFor_ += kStep;
@@ -2121,7 +2122,8 @@ void Game::markMan(DynamicFrame& frame) const {
 void Game::draw(DynamicFrame& frame) {
     frame.clear();
     if (!world_) return;
-    frame.viewModelFovY = verticalFov(radians(kHipFov) * gun_.def().handsFov);
+    const float wide = gun_.def().handsFov;
+    frame.viewModelFovY = verticalFov(radians(kHipFov) * (wide + (std::min(wide, kBlowFov) - wide) * blowSeen_));
     for (const std::vector<std::string>& layers : assets_.lookLayers)
         frame.areasThere.push_back(layers.empty() || std::any_of(layers.begin(), layers.end(), [&](const std::string& l) { return world_->layerOn(l); }));
     for (const std::string& name : assets_.thrownLights) {
@@ -2214,7 +2216,7 @@ void Game::draw(DynamicFrame& frame) {
     look.x = forwardFromAngles(v.yaw, v.pitch), look.y = -rightFromYaw(v.yaw), look.z = cross(look.x, look.y);
     const float moving = handsMove_ * (1 - 0.8f * gun_.zoom()), phase = stride_ * kPi;
     const Vec3 sway{0, std::sin(phase) * 0.3f * moving, (std::cos(2 * phase) - 1) * 0.1f * moving};
-    const Vec3 down{0, 0, -kHandsDown * lowered_ * lowered_ * (3 - 2 * lowered_)};
+    const Vec3 down{0, 0, -gun_.def().handsLow * (1 - gun_.zoom()) * (1 - blowSeen_) - kHandsDown * lowered_ * lowered_ * (3 - 2 * lowered_)};
     const Mat4 at = matrix(v.eye + look.toWorld(hands_->model.def.offset + sway + down), look);
     const Skeleton& s = hands_->model.skeleton;
     handsPlayer_.pose(s, pose_);

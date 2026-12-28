@@ -29,7 +29,8 @@ struct WeaponDef {
     float zoomSpread = 1, crouchSpread = 1, moveSpread = 0;
     // Aiming.
     float zoomFov = 0;            // horizontal, radians; 0 when the weapon cannot zoom
-    float handsFov = 0.75f;       // of the angle the world is seen under from the hip. A guess where the data names none: wider, and the arms are seen to end
+    float handsFov = 0.75f;       // of the angle the world is seen under from the hip; see kHeld in weapon.cpp
+    float handsLow = 0;           // units that they are held lower, except to aim
     float zoomSeconds = 0.1f, zoomTurn = 1, zoomMove = 1;
     // How characters use it, in seconds.
     float burstMin = 1, burstMax = 2, pauseMin = 0.25f, pauseMax = 0.5f;
