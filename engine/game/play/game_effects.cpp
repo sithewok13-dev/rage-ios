@@ -219,7 +219,9 @@ bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
     axesAlong(forward, axis);
     // It stays with the gun, so it is started anew for each picture, as old as it is by now.
     ParticleShow one{uint32_t(shots_ * 977)};
-    one.start(def, at, axis, scale * wider * 1.6f);
+    // One that comes many times a second has to stay small, or it is more than people with photosensitive epilepsy can
+    // stand: a quarter of what one sees at a glance, three times a second.
+    one.start(def, at, axis, scale * wider * (gun_.def().automatic ? 1.0f : 1.6f));
     one.update((1 - muzzleFlash_) * 0.05f);
     one.draw(frame);
     return true;
