@@ -2,6 +2,8 @@
 // publishes on its overlay when launched with -RageStatus YES.
 #import <XCTest/XCTest.h>
 
+#include "app/app_name.h"
+
 @interface RageUITests : XCTestCase
 @end
 
@@ -684,6 +686,18 @@ static const NSTimeInterval kPatience = 90;
 }
 
 // What somebody says, and the answer to an offer.
+// Whether the name fits below the symbol can only be seen: the label that a test reads is never cut off.
+- (void)testNameOnTheHomeScreen {
+    NSString* name = @(rage::app::kAppName);
+    XCUIApplication* home = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    XCUIElement* icon = home.icons[name].firstMatch;
+    XCTAssertTrue([icon waitForExistenceWithTimeout:20]);
+    for (int i = 0; i < 4 && !icon.hittable; ++i) [home swipeLeft];
+    XCTAssertTrue(icon.hittable);
+    [self screenshot:@"look-home-screen"];
+}
+
 // A made-up one: it plays, waits for who was away, and is skipped only on purpose.
 - (void)testFilm {
     NSString* const film = NSProcessInfo.processInfo.environment[@"RAGE_FILM"];

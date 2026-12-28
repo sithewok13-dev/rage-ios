@@ -4,6 +4,6 @@
 
 namespace rage::app {
 
-inline constexpr const char kAppName[] = "Rage";
+inline constexpr const char kAppName[] = "Serenity Now";
 
 }  // namespace rage::app

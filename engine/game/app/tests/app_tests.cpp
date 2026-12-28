@@ -8,6 +8,7 @@
 
 #include "engine/core/touch_input.h"
 #include "engine/formats/game_files.h"
+#include "engine/game/app/app_name.h"
 #include "engine/game/app/arms_focus.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
@@ -736,7 +737,7 @@ TEST(start_menu_goes_on_with_the_latest_game) {
     f.playing = f.mission = f.campaign = f.map = false;
     Menu m;
     m.open(f, {});
-    CHECK(m.tabs().size() == 2 && m.title() == "Rage");
+    CHECK(m.tabs().size() == 2 && m.title() == kAppName);
     CHECK(m.back().kind == Do::None && m.isOpen());  // nothing behind it
     CHECK(m.key(MenuKey::Close).kind == Do::None && m.isOpen());
     const MenuCommand c = m.key(MenuKey::Accept);
