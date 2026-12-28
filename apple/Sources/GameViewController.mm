@@ -209,7 +209,8 @@ struct SavingTo {
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
-    NSURL* _spareZip;            // what was in it is unpacked, and it takes room
+    NSArray<NSURL*>* _spareZips;  // what was in them is unpacked, and they take room
+    size_t _othersInZip;          // files in the first of them that are not of the game
     GameImport* _lookedAt;       // the folder that the panel is about, as long as that asks for something
     FolderWatch _watch;          // of it, or of the app's own
     dispatch_queue_t _watcher;   // reads it
@@ -857,10 +858,9 @@ static uint64_t ownState(uint64_t* bytes) {
     const BOOL withoutZips = _withoutZips;
     const std::string language = [self language];
     dispatch_async(_loader, ^{
-        NSURL* spare = nil;
         // What changes from here on may not be seen below, so it is looked at again.
         const uint64_t before = ownState(nullptr);
-        if (NSString* problem = withoutZips ? nil : [self unpackPacks:&spare]) {
+        if (NSString* problem = withoutZips ? nil : [self unpackPacks]) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 --self->_checks;
                 self->_watch = FolderWatch(before);
@@ -880,6 +880,8 @@ static uint64_t ownState(uint64_t* bytes) {
         }
         const uint64_t state = ownState(nullptr);
         NSURL* folder = [GameFolder find];
+        NSArray<NSURL*>* const spare = [GameFolder spareZips];
+        const size_t others = spare.count ? [GameFolder othersIn:spare[0]] : 0;
         std::string note;
         std::vector<LevelRegistry::Entry> levels;
         std::shared_ptr<game::Campaign> campaign;
@@ -933,7 +935,7 @@ static uint64_t ownState(uint64_t* bytes) {
             self->_storyProblem = storyProblem;
             self->_notHere = notHere;
             self->_languages = here.languages;
-            if (spare) self->_spareZip = spare;
+            self->_spareZips = spare, self->_othersInZip = others;
             self->_difficultyNames = names;
             if (self->_loading || self->_copying || !self->_panelBlocksPlay) return;
             [self showFolderPanel:problem titled:problemTitle];
@@ -943,7 +945,7 @@ static uint64_t ownState(uint64_t* bytes) {
 
 // Unpacks zips of game files the user put next to the game folder. Off the main thread. Returns
 // what went wrong, or nil. One that cannot be used does not keep the others back.
-- (NSString*)unpackPacks:(NSURL**)spare {
+- (NSString*)unpackPacks {
     NSMutableArray<NSString*>* problems = [NSMutableArray array];
     NSArray<NSURL*>* packs = [GameFolder packs];
     for (NSUInteger i = 0; i < packs.count; ++i) {
@@ -963,7 +965,6 @@ static uint64_t ownState(uint64_t* bytes) {
         // Without its name, which is the player's.
         runlog::line("Unpacking %lu of %lu: %s", (unsigned long)i + 1, (unsigned long)packs.count, problem ? problem.UTF8String : "done");
         if (problem) [problems addObject:str(app::zipFailedText(packs[i].lastPathComponent.UTF8String ?: "?", problem.UTF8String))];
-        else if ([NSFileManager.defaultManager fileExistsAtPath:packs[i].path]) *spare = packs[i];
     }
     return problems.count ? [problems componentsJoinedByString:@"\n\n"] : nil;
 }
@@ -1086,22 +1087,50 @@ static uint64_t ownState(uint64_t* bytes) {
     [_panel addButton:@"Menu" primary:NO action:^{ [weak checkFolder]; }];
 }
 
+// Nothing of somebody's is deleted unless all that came from it is there, to the last byte.
+- (void)deleteZip:(NSURL*)zip {
+    _copying = YES;
+    NSString* const title = @"Checking the files";
+    [self showPanel:title body:@"The zip file is deleted once every file from it is checked."];
+    __weak GameViewController* weak = self;
+    dispatch_async(_loader, ^{
+        __block int shown = -1;
+        const BOOL done = [GameFolder deleteZip:zip progress:^(float share) {
+            const int percent = int(share * 100);
+            if (percent == shown) return;
+            shown = percent;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                GameViewController* me = weak;
+                if (me && me->_copying) [me->_panel setTitle:title body:[NSString stringWithFormat:@"%d %%\n\nThe zip file is deleted once every file from it is checked.", percent]];
+            });
+        }];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GameViewController* me = weak;
+            if (!me) return;
+            me->_copying = NO;
+            if (done) return [me checkFolder];
+            [GameFolder keepZip:zip];
+            [me showPanel:@"The zip file was not deleted" body:@"One of the files that came from it is not on this device as it should be, or the zip file could not be removed. Nothing was deleted.\n\nYou can delete the zip file yourself in the Files app."];
+            [me->_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
+        });
+    });
+}
+
 - (void)showFolderPanel:(NSString*)problem titled:(NSString*)problemTitle {
     __weak GameViewController* weak = self;
     // For the check in the simulator. The folder is looked at more than once at the start.
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"RageTestStuck"]) return [self offerWayOutTo:"Name of a Level" lost:2000];
     if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) return [self showNotHere:"game/wasteland2/pit" file:file.UTF8String];
     BOOL readable = !_levels.empty();
-    if (NSURL* zip = readable ? _spareZip : nil) {
-        _spareZip = nil;
+    if (NSURL* zip = readable ? _spareZips.firstObject : nil) {
         NSNumber* size = nil;
         [zip getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-        [self showPanel:@"Delete the zip file?" body:str(app::zipDoneText(zip.lastPathComponent.UTF8String ?: "?", size.unsignedLongLongValue))];
-        [_panel addButton:@"Keep it" primary:YES action:^{ [weak checkFolder]; }];
-        [_panel addButton:@"Delete the zip" primary:NO action:^{
-            if (NSError* e = nil; ![NSFileManager.defaultManager removeItemAtURL:zip error:&e]) runlog::line("The zip was not deleted: error %ld", long(e.code));
+        [self showPanel:@"Delete the zip file?" body:str(app::zipDoneText(zip.lastPathComponent.UTF8String ?: "?", size.unsignedLongLongValue, _othersInZip))];
+        [_panel addButton:@"Keep it" primary:YES action:^{
+            [GameFolder keepZip:zip];
             [weak checkFolder];
         }];
+        [_panel addButton:@"Delete the zip" primary:NO action:^{ [weak deleteZip:zip]; }];
         return;
     }
     if (!_copyLater)

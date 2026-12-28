@@ -854,7 +854,25 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([_app.staticTexts[@"The game is not here yet"] waitForExistenceWithTimeout:kPatience]);
     [NSThread sleepForTimeInterval:2];
     put(playable, deep);
+    if ([_app.staticTexts[@"Files are arriving"] waitForExistenceWithTimeout:20]) [self screenshot:@"look-first-13-arriving"];
+    else [self note:@"the files arrived too fast to be told about"];
     XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+
+    // What the panel tells about is mended meanwhile, or there is room when the player comes back. Nothing has to be pressed
+    // either.
+    put(game, chosen);
+    cut(chosen, @"base/gameresources.resources", 100);
+    NSString* const room = [here stringByAppendingPathComponent:@"room"];
+    XCTAssertTrue([@"1000" writeToFile:room atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    put(nil, present);
+    [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present, @"-RageTestWatch", @"YES", @"-RageTestRoom", room ]];
+    press(choose, @"The game is in this folder, but");
+    put(game, chosen);
+    XCTAssertTrue([_app.staticTexts[@"Not enough free space"] waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([@"60000000000" writeToFile:room atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    [self goHome];
+    [_app activate];
+    XCTAssertTrue([_app.staticTexts[@"Copy your game?"] waitForExistenceWithTimeout:kPatience]);
 
     // A zip, made by the system itself as in the Files app, on what stands for a drive.
     put(nil, chosen);
@@ -864,9 +882,47 @@ static const NSTimeInterval kPatience = 90;
         zipped = [files copyItemAtPath:zip.path toPath:[chosen stringByAppendingPathComponent:@"My holiday.zip"] error:nil];
     }];
     XCTAssertTrue(zipped);
+    // The same in the app's own folder. It is asked about, also at the next start if there was no answer, but only once.
+    NSString* const own = [here stringByAppendingPathComponent:@"own"];
+    NSString* const zip = [own stringByAppendingPathComponent:@"My holiday.zip"];
+    put(chosen, own);
+    [self launch:@[ @"-RageTestDocuments", own ]];
+    told(@"Delete the zip file?", @"16-delete-zip");
+    [self launch:@[ @"-RageTestDocuments", own ]];
+    XCTAssertTrue([_app.staticTexts[@"Delete the zip file?"] waitForExistenceWithTimeout:kPatience]);
+    [self pressAway:_app.buttons[@"Keep it"]];
+    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience] && [files fileExistsAtPath:zip]);
+    [self launch:@[ @"-RageTestDocuments", own ]];
+    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+    // The game is gone: the zip brings it back. Then somebody damages a file, and the zip stays; then it may go.
+    NSString* const file = [own stringByAppendingPathComponent:@"Rage/virtualtextures/wellspring.pages"];
+    NSData* const good = [NSData dataWithContentsOfFile:file];
+    XCTAssertTrue(good.length && [files removeItemAtPath:[own stringByAppendingPathComponent:@"Rage"] error:nil]);
+    [self launch:@[ @"-RageTestDocuments", own ]];
+    XCUIElement* const remove = _app.buttons[@"Delete the zip"];
+    XCTAssertTrue([remove waitForExistenceWithTimeout:kPatience]);
+    NSMutableData* const bad = [good mutableCopy];
+    [bad resetBytesInRange:NSMakeRange(good.length / 2, good.length - good.length / 2)];
+    XCTAssertTrue(![bad isEqual:good] && [bad writeToFile:file atomically:YES]);
+    [self press:remove for:_app.staticTexts[@"The zip file was not deleted"]];
+    [self screenshot:@"look-first-17-zip-stays"];
+    XCTAssertTrue([files fileExistsAtPath:zip]);
+    XCTAssertTrue([files removeItemAtPath:[own stringByAppendingPathComponent:@"Rage"] error:nil]);
+    [self launch:@[ @"-RageTestDocuments", own ]];
+    [self pressAway:remove];
+    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue(![files fileExistsAtPath:zip] && [[NSData dataWithContentsOfFile:file] isEqual:good]);
+
+    // And on what stands for a drive. The app is closed in the middle of it.
     put(nil, present);  // where it is unpacked to
-    [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present ]];
+    [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present, @"-RageTestSlow", @"YES" ]];
     press(choose, @"Unpack your game?");
+    press(@"Unpack it", @"Unpacking your game");
+    [NSThread sleepForTimeInterval:2];
+    [_app terminate];
+    [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present ]];
+    XCTAssertTrue([_app.staticTexts[@"Go on copying your game?"] waitForExistenceWithTimeout:kPatience]);
+    press(@"Go on", @"Unpack your game?");
     told(@"Unpack your game?", @"14-zip");
     [self pressAway:_app.buttons[@"Unpack it"]];
     [self pressAway:[self rowOf:@"Help and log"]];

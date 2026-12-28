@@ -72,7 +72,7 @@ from a computer or a drive.
 | --- | --- |
 | the whole Steam folder, or a folder around it | found up to two folders further in; only what is needed is copied |
 | only `base/`, or the `.pages` in the wrong folder | says which folder is missing, or which one to move |
-| a zip by Windows, a Mac or anything else, under any name | unpacked by the app (stored or deflate, also beyond 4 GB): from a chosen folder, or from the app's own, which then asks whether to delete it. `mp/`, programs and `__MACOSX` are left out |
+| a zip by Windows, a Mac or anything else, under any name | unpacked by the app (stored or deflate, also beyond 4 GB): from a chosen folder, or from the app's own, which then asks whether to delete it, and reads all that came from it once more before it does. `mp/`, programs and `__MACOSX` are left out |
 | a zip with a password, or packed in another way; 7z, rar, a disc image, an installer | named, with what to do on the computer |
 | half a file or half a zip | named; copying again goes on from there |
 | files that are only in iCloud or the like | counted, with how to load them in the Files app |

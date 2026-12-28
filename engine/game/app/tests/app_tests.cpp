@@ -691,7 +691,7 @@ TEST(other_ways_to_bring_the_game_are_told_in_words) {
     CHECK(copyOffer(f).body.find("in the folder “base”") != std::string::npos && picturesText("base", true).find("Files app") != std::string::npos);
     CHECK(notLoadedText(1, 0).find("1 file of the game is not") == 0 && notLoadedText(12, 9'000'000'000).find("9.0 GB in all") != std::string::npos);
     CHECK(zipFailedText("a.zip", "there is not enough free space on this device").find("on a drive") != std::string::npos && zipFailedText("a.zip", "it is damaged").find("drive") == std::string::npos);
-    CHECK(zipDoneText("a.zip", 12'000'000'000).find("12.0 GB") != std::string::npos && !otherEditionText().empty() && arrivingText(3'400'000'000).find("3.4 GB so far") == 0);
+    CHECK(zipDoneText("a.zip", 12'000'000'000, 0).find("12.0 GB") != std::string::npos && zipDoneText("a.zip", 1, 0).find("did not unpack") == std::string::npos && zipDoneText("a.zip", 1, 1).find("1 file in it") != std::string::npos && zipDoneText("a.zip", 1, 20).find("20 files in it") != std::string::npos && !otherEditionText().empty() && arrivingText(3'400'000'000).find("3.4 GB so far") == 0);
 }
 
 TEST(every_wrong_folder_gets_a_sentence_that_helps) {

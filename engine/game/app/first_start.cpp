@@ -173,8 +173,10 @@ std::string picturesText(const std::string& stray, bool ours) {
            (ours ? "Move them there in the Files app." : "Move them there, or copy the whole folder “RAGE” again. Then check again.");
 }
 
-std::string zipDoneText(const std::string& name, uint64_t bytes) {
-    return "The zip file “" + name + "” is unpacked. It is still in the app's folder and takes " + sizeText(bytes) + ". The app does not need it any more.\n\nDelete it only if you do not need it either.";
+std::string zipDoneText(const std::string& name, uint64_t bytes, size_t others) {
+    return "The game is ready to play. The zip file “" + name + "” is still in the app's folder and takes up " + sizeText(bytes) + ".\n\n" +
+           (others == 0 ? std::string() : others == 1 ? "There is also 1 file in it that the app did not unpack. " : "There are also " + std::to_string(others) + " files in it that the app did not unpack. ") +
+           "The app does not need the zip file anymore. If you do not need it either, the app can delete it. This cannot be undone.";
 }
 
 std::string zipFailedText(const std::string& name, const std::string& error) {

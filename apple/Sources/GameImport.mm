@@ -122,7 +122,10 @@ static NSString* told(const char* what, NSString* text) {
     [[NSURL fileURLWithPath:[GameFolder documents].path] getResourceValue:&room forKey:NSURLVolumeAvailableCapacityKey error:nil];
     _room = room.unsignedLongLongValue;
     // For the check in the simulator, as if the device were that full.
-    if (NSString* bytes = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestRoom"]) _room = uint64_t(bytes.longLongValue);
+    if (NSString* bytes = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestRoom"]) {
+        if ([bytes hasPrefix:@"/"]) bytes = [NSString stringWithContentsOfFile:bytes encoding:NSUTF8StringEncoding error:nil];  // so that it can change meanwhile
+        _room = uint64_t(bytes.longLongValue);
+    }
 }
 
 - (BOOL)zip { return !_zips.empty(); }
@@ -156,11 +159,15 @@ static NSString* told(const char* what, NSString* text) {
     const std::string target = [GameImport target].fileSystemRepresentation;
     std::vector<uint64_t> sizes;
     uint64_t total = 0, before = 0;
+    const BOOL slow = [NSUserDefaults.standardUserDefaults boolForKey:@"RageTestSlow"];  // for the check in the simulator
     for (const std::string& path : _zips) sizes.push_back(rage::lookIntoZip(path, target).bytes), total += sizes.back();
     for (size_t i = 0; i < _zips.size(); ++i) {
         std::string error;
         const uint64_t size = sizes[i], had = before;
-        if (!rage::unpackGameZip(_zips[i], target, error, [&](float share) { return bool(progress(had + uint64_t(double(share) * double(size)), total)); })) return text("the zip file: " + error);
+        if (!rage::unpackGameZip(_zips[i], target, error, [&](float share) {
+            if (slow) std::this_thread::sleep_for(std::chrono::seconds(3));
+            return bool(progress(had + uint64_t(double(share) * double(size)), total));
+            })) return text("the zip file: " + error);
         before += size;
     }
     return nil;
