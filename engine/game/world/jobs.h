@@ -57,7 +57,10 @@ public:
     std::vector<JobChange> setState(std::string_view job, JobState state, std::string_view map);
 
     // Whether the job can be given to the player: not taken yet, or failed, and all its preconditions hold.
-    bool available(std::string_view job, const PlayerQuery& player);
+    // With `again` one that is completed will do, too.
+    bool available(std::string_view job, const PlayerQuery& player, bool again = false);
+    // The next time that this job is accepted it may be a completed one.
+    void takeAgain(std::string_view job) { again_ = lowerName(job); }
 
     // Jobs that nobody gives, by their names in lower case: those that this version of the game cannot bring to an end.
     // Whoever has taken one keeps it.
@@ -85,6 +88,8 @@ public:
 
 private:
     void change(const std::string& job, JobState state, std::string_view map, std::vector<JobChange>& out, int depth);
+    // Whether it has been completed before, by another job that was only to be had after that.
+    bool wasDone(const std::string& job) const;
     bool addNote(const std::string& note);
     void step(const Field& edit, const std::string& job, JobState state, std::string_view map, JobChange& c,
               std::vector<std::pair<std::string, JobState>>& others);
@@ -94,6 +99,7 @@ private:
     std::map<std::string, JobState> states_;  // by lower case name
     std::vector<std::string> notes_;
     std::set<std::string> closed_;
+    std::string again_;
 };
 
 }  // namespace rage::game

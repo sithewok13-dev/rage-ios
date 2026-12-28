@@ -305,7 +305,7 @@ class EffectsPart : public GamePart {
         std::sort(near.begin(), near.end());
         size_t made = 0;
         ParticlePlay p;
-        p.goesOn = true, p.largest = kLargest;
+        p.goesOn = true, p.largest = kLargest, p.sun = g.sun();
         for (const Running& r : running_) {
             if (!r.particle || !r.begun || r.what().onScreen) continue;
             p.age = double(r.age + late), p.ended = double(r.until), p.seed = r.seed, p.color = r.what().color, p.spread = {1, 1, 1};

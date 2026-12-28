@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 28, 2026",
          {
+             "Guns look bigger and closer. Speed in mph and distance in feet, if your iPhone uses them.",
+             "Your health comes back sooner on Easy and Normal, and the quad throws you off only in a crash at high speed.",
+             "On foot, the arrow leads over a cliff far less often, and two places where you could get stuck are fixed.",
+             "Upgraded plans no longer remove the plain ones, and a missed Mutant Bash TV show can be booked again.",
+             "Every pool and stream has its own waves, and the last drive of the game is a real fight now.",
+         }},
+        {1107,
+         "December 28, 2026",
+         {
              "Copy your game in as you have it: the whole Steam folder or a zip. The app finds what it needs.",
              "Less flashing: big fires no longer blink, and Settings has a switch to reduce flashing.",
              "Captain Marshall's escape: the arrow leads you to whoever attacks him, and he is no longer nearly dead when you load.",

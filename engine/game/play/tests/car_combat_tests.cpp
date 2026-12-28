@@ -591,6 +591,58 @@ TEST(another_vehicle_comes_as_soon_as_the_map_says) {
     }
 }
 
+TEST(the_next_one_comes_only_after_the_last_wave) {
+    Road r;
+    CHECK(r.begin(Road::enemy("foe", 5000, 0, "death = { respawnType = \"RESPAWN_AT_SPAWN_POINT\"; minRespawnTime = 1; maxRespawnTime = 2; numRespawns = 1; triggerAfterWave = \"second\"; triggerAfterWaveMilliSec = 20000; }") +
+                  Road::enemy("second", 5000, 900)));
+    r.game->placePlayer({-3000, 0, 0}, kPi);
+    ProjectileDef bang;
+    bang.name = "test", bang.blast = 5000, bang.blastRadius = 500, bang.breakSound = "none";
+    for (int i = 0; i < 2; ++i) {
+        for (int n = 0; n < 60 && r.foeOf("foe").state != State::Driving; ++n) r.run(1);
+        CHECK(r.foeOf("foe").state == State::Driving && r.foeOf("second").state == State::Waiting);
+        r.game->placePlayer({-3000, 0, 0}, kPi);
+        r.game->explode(bang, r.foeOf("foe").at + Vec3{0, 0, 60}, r.game->world().player());
+        r.run(0.1);
+        CHECK(r.foeOf("foe").state == State::Wreck);
+    }
+    for (int n = 0; n < 60 && r.foeOf("foe").state != State::Gone; ++n) r.run(1);
+    r.run(15);
+    CHECK(r.foeOf("second").state == State::Waiting);
+    r.run(8);
+    CHECK(r.foeOf("second").state == State::Driving);
+}
+
+TEST(who_falls_again_and_again_in_the_last_drive_is_helped) {
+    const std::string gate = "death = { respawnType = \"RESPAWN_AT_SPAWN_POINT\"; minRespawnTime = 1; maxRespawnTime = 2; numRespawns = 1; triggerAfterWave = \"after\"; }";
+    for (const int skill : {0, 1, 2, 3})
+        for (const bool help : {true, false}) {
+            Road r;
+            CHECK(r.begin(Road::enemy("foe", 3000, 0, gate) + Road::enemy("other", 3000, 900) + Road::enemy("after", 5000, 900)));
+            r.game->tune(1, 0, skill, help);
+            for (int i = 0; i < 3; ++i) {
+                CHECK(r.story->gameState("own/lost_drives") == i && r.logged("help: the vehicles hit less hard, one after the other") == 0);
+                r.game->world().damage(r.game->world().player(), 1000, r.game->world().find("foe")->id);
+                r.run(8);
+            }
+            CHECK(r.story->gameState("own/lost_drives") >= 3);
+            CHECK(r.logged("help: the vehicles hit less hard, one after the other") == (help && skill < 2 ? 1 : 0));
+            // Once one of them is down, it does not come back as long as the other one is about.
+            ProjectileDef bang;
+            bang.name = "test", bang.blast = 5000, bang.blastRadius = 300, bang.breakSound = "none";
+            r.game->world().get(r.game->world().player())->actor->maxHealth = r.game->world().get(r.game->world().player())->actor->health = 1e6f;
+            r.game->explode(bang, r.foeOf("foe").at + Vec3{0, 0, 60}, r.game->world().player());
+            r.run(0.1);
+            CHECK(r.foeOf("foe").state == State::Wreck);
+            // Out of sight of where it comes from.
+            const auto wait = [&] { r.game->placePlayer({-3000, 0, 0}, kPi), r.run(1); };
+            for (int n = 0; n < 60 && r.foeOf("foe").state != State::Gone; ++n) wait();
+            for (int n = 0; n < 6; ++n) wait();
+            CHECK(r.foeOf("other").state == State::Driving);
+            CHECK((r.foeOf("foe").state == State::Waiting) == (help && skill < 2));
+        }
+}
+
 TEST(a_rocket_that_follows_is_heard) {
     Road r;
     r.files["entitydef/vehicle/class2/foe"] = "{ edit = { health = 600; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/tube\"; } } }";

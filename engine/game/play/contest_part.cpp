@@ -53,8 +53,10 @@ public:
     }
 
     bool goal(Game& g, Vec3& to) override {
-        shows_ = true;
+        shows_ = true, left_ = kNoEntity;
         if (job_.empty()) return false;
+        // A round lasts until the last one has fallen, and he may be where neither sees the other.
+        if (const Bandit* b = contest_.running() && quiet_ > kQuiet ? nearest(g) : nullptr) return left_ = b->entity(), to = b->feet(), true;
         if (!home_ && g.world().jobs().state(job_) == JobState::ReadyToTurnIn) home_ = true, lead(g, kHome);
         if (way_.done()) return false;
         const auto& r = contest_.rounds();
@@ -68,6 +70,7 @@ public:
     void event(Game& g, const Event& e) override {
         World& w = g.world();
         const Entity* self = w.get(e.entity);
+        if (e.type == Event::Type::Damaged || (e.type == Event::Type::Signal && e.text == "contest start")) quiet_ = 0;
         if (e.type == Event::Type::Died && e.entity == w.player()) {
             shut();
             if (g.story() && g.story()->trip() && !job_.empty()) lost_ = kLieDead;
@@ -90,12 +93,15 @@ public:
                 contest_.scored();
             } else if (e.text == "contest money") {
                 contest_.prize(int(clampf(e.value, 0, 10000)));
+                if (contest_.begun() && contest_.rounds().back().paid) pay(g);  // found after the round was over
             }
         }
     }
 
     void step(Game& g, const GameInput&) override {
         contest_.tick(kDt);
+        quiet_ += kDt;
+        if (const Bandit* b = left_ == kNoEntity ? nullptr : g.banditAt(left_)) leftIs_ = g.whereIs(*b);
         // Not while he may still get up again, and not if he did.
         if (lost_ > 0 && !g.rising() && g.playerAlive()) lost_ = 0;
         // The last one of a round may fall while he lies there himself, and the round does not go on without its card.
@@ -134,6 +140,7 @@ public:
     void hud(const Game&, HudState& h) override {
         if (job_.empty() || h.dead) return;
         const std::string line = contest_.line(text_);
+        if (h.way && left_ != kNoEntity) h.wayName = leftIs_;
         h.objective = line.empty() ? goal_ : line, h.way = h.way && shows_;
     }
     // Nothing is saved on the way there, nor in the middle of it: one starts over from the entrance.
@@ -142,6 +149,18 @@ public:
     bool wakes() override { return lost_ > 0; }
 
 private:
+    static constexpr float kQuiet = 30;
+    static const Bandit* nearest(Game& g) {
+        const Bandit* best = nullptr;
+        float least = 1e9f;
+        for (const auto& b : g.bandits()) {
+            const Entity* e = g.world().get(b->entity());
+            if (!e || !e->present() || b->dead() || !b->quarry()) continue;
+            if (const float d = length(b->feet() - g.playerFeet()); d < least) least = d, best = b.get();
+        }
+        return best;
+    }
+
     // All that a fight uses up, the rounds in the guns included. `clip`: in the one in his hands, if that is not kept count of.
     static std::map<std::string, int> usedUp(const Inventory::State& s, int clip) {
         std::map<std::string, int> out;
@@ -172,6 +191,14 @@ private:
         if (!heard.empty()) g.sound(heard, g.playerFeet());
     }
 
+    void pay(Game& g) {
+        const int won = contest_.pay();
+        if (won > 0) g.give(kDollars, won, true);
+        earned_ += won;
+        if (g.deeds() && g.story()) g.deeds()->most("RAGE_STAT_BASH_TV_BUCKS_HIGHSCORE", earned_);
+        g.log("contest: paid " + std::to_string(won));
+    }
+
     void asked(Game& g) {
         const auto [id, which] = owed_;
         const Entity* const by = g.world().get(id);
@@ -181,11 +208,7 @@ private:
             if (!contest_.begun() || contest_.rounds().back().paid) return void(owed_ = {kNoEntity, {}});
             const std::string onwards = contest_.rounds().back().onwards;
             open(g, roundCard(contest_, text_), kRoundSound, [this, onwards](Game& to) {
-                const int won = contest_.pay();
-                if (won > 0) to.give(kDollars, won, true);
-                earned_ += won;
-                if (to.deeds() && to.story()) to.deeds()->most("RAGE_STAT_BASH_TV_BUCKS_HIGHSCORE", earned_);
-                to.log("contest: paid " + std::to_string(won));
+                pay(to);
                 to.world().activateByName(onwards, to.world().player());
             });
         } else if (which == "SHOWGUI_BASHTV_RESULTS") {
@@ -215,6 +238,9 @@ private:
     Contest contest_;
     ContestWay way_;
     bool home_ = false;
+    float quiet_ = 0;              // seconds since anybody was hurt
+    EntityId left_ = kNoEntity;    // whom the arrow leads to then
+    std::string leftIs_;           // and where he is
     bool shows_ = false;  // whether there is somewhere to go now
     int earned_ = 0;  // in all its rounds
     std::string job_;  // of the contest that this level is; empty: it is none now

@@ -128,6 +128,9 @@ TEST(rounds_of_a_contest_are_counted_and_paid_once) {
     c.stop();
     c.tick(100);
     CHECK(!c.running() && c.rounds()[0].forTime() == 40 && c.rounds()[0].total() == 56 && c.pay() == 56 && c.pay() == 0);
+    // A prize that was found after the round was over is handed out too, once.
+    c.prize(200);
+    CHECK(c.pay() == 200 && c.pay() == 0);
     c.start("two", 0, 3, 2, "");
     c.start("two", 0, 3, 5, "");  // it said two at first
     CHECK(c.planned() == 2 && c.rounds().size() == 2);
@@ -136,7 +139,7 @@ TEST(rounds_of_a_contest_are_counted_and_paid_once) {
     c.prize(7), c.start("two", 30, 3, 2, "exit");
     CHECK(c.rounds().size() == 2 && c.rounds()[1].seconds == 0 && c.rounds()[1].prizes == 7 && c.rounds()[1].onwards == "exit");
     c.tick(40), c.stop();
-    CHECK(c.pay() == 7 && c.total() == 63);
+    CHECK(c.pay() == 7 && c.total() == 263);
     const ContestText same = [](const std::string& k) { return k; };
     const ScreenSize size{};
     ContestScreen s(roundCard(c, same));
@@ -184,6 +187,27 @@ TEST(who_loses_a_contest_again_and_again_is_hurt_less) {
             r.run(0.2);
             CHECK(r.story->gameState(Game::kLostShows) == 0 && r.game->mercy() == 1);
         }
+}
+
+TEST(the_arrow_leads_to_who_is_left_when_a_round_has_gone_quiet) {
+    AllyRig r;
+    r.files["job/jobs/test/show"] = "{ edit = { } }";
+    CHECK(r.begin(entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + entity("first", "idTarget_JobTimerStart", "phaseName = \"One\"; parTime = 1; numPhases = 2;") +
+                  entity("over", "idTarget_JobTimerStop", "") + entity("foe", "idAI2", at(2500, 0, 0) + facing(1, 0) + "health = 40;" + carries("weapon/rifle"))));  // behind the wall
+    r.run(35);
+    CHECK(!r.game->hud().way);  // no round yet
+    r.activate("first");
+    r.run(25);
+    CHECK(!r.game->hud().way);
+    r.run(10);
+    CHECK(r.game->hud().way && r.game->hud().wayName == "Enemy");
+    r.game->world().damage(r.game->world().find("foe")->id, 1, r.game->world().player());
+    r.run(1);
+    CHECK(r.game->hud().wayName.empty());  // it goes on
+    r.run(35);
+    CHECK(r.game->hud().wayName == "Enemy");
+    r.activate("over"), r.run(1);
+    CHECK(r.game->hud().wayName.empty());
 }
 
 TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {

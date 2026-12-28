@@ -59,6 +59,12 @@ RenderParams ahead() {
 
 }  // namespace
 
+TEST(leaves_have_clean_edges_near_by) {
+    CHECK(edgeSteepness(3) == 1 && edgeSteepness(0) == 1 && edgeSteepness(-1) == 1);  // far away nothing changes
+    CHECK_NEAR(edgeSteepness(-4), 8, 1e-4f);
+    CHECK(edgeSteepness(-40) == 64);
+}
+
 TEST(grading_without_settings_changes_nothing) {
     const GradingTerms g = gradingTerms(Grading());
     for (float v : {0.0f, 0.2f, 0.5f, 0.9f, 1.0f}) CHECK(near(applyGrading({v, v * 0.5f, 1 - v}, g), {v, v * 0.5f, 1 - v}));
@@ -535,6 +541,75 @@ TEST(particles_fly_fade_and_end) {
     CHECK(show.running() == 0 && show.marks() == 0);
 }
 
+TEST(what_tumbles_shows_all_its_sides) {
+    ParticleDef def;
+    ParticleStage s;
+    s.sceneMaterial = 0, s.count = 40, s.bunching = 0;
+    s.life = {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr};
+    s.facing = ParticleStage::Facing::Tumbling;
+    s.turning = s.rolling[0] = s.rolling[1] = {ParticleParm::Kind::Fixed, 360, 0, 0, nullptr};
+    def.stages.push_back(s);
+    s.mesh = true;  // no picture: as before
+    def.stages.push_back(s);
+    s.mesh = false, s.facing = ParticleStage::Facing::AcrossX;
+    def.stages.push_back(s);
+    ParticlePlay p;
+    p.axis[0] = {0, 1, 0}, p.axis[1] = {-1, 0, 0};
+    DynamicFrame a, b;
+    p.age = 0.5, drawParticles(def, p, a);
+    p.age = 0.505, drawParticles(def, p, b);
+    CHECK(a.sprites.size() == 120 && b.sprites.size() == 120);
+    float up = 0, down = 0;
+    for (size_t i = 0; i < a.sprites.size() && i < b.sprites.size(); ++i) {
+        const Sprite &q = a.sprites[i], &r = b.sprites[i];
+        if (i >= 40 && i < 80) CHECK(!q.inAir && lengthSq(q.normal) == 0);
+        if (i >= 80) CHECK(q.inAir && near(q.normal, {0, 1, 0}));
+        if (i >= 40) continue;
+        CHECK(q.inAir);
+        CHECK_NEAR(length(q.normal), 1, 1e-4f);
+        up = std::max(up, q.normal.z), down = std::min(down, q.normal.z);
+        // It turns on, and nothing of it jumps: neither where it faces nor where its top is.
+        Vec3 x0, y0, x1, y1;
+        sidesOnSurface(q, x0, y0), sidesOnSurface(r, x1, y1);
+        CHECK(length(r.normal - q.normal) > 1e-5f || length(y1 - y0) > 1e-5f);
+        CHECK(length(r.normal - q.normal) < 0.1f && length(y1 - y0) < 0.1f * length(y0) && length(x1 - x0) < 0.1f * length(x0));
+    }
+    CHECK(up > 0.7f && down < -0.7f);
+    // In the air, so among the other sprites, not among the marks on walls.
+    std::vector<Material> materials(1);
+    materials[0].albedoTexture = 0;
+    SpriteQuads out;
+    for (Sprite& q : a.sprites) q.position = {200, 0, 0};
+    const Mat4 view = viewFromAngles({0, 0, 0}, 0, 0), all = perspectiveReversedInfinite(1, 1, 1) * view;
+    buildSprites(a.sprites, materials, view, all, {0, 0, 0}, 1, out, RenderQuality::of(EffectLevel::High), 1);
+    CHECK(out.decals.empty() && out.sprites.size() == 1);
+}
+
+TEST(smoke_is_darker_in_the_shade) {
+    // A roof over one half of a yard, with the sun right above.
+    SunMap sun({0, 0, 1}, {{-500, -500, 0}, {500, 500, 200}}, 256);
+    sun.add({0, -500, 200}, {500, -500, 200}, {500, 500, 200}), sun.add({0, -500, 200}, {500, 500, 200}, {0, 500, 200});
+    ParticleDef def;
+    ParticleStage s;
+    s.sceneMaterial = 0, s.count = 1, s.bunching = 0, s.fadeIn = s.fadeOut = 0;
+    s.shaded = true, s.inShade = 0.4f;
+    def.stages.push_back(s);
+    s.shaded = false;  // the value alone says nothing
+    def.stages.push_back(s);
+    const auto bright = [&](float x, const SunMap* from) {
+        ParticlePlay p;
+        p.at = {x, 0, 20}, p.age = 0.1, p.sun = from;
+        DynamicFrame frame;
+        CHECK(drawParticles(def, p, frame) == 2);
+        return frame.sprites.size() == 2 ? Vec2{frame.sprites[0].color.x, frame.sprites[1].color.x} : Vec2{};
+    };
+    const Vec2 roof = bright(250, &sun), open = bright(-250, &sun), none = bright(250, nullptr);
+    CHECK_NEAR(roof.x, 0.4f, 1e-3f);
+    CHECK_NEAR(open.x, 1, 1e-3f);
+    CHECK_NEAR(none.x, 1, 1e-3f);
+    CHECK(roof.y == 1 && open.y == 1);
+}
+
 TEST(particle_numbers) {
     const auto table = std::make_shared<std::vector<Vec2>>(std::vector<Vec2>{{0, 0}, {0.5f, 1}, {1, 0}});
     ParticleParm p{ParticleParm::Kind::Table, 4, 1, 0, table};
@@ -651,6 +726,26 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     none.thrown = false;
     throwLights(s.thrown, nullptr, s.environment.look, none, 0, vp, p.eye, p.fovY, out);
     CHECK(out.empty());
+}
+
+// From outside the near sides are enough, and a wall before them spares all the work.
+TEST(a_lamp_behind_a_wall_costs_nothing) {
+    const RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    Look look;
+    look.exposure = 1;
+    ThrownLight l;
+    l.fogged = false, l.color = Motion(Vec4{0.4f, 0.4f, 0.4f, 1}), l.extent = {4, 4, 4};
+    const auto sides = [&](float away) {
+        l.center = p.eye + Vec3{away, 0, 0};
+        std::vector<ThrownDraw> out;
+        throwLights({l}, nullptr, look, p.quality, 0, vp, p.eye, p.fovY, out);
+        CHECK(out.size() == 1 && !out[0].corners.empty());
+        return out.at(0);
+    };
+    const ThrownDraw outside = sides(12), within = sides(1), almost = sides(4 + p.nearPlane);
+    CHECK(outside.nearSides && !within.nearSides && !almost.nearSides);
+    for (const Vec3& v : outside.corners) CHECK(v.x < p.eye.x + 8.1f);  // straight ahead it is one side only
 }
 
 // All of the picture must not flash many times a second.

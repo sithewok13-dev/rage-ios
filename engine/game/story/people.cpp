@@ -371,10 +371,12 @@ void Person::lineOver(People& all, World& world) {
 
 // The first after `after` that can be taken now.
 void Person::showErrand(People& all, World& world, const Interaction& i, const std::string& after) {
-    auto next = i.errands.begin();
-    if (!after.empty()) next = std::find(i.errands.begin(), i.errands.end(), after), next += next != i.errands.end();
-    next = std::find_if(next, i.errands.end(), [&](const std::string& job) { return world.jobs().available(job, all.story_.query()); });
-    if (next == i.errands.end()) return;
+    const bool again = i.errands.empty();
+    const std::vector<std::string>& jobs = again ? i.again : i.errands;
+    auto next = jobs.begin();
+    if (!after.empty()) next = std::find(jobs.begin(), jobs.end(), after), next += next != jobs.end();
+    next = std::find_if(next, jobs.end(), [&](const std::string& job) { return world.jobs().available(job, all.story_.query(), again); });
+    if (next == jobs.end()) return;
     const auto text = [&](const std::string& key) { return all.sources_.text && !key.empty() ? all.sources_.text(key) : key; };
     waiting_ = true;
     all.offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), name_, {}};
@@ -735,6 +737,9 @@ void People::answer(World& world, bool accept) {
                 if (i.name == p->item_ && std::find(i.errands.begin(), i.errands.end(), job) != i.errands.end()) p->showErrand(*this, world, i, job);
         return;
     }
+    if (p)
+        for (const Interaction& i : p->interactions_.list)
+            if (i.name == p->item_ && std::find(i.again.begin(), i.again.end(), job) != i.again.end()) world.jobs().takeAgain(job);
     world.applyJob(job, JobState::Accepted);
     if (!p) return;
     for (const Interaction& i : p->interactions_.list)

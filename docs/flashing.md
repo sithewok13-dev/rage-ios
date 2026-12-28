@@ -20,8 +20,10 @@ the seconds with many flashes and the most there were. What only turning around 
 - films on screens fade very shortly instead of cutting, `calmFilm()` in `engine/formats/screen_video.h`
 - large flames burn more slowly near by, and one sees through them quite close, in `engine/game/play/level_effects.cpp`
 - which fires are left out when there are too many changes slowly, in the same file
+- lightning is no wider close by than some metres away, in `engine/game/play/level_part.cpp`
 
 **With "Reduce flashing"** muzzle flashes are smaller and fainter still, light from shots and blasts comes up slowly
-(`CalmGlow`), lamps and flames are calmer. "Automatic" follows Reduce Motion and Dim Flashing Lights of the system.
+(`CalmGlow`), lamps and flames are calmer, and lightning keeps its way for longer. "Automatic" follows Reduce
+Motion and Dim Flashing Lights of the system.
 
 Whoever adds light, fire, a film or a full-screen effect should count it.

@@ -155,13 +155,13 @@ bool PitSearch::leap(const Traces& trace, Vec3 at, int way) {
     return true;
 }
 
-constexpr float kWedge = 110;              // who gets further than this is not wedged
+constexpr float kWedge = 110;
 constexpr int kWays = 16, kHows = 3;       // walks, jumps, crouches
 constexpr int kTrySteps = 50;              // of a 60th of a second
-constexpr size_t kMostPlaces = 40;
+constexpr size_t kMostPlaces = 40, kMostInNiche = 150;
 
-void WedgeSearch::begin(const CharacterMotion& from, const Moves& moves) {
-    moves_ = moves, from_ = from.feet, places_.assign(1, from), known_.clear(), reached_ = {from_, from_};
+void WedgeSearch::begin(const CharacterMotion& from, const Moves& moves, float reach) {
+    reach_ = reach, hows_ = reach > kWedge ? 2 : kHows, moves_ = moves, from_ = from.feet, places_.assign(1, from), known_.clear(), reached_ = {from_, from_};
     next_ = 0, try_ = 0, state_ = State::Searching;
     start();
 }
@@ -169,13 +169,17 @@ void WedgeSearch::begin(const CharacterMotion& from, const Moves& moves) {
 void WedgeSearch::start() { body_ = places_[next_], body_.velocity = {}, steps_ = still_ = 0; }
 
 bool WedgeSearch::on() {
-    if (++try_ == kWays * kHows) try_ = 0, ++next_;
-    if (next_ >= places_.size()) return false;
+    if (++try_ == kWays * hows_) try_ = 0, ++next_;
+    if (next_ >= places_.size()) {
+        if (hows_ == kHows) return false;
+        hows_ = kHows, next_ = 0, try_ = 0;  // nothing without crouching
+    }
     start();
     return true;
 }
 
 WedgeSearch::State WedgeSearch::step(const SolidQuery& world, int most) {
+    const float grid = reach_ > kWedge ? 40 : 20;
     for (int n = 0; n < most && state_ == State::Searching; ++n) {
         const float a = float(try_ % kWays) * 2 * kPi / kWays;
         const int how = try_ / kWays;
@@ -184,12 +188,12 @@ WedgeSearch::State WedgeSearch::step(const SolidQuery& world, int most) {
         if (how == 2) t.capsule.height = moves_.low;
         body_.step(1.0f / 60, Vec3{std::cos(a), std::sin(a), 0} * (how == 2 ? moves_.crouch : moves_.run), how == 1 && !steps_ ? moves_.jump : 0, t, world);
         const Vec3 p = body_.feet;
-        if (std::hypot(p.x - from_.x, p.y - from_.y) > kWedge || std::fabs(p.z - from_.z) > kWedge) return state_ = State::Free;
+        if (std::hypot(p.x - from_.x, p.y - from_.y) > reach_ || std::fabs(p.z - from_.z) > reach_) return state_ = State::Free;
         for (int c = 0; c < 3; ++c) reached_.min[c] = std::min(reached_.min[c], p[c]), reached_.max[c] = std::max(reached_.max[c], p[c]);
         still_ = body_.canJump() && lengthSq(p - was) < 0.01f ? still_ + 1 : 0;
         if (++steps_ < kTrySteps && still_ < 5) continue;
-        if (body_.canJump() && known_.insert({int(std::floor(p.x / 20)), int(std::floor(p.y / 20)), int(std::floor(p.z / 20))}).second) {
-            if (places_.size() >= kMostPlaces) return state_ = State::Free;
+        if (body_.canJump() && known_.insert({int(std::floor(p.x / grid)), int(std::floor(p.y / grid)), int(std::floor(p.z / grid))}).second) {
+            if (places_.size() >= (reach_ > kWedge ? kMostInNiche : kMostPlaces)) return state_ = State::Free;
             places_.push_back(body_);
         }
         if (!on()) state_ = State::Pit;

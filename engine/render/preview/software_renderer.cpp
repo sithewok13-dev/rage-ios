@@ -644,15 +644,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     float z = t.depthBase + t.depthScale * float(iw * t.nearPlane);
                     size_t at = size_t(yi) * W + xi;
                     if (t.thrown != kNone) {
-                        // The far side of its box, seen through what stands before it.
-                        if (!(depth[at] > t.depthBase) || z >= depth[at]) continue;
+                        // The far side of its box, seen through what stands before it, or the near one.
+                        const ThrownDraw& l = thrown[t.thrown];
+                        if (l.nearSides ? z <= depth[at] : z >= depth[at]) continue;
+                        ++blendedHere;  // the work is the same whether something stands in the box or not
+                        if (!(depth[at] > t.depthBase)) continue;
                         const float w = t.depthScale * t.nearPlane / (depth[at] - t.depthBase);
                         const Vec3 ray = right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2) - back;
-                        const ThrownDraw& l = thrown[t.thrown];
                         Vec2 uv;
                         float along;
                         if (!inThrown(l, p.eye + ray * w, uv, along)) continue;
-                        ++blendedHere;
                         const auto show = [&](uint32_t i, Vec2 q) { return i == kNone ? Vec4{1, 1, 1, 1} : sampleClamped(*textures[i], q, 0); };
                         const Vec3 f = thrownFactor(l, show(l.picture, uv), show(l.falloff, {along, 0.5f}), fogLeft(look, w));
                         color[at] = vmin(color[at] * f, {1, 1, 1});
@@ -667,6 +668,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
 
                     Vec4 c = encoded ? colorNow(mat, p.time, p.quality.calm) : mat.baseColor;
                     Vec3 mirrored;  // what the vertex colour does not dim
+                    float steep = 1;
                     if (mat.virtualTexture != kNone) {
                         auto slope = [&](const Plane& u, float value, bool down) {
                             return float(((down ? u.dy : u.dx) - value * (down ? t.invW.dy : t.invW.dx)) * w);
@@ -695,7 +697,9 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         double dudy = (t.attr[0].dy - a[0] * t.invW.dy) * w * top.w;
                         double dvdy = (t.attr[1].dy - a[1] * t.invW.dy) * w * top.h;
                         double r2 = std::max(dudx * dudx + dvdx * dvdx, dudy * dudy + dvdy * dvdy);
-                        Vec4 q = sample(*tex, a[0], a[1], r2 > 0 ? float(0.5 * std::log2(r2)) : 0);
+                        const float level = r2 > 0 ? float(0.5 * std::log2(r2)) : 0;
+                        Vec4 q = sample(*tex, a[0], a[1], level);
+                        if (mat.softEdge) steep = edgeSteepness(level);
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
                     }
                     if (t.sprite) {
@@ -708,11 +712,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         continue;
                     }
                     if (mat.water > 0 && shaded) {
-                        WaterPlace place{a[2], a[3], a[5], p.dynamic ? p.dynamic->rings.data() : nullptr, p.dynamic ? std::min(p.dynamic->rings.size(), kMostRings) : 0, {}};
-                        // A pixel covers so many units; more of them the flatter it is looked at, which the hardware's filter does in part.
-                        const float covers = float(w) * 2 * high / float(p.height) / std::sqrt(std::max(0.05f, std::fabs(p.eye.z - a[8]) / std::max(1.0f, float(w))));
-                        if (tex) place.texture = [&](Vec2 uv, float repeats) { return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, covers * repeats * float(tex->levels[0].w)))); };
-                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place);
+                        WaterPlace place{a[2], a[3], a[5], p.dynamic ? p.dynamic->rings.data() : nullptr, p.dynamic ? std::min(p.dynamic->rings.size(), kMostRings) : 0, {a[0], a[1]}, {}};
+                        // What a pixel covers of the mesh. Seen flat that is long and narrow, which the hardware's filter follows in part.
+                        const auto covers = [&](const Plane& u, double value) { return Vec2{float((u.dx - value * t.invW.dx) * w), float((u.dy - value * t.invW.dy) * w)}; };
+                        const Vec2 du = covers(t.attr[0], a[0]), dv = covers(t.attr[1], a[1]);
+                        if (tex) place.texture = [&](Vec2 uv, Vec2 repeats) {
+                            const float wide = std::hypot(du.x * repeats.x, dv.x * repeats.y), tall = std::hypot(du.y * repeats.x, dv.y * repeats.y);
+                            const float texels = std::max(std::sqrt(wide * tall), std::max(wide, tall) / 4) * float(tex->levels[0].w);
+                            return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, texels)));
+                        };
+                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place, p.quality.reflections);
                         color[at] = lerp(color[at], finish({q.x, q.y, q.z}, float(w), 0, false), q.w);
                         shineAt(at, q.w, {}, 0, Glare::None, float(w), false);
                         continue;
@@ -721,6 +730,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         c = {c.x * a[2] * t.tint.x + mirrored.x, c.y * a[3] * t.tint.y + mirrored.y, c.z * a[4] * t.tint.z + mirrored.z, c.w * a[5] * t.tint.w};
                     // With softEdge every fourth of a pixel, or every fourth pixel, has its own cutoff.
                     static constexpr float kCutoffs[2][2] = {{0.125f, 0.625f}, {0.875f, 0.375f}};
+                    if (steep > 1) c.w = clampf((c.w - 0.5f) * steep + 0.5f, 0, 1);
                     if (mat.alphaMode == AlphaMode::Mask && c.w < (mat.softEdge ? kCutoffs[yi & 1][xi & 1] : mat.alphaCutoff)) continue;
                     Vec3 rgb{c.x, c.y, c.z};
                     Vec3 n = normalize(Vec3{a[6], a[7], a[8]}) * t.flip;

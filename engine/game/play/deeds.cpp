@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <set>
 
 #include "engine/game/play/bandit.h"
 #include "engine/game/play/part.h"
@@ -236,7 +237,15 @@ bool judge(std::vector<Achievement>& all, Deeds& deeds, Game& game, std::vector<
         choice(std::move(some), a.allStats), some.clear();
         for (const std::string& r : a.races) some.push_back({deeds.count("won/" + r), 1});
         choice(std::move(some), a.allRaces);
-        for (const auto& i : a.items) parts.push_back({std::max(story ? story->count(i.name) : 0, deeds.count("item/" + i.name)), i.count});
+        // A better plan took the place of the one before in the bag; that one was had all the same.
+        std::set<std::string> outdone;
+        for (const auto& i : a.items) {
+            if (!story || i.name.rfind("inventory/recipes/", 0) != 0 || story->count(i.name) <= 0) continue;
+            const Field* const plan = game.assets().decls->find("inventoryitem", i.name);
+            const Field* const recipe = plan ? game.assets().decls->find("recipe", lowerName(plan->text("edit.recipe"))) : nullptr;
+            if (recipe) outdone.insert(lowerName(recipe->text("edit.recipeToReplace")));
+        }
+        for (const auto& i : a.items) parts.push_back({std::max({story ? story->count(i.name) : 0, deeds.count("item/" + i.name), int(outdone.count(i.name))}), i.count});
         for (const std::string& j : a.jobs) parts.push_back({story && story->jobs().state(j) == JobState::Completed, 1});
         for (const std::string& p : a.places) parts.push_back({deeds.count("place/" + p), 1});
         for (const std::string& o : a.others) parts.push_back({deeds.count("reached/" + o), 1});

@@ -35,6 +35,13 @@ struct PhonePlayer {
     float throwsEvery = 8;     // seconds; the bot 2.5
 };
 
+// The same hands, but takes cover and heals in time, and waits until it is well again (rage_play --person --wary).
+inline PhonePlayer waryPlayer() {
+    PhonePlayer p;
+    p.healsAt = 40, p.hidesAt = 50, p.wellAt = 90, p.healsAfter = 0.5f;
+    return p;
+}
+
 // Turns the view as a thumb does: not at once, no faster than it can, and a little too far.
 class LookThumb {
 public:

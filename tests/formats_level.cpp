@@ -320,7 +320,7 @@ TEST(level_has_plants_and_water) {
     CHECK_NEAR(screenColor(m.baseColor).x, 2, 1e-3);
     float top = 0;
     for (const Vertex& v : s.meshes[plants].vertices) top = std::max(top, v.position.z);
-    CHECK_NEAR(top, 60, 1);
+    CHECK(top > 29.9f && top < 46);  // of 60: above there is nothing to be seen on it
     size_t water = 0;
     for (const Material& w : s.materials)
         if (w.water > 0) {
