@@ -338,7 +338,6 @@ GameZip lookIntoZip(const std::string& zipPath, const std::string& outDir) {
         const std::string name = e.name.substr(e.name.rfind('/') + 1);
         return e.name.compare(0, 9, "__MACOSX/") != 0 && name != ".DS_Store";
     }));
-    z.ours = std::all_of(entries.begin(), entries.end(), [](const Entry& e) { return !e.deflated && placeInGame(e.name) == e.name; });
     if (!chooseGame(entries, error)) {
         if (!entries.empty()) z.error = error;
         return z;

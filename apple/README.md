@@ -9,7 +9,7 @@ Set your team on the `RageApp` target to run it on a device. CI (`.github/workfl
 produces an unsigned `.ipa` to sign yourself.
 
 The app looks for a folder named `Rage` in its Documents (Files app: On My iPhone > Rage).
-Zips of the game next to it are unpacked into it at launch. Uncompressed ones named `rage-*.zip` with nothing else in them, packs made for this app, are then deleted; for others the app asks.
+Zips of the game next to it are unpacked into it at launch. They stay: the app asks whether to delete them, and does it only after reading every file that came from them once more.
 The app has to stay open for that and needs as much free room as is in the largest zip. If it is ended
 in between it goes on where it was, and a zip goes only when all of it is there with the right checksums.
 Level readers plug in through `engine/scene/level_provider.h`.

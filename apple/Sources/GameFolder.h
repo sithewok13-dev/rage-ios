@@ -12,12 +12,11 @@
 // What there is instead of the game, for the player; nil if nothing says so. Off the main thread.
 + (NSString*)insteadOfTheGame;
 // Zip files in Documents with files of the game in them that were not unpacked yet, by name. Those named "rage-..." first.
+// One stays when it is unpacked. Nothing is deleted without a question.
 + (NSArray<NSURL*>*)packs;
 // Unpacks one of them into the game folder. Returns what went wrong, or nil.
 + (NSString*)unpack:(NSURL*)pack progress:(void (^)(float))progress;
-// Whether it is made for this app, with nothing in it but what was unpacked. Others belong to the player: they are asked.
-+ (BOOL)isOurs:(NSURL*)pack;
-// Those of the player in Documents that are unpacked, and that nobody was asked about yet: whether they can go.
+// Those in Documents that are unpacked, and that nobody was asked about yet: whether they can go.
 + (NSArray<NSURL*>*)spareZips;
 + (size_t)othersIn:(NSURL*)zip;   // files that are not of the game
 + (void)keepZip:(NSURL*)zip;      // the answer; it is not asked again

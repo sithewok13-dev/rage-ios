@@ -112,7 +112,7 @@ static BOOL isNamedAsOurs(NSURL* zip) { return [zip.lastPathComponent.lowercaseS
         // Unless the game was deleted since, and the zip is there to bring it back.
         if (isIn(kUnpacked, zip) && !rage::findInstallation(unpackTo().fileSystemRepresentation).empty()) continue;
         // All of it is there, perhaps copied in another way.
-        if (![self isOurs:zip] && rage::lookIntoZip(zip.fileSystemRepresentation, unpackTo().fileSystemRepresentation).left == 0) {
+        if (rage::lookIntoZip(zip.fileSystemRepresentation, unpackTo().fileSystemRepresentation).left == 0) {
             put(zip, kUnpacked, YES);
             continue;
         }
@@ -123,10 +123,6 @@ static BOOL isNamedAsOurs(NSURL* zip) { return [zip.lastPathComponent.lowercaseS
         return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
     }];
     return packs;
-}
-
-+ (BOOL)isOurs:(NSURL*)pack {
-    return isNamedAsOurs(pack) && rage::lookIntoZip(pack.fileSystemRepresentation, unpackTo().fileSystemRepresentation).ours;
 }
 
 + (NSArray<NSURL*>*)spareZips {
@@ -157,8 +153,7 @@ static BOOL isNamedAsOurs(NSURL* zip) { return [zip.lastPathComponent.lowercaseS
     const bool done = rage::unpackGameZip(pack.fileSystemRepresentation, unpackTo().fileSystemRepresentation, error, [progress](float share) { return progress(share), true; });
     [self find];  // keeps it out of backups
     if (!done) return [NSString stringWithUTF8String:error.c_str()];
-    if ([self isOurs:pack]) [NSFileManager.defaultManager removeItemAtURL:pack error:nil];
-    else put(pack, kUnpacked, YES), put(pack, kKept, NO);
+    put(pack, kUnpacked, YES), put(pack, kKept, NO);
     return nil;
 }
 

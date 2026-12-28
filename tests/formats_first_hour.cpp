@@ -142,7 +142,7 @@ TEST(a_zip_of_the_game_is_unpacked_whoever_made_it) {
         const Folder f;
         const std::string zip = f.put("in/My holiday.zip", makeZip(items, by)), out = (f.path / "out").string();
         GameZip z = lookIntoZip(zip, out);
-        CHECK(z.game && z.archive && z.languages == std::vector<std::string>({"english", "german"}) && z.files == 4 && z.others == 3 && !z.ours && z.error.empty() && z.bytes == text.size() + 26 && z.left == z.bytes);
+        CHECK(z.game && z.archive && z.languages == std::vector<std::string>({"english", "german"}) && z.files == 4 && z.others == 3 && z.error.empty() && z.bytes == text.size() + 26 && z.left == z.bytes);
         CHECK(findGameZips(f.path.string()) == std::vector<std::string>{zip});
         std::string error;
         float last = 0;
@@ -158,17 +158,6 @@ TEST(a_zip_of_the_game_is_unpacked_whoever_made_it) {
         CHECK(unpackGameZip(zip, out, error) && isUnpacked(zip, out));
         fs::remove(f.path / "out/virtualtextures/well.pages");
         CHECK(!isUnpacked(zip, out));
-    }
-    // Only a pack that was made for the app may go without a question.
-    {
-        const Folder f;
-        const auto ours = [&](const char* first, const char* second, By by) {
-            std::vector<Item> in(2);
-            in[0].name = first, in[1].name = second, in[0].data = in[1].data = "sounds";
-            return lookIntoZip(f.put("a.zip", makeZip(in, by)), (f.path / "out").string()).ours;
-        };
-        CHECK(ours("base/streamed.resources", "virtualtextures/a.pages", By::Us) && !ours("base/streamed.resources", "virtualtextures/a.pages", By::Windows));
-        CHECK(!ours("RAGE/base/streamed.resources", "RAGE/virtualtextures/a.pages", By::Us) && !ours("base/streamed.resources", "letter.txt", By::Us));
     }
     // With the other kind of slash.
     const Folder f;

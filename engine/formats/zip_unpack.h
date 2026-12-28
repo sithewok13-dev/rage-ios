@@ -17,7 +17,6 @@ struct GameZip {
     std::vector<std::string> languages;  // whose voices are
     size_t files = 0;       // that are needed
     size_t others = 0;      // that are not; without the notes that a Mac adds
-    bool ours = false;      // it is a pack made for this app: nothing else in it, nothing compressed, all in its place
     uint64_t bytes = 0;     // of them, unpacked
     uint64_t left = 0;      // of these, what is not below `outDir` yet
     std::string error;      // why it cannot be used, in words for the player; empty if it is only not the game
