@@ -138,6 +138,7 @@ private:
         std::shared_ptr<SoundSample> sample;
         Vec3 position;
         bool positioned = false, looping = false, global = false;
+        bool shout = false;      // the voice of an enemy: no words that one has to hear
         bool fresh = true;       // asked for since the last update
         bool started = false;    // time runs
         bool stopping = false, ended = false, paused = false;

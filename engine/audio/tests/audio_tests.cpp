@@ -679,6 +679,36 @@ TEST(speech_is_never_lost) {
     CHECK_NEAR(rms(w.run(0.2).l) / before, 1, 0.1);
 }
 
+// What enemies shout is no speech: shots stay as loud as they are, and it steps back itself while somebody speaks.
+TEST(nothing_makes_way_for_shouts) {
+    World w;
+    for (const char* name : {"words", "high", "vo/ai/roar"}) {
+        w.source->clips[std::string(name) + ".wav"] = sine(1500, name[0] == 'h' ? 8000 : 4000, 0.1);
+        w.source->decls[std::string("sound ") + name] = std::string("{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"") + name + ".wav\"; } } }";
+    }
+    const auto loop = [&] { return tone(w.run(0.2).l, 400, 48000); };  // the others are at 1000
+    w.sounds.play("loop", at({90, 0, 0}));
+    w.run(0.3);
+    const double before = loop();
+    const SoundHandle roar = w.sounds.play("vo/ai/roar", at({50, 0, 0}));
+    w.run(0.5);
+    CHECK_NEAR(loop() / before, 1, 0.05);
+    const double roars = tone(w.run(0.2).l, 1000, 48000);
+    w.sounds.play("words", at({800, 0, 0}));  // too far away to matter
+    w.run(0.3);
+    CHECK_NEAR(loop() / before, 1, 0.05);
+    w.sounds.stop(roar);
+    w.sounds.stopAll(0.05f);
+    w.run(0.3);
+    // The roar beside speech of another pitch.
+    w.sounds.play("loop", at({90, 0, 0}));
+    w.sounds.play("vo/ai/roar", at({50, 0, 0}));
+    w.sounds.play("high", at({50, 0, 0}));
+    w.run(0.6);
+    CHECK_NEAR(loop() / before, 0.355, 0.05);  // 9 dB
+    CHECK_NEAR(tone(w.run(0.2).l, 1000, 48000) / roars, 0.596, 0.06);  // half of that
+}
+
 TEST(silent_sounds_keep_time) {
     SoundSystem::Limits limits;
     limits.voices = 1;
