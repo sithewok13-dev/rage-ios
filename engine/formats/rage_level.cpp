@@ -343,6 +343,8 @@ private:
                 // Some are nothing but a reflection.
                 const bool clear = !image && mirror.x + mirror.y + mirror.z > 0;
                 if (clear) image = decl.image("sparespecularmap");
+                // Splinters and the like, whose program does not say how it blends: their pictures say by alpha where there is something.
+                if (forSprites && stage && startsWith(*stage, "particlestaticmesh") && state.blend == SurfaceBlend::Opaque) state.blend = SurfaceBlend::Alpha, state.alphaTest = false;
                 if (!image || state.blend == SurfaceBlend::Other) break;
                 // A light without a picture, meant for the glow around bright things: here it would be a white board.
                 if (forSprites && stage && *stage == "softparticleaddemissive") break;
