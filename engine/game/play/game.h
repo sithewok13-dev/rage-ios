@@ -522,6 +522,8 @@ public:
     void stain(const std::string& material, const TraceHit& on, float size);
     void setPlaces(bool on) { places_ = on; }  // whether the smoke and fire of the level are drawn, see level_effects.cpp
     bool places() const { return places_; }
+    static constexpr float kComesUp = 0.7f;
+    void comesUp(float seconds) { fade_ = 1, comesUp_ = std::max(seconds, kComesUp); }  // out of the black, this once
     void setCalm(bool on) { calm_ = on; }    // shots and blasts hardly flash, see CalmGlow
     const SunMap* sun() const { return assets_.light && !assets_.light->sun.empty() ? &assets_.light->sun : nullptr; }
     bool lessFlashing() const { return calm_; }
@@ -948,7 +950,7 @@ private:
     bool complete_ = false;
     std::string prompt_;
     std::string objective_, title_, text_, area_;
-    float messageFor_ = 0, fade_ = 0;
+    float messageFor_ = 0, fade_ = 0, comesUp_ = kComesUp;
     bool climb(const GameInput& in, Vec3 wish);
     bool climbing_ = false;
     float letGo_ = 0;   // for so long no ladder is taken hold of
