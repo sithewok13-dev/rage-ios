@@ -1470,6 +1470,28 @@ TEST(round_what_stands_on_the_road_for_good_the_arrow_takes_another_road) {
     }
 }
 
+// High up on a lift that hangs over the only floor the paths know of: down with it. Without one there is no way.
+TEST(everywhere_on_a_lift_the_arrow_leads_to_where_it_goes) {
+    for (const bool lift : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-1000, -500, -50}, {3000, 500, 0}}}));
+        t.rig.assets.nav = floorTo(3000);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(1500, 0, 0)) + entity("lift", "idMover", at(0, 0, 1000) + "solid = true; clipModelInfo = { clipModelName = \"test/deck\"; }");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (lift) t.game().world().passages().push_back({{0, 0, 0}, {0, 0, 1000}, 100, kNoEntity, false, t.game().world().find("lift")->id});
+        for (const Vec3 from : {Vec3{100, 100, 1001}, Vec3{-90, 60, 1001}, Vec3{0, 0, 1001}}) {
+            t.game().placePlayer(from, 0);
+            t.rig.run(2);
+            const std::vector<Vec3>& line = t.game().guide().line();
+            CHECK(t.game().hud().way == lift);
+            CHECK(!lift || (line.size() > 2 && std::any_of(line.begin(), line.end(), [](Vec3 p) { return length(p) < 30; }) && length(line.back() - Vec3{1500, 0, 0}) < 100));
+        }
+    }
+}
+
 // Near in a straight line, but beyond a gorge: walking on there is no shorter than from a bit further away.
 TEST(a_road_that_goes_round_a_gorge_is_no_detour) {
     RoadNetwork roads;

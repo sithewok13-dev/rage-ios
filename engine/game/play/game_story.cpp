@@ -103,6 +103,7 @@ constexpr double kStaysOff = 10;         // unless it has been out for so many s
 constexpr float kDetour = 1.15f;          // the known way is so much longer: is there nothing between him and the goal?
 constexpr float kNoDrive = 2500;          // nor to one that is closer in a straight line, however the road winds
 constexpr float kRolls = 30;                 // a vehicle that moves so fast does not lie there
+constexpr float kOnLift = 100;    // so far above or below its floor is where one gets on
 constexpr int kTracesAtAnEdge = 3 * kTracesPerStep;  // before he has gone over it
 constexpr float kPitDeep = 400;              // so far below the top of what kills in a pit nobody gets to it
 constexpr float kHitLately = 5;              // seconds
@@ -651,6 +652,19 @@ void Game::findWay() {
         else planPast({}, &on), guide_.begin(motion_.feet, {on}, ground);
     }
     else if (leaveShed()) planPast({}, &wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
+    // The floor nearest to some places on a lift belongs to a ledge beside its shaft. But where one gets on it is known.
+    else if (floor && assets_.roads.empty() && !driving() && !guide_.known()) {
+        const Aabb deck = solids_->boxOf(floor->id);
+        const auto onDeck = [&](Vec3 at) { return deck.valid() && at.x > deck.min.x && at.x < deck.max.x && at.y > deck.min.y && at.y < deck.max.y && std::fabs(at.z - motion_.feet.z) < kOnLift; };
+        for (const World::Passage& p : world_->passages()) {
+            const bool a = onDeck(p.a);
+            if (guide_.known() || (!a && (p.down || !onDeck(p.b)))) continue;
+            // Off it here, or else where it goes.
+            const Vec3 here = a ? p.a : p.b, there = a ? p.b : p.a;
+            if (planPast({}, &here); guide_.known()) guide_.begin(motion_.feet, {here}, ground);
+            else if (planPast({}, &there); guide_.known()) guide_.begin(motion_.feet, {here, there}, ground);
+        }
+    }
     if (assets_.roads.empty() && !driving()) lookForGates(narrow);
     if (assets_.roads.empty() && !driving()) {
         // A key that lies about comes before the door that it is for.
@@ -1037,6 +1051,13 @@ void Game::findWay() {
         // From here, or from where that way ends. Its first bit may lead back.
         if (Vec3 to; onto(motion_.feet, to)) guide_.follow({motion_.feet, to}, ground), wayTo_ = to;
         else if (!pad.overlaps({end - Vec3{kBody, kBody, 0}, end + Vec3{kBody, kBody, kStandHeight}}) && onto(end, to)) line.push_back(to), guide_.follow(line, ground), wayTo_ = to;
+    }
+    // The lever of the lift he stands on, that the paths know nothing of.
+    if (const Entity* lever = world_->get(wayOpener_); lever && floor && assets_.roads.empty() && !driving() && !guide_.known()) {
+        const Aabb deck = solids_->boxOf(floor->id);
+        const Vec3 at = lever->origin;
+        if (deck.valid() && lengthSq(at - wayTo_) < 1 && at.x > deck.min.x - kBody && at.x < deck.max.x + kBody && at.y > deck.min.y - kBody && at.y < deck.max.y + kBody && at.z > motion_.feet.z - 20 && at.z < motion_.feet.z + 2 * kStandHeight)
+            guide_.follow({motion_.feet, {at.x, at.y, motion_.feet.z}}, ground);
     }
     // Indoors a straight line through the walls would only mislead.
     // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.

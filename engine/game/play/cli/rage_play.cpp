@@ -167,6 +167,7 @@ const char* kUsage =
     "  park X Y Z YAW              put the vehicle somewhere\n"
     "  floor ENTITY|X,Y,Z          the floor nearest to it, and whether the level knows a way there from here\n"
     "  ladders                     where they are\n"
+    "  lifts                      stands on many points of every lift and tells where there is no arrow\n"
     "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
     "  trek ENTITY|X,Y,Z           drives as near to it as a vehicle gets, over open ground too\n"
     "  leap DRONE [RUNS]           put the vehicle down all round a drone in the air and drive at it, until that works; with\n"
@@ -2874,6 +2875,37 @@ int main(int argc, char** argv) {
             o.snapDistance = 110;
             const bool all = hit && s.assets.nav.findPath(s.game->playerFeet(), hit.position, o, scratch, way) && way.complete;
             std::printf("          floor near %s: %s(%.0f %.0f %.0f), %.0f away, %s, %.0f long\n", name.c_str(), hit ? "" : "none ", double(hit.position.x), double(hit.position.y), double(hit.position.z), double(hit.distance), all ? "a way" : "no way", double(way.length()));
+        } else if (c == "lifts") {
+            // Whether there is an arrow wherever somebody stands on a lift.
+            std::set<EntityId> seen;
+            const auto passages = s.game->world().passages();
+            for (const auto& p : passages)
+                for (const Vec3 end : {p.a, p.b}) {
+                    TraceHit hit;
+                    EntityId id = kNoEntity;
+                    if (!s.game->solids().trace(end + Vec3{0, 0, 90}, end - Vec3{0, 0, 90}, kContentsSolid | kContentsPlayerClip, hit, &id) || !s.game->world().get(id) || !seen.insert(id).second) continue;
+                    const std::string lift = s.game->world().get(id)->name;
+                    const Aabb deck = s.game->solids().boxOf(id);
+                    int points = 0, none = 0;
+                    std::string where;
+                    for (int x = 1; x < 6; ++x)
+                        for (int y = 1; y < 6; ++y) {
+                            const Vec3 size = deck.max - deck.min, at{deck.min.x + size.x * float(x) / 6, deck.min.y + size.y * float(y) / 6, hit.position.z};
+                            TraceHit floor;
+                            EntityId on = kNoEntity;
+                            Vec3 free;
+                            if (!s.game->solids().trace(at + Vec3{0, 0, 70}, at - Vec3{0, 0, 70}, kContentsSolid | kContentsPlayerClip, floor, &on) || on != id || floor.normal.z < 0.7f) continue;
+                            if (!s.game->solids().freePlace(Mover::Player, {16, 72}, floor.position + Vec3{0, 0, 1}, s.game->world().player(), free) || length(free - floor.position) > 40) continue;
+                            s.game->placePlayer(free, 0);
+                            run(1.2f, {});
+                            for (int i = 0; i < 12 && !s.game->hud().way; ++i) run(0.5f, {});  // it may be looked for still
+                            const Entity* const still = s.game->world().get(id);
+                            if (!still || lengthSq(s.game->solids().boxOf(id).min - deck.min) > 100 || s.game->hud().objective.empty()) continue;
+                            ++points;
+                            if (!s.game->hud().way) ++none, where += " (" + std::to_string(int(free.x)) + " " + std::to_string(int(free.y)) + " " + std::to_string(int(free.z)) + ")";
+                        }
+                    std::printf("lift %s of %s: %d points, %d without an arrow%s\n", lift.c_str(), s.game->world().map().c_str(), points, none, where.c_str());
+                }
         } else if (c == "relief") {
             // The ground around a place, relative to it, in tens of units; north is up.
             const std::string name = word();
