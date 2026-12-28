@@ -2827,8 +2827,9 @@ int main(int argc, char** argv) {
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
         } else if (c == "restart") {
-            if (!s.game->failed()) fail("restart: nothing failed");
-            else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
+            if (!s.game->failed()) {
+                if (!trying) fail("restart: nothing failed");
+            } else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, s.campaign->fits(s.assets))) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
         } else if (c == "monkey" || c == "commute") {
             // For so many seconds; "wild": also beside things that it did not walk to.
             const double seconds = c == "monkey" ? double(number(60)) : 0;

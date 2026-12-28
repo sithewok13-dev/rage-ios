@@ -13,7 +13,8 @@
 #   STILL=S     seconds of the game without a new level or a change of any job after which a run counts as standing still; 5400
 #   KEEP=1      keeps a save of every level as it was entered, so that a place can be played again from there
 #
-# One line for each seed at the end: END with the falls, or STANDS STILL, STOPPED (a crash, or no more to do) with the
+# After a mission that failed it goes on from the last save, as the app does.
+# One line for each seed at the end: END with the falls and the missions lost, or STANDS STILL, STOPPED (a crash, or no more to do) with the
 # level and the save to go on from. Fails if any of them did not get to the end.
 # The same program, seed, options and save give the same run, step by step: a fault comes again, and one mended goes on from it.
 set -u
@@ -30,7 +31,7 @@ one() {
         rm -f "$save"
         "$play" "$game" step:ark --save "$save" $common ark loop story town things resume > "$log" 2>&1
     fi
-    for i in $(seq 350); do rounds="$rounds try outfit try arrow 120 try fetch 5 try hunt 20 try fetch 5 try talk 40 event try agree try talk 30 event close try travel"; done
+    for i in $(seq 350); do rounds="$rounds try outfit try arrow 120 try fetch 5 try hunt 20 try fetch 5 try talk 40 event try agree try talk 30 event close try restart try travel"; done
     "$play" "$game" continue --save "$save" $common try resume $rounds state things >> "$log" 2>&1 &
     pid=$!
     local entered=0 now
@@ -44,7 +45,7 @@ one() {
     wait $pid 2> /dev/null
     local code=$? how=STOPPED
     if grep -q '^the end of the game' "$log"; then how=END; elif grep -q '^STANDS STILL' "$log"; then how="STANDS STILL"; fi
-    echo "$seed: $how in $(grep '^loaded: ' "$log" | tail -1 | sed 's/^loaded: \([^,]*\),.*/\1/'), $(grep -c '^loaded: ' "$log") levels, $(grep -c ' Died player1' "$log") falls, $(((SECONDS - begun) / 60)) minutes, code $code, $save" | tee "$out/$seed.result"
+    echo "$seed: $how in $(grep '^loaded: ' "$log" | tail -1 | sed 's/^loaded: \([^,]*\),.*/\1/'), $(grep -c '^loaded: ' "$log") levels, $(grep -c ' Died player1' "$log") falls, $(grep -c '  mission failed$' "$log") missions lost, $(((SECONDS - begun) / 60)) minutes, code $code, $save" | tee "$out/$seed.result"
 }
 
 # How long, in seconds of the game, nothing has got on. The clock begins anew with each level.
