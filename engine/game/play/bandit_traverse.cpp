@@ -163,7 +163,7 @@ void Bandit::stepWay(Game& game, float dt) {
     // The clip may go further down than the floor here is.
     TraceHit floor;
     if (const Vec3 up{0, 0, kSunk}; game.solids().trace(motion_.feet + up, motion_.feet, kContentsSolid | kContentsMonsterClip, floor) && floor.normal.z > 0.6f) motion_.feet.z = floor.position.z + 0.5f;
-    if (state_ == State::Enter) home_ = motion_.feet, homeYaw_ = yaw_;  // there may be no way out of where it came from; see calm()
+    if (state_ == State::Enter || way_.comes) home_ = motion_.feet, homeYaw_ = yaw_;  // there may be no way out of where it came from; see calm()
     enter(game, way_.after);
 }
 

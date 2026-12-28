@@ -65,12 +65,18 @@ public:
         Vec3 radius;   // of its box: no light beyond
         Vec3 source;   // where it comes from
         Vec3 color;
+        // A spotlight: along `target`, whose length is its reach; at its end `right` and `up` lead to its edges.
+        bool spot = false;
+        Vec3 target, right, up;
+        // How much of its colour arrives.
+        float reaches(Vec3 p) const;
     };
     // An octree over a cube around the origin; bit k of a child's number is set on the upper side of axis k.
     std::vector<std::array<uint16_t, 8>> nodes;
     std::vector<std::array<Vec3, 6>> samples;
     float halfSize = 32768;
     std::vector<Lamp> lamps;
+    std::vector<Lamp> portrait;  // set up for certain people, for whom other lamps and the sun do not count: DynamicInstance::portrait
     SunMap sun;
     Vec3 sunColor;
     float scale = 2;       // of everything: the game doubles what is not baked, to match what is
@@ -78,10 +84,15 @@ public:
     float sunSoftness = 20;
 
     PlaceLight at(Vec3 p) const;
-    size_t bytes() const { return nodes.size() * 16 + samples.size() * sizeof(samples[0]) + lamps.size() * sizeof(Lamp) + sun.bytes(); }
+    // Of the portrait lamps and what is baked. That this stays is a guess: some who are only for such lamps have none near,
+    // and would be black. How much it counts, 0 to 1: less at the edge of their reach, so that nobody who walks
+    // out of it changes all at once.
+    float portraitAt(Vec3 p, PlaceLight& out) const;
+    size_t bytes() const { return nodes.size() * 16 + samples.size() * sizeof(samples[0]) + (lamps.size() + portrait.size()) * sizeof(Lamp) + sun.bytes(); }
 
 private:
     const std::array<Vec3, 6>* sample(Vec3 p) const;
+    void addBaked(Vec3 p, PlaceLight& l) const;
 };
 
 // Light at a place: from the scene's field, or its Environment without one.
@@ -89,9 +100,10 @@ PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p);
 // The same for what moves, never quite dark: the game also shows reflections on it, which are not drawn here, and in dim
 // rooms they are what one sees of it. `held`: in the player's hands, where it must be made out. `away`: from the eye;
 // what is as near as his hands, such as his arms in a film, has the same upper limit.
-PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away = 1e9f);
+PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away = 1e9f, bool portrait = false);
 constexpr float kLeastLight = 0.34f, kLeastLightHeld = 0.42f;  // mean brightness of the six colours, sun included
 constexpr float kLeastOfSide = 0.42f;                            // of each of the six, where it is bright
+constexpr float kBrightLight = 0.7f, kBrightRoom = 0.3f;         // of each of the six: from the first on it grows ever less, by the second at most
 constexpr float kMostLightHeld = 0.8f;                           // of each of the six
 constexpr float kHandsAway = 40, kHandsEnd = 80;                 // up to where that limit is whole, and from where on it is gone
 

@@ -27,7 +27,11 @@ DeclLibrary library() {
                                   "windupTime = 30; initTime = 2000; weapon = { decl = \"weapon/gun\"; } } }"},
         {"entitydef/prop/lamp", "{ class = \"idLight\"; edit = { } }"},
         {"entitydef/ai/bot", "{ class = \"idAI2\"; edit = { health = 300; startingInventory = { num = 2; item[0] = { inventoryDecl = \"ammo/x\"; } item[1] = { inventoryDecl = \"weapon/gun\"; } } } }"},
-        {"entitydef/vehicle/car", "{ class = \"idVehicle_Car\"; edit = { remoteRange = 1700; remoteStaticRange = 500; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/bomb\"; } } }"},
+        {"inventoryitem/deployable/striker", edit("entityDef = \"ai/striker\";")},
+        {"entitydef/ai/striker", "{ class = \"idAI2\"; edit = { aiEditable = { behaviors = { decl = \"behavior/bot\"; } } startingInventory = { num = 1; item[0] = { inventoryDecl = \"weapon/gun\"; } } } }"},
+        {"aibehavior/behavior/bot", edit("closeMeleeDist = 100; closeMeleePunchDamage = \"damage/strike\"; maxLeapAttackDistance = 400;")},
+        {"damage/damage/strike", edit("maxDamage = 40;")},
+        {"entitydef/vehicle/car", "{ class = \"idVehicle_Car\"; edit = { rcBombDropItem = \"prop/scraps\"; remoteRange = 1700; remoteStaticRange = 500; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/bomb\"; } } }"},
         {"vehicleweapon/weapon/vehicle/bomb", edit("initialAmmoDecl = \"ammo/vehicle/bomb\";")},
         {"ammo/ammo/vehicle/bomb", edit("projectileDecl = \"projectile/bomb\";")},
         {"weapon/weapon/gun", edit("firingInterval = 100; initialAmmoDecl = \"ammo/a\"; validAmmoClips = { num = 2; item[0] = { validAmmoDecl = \"ammo/a\"; clipSize = 1; upgradedClipSize = 5; "
@@ -148,4 +152,42 @@ TEST(a_bot_turns_the_short_way_around) {
     // Across the back: a few degrees, not all the way.
     CHECK(run(s, 0.1f, {{1, {-500, -60, 50}}}).shots > 0);
     CHECK_NEAR(s.yaw(), std::atan2(-60.0f, -500.0f), 0.09f);
+}
+
+TEST(a_sentry_rests_between_its_bursts) {
+    SentryTuning t;
+    t.view = kPi, t.windup = 0, t.interval = 0.1f, t.burstLeast = t.burstMost = 1, t.restLeast = t.restMost = 2;
+    Sentry s(t);
+    const std::vector<Sentry::Foe> ahead = {{1, {500, 0, 50}}};
+    const int burst = run(s, 1, ahead).shots;
+    CHECK(burst >= 9 && burst <= 11);
+    CHECK(run(s, 1.8f, ahead).shots == 0 && s.target() == 1);
+    CHECK(run(s, 0.6f, ahead).shots > 2);
+}
+
+TEST(a_sentry_fires_where_somebody_hides_but_not_at_the_dead) {
+    SentryTuning t;
+    t.view = kPi, t.windup = 0, t.interval = 0.1f, t.forget = 1.5f, t.suppress = 6;
+    const Sentry::Foe seen{1, {500, 0, 50}}, hides{1, {500, 0, 50}, false};
+    Sentry s(t);
+    run(s, 0.5f, {seen});
+    CHECK(run(s, 5.5f, {hides}).shots > 50);
+    const Sentry::Did after = run(s, 3, {hides});
+    CHECK(after.lost && after.shots < 10 && s.target() == kNoEntity);
+    Sentry other(t);
+    run(other, 0.5f, {seen});
+    const Sentry::Did dead = run(other, 3, {});
+    CHECK(dead.shots == 0 && dead.lost);
+}
+
+TEST(what_a_bot_hits_with_is_read) {
+    DeclLibrary lib = library();
+    GadgetDef g;
+    CHECK(readGadget(lib, "deployable/striker", g) && g.blows.size() == 7);
+    if (g.blows.size() != 7) return;
+    CHECK(g.blows[0].most == 100 && g.blows[0].damage == 40 && !g.blows[0].leaps);
+    CHECK(g.blows[6].leaps && g.blows[6].most == 400 && g.blows[6].damage == 150);
+    // One whose behavior is not there still shoots.
+    CHECK(readGadget(lib, "deployable/bot", g) && g.blows.empty());
+    CHECK(readGadget(lib, "vehicle/rcbombcontroller", g) && g.scraps == "prop/scraps");
 }

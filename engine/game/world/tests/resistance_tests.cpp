@@ -105,7 +105,9 @@ TEST(what_he_said_by_himself_is_not_said_again) {
     r.put(0, 300);
     r.world.activateByName("after", r.world.player());
     Host h{r, {}, kNoEntity, 0};
-    h.run(4);
+    h.run(1.8f);
+    CHECK(h.said.empty());  // she thinks about it first
+    h.run(2.2f);
     CHECK(h.said.size() == 1 && h.said[0].find("elizabeth") != std::string::npos);
 }
 

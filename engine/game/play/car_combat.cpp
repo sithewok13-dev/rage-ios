@@ -90,8 +90,8 @@ struct Missile {
     Vec3 at, before, velocity;
     float flown = 0;
     uint64_t sound = 0;
-    bool follows = false;  // the player
     FlightTrail::Way way;
+    bool follows = false;  // the player
 };
 
 struct Puff {

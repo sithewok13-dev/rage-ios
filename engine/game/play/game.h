@@ -514,6 +514,7 @@ public:
     void leaveMark(const std::string& material, Vec3 at, float size);  // on the ground there, if there is some
     uint64_t ticks() const { return ticks_; }
     void blood(Vec3 at, Vec3 away);
+    void splatter(const Bandit& who, Vec3 at, Vec3 away);
     void noise(Vec3 at, float radius, const Bandit* by);
     void log(const std::string& line);
 
@@ -710,6 +711,7 @@ private:
     std::vector<Hum> hums_;
     uint32_t harmKinds_ = kHarmHealth;
     bool places_ = true;
+    double nextSplatter_ = 0;
     bool tears_ = true, tore_ = false;  // tore_: the last hit took a body apart
     std::unique_ptr<Allegiance> sides_;
     EncounterBoard board_;
@@ -829,6 +831,7 @@ private:
     Vec3 shutAt_;
     void stepShutOut(float wish);
     bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
+    bool shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward);
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -990,6 +993,8 @@ private:
     Vec3 wayNoCarFrom_;
     Vec3 wayShortTo_, wayCheckedTo_;  // where a way over the ground is much shorter, and where it was asked last whether one is
     bool wayShort_ = false;
+    std::vector<EntityId> shortShut_;  // what such a way to this place led through
+    Vec3 shortShutTo_;
     uint64_t wayChecks_ = 0;  // until then
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;

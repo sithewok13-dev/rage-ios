@@ -130,8 +130,8 @@ const Look kLooks[kCount] = {
     if (_onTouch) _onTouch();
     const NSInteger i = b.tag;
     _held[i] = _pressed[i] = YES;
-    if (i == Aim) self.aiming = !_aiming;
-    if (i == Crouch) [self toggleCrouch];
+    if (i == Aim) self.aiming = _aimHolds || !_aiming;
+    if (i == Crouch && !(_crouchHolds && _crouching)) [self toggleCrouch];
     if (i == Weapon && _buttons[Boost].hidden) {  // not at the wheel
         // It is the next one when the finger leaves it soon.
         _held[i] = _pressed[i] = NO;
@@ -154,6 +154,8 @@ const Look kLooks[kCount] = {
 - (void)up:(UIButton*)b {
     if (b.tag == Weapon && _waiting) _waiting = NO, _pressed[Weapon] = YES;
     _held[b.tag] = NO;
+    if (b.tag == Aim && _aimHolds) self.aiming = NO;
+    if (b.tag == Crouch && _crouchHolds && _crouching) [self toggleCrouch];
     [self paint:int(b.tag)];
 }
 
@@ -161,6 +163,16 @@ const Look kLooks[kCount] = {
     const BOOL on = i == Aim ? _aiming : i == Crouch ? _crouching : _held[i];
     _buttons[i].backgroundColor = on ? [UIColor colorWithRed:0.78 green:0.36 blue:0.16 alpha:0.75] : [UIColor colorWithWhite:0.1 alpha:0.4];
     if (i == Aim || i == Crouch) _buttons[i].accessibilityValue = on ? @"on" : @"off";
+}
+
+- (void)setAimHolds:(BOOL)holds {
+    if (holds == _aimHolds) return;
+    _aimHolds = holds, self.aiming = NO;
+}
+- (void)setCrouchHolds:(BOOL)holds {
+    if (holds == _crouchHolds) return;
+    _crouchHolds = holds;
+    if (_crouching) [self toggleCrouch];
 }
 
 - (void)setAiming:(BOOL)aiming {
@@ -203,6 +215,8 @@ const Look kLooks[kCount] = {
 
 - (void)releaseAll {
     _waiting = NO;
+    if (_aimHolds) _aiming = NO;
+    if (_crouchHolds) _crouching = NO;
     for (int i = 0; i < kCount; ++i) {
         _held[i] = _pressed[i] = NO;
         [_buttons[i] cancelTrackingWithEvent:nil];
@@ -242,6 +256,7 @@ const Look kLooks[kCount] = {
         _held[i] = _pressed[i] = NO;
         [_buttons[i] cancelTrackingWithEvent:nil];
         if (i == Aim) self.aiming = NO;
+        if (i == Crouch && _crouchHolds) _crouching = NO;
         [self paint:i];
     }
 }

@@ -2,6 +2,8 @@
 // he is. The app keeps it in a file of its own: the end of the game cannot be saved, and whoever begins anew keeps what he
 // has. What can be read from the game itself - jobs, things, cards - is; once an achievement is reached it stays.
 //
+// "met/..." says that he has come across something, for the questions of the app; see questions.h there.
+//
 // Those of the levels and matches for several players are left out: there are none here.
 #pragma once
 #include <map>
@@ -21,6 +23,7 @@ public:
     void add(std::string_view name, int n = 1);
     void most(std::string_view name, int value);  // the best that there was
     int count(std::string_view name) const;
+    bool any(std::string_view beginning) const;    // of whose names begin so
     bool takeChanged() { return std::exchange(changed_, false); }  // since it was asked last
 
     // `name value` lines. What makes no sense is left out.

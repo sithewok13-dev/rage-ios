@@ -78,6 +78,9 @@ std::unique_ptr<Screen> makeWorkScreen(DeclLibrary& decls, const Purse& purse, T
 
 struct TableRules {
     int limit = 50, step = 5;
+    float shake = 0, roll = 1.1f;  // Tombstones: seconds with the dice in the hand, and until they lie still
+    std::string shakeSound = {};
+    std::string count = {}, go = {}, cry = {}, lost = "games/dicegame/lose";  // Five Finger Fillet: sounds
 };
 TableRules readTable(const Field& entity);
 std::unique_ptr<Screen> makeDiceScreen(const Purse& purse, TableRules rules, uint32_t seed);

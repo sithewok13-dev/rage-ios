@@ -700,6 +700,25 @@ bool Bot::outflanks(GameInput& in, const Bandit& who) {
         const Vec3 to = round_.points[roundNext_].position - feet;
         const float a = std::remainder(std::atan2(to.y, to.x) - game_.yaw(), 2 * kPi);
         in.forward = std::cos(a), in.right = -std::sin(a);
+    } else if (nav.empty() || !nav.nearest(feet, 60)) {
+        // Where there are no paths, as on some bridges, straight to beside him, as far as there is floor and nothing in the way.
+        const auto free = [&](Vec3 way) {
+            TraceHit hit;
+            const Vec3 to = feet + way * 60 + Vec3{0, 0, 40};
+            return !game_.solids().trace(feet + Vec3{0, 0, 40}, to, kContentsSolid | kContentsPlayerClip, hit) &&
+                   game_.solids().trace(to, to - Vec3{0, 0, 140}, kContentsSolid | kContentsPlayerClip, hit);
+        };
+        const float turns = off > 0 ? 1.0f : -1.0f;
+        for (const float side : {turns, -turns}) {
+            // On a circle around him, and nearer meanwhile.
+            const Vec3 ahead = normalize(Vec3{d.x, d.y, 0}), across = Vec3{ahead.y, -ahead.x, 0} * -side;
+            const Vec3 way = normalize(across + ahead * (away > 220 ? 0.7f : away < 130 ? -0.7f : 0.0f));
+            const Vec3 go = free(way) ? way : across;
+            if (!free(go)) continue;
+            const float a = std::remainder(std::atan2(go.y, go.x) - game_.yaw(), 2 * kPi);
+            in.forward = std::cos(a), in.right = -std::sin(a);
+            break;
+        }
     }
     return true;
 }

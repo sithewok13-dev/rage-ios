@@ -35,6 +35,15 @@ public:
         return hit && !hit.entry->file.empty();
     }
 
+    double seconds(std::string_view name) const override {
+        const GameData::Hit hit = game_.find("sample", name);
+        std::vector<uint8_t> bytes;
+        std::string error;
+        AudioClip clip;
+        uint32_t size = 0;
+        return hit && !hit.entry->file.empty() && game_.read(hit, bytes, error) && parseIdmsa(bytes.data(), bytes.size(), language_, clip, size, error) ? clip.seconds() : 0;
+    }
+
     bool readSample(std::string_view name, AudioClip& clip, std::string& error) const override {
         const GameData::Hit hit = game_.find("sample", name);
         std::vector<uint8_t> bytes;
@@ -135,6 +144,16 @@ std::vector<std::string> SoundLibrary::voiceOverSamples(std::string_view name) {
             if (!sample.empty() && find(sample)) out.push_back(std::move(sample));
         }
     return out;
+}
+
+double SoundLibrary::seconds(std::string_view name, bool voiceOver) {
+    const auto [it, fresh] = seconds_[voiceOver].try_emplace(lowered(name), 0.0);
+    if (!fresh) return it->second;
+    if (voiceOver)
+        for (const std::string& s : voiceOverSamples(name)) it->second = std::max(it->second, seconds(s, false));
+    else if (const auto sound = find(name))
+        for (const std::string& s : sound->samples) it->second = std::max(it->second, source_->seconds(lowered(s)));
+    return it->second;
 }
 
 std::shared_ptr<SoundSample> SoundLibrary::request(std::string_view name) {

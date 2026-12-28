@@ -2,10 +2,15 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/render/draw_list.h"
+#include "engine/scene/test_level.h"
+#include "engine/render/shine.h"
 #include "engine/render/effects.h"
+#include "engine/render/glare.h"
 #include "engine/render/look.h"
 #include "engine/render/particles.h"
 #include "engine/render/preview/software_renderer.h"
+#include "engine/render/thrown.h"
 #include "engine/scene/light_field.h"
 #include "tests/check.h"
 
@@ -206,7 +211,24 @@ TEST(light_comes_from_samples_lamps_and_sun) {
     CHECK_NEAR(l.on({0, 0, 1}).y, 2, 1e-4f);
     CHECK_NEAR(l.on({0, 0, -1}).y, 0, 1e-4f);
     CHECK(f.at({500, -5, -5}).cube[4].y == 0);
+    // The lamps of a portrait: nobody else sees them, and no other lamp shines on whom they are for.
+    lamp.color = {1, 0, 0}, f.portrait.push_back(lamp);
+    f.nodes.clear();
+    CHECK_NEAR(f.at({5, -5, -5}).on({0, 0, 1}).x, 0, 1e-6f);
+    PlaceLight own;
+    CHECK(f.portraitAt({5, -5, -5}, own) == 1 && own.on({0, 0, 1}).y == 0);
+    CHECK_NEAR(own.on({0, 0, 1}).x, 2, 1e-4f);
+    CHECK(f.portraitAt({500, -5, -5}, own) == 0);
+    const float edge = f.portraitAt({5, -5, 43}, own);
+    CHECK(edge > 0 && edge < 1);
+    const Environment none;
+    CHECK(lightOnMoving(&f, none, {5, -5, -5}, false, 1e9f, true).on({0, 0, 1}).x > lightOnMoving(&f, none, {5, -5, -5}, false).on({0, 0, 1}).x);
+    CHECK_NEAR(lightOnMoving(&f, none, {500, -5, -5}, false, 1e9f, true).cube[0].x, lightOnMoving(&f, none, {500, -5, -5}, false).cube[0].x, 1e-6f);
+    lamp.spot = true, lamp.target = {100, 0, 0}, lamp.right = {0, 50, 0}, lamp.up = {0, 0, 50}, lamp.center = {0, 0, 0};
+    CHECK(lamp.reaches({50, 0, 0}) > lamp.reaches({50, 20, 0}) && lamp.reaches({50, 20, 0}) > 0);
+    CHECK(lamp.reaches({50, 26, 0}) == 0 && lamp.reaches({-5, 0, 0}) == 0 && lamp.reaches({101, 0, 0}) == 0);
     // Damaged data: a loop, and a sample that is not there.
+    f.nodes.push_back(root);
     f.nodes[0].fill(0);
     CHECK(f.at({1, 1, 1}).cube[0].x == 0);
     f.nodes[0].fill(0x8fff);
@@ -277,7 +299,7 @@ TEST(what_moves_is_never_quite_dark) {
     CHECK_NEAR(mean(held), kLeastLightHeld, 1e-3);
     CHECK(thing.cube[4].x > thing.cube[5].x);
     // Where there is light enough, nothing is added.
-    f.samples[0].fill({0.4f, 0.4f, 0.3f});
+    f.samples[0].fill({0.3f, 0.3f, 0.25f});
     {
         // One bright side does not leave the others black.
         LightField one;
@@ -286,15 +308,34 @@ TEST(what_moves_is_never_quite_dark) {
         one.nodes[0].fill(LightField::kLeaf);
         one.scale = 1;
         const PlaceLight l = lightOnMoving(&one, env, {}, false);
-        CHECK(l.cube[0].x == 3 && l.cube[1].x > 0.2f && l.cube[1].x <= kLeastOfSide + 0.01f && l.cube[5].y > 0.2f);
+        CHECK(l.cube[0].x > 0.9f && l.cube[0].x <= kBrightLight + kBrightRoom + 1e-4f && l.cube[1].x > 0.2f && l.cube[1].x <= kLeastOfSide + 0.01f && l.cube[5].y > 0.2f);
     }
     const PlaceLight bright = lightAt(&f, env, {}), same = lightOnMoving(&f, env, {}, true);
     for (int i = 0; i < 6; ++i) CHECK(near(bright.cube[i], same.cube[i], 1e-6f));
+    // More light is always brighter, but never far more than white, and it keeps its colour.
+    float before = 0;
+    for (const float much : {0.2f, 0.35f, 0.5f, 0.8f, 1.2f}) {
+        f.samples[0].fill({much, much * 0.5f, much * 0.25f});
+        const Vec3 c = lightOnMoving(&f, env, {}, false).cube[4];
+        CHECK(c.x > before);
+        if (much > 0.7f) {
+            CHECK_NEAR(c.y / c.x, 0.5f, 1e-3f);
+            CHECK(c.x * 0.3f + c.y * 0.59f + c.z * 0.11f <= kBrightLight + kBrightRoom + 1e-4f);
+        }
+        before = c.x;
+    }
     f.samples[0].fill({2, 2, 2});
-    CHECK(lightOnMoving(&f, env, {}, true).cube[4].x < 1 && lightOnMoving(&f, env, {}, false).cube[4].x == 4);
+    const float full = lightOnMoving(&f, env, {}, false).cube[4].x;
+    CHECK(lightOnMoving(&f, env, {}, true).cube[4].x <= kMostLightHeld + 1e-4f && full > 0.95f && full <= kBrightLight + kBrightRoom + 1e-4f);
     // As near as the hands: the same, and no jump on the way there.
     const float near = lightOnMoving(&f, env, {}, false, 20).cube[4].x, middle = lightOnMoving(&f, env, {}, false, 60).cube[4].x;
-    CHECK(near == lightOnMoving(&f, env, {}, true).cube[4].x && middle > near + 1 && middle < 3 && lightOnMoving(&f, env, {}, false, 90).cube[4].x == 4);
+    CHECK(near == lightOnMoving(&f, env, {}, true).cube[4].x && middle > near + 0.05f && middle <= full && lightOnMoving(&f, env, {}, false, 90).cube[4].x == full);
+    float last = near;
+    for (float away = 20; away < 90; away += 1) {
+        const float now = lightOnMoving(&f, env, {}, false, away).cube[4].x;
+        CHECK(now >= last && now < last + 0.08f);
+        last = now;
+    }
 }
 
 TEST(surfaces_can_thin_out_up_close) {
@@ -502,4 +543,282 @@ TEST(particle_numbers) {
     CHECK_NEAR(p.at(1, 0.5f), 20, 1e-5f);
     CHECK_NEAR(p.at(0, 1), 15, 1e-5f);
     CHECK_NEAR(p.sum(1, 0.5f), 15, 1e-5f);
+}
+
+TEST(what_shines_has_glare_around_it) {
+    // A small lamp before a black wall.
+    Scene s = cards(true, {0, 0, 0, 1});
+    Material m;
+    m.name = "lamp", m.unlit = true, m.alphaMode = AlphaMode::Blend, m.glow = 1, m.baseColor = {1, 0.2f, 0, 1};
+    s.materials.push_back(m);
+    card(s, {9, 0, 0}, 1, 1);
+    finalize(s);
+    RenderParams p = ahead();
+    p.width = p.height = 64;
+    s.environment.look.glare = 0.5f;
+    const Image without = renderSoftware(s, p);
+    CHECK(without.pixel(32, 32)[0] > 100 && without.pixel(32, 24)[0] == 0);
+    s.materials[1].glare = Glare::Light;
+    const Image with = renderSoftware(s, p);
+    CHECK(with.pixel(32, 24)[0] > 0 && with.pixel(32, 24)[0] < 128);
+    CHECK(with.pixel(32, 24)[0] > with.pixel(32, 24)[1] && with.pixel(32, 24)[2] == 0);  // in the lamp's colour
+    CHECK(with.pixel(32, 24)[0] >= with.pixel(32, 20)[0] && with.pixel(1, 1)[0] == 0);
+    // Particles by their own share, and none where the quality does not allow it.
+    s.materials[1].glare = Glare::Particle, s.environment.look.glareOfParticles = 0;
+    CHECK(renderSoftware(s, p).rgba == without.rgba);
+    s.materials[1].glare = Glare::Light, p.quality = RenderQuality::of(EffectLevel::Low), p.quality.grading = true;
+    CHECK(renderSoftware(s, p).rgba == without.rgba);
+    // Something in front of it hides it.
+    p.quality = {};
+    card(s, {5, 0, 0}, 20, 0);
+    finalize(s);
+    CHECK(renderSoftware(s, p).pixel(32, 24)[0] == 0 && renderSoftware(s, p).pixel(32, 32)[0] == 0);
+}
+
+TEST(glare_needs_sound_sizes) {
+    std::vector<uint8_t> px(3 * 5 * 4, 200);
+    std::vector<float> shine(3 * 5, 1.0f);
+    addGlare(px, shine, 3, 5, 0.1f);
+    CHECK(px[0] > 200);
+    const std::vector<uint8_t> before = px;
+    addGlare(px, shine, 0, 5, 1), addGlare(px, shine, 300, 500, 1), addGlare(px, {}, 3, 5, 1), addGlare(px, shine, 3, 5, 0);
+    CHECK(px == before);
+}
+
+TEST(motions_follow_their_steps) {
+    MotionTable t{{{0, 0}, {0.5f, 1}}, false, false};
+    CHECK_NEAR(t.at(0.25f), 0.5f, 1e-5f);
+    CHECK_NEAR(t.at(0.75f), 0.5f, 1e-5f);  // on its way back to the first
+    CHECK_NEAR(t.at(-1.5f), 1, 1e-5f);
+    t.snap = true;
+    CHECK(t.at(0.25f) == 0 && t.at(0.75f) == 1 && t.at(NAN) == 0 && MotionTable().at(1) == 0);
+    t.snap = false, t.clamp = true;
+    CHECK(t.at(7) == 1 && t.at(-7) == 0);
+
+    Motion m(Vec4{1, 2, 3, 4});
+    CHECK(!m.moves() && m.at(5).w == 4);
+    Motion::Step s;
+    s.kind = Motion::Step::Kind::Multiply;
+    s.a.kind = Motion::Term::Kind::Time, s.b.number = 2;
+    CHECK(m.add(s));
+    s = {}, s.kind = Motion::Step::Kind::Multiply, s.a.kind = Motion::Term::Kind::Step, s.b.kind = Motion::Term::Kind::Own, s.into = 1;
+    CHECK(m.add(s) && m.moves());
+    CHECK(m.at(3).x == 1 && m.at(3).y == 12 && m.at(3).z == 3);
+    s.a.step = 9;
+    CHECK(!m.add(s));
+    s = {}, s.kind = Motion::Step::Kind::Table;
+    CHECK(!m.add(s));
+}
+
+TEST(lights_are_thrown_on_what_is_in_their_box) {
+    Scene s = cards(true, {0.2f, 0.2f, 0.2f, 1});  // a wall at x = 10
+    s.environment.look.fogColor = {1, 1, 1};
+    const RenderParams p = ahead();
+    const Image without = renderSoftware(s, p);
+    ThrownLight l;
+    l.name = "flicker", l.center = {10, 0, 0}, l.extent = {1, 2, 2}, l.fogged = false, l.color = Motion(Vec4{0.5f, 0, 0, 1});
+    s.thrown.push_back(l);
+    const Image with = renderSoftware(s, p);
+    const auto near = [](uint8_t a, float b) { return std::fabs(float(a) - b) < 2; };
+    CHECK(near(with.pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 1.5f) && with.pixel(16, 16)[1] == without.pixel(16, 16)[1]);
+    CHECK(with.pixel(1, 1)[0] == without.pixel(1, 1)[0]);
+    s.thrown[0].shades = true;
+    const float left = 1 - kMostTaken * (1 - std::exp(-0.5f / kMostTaken));
+    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * left));
+    // From within the box as well, but not where the box does not reach the wall, nor where it is switched off.
+    s.thrown[0].extent = {30, 2, 2};
+    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * left));
+    s.thrown[0].extent = {1, 2, 2}, s.thrown[0].center = {7, 0, 0};
+    CHECK(renderSoftware(s, p).rgba == without.rgba);
+    s.thrown[0].center = {10, 0, 0}, s.thrown[0].there = false;
+    CHECK(renderSoftware(s, p).rgba == without.rgba);
+    DynamicFrame f;
+    f.lightsThere = {1};
+    RenderParams q = p;
+    q.dynamic = &f;
+    CHECK(renderSoftware(s, q).rgba != without.rgba);
+    f.lightsThere = {0};
+    CHECK(renderSoftware(s, q).rgba == without.rgba);
+    // Only so many at a time, and no corner too many.
+    s.thrown.assign(40, l);
+    std::vector<ThrownDraw> out;
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    throwLights(s.thrown, nullptr, s.environment.look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == kMostThrown);
+    for (const ThrownDraw& t : out) CHECK(t.corners.size() >= 6 && t.corners.size() <= kMostThrownCorners && t.corners.size() % 3 == 0);
+    RenderQuality none;
+    none.thrown = false;
+    throwLights(s.thrown, nullptr, s.environment.look, none, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.empty());
+}
+
+// All of the picture must not flash many times a second.
+TEST(what_flickers_all_around_is_calm) {
+    ThrownLight l;
+    l.name = "tremor", l.fogged = false, l.shades = true;
+    auto table = std::make_shared<MotionTable>();
+    for (int i = 0; i <= 20; ++i) table->points.push_back({float(i) / 20, float(i & 1)});  // ten times a second from dark to bright
+    Motion::Step step;
+    step.kind = Motion::Step::Kind::Table, step.a.kind = Motion::Term::Kind::Time, step.table = table, step.into = -1;
+    CHECK(l.color.add(step));
+    RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    Look look;
+    look.exposure = 1;
+    const auto swing = [&](float extent, float away) {
+        l.center = {away, 0, 0}, l.extent = {extent, extent, extent};
+        float least = 9, most = 0;
+        for (int i = 0; i < 60; ++i) {
+            std::vector<ThrownDraw> out;
+            throwLights({l}, nullptr, look, p.quality, 5 + float(i) / 60, vp, p.eye, p.fovY, out);
+            const float v = out.empty() ? 0 : out[0].color.x;
+            least = std::min(least, v), most = std::max(most, v);
+        }
+        return most - least;
+    };
+    CHECK(swing(30, 10) < 0.2f && swing(30, 10) > 0.05f);  // the eye is within it
+    CHECK(swing(1, 60) > 0.45f);                           // one far away flickers all it may
+    // However strong one that shades is, it leaves something; a stronger one takes more.
+    l.center = {10, 0, 0}, l.extent = {30, 30, 30};
+    float before = 0;
+    for (const float c : {0.05f, 0.4f, 0.9f, 2.0f}) {
+        std::vector<ThrownDraw> out;
+        l.color = Motion(Vec4{c, c, c, 1});
+        throwLights({l}, nullptr, look, p.quality, 5, vp, p.eye, p.fovY, out);
+        CHECK(out.size() == 1 && out[0].color.x > before && out[0].color.x <= kMostTaken && out[0].color.x <= c);
+        before = out[0].color.x;
+    }
+    l.shades = false;
+    // One that stands still is as strong as its colour says, whatever its size; the exposure counts once.
+    l.color = Motion(Vec4{0.4f, 0.4f, 0.4f, 1}), l.center = {10, 0, 0}, l.extent = {30, 30, 30}, look.exposure = 2;
+    std::vector<ThrownDraw> out;
+    throwLights({l}, nullptr, look, p.quality, 5, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == 1);
+    CHECK_NEAR(out[0].color.x, 0.8f, 1e-5f);
+}
+
+TEST(materials_move_with_the_time) {
+    Scene s = cards(true);
+    Texture t = makeTextureRGBA8("halves", 2, 1, {255, 255, 255, 255, 0, 0, 0, 255});
+    s.textures.push_back(std::move(t));
+    s.materials[0].albedoTexture = 0;
+    auto m = std::make_shared<MaterialMotion>();
+    Motion::Step step;
+    step.a.kind = Motion::Term::Kind::Time, step.into = 3;
+    CHECK(m->across.add(step));
+    s.materials[0].motion = m;
+    CHECK_NEAR(shiftNow(s.materials[0], 7.25f).x, 0.25f, 1e-5f);
+    CHECK(shiftNow(s.materials[0], 7.25f).y == 0 && shiftNow(Material(), 3).x == 0);
+    RenderParams p = ahead();
+    const Image now = renderSoftware(s, p);
+    p.time = 0.5f;
+    const Image later = renderSoftware(s, p);
+    CHECK(now.rgba != later.rgba && now.pixel(4, 16)[0] == later.pixel(27, 16)[0]);
+    // The colour in place of the material's own.
+    auto c = std::make_shared<MaterialMotion>();
+    step.into = 0;
+    CHECK(c->color.add(step));
+    c->colored = true, s.materials[0].motion = c;
+    CHECK(colorNow(s.materials[0], 0.5f).x == 0.5f && colorNow(s.materials[0], 0.5f).y == 0 && colorNow(s.materials[0], -3).x == 0);
+    // The sky comes before everything else that is blended.
+    Scene sky = cards(true);
+    sky.materials[0].alphaMode = AlphaMode::Blend;
+    sky.materials.push_back(sky.materials[0]);
+    sky.materials[1].sky = true;
+    card(sky, {5, 0, 0}, 1, 1);
+    finalize(sky);
+    DrawList list;
+    list.build(sky);
+    VisibleSet seen;
+    const RenderParams q = ahead();
+    list.cull(perspectiveReversedInfinite(q.fovY, 1, q.nearPlane) * q.view, q.eye, seen);
+    CHECK(seen.blended.size() == 2 && list.items()[seen.blended[0]].material == 1);
+}
+
+TEST(surfaces_reflect_what_is_around) {
+    // Six faces of one colour each, and a second level that is black.
+    Surroundings all;
+    all.size = 2, all.mips = 2;
+    for (int face = 0; face < 6; ++face)
+        for (int t = 0; t < 4; ++t) all.rgba.insert(all.rgba.end(), {uint8_t(face * 40), uint8_t(255 - face * 40), 0, 255});
+    all.rgba.resize(all.rgba.size() + 6 * 4);
+    CHECK(all.offset(1, 5) == 6 * 16 + 5 * 4 && all.rgba.size() == all.offset(1, 6));
+    const Vec3 ways[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (int face = 0; face < 6; ++face) CHECK_NEAR(lookAround(all, ways[face] * 7, 0).x, float(face * 40) / 255, 1e-5f);
+    CHECK(lookAround(all, {1, 0, 0}, 3).y == 0 && lookAround(all, {}, 0).x == 0 && lookAround(Surroundings(), {1, 0, 0}, 0).x == 0);
+    // Directions along the texture, on a wall whose picture is mirrored too.
+    Vec3 u, v;
+    CHECK(alongTexture({0, 0, 1}, {2, 0, 0}, {0, -3, 0}, {1, 0}, {0, 1}, u, v) && u.x == 1 && v.y == -1);
+    CHECK(alongTexture({0, 0, 1}, {2, 0, 0}, {0, -3, 0}, {-1, 0}, {0, 1}, u, v) && u.x == -1 && v.y == -1);
+    CHECK(!alongTexture({0, 0, 1}, {2, 0, 0}, {0, -3, 0}, {1, 0}, {1, 0}, u, v));
+    const Vec4 flat{128 / 255.0f, 128 / 255.0f, 1, 0.5f};
+    CHECK_NEAR(leaning(flat, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).z, 1, 1e-6f);
+    CHECK(roughLevel(flat) == 0 && roughLevel({0, 0, 0, 0}) == kRoughLevels - 1 && roughLevel({0, 0, 0.5f, 0}) == 2);
+    Environment env;
+    env.around.push_back(all);
+    Look look;
+    CHECK(reflection(env, look, flat, {0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x == 0);
+    look.around = 0, look.exposure = 2;
+    CHECK_NEAR(reflection(env, look, flat, {0, 0, -5}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x, 160 / 255.0f / 2, 1e-5f);
+    CHECK_NEAR(reflectionOfLit(env, look, flat, {0, 0, -5}, {0, 0, 1}).x, 160 / 255.0f / 2, 1e-5f);  // whatever the exposure
+    look.aroundShare = 0.25f;
+    CHECK_NEAR(reflection(env, look, flat, {0, 0, -5}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x, 160 / 255.0f / 8, 1e-5f);
+}
+
+TEST(drops_of_water_show_what_is_around_them) {
+    Surroundings all;  // bright above, dark below, grey at the sides
+    all.size = 1, all.mips = 1;
+    for (int face = 0; face < 6; ++face) all.rgba.insert(all.rgba.end(), 4, uint8_t(face == 4 ? 255 : face == 5 ? 0 : 100));
+    // Three texels: leaning up, straight at the eye, and leaning down; the fourth is not part of the drop.
+    const std::vector<uint8_t> slopes{0, 37, 0, 128, 0, 128, 0, 128, 0, 219, 0, 128, 0, 128, 0, 128}, mask{0, 200, 0, 0, 0, 255, 0, 0, 0, 90, 0, 0, 255, 0, 255, 255};
+    const std::vector<uint8_t> px = paintDrops(all, slopes, mask);
+    CHECK(px.size() == 16 && px[0] == 255 && px[3] == 200 && px[4] == 100 && px[7] == 255 && px[8] == 0 && px[11] == 90 && px[15] == 0);
+    CHECK(paintDrops(Surroundings(), slopes, mask)[4] == 0 && paintDrops(all, {1, 2, 3}, mask).empty());
+}
+
+TEST(the_panel_of_the_test_level_reflects) {
+    Scene s = makeTestLevel();
+    RenderParams p;
+    p.width = 64, p.height = 48, p.supersample = 1;
+    p.eye = {9.5f, 7.5f, 1.9f};
+    p.view = viewFromAngles(p.eye, radians(90), 0);
+    const Image with = renderSoftware(s, p);
+    p.quality.reflections = false;
+    const Image without = renderSoftware(s, p);
+    size_t brighter = 0, darker = 0;
+    for (size_t i = 0; i < with.rgba.size(); ++i) brighter += with.rgba[i] > without.rgba[i] + 8, darker += with.rgba[i] < without.rgba[i];
+    CHECK(brighter > with.rgba.size() / 4 && darker == 0);
+    // The box beside it is lit by how its tiles lean: with nothing to reflect some places get darker and others brighter.
+    for (uint8_t& v : s.environment.around[0].rgba) v = 0;
+    p.eye = {9.2f, 7, 1.2f}, p.view = viewFromAngles(p.eye, radians(90), radians(-10));
+    const Image plain = renderSoftware(s, p);
+    p.quality.reflections = true;
+    const Image leaning = renderSoftware(s, p);
+    size_t up = 0, down = 0;
+    for (size_t i = 0; i < plain.rgba.size(); ++i) up += leaning.rgba[i] > plain.rgba[i] + 4, down += leaning.rgba[i] + 4 < plain.rgba[i];
+    CHECK(up > 500 && down > 20);
+}
+
+TEST(glass_shows_what_is_around_it) {
+    Scene s = makeTestLevel();
+    RenderParams p;
+    p.width = 64, p.height = 48, p.supersample = 1;
+    p.eye = {26, 5, 2.8f};
+    p.view = viewFromAngles(p.eye, radians(-90), 0);  // at the pane in the second room
+    const Image with = renderSoftware(s, p);
+    p.quality.reflections = false;
+    const Image without = renderSoftware(s, p);
+    size_t brighter = 0, darker = 0;
+    for (size_t i = 0; i < with.rgba.size(); ++i) brighter += with.rgba[i] > without.rgba[i] + 3, darker += with.rgba[i] < without.rgba[i];
+    CHECK(brighter > with.rgba.size() / 10 && darker == 0);
+    Material m;
+    m.mirror = {1, 1, 1, 0};
+    Environment env;
+    Look look;
+    CHECK(length(reflectionOfGlass(env, look, m, {1, 1, 1}, {1, 0, 0}, {-1, 0, 0})) == 0);  // nothing is known to be there
+    env.around.push_back(s.environment.around[0]), look.around = 0;
+    const Vec3 all = reflectionOfGlass(env, look, m, {0.5f, 0.5f, 0.5f}, {1, 0, 0}, {-1, 0, 0});
+    CHECK(length(all - reflectionOfLit(env, look, {0.5f, 0.5f, 1, 1}, {1, 0, 0}, {-1, 0, 0})) < 1e-4f && length(all) > 0);
+    m.mirror.w = 1;
+    CHECK(length(reflectionOfGlass(env, look, m, {0.5f, 0.5f, 0.5f}, {1, 0, 0}, {-1, 0, 0}) - all * 0.5f) < 1e-4f);
 }

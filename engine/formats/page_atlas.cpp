@@ -219,10 +219,12 @@ VirtualTextureInfo PageFileSource::info() const {
         case BlockFormats::BC: v.format = options_.masked ? TextureFormat::BC3 : TextureFormat::BC1; break;
         case BlockFormats::ETC2: v.format = options_.masked ? TextureFormat::ETC2A : TextureFormat::ETC2; break;
     }
+    v.shines = shines_;
+    v.shineFormat = options_.formats == BlockFormats::None ? TextureFormat::RGBA8 : options_.formats == BlockFormats::BC ? TextureFormat::BC3 : TextureFormat::ETC2A;
     return v;
 }
 
-bool PageFileSource::readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out) {
+bool PageFileSource::read(uint32_t level, uint32_t x, uint32_t y, Texture& out, Texture* shine) {
     Handle h;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -242,17 +244,24 @@ bool PageFileSource::readPage(uint32_t level, uint32_t x, uint32_t y, Texture& o
     }
     if (!ok) return false;
     if (options_.doubled) brighten(px.data(), kVtPagePixels);
-    out = Texture();
-    out.format = info().format;
-    out.width = out.height = uint32_t(kVtPageSize);
-    out.data.resize(layoutMips(out, 2));
-    halve(px.data(), uint32_t(kVtPageSize), half.data());
-    for (uint32_t l = 0; l < 2; ++l) {
-        const std::vector<uint8_t>& from = l ? half : px;
-        uint8_t* to = out.data.data() + out.mips[l].offset;
-        if (out.format == TextureFormat::RGBA8) std::memcpy(to, from.data(), out.mips[l].size);
-        else compressBlocks(from.data(), out.mips[l].width, out.mips[l].height, out.format, to);
-    }
+    const auto pack = [&half](Texture& to, TextureFormat format, uint32_t size, const uint8_t* texels) {
+        to = Texture();
+        to.format = format, to.width = to.height = size;
+        to.data.resize(layoutMips(to, 2));
+        halve(texels, size, half.data());
+        for (uint32_t l = 0; l < 2; ++l) {
+            const uint8_t* from = l ? half.data() : texels;
+            uint8_t* at = to.data.data() + to.mips[l].offset;
+            if (format == TextureFormat::RGBA8) std::memcpy(at, from, to.mips[l].size);
+            else compressBlocks(from, to.mips[l].width, to.mips[l].height, format, at);
+        }
+    };
+    const VirtualTextureInfo v = info();
+    pack(out, v.format, uint32_t(kVtPageSize), px.data());
+    if (!shine) return true;
+    static_assert(uint32_t(kVtShineSize) == uint32_t(kVtPageSize) / kShinePart);
+    decodeVtShine(page, px.data());  // without it nothing reflects there
+    pack(*shine, v.shineFormat, uint32_t(kVtShineSize), px.data());
     return true;
 }
 

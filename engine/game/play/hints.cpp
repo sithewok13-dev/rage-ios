@@ -23,31 +23,35 @@ constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
 // Another: how to get at who has a shield on his arm. Once when the player keeps shooting at it, once when he falls again and again.
 constexpr const char *kShieldHint = "own/shield", *kShieldAgain = "own/shield_again";
+// And one for who lost the show and stands before it with hardly a round: the arrow only leads back in.
+constexpr const char *kShowHint = "own/show_rounds", *kShowHall = "game/wasteland1/bash_tv_entrance";
+constexpr const char* kShowJobs[] = {"jobs/wasteland1/wellspring/mutantcontest1", "jobs/wasteland1/wellspring/mutantcontest2"};
+constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
 constexpr int kShieldShots = 20, kShieldFalls = 2;
 
 const struct {
     Control control;
     const char *touch, *pad;
 } kNames[] = {
-    {Control::Use, "the use button", "Y"},
-    {Control::Fire, "the fire button", "the right trigger"},
-    {Control::Aim, "the aim button", "the left trigger"},
-    {Control::Reload, "the reload button", "X"},
-    {Control::Jump, "the jump button", "A"},
-    {Control::Crouch, "the crouch button", "B"},
+    {Control::Use, "the use button", "[Y]"},
+    {Control::Fire, "the fire button", "[RT]"},
+    {Control::Aim, "the aim button", "[LT]"},
+    {Control::Reload, "the reload button", "[X]"},
+    {Control::Jump, "the jump button", "[A]"},
+    {Control::Crouch, "the crouch button", "[B]"},
     {Control::Sprint, "the stick all the way forward", "the left stick"},
-    {Control::Weapon, "the weapon button", "the right shoulder button"},
+    {Control::Weapon, "the weapon button", "[RB]"},
     {Control::Ammo, "the ammo button", "D-pad left"},
     {Control::Scope, "the scope button", "D-pad left"},
     {Control::Bandage, "the bandage button", "D-pad up"},
-    {Control::Throw, "the throw button", "the left shoulder button"},
-    {Control::Inventory, "the bag button", "the options button"},
-    {Control::Forward, "the stick", "the right trigger"},
-    {Control::Back, "the stick, pulled back,", "the left trigger"},
-    {Control::Brake, "the handbrake button", "X"},
-    {Control::Boost, "the boost button", "A"},
-    {Control::VehicleFire, "the fire button", "the right shoulder button"},
-    {Control::VehicleWeapon, "the weapon button", "the left shoulder button"},
+    {Control::Throw, "the throw button", "[LB]"},
+    {Control::Inventory, "the bag button", "[Options]"},
+    {Control::Forward, "the stick", "[RT]"},
+    {Control::Back, "the stick, pulled back,", "[LT]"},
+    {Control::Brake, "the handbrake button", "[X]"},
+    {Control::Boost, "the boost button", "[A]"},
+    {Control::VehicleFire, "the fire button", "[RB]"},
+    {Control::VehicleWeapon, "the weapon button", "[LB]"},
     {Control::VehicleItem, "the throw button", "D-pad left"},
 };
 static_assert(std::size(kNames) + 1 == size_t(Control::Count));
@@ -70,13 +74,13 @@ const struct {
     const char *touch, *pad;
 } kOwn[] = {
     {"new/minimap", "Follow the arrow at the top. It shows the way.", "Follow the arrow at the top. It shows the way."},
-    {"new/fps/weap_switch", "Press the weapon button for the next weapon, or hold it to choose one.", "Press the right shoulder button for the next weapon."},
+    {"new/fps/weap_switch", "Press the weapon button for the next weapon, or hold it to choose one.", "Press [RB] for the next weapon, or hold it to choose one."},
     {"new/fps/sprint", "Push the stick all the way forward to run.", "Press the left stick to run."},
-    {"new/fps/sneak", "Crouch behind low walls, and enemies do not see you. Press the crouch button.", "Crouch behind low walls, and enemies do not see you. Press B."},
-    {"new/fps/zoom", "Press the aim button to aim. Press it again to stop.", ""},
+    {"new/fps/sneak", "Crouch behind low walls, and enemies do not see you. Press the crouch button.", "Crouch behind low walls, and enemies do not see you. Press [B]."},
+    {"new/fps/zoom", "Press the aim button to aim. In the settings you choose whether to tap or to hold it.", ""},
     {"new/fps/bandage", "Press the bandage button to use a bandage.", "Press D-pad up to use a bandage."},
-    {"new/fps/grenade", "Press the throw button to throw a grenade. With the small button beside it you choose what to throw.", "Press the left shoulder button to throw a grenade. With D-pad right you choose what to throw."},
-    {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button throws one. Shops sell more.", "You have wingsticks now. The left shoulder button throws one. Shops sell more."},
+    {"new/fps/grenade", "Press the throw button to throw a grenade. With the small button beside it you choose what to throw.", "Press [LB] to throw a grenade. With D-pad right you choose what to throw."},
+    {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button throws one. Shops sell more.", "You have wingsticks now. [LB] throws one. Shops sell more."},
     {"wl1/outrigger/ammo_types", "There is stronger ammo for your pistol now. The ammo button changes from one kind to the other.", "There is stronger ammo for your pistol now. D-pad left changes from one kind to the other."},
     {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. While you aim, the scope button zooms in.", "The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in."},
 };
@@ -215,6 +219,14 @@ private:
             if (Goods gun; g.assets().decls && readGoods(*g.assets().decls, kPrisonGun, gun) && gun.price > 0) h.touch += " for " + std::to_string(gun.price) + " dollars";
             h.pad = h.touch += ".";
             if (std::none_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); })) want(g, std::move(h));
+        }
+        if (sameName(g.assets().map, kShowHall) && std::any_of(std::begin(kShowJobs), std::end(kShowJobs), [&](const char* j) { return g.world().jobs().state(j) == JobState::Failed; })) {
+            int rounds = 0;
+            for (const auto& [item, n] : g.inventory().state().items) rounds += isAmmo(item) && g.hasGunFor(item) ? n : 0;
+            Hint h;
+            h.name = kShowHint, h.walking = true, h.seconds = 12;
+            h.touch = h.pad = "Low on ammo? You can leave here, buy some in Wellspring and come back.";
+            if (rounds < kFewRounds) want(g, std::move(h));
         }
         const HudState h = g.hud();
         if (h.clip == 0 && h.reserve > 0 && !h.fists && !h.reloading && !h.weapon.empty()) want(g, kReloadHint);

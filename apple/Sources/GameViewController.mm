@@ -42,6 +42,7 @@
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/wall_switch.h"
 #include "engine/render/run_log.h"
+#include "engine/render/run_report.h"
 #include "engine/render/screen.h"
 #include "engine/scene/level_provider.h"
 #include "engine/scene/test_level.h"
@@ -64,6 +65,7 @@ struct Level {
     SpawnPoint spawn;
     ScreenEffects glass;  // see RageScreen
     MovingPicture film, console;  // see RageEffects
+    uint32_t hurt = kNone;        // the same
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -157,6 +159,13 @@ struct SavingTo {
     BOOL _upHeld, _downHeld, _jumpQueued;
     BOOL _padModeWasDown, _padMenuWasDown;
     BOOL _padCrouchWasDown, _padThingsWasDown, _sprinting;
+    app::PadKeys _armsKeys;   // in the quick choice
+    float _weaponFor;         // how long the button for the next weapon is down; below 0: the choice has come of it
+    BOOL _padAimWasDown;
+    std::vector<app::MenuKey> _scripted;  // see RagePadKeys
+    std::vector<std::string> _script;     // what is left of them
+    float _scriptWait;
+    void (^_acceptDialog)(NSString* words);  // what the button for "yes" does in front of a dialog of the system
     BOOL _padHeld;      // buttons that answered an offer do nothing else until they are let go
     BOOL _healQueued;   // from the inventory
     CFTimeInterval _savedTime;  // when "Saved" came up
@@ -171,12 +180,16 @@ struct SavingTo {
     double _worstMs, _worstShown;  // longest time between two frames of late
     double _time;                  // seconds of drawing, for what moves by itself
     ResolutionScaler _resolution;
+    ExtraEffects _extras;
     WallSwitch _walls;
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
+    RunReport _report;
+    BOOL _reported;   // the frame before counted for it
+    BOOL _lowPower;
     FrameTimes _cpuTimes;  // without waiting for the GPU and the display
     std::string _gpuErrorTold;
-    BOOL _onePassTrial, _onePassSettled;
+    BOOL _onePassTrial, _onePassSettled, _onePassLate;
     BOOL _copying, _copyLater;  // files of the game
     BOOL _inBackground, _giveUpLater;  // later: a memory warning came in the background
     DynamicFrame _show;  // see RageEffects and RageScreen
@@ -244,7 +257,7 @@ struct SavingTo {
     [self addButtons];
     _arms = [[ArmsView alloc] initWithFrame:self.view.bounds];
     _arms.autoresizingMask = _view.autoresizingMask;
-    _arms.onChoose = ^(const std::string& weapon, const std::string& ammo) { [weak chooseArm:weapon with:ammo]; };
+    _arms.onChoose = ^(const std::string& weapon, const std::string& ammo) { weapon.empty() ? [weak useThing:ammo] : [weak chooseArm:weapon with:ammo]; };
     [self.view addSubview:_arms];
 
     _townView = [[TownView alloc] initWithFrame:self.view.bounds];
@@ -278,12 +291,20 @@ struct SavingTo {
 
     NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
     [nc addObserver:self selector:@selector(heatChanged) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
+    UIDevice.currentDevice.batteryMonitoringEnabled = YES;  // for the report on how it runs
+    _lowPower = NSProcessInfo.processInfo.lowPowerModeEnabled;
+    [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidConnectNotification object:nil];
+    [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidBecomeCurrentNotification object:nil];
+    [nc addObserver:self selector:@selector(applySettings) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
     _writeStatus = [args boolForKey:@"RageStatus"];
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
+    for (NSString* key in [[args stringForKey:@"RagePadKeys"] componentsSeparatedByString:@","]) _script.push_back(key.UTF8String);
+    _scriptWait = 2;
+    if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
     _hudPreview = [args boolForKey:@"RageHudPreview"];
     _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"];
     if ([args stringForKey:@"RageTestSound"]) [self testSound];
@@ -302,7 +323,7 @@ struct SavingTo {
         if ([scene isEqualToString:@"drive"]) {
             _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.vehicleHealth = 1340, _preview.vehicleMaxHealth = 2000, _preview.vehicleWeapons = 2, _preview.vehicleAmmo = 640, _preview.vehicleWeapon = "Minigun Ammo", _preview.repairs = 1, _preview.prompt = "Get out";
             _preview.title.clear(), _preview.text.clear();
-            _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press A to boost.";
+            _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press [A] to boost.";
         } else if ([scene isEqualToString:@"hint"]) {
             // On foot. A message would have the picture to itself.
             _preview.title.clear(), _preview.text.clear();
@@ -423,6 +444,12 @@ struct SavingTo {
 
 // ---- Diagnostics ----------------------------------------------------------------------------
 
+static NSString* const kRanBefore = @"RageRanBefore";  // the words of RunReport, for a later start of the app
+
+static const char* deviceWord() {
+    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone";
+}
+
 // Asks what happened, puts it into one file with the rest, and lets the player choose where that goes.
 - (void)sendFeedback {
     if (self.presentedViewController) return;
@@ -432,17 +459,52 @@ struct SavingTo {
                                                           preferredStyle:UIAlertControllerStyleAlert];
     [ask addTextFieldWithConfigurationHandler:^(UITextField* field) { field.placeholder = @"In a few words"; }];
     __weak GameViewController* weak = self;
-    __weak UIAlertController* asked = ask;
     [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    UIAlertAction* go = [UIAlertAction actionWithTitle:@"Next" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+    void (^const next)(NSString*) = ^(NSString* words) {
         GameViewController* me = weak;
         if (!me) return;
-        const std::string text = app::feedbackText([me feedbackWith:asked.textFields.firstObject.text]);
+        const std::string text = app::feedbackText([me feedbackWith:words]);
         [Diagnostics share:str(text) from:me source:me->_menuView.hidden ? me->_panel : me->_menuView];
+    };
+    [self ask:ask yes:@"Next" then:next];
+}
+
+// A dialog of the system with a line to write in. It knows nothing of controllers, so what "yes" does is kept for them;
+// "no" only closes it.
+- (void)ask:(UIAlertController*)dialog yes:(NSString*)title then:(void (^)(NSString* words))action {
+    __weak UIAlertController* asked = dialog;
+    UIAlertAction* yes = [UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { action(asked.textFields.firstObject.text); }];
+    [dialog addAction:yes];
+    dialog.preferredAction = yes;
+    _acceptDialog = action;
+    [self presentViewController:dialog animated:YES completion:nil];
+}
+
+// A line of the player's own beside the answer to one of our questions.
+- (void)addWordsTo:(const std::string&)question {
+    const app::Answer* const now = appAnswers().find(question);
+    if (self.presentedViewController || !now) return;
+    std::string more;
+    for (const app::Question& q : app::questions())
+        if (q.id == question) more = q.more;
+    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Add a line" message:str(more) preferredStyle:UIAlertControllerStyleAlert];
+    NSString* const before = str(now->words);
+    [ask addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"In a few words";
+        field.text = before;
     }];
-    [ask addAction:go];
-    ask.preferredAction = go;
-    [self presentViewController:ask animated:YES completion:nil];
+    __weak GameViewController* weak = self;
+    const std::string id = question;
+    [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    void (^const keep)(NSString*) = ^(NSString* words) {
+        const app::Answer* const old = appAnswers().find(id);
+        if (!old) return;
+        app::Answers all = appAnswers();
+        all.set(id, {old->answer, words.UTF8String ?: "", old->version});
+        saveAppAnswers(all);
+        [weak refreshMenu];
+    };
+    [self ask:ask yes:@"Keep" then:keep];
 }
 
 - (app::FeedbackFacts)feedbackWith:(NSString*)words {
@@ -452,6 +514,10 @@ struct SavingTo {
     f.lastEnd = [Diagnostics lastEnd].UTF8String ?: "";
     f.levels = int(_levels.size());
     f.settings = _settings;
+    f.answers = appAnswers().told();
+    f.running = _report.words(deviceWord());
+    if (f.running.empty())  // what is wrong may have ended the app
+        if (NSString* before = [NSUserDefaults.standardUserDefaults stringForKey:kRanBefore]) f.running = std::string("the time before: ") + (before.UTF8String ?: "");
     f.log = Diagnostics.log.UTF8String ?: "";
     if (!_level) return f;
     f.place = _level->name;
@@ -465,8 +531,34 @@ struct SavingTo {
     return f;
 }
 
-static const char* deviceWord() {
-    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone";
+- (RunReport::State)runState {
+    static constexpr const char* kDetails[] = {"low", "medium", "high"};
+    RunReport::State s;
+    s.heat = int(std::clamp<NSInteger>(NSProcessInfo.processInfo.thermalState, 0, 3));
+    s.lowPower = _lowPower;
+    UIDevice* device = UIDevice.currentDevice;
+    s.battery = device.batteryLevel;
+    s.charging = device.batteryState == UIDeviceBatteryStateCharging || device.batteryState == UIDeviceBatteryStateFull;
+    s.wanted = int(_view.preferredFramesPerSecond);
+    s.picture = [self pictureScale], s.chosen = _settings.pictureScale() > 0;
+    s.effects = s.chosen ? 1 : _resolution.effectShare();
+    s.detail = kDetails[std::clamp(int(_settings.detail), 0, 2)];
+    return s;
+}
+
+// Twice a second while something is played.
+- (void)watchRun {
+    const BOOL low = NSProcessInfo.processInfo.lowPowerModeEnabled;
+    if (low != _lowPower) runlog::line("Low power mode: %s", low ? "on" : "off");
+    _lowPower = low;
+    if (_report.look([self runState])) [self tellRun:_report.part()];
+}
+
+- (void)tellRun:(const std::string&)line {
+    if (line.empty()) return;
+    runlog::line("%s", line.c_str());
+    const std::string words = _report.words(deviceWord());
+    if (!words.empty()) [NSUserDefaults.standardUserDefaults setObject:str(words) forKey:kRanBefore];
 }
 
 static const char* heatName() {
@@ -514,7 +606,7 @@ static const char* heatName() {
 
 - (void)updateResolution {
     // Where the phone cannot keep up, less smoke as well.
-    if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()));
+    if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on()));
     // Until the view is on a screen it does not know how fine that is.
     if (UIScreen* screen = self.view.window.windowScene.screen) {
         _view.contentScaleFactor = screen.nativeScale;
@@ -577,6 +669,8 @@ static NSString* onePassVersion() {
     if (test) [kept removeObjectForKey:kOnePassFailed];
     if ([test isEqualToString:@"fail"]) {
         passes = MetalRenderer::Passes::TestFail;
+    } else if ([test isEqualToString:@"late"]) {
+        passes = MetalRenderer::Passes::TestLate;
     } else if (_settings.twoPasses) {
         runlog::line("Drawing: two passes, as set");
         passes = MetalRenderer::Passes::Two;
@@ -600,8 +694,16 @@ static NSString* onePassVersion() {
     else [self onePassTrial:NO];
 }
 
-// Before and after each frame until the first one with a level is known to be good or bad.
+// Before each frame: whether the first one with a level is known to be good or bad, and whether a later one failed.
 - (void)watchOnePass:(BOOL)drawing {
+    if (_onePassSettled && !_onePassLate && !_renderer->twoPasses()) {
+        if (const std::string why = _renderer->onePassLateError(); !why.empty()) {
+            _onePassLate = YES;
+            runlog::line("Drawing: an error in one pass, after it had worked (%s); two passes from the next start on", why.c_str());
+            [NSUserDefaults.standardUserDefaults setObject:onePassVersion() forKey:kOnePassFailed];
+            [NSUserDefaults.standardUserDefaults synchronize];
+        }
+    }
     if (_onePassSettled) return;
     if (!_renderer->onePassFailure().empty()) return [self onePassFailed:_renderer->onePassFailure()];
     if (_renderer->onePassProven()) {
@@ -618,6 +720,8 @@ static NSString* onePassVersion() {
     const BOOL left = _settings.leftHanded || ([args boolForKey:@"RageHudPreview"] && [args boolForKey:@"RageLeftHanded"]);
     _controls.leftHanded = _gameHud.leftHanded = left;
     [_gameButtons setSize:_settings.buttonSize leftHanded:left];
+    _gameButtons.aimHolds = _settings.aimHolds(false), _gameButtons.crouchHolds = _settings.crouchHolds();
+    _gameHud.textScale = CGFloat(_settings.textScale());
     [NSLayoutConstraint deactivateConstraints:left ? _actionsRight : _actionsLeft];
     [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
@@ -629,6 +733,7 @@ static NSString* onePassVersion() {
 
 - (void)setInBackground:(BOOL)background {
     _inBackground = background;
+    if (background) [self tellRun:_report.part(60)];  // the app may be ended there without another word
     if (_renderer) _renderer->setInBackground(background);
     if (!background && _giveUpLater) {
         _giveUpLater = NO;
@@ -1051,8 +1156,12 @@ static NSString* onePassVersion() {
     f.device = deviceWord();
     f.version = Diagnostics.version.UTF8String, f.copied = _copied;
     f.news = [self newsWaiting];
+    f.answers = appAnswers();
+    if (!_hudPreview) f.met = app::questionsFor(appDeeds());
+    else for (const app::Question& q : app::questions()) f.met.push_back(q.id);  // so that they can be looked at
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
+    f.pad = [self padKind], f.lessMotion = UIAccessibilityIsReduceMotionEnabled();
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
     if (_gameFolder) f.help = [NSString stringWithFormat:@"%zu places found in “%@”.", _levels.size(), _gameFolder.lastPathComponent].UTF8String;
     return f;
@@ -1137,6 +1246,10 @@ static NSString* onePassVersion() {
         return [self refreshMenu];
     case Do::CheckFiles: return [self checkFolder];
     case Do::CopyMore: return [self chooseGameFolder];
+    case Do::Answer:
+        saveAppAnswers(_menuView.menu.facts().answers);
+        return [self refreshMenu];
+    case Do::AnswerWords: return [self addWordsTo:c.item];
     case Do::NewsRead:
         [self newsRead];
         return [self refreshMenu];
@@ -1175,20 +1288,55 @@ static NSString* onePassVersion() {
 }
 
 // The controller while the menu or the panel is up.
+// For the tests: no simulator has a controller, so its keys come from "-RagePadKeys down,accept", one after the other as
+// soon as there is something in front that takes them. "weapons" holds the button for the quick choice,
+// "dialog" waits for one of the system.
+- (void)playScript:(float)dt {
+    if (_script.empty() || _loading) return;
+    const std::string name = _script.front();
+    if (name == "dialog") {
+        if ([self.presentedViewController isKindOfClass:UIAlertController.class] && !self.presentedViewController.isBeingPresented) _script.erase(_script.begin()), _scriptWait = 1.5f;
+        return;
+    }
+    const BOOL opens = name == "weapons", takes = self.presentedViewController || !_menuView.hidden || !_panel.hidden || !_arms.hidden;
+    if (opens == takes || (_scriptWait -= dt) > 0) return;
+    _scriptWait = 0.7f;
+    _script.erase(_script.begin());
+    [self setUsingPad:YES];
+    if (opens) return [self openArms];
+    static const std::pair<const char*, app::MenuKey> kKeys[] = {{"up", app::MenuKey::Up}, {"down", app::MenuKey::Down}, {"left", app::MenuKey::Left}, {"right", app::MenuKey::Right}, {"accept", app::MenuKey::Accept},
+                                                                 {"back", app::MenuKey::Back}, {"next", app::MenuKey::NextTab}, {"previous", app::MenuKey::PreviousTab}, {"close", app::MenuKey::Close}};
+    for (const auto& k : kKeys) {
+        if (name != k.first) continue;
+        if (!_arms.hidden) [_arms key:k.second];
+        else _scripted.push_back(k.second);
+    }
+}
+
 - (void)driveMenuWithPad:(float)dt {
     GCExtendedGamepad* pad = [self gamepad];
-    if (!pad) return;
+    if (!pad && _scripted.empty()) return;
     app::PadState s;
     s.x = pad.leftThumbstick.xAxis.value, s.y = pad.leftThumbstick.yAxis.value;
     s.up = pad.dpad.up.isPressed, s.down = pad.dpad.down.isPressed, s.left = pad.dpad.left.isPressed, s.right = pad.dpad.right.isPressed;
     s.accept = pad.buttonA.isPressed, s.back = pad.buttonB.isPressed, s.close = pad.buttonMenu.isPressed || pad.buttonOptions.isPressed;
     s.nextTab = pad.rightShoulder.isPressed, s.previousTab = pad.leftShoulder.isPressed;
     const Vec2 push = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.15f);
-    const std::vector<app::MenuKey> keys = _padKeys.update(s, dt);
+    std::vector<app::MenuKey> keys = _padKeys.update(s, dt);
+    keys.insert(keys.end(), _scripted.begin(), _scripted.end());
+    _scripted.clear();
     if (!keys.empty() || length(push) > 0) [self setUsingPad:YES];
     // Something else may be in front: whatever the user shares the log with.
     if (UIViewController* other = self.presentedViewController) {
-        if (!other.isBeingDismissed && std::find(keys.begin(), keys.end(), app::MenuKey::Back) != keys.end()) [self dismissViewControllerAnimated:YES completion:nil];
+        if (other.isBeingDismissed || other.isBeingPresented) return;
+        const auto has = [&](app::MenuKey k) { return std::find(keys.begin(), keys.end(), k) != keys.end(); };
+        if (has(app::MenuKey::Back)) _acceptDialog = nil, [self dismissViewControllerAnimated:YES completion:nil];
+        else if (has(app::MenuKey::Accept) && _acceptDialog && [other isKindOfClass:UIAlertController.class]) {
+            void (^const action)(NSString*) = _acceptDialog;
+            NSString* const words = ((UIAlertController*)other).textFields.firstObject.text;
+            _acceptDialog = nil;
+            [self dismissViewControllerAnimated:YES completion:^{ action(words); }];
+        }
         return;
     }
     const CGPoint stick = CGPointMake(push.x, push.y);
@@ -1491,9 +1639,11 @@ static NSString* onePassVersion() {
 - (void)openArms {
     if (_loading || self.presentedViewController || !_panel.hidden) return;
     std::vector<game::Game::Choice> all;
-    if (_hudPreview) all = {{"a", "First weapon", true, {{"a1", "Rounds", 38, true}, {"a2", "Other rounds", 6, false}}}, {"b", "Second weapon", false, {{"b1", "Bolts", 12, true}}}};
-    else if (_level && _level->play && _level->play->game().playerAlive() && !_level->play->game().driving()) all = _level->play->game().choices();
+    if (_hudPreview) all = {{"a", "First weapon", true, {{"a1", "Rounds", 38, true}, {"a2", "Other rounds", 6, false}}}, {"b", "Second weapon", false, {{"b1", "Bolts", 12, true}}}, {"", "To throw", false, {{"c1", "Grenades", 3, true}, {"c2", "Wingsticks", 5, false}}}, {"", "To use", false, {{"d1", "Bandages", 2, false}, {"d2", "Sentry Turret", 1, false}}}};
+    else if (_level && _level->play && _level->play->game().playerAlive() && !_level->play->game().driving()) all = app::quickChoices(_level->play->game());
     [_gameButtons releaseAll];
+    _arms.showsFocus = _usingPad;
+    _armsKeys.hold();
     [_arms open:std::move(all)];
 }
 
@@ -1503,6 +1653,7 @@ static NSString* onePassVersion() {
 }
 
 - (void)useThing:(const std::string&)item {
+    if (_hudPreview) return;
     if (!_level || !_level->play) return;
     game::Game& g = _level->play->game();
     if (game::isWeapon(item)) g.selectWeapon(item);
@@ -1526,6 +1677,7 @@ static NSString* onePassVersion() {
     if (_loading) return;
     _loading = YES;
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
+    [self tellRun:_report.end()];
     [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level"];
     [self showLoading];
     const std::string title = entry ? entry->info.title : "Test level";
@@ -1537,6 +1689,7 @@ static NSString* onePassVersion() {
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
     }
+    const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
     const BOOL effects = _effects, onGlass = _onGlass;
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     BOOL builtIn = !entry;
@@ -1560,12 +1713,13 @@ static NSString* onePassVersion() {
             Scene scene;
             if (builtIn) {
                 scene = makeTestLevel();
-                if (effects) showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
+                if (effects) level->hurt = showWounded(scene), showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
                 if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
                 LoadOptions options;
-                options.memoryBudget = [Diagnostics bytesFree] / 2;
+                // What the level before still holds is free again soon.
+                options.memoryBudget = ([Diagnostics bytesFree] + before) / 2;
                 options.blockFormats = renderer->blockFormats();
                 std::string phase;
                 options.progress = [tell, phase](float f, const char* what) mutable {
@@ -1635,8 +1789,10 @@ static NSString* onePassVersion() {
     [_townView show:nullptr pad:nil dt:0];  // what it showed belongs to the level before
     _inTown = NO;
     _level = level;
-    _resolution.reset();
+    _resolution.reset(), _extras.reset();
     [self updateResolution];
+    _report.begin(level->name, [self runState]);
+    _reported = NO;
     if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
     _endShown = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset();
@@ -1657,6 +1813,7 @@ static NSString* onePassVersion() {
     _show.clear();
     if (_onGlass) _show.screen = level->glass;
     if (_effects) {
+        showWounded(_show, level->hurt, {5.5f, 6.4f, 0});
         if (level->film.pixels) _show.pictures.push_back(level->film);
         if (level->console.pixels) _show.pictures.push_back(level->console);
         const Vec3 feet = _camera.feet(), forward{std::cos(_camera.yaw()), std::sin(_camera.yaw()), 0};
@@ -1764,6 +1921,21 @@ static NSString* onePassVersion() {
         const Vec2 l = applyDeadZone({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.12f);
         const Vec2 r = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.10f);
         move = move + l;
+        if (!_arms.hidden) {
+            // The quick choice has the controller, but for the stick that walks.
+            app::PadState s;
+            s.x = pad.rightThumbstick.xAxis.value, s.y = pad.rightThumbstick.yAxis.value;
+            s.up = pad.dpad.up.isPressed, s.down = pad.dpad.down.isPressed, s.left = pad.dpad.left.isPressed, s.right = pad.dpad.right.isPressed;
+            s.accept = pad.buttonA.isPressed, s.back = pad.buttonB.isPressed, s.close = pad.buttonMenu.isPressed;
+            s.nextTab = pad.rightShoulder.isPressed, s.previousTab = pad.leftShoulder.isPressed;
+            const std::vector<app::MenuKey> keys = _armsKeys.update(s, dt);
+            if (!keys.empty()) [self setUsingPad:YES];
+            for (const app::MenuKey k : keys) [_arms key:k];
+            _padHeld = _padCrouchWasDown = _padMenuWasDown = _padThingsWasDown = _padAimWasDown = YES, _weaponFor = -1;
+            in.right = clampf(move.x, -1, 1), in.forward = clampf(move.y, -1, 1);
+            in.yaw = look.x, in.pitch = look.y * _settings.pitchSign();
+            return in;
+        }
         const float speed = 3.0f * length(r) * dt * _settings.lookScale(true, _aimingNow);
         look = look + Vec2{-r.x * speed, r.y * speed * 0.7f};
         const BOOL a = pad.buttonA.isPressed, b = pad.buttonB.isPressed, x = pad.buttonX.isPressed, y = pad.buttonY.isPressed;
@@ -1775,6 +1947,7 @@ static NSString* onePassVersion() {
             if (!_padHeld) in.accept |= a, in.decline |= b;
             if (a || b) _padHeld = YES;
         } else if (driving) {
+            _weaponFor = -1;  // the button is the trigger here
             in.throttle = pad.rightTrigger.value - pad.leftTrigger.value;
             if (!_padHeld) in.boost |= a, in.handbrake |= x || b, in.use |= y;
             in.recover |= pad.dpad.up.isPressed;
@@ -1785,16 +1958,29 @@ static NSString* onePassVersion() {
             in.heal |= pad.dpad.down.isPressed;
         } else {
             in.fire |= pad.rightTrigger.value > 0.4f;
-            in.aim |= pad.leftTrigger.value > 0.4f;
+            const BOOL aim = pad.leftTrigger.value > 0.4f;
+            if (_settings.aimHolds(true)) in.aim |= aim;
+            else if (aim && !_padAimWasDown) _gameButtons.aiming = !_gameButtons.aiming, in.aim = _gameButtons.aiming;
+            _padAimWasDown = aim;
             if (!_padHeld) {
-                in.jump |= a, in.reload |= x, in.use |= y;
-                if (b && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
+                in.reload |= x, in.use |= y;
+                if (_settings.crouchHolds()) in.crouch |= b;
+                else if (b && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
+                // Up first; the next press jumps. As on the glass.
+                if (a && _gameButtons.crouching) [_gameButtons toggleCrouch], in.crouch = NO, _padHeld = YES;
+                else in.jump |= a;
             }
             in.heal |= pad.dpad.up.isPressed;
             in.previousWeapon |= pad.dpad.down.isPressed;
             (_scoped ? in.nextScope : in.nextAmmo) |= pad.dpad.left.isPressed;
             (in.aim ? in.gadget : in.nextThrowable) |= pad.dpad.right.isPressed;
-            in.nextWeapon |= pad.rightShoulder.isPressed;
+            // Short: the next one. Held: all of them to choose from.
+            if (pad.rightShoulder.isPressed) {
+                if (_weaponFor >= 0 && (_weaponFor += dt) > 0.35f) _weaponFor = -1, [self setUsingPad:YES], [self openArms];
+            } else {
+                in.nextWeapon |= _weaponFor > 0;
+                _weaponFor = 0;
+            }
             in.throwItem |= pad.leftShoulder.isPressed;
             in.melee |= pad.rightThumbstickButton.isPressed;
         }
@@ -1883,11 +2069,12 @@ static NSString* onePassVersion() {
     _thingsButton.hidden = !_level || !_level->play;
     _townView.usingPad = _usingPad;
     _menuView.showsFocus = _panel.showsFocus = _usingPad;
-    _gameHud.usingPad = _usingPad;
+    _gameHud.usingPad = _arms.showsFocus = _usingPad;
+    _gameHud.padKind = _townView.padKind = [self padKind];
     _gameHud.hidden = panel || !playing;
     _gameButtons.hidden = panel || !playing || _usingPad;
     if (_gameButtons.hidden) [_gameButtons releaseAll], _gameButtons.aiming = NO;
-    if (_gameButtons.hidden && !_arms.hidden) [_arms close];
+    if ((panel || !playing) && !_arms.hidden) [_arms close];
     if (_controls.hidden) [_controls input].cancelAll();
     if (_actionButtons.hidden) _upHeld = _downHeld = _jumpQueued = NO;
 }
@@ -1911,6 +2098,21 @@ static NSString* onePassVersion() {
     if (_loading || _hudPreview || !_level || (!_level->play && !_testSound) || ![self uncovered] || self.presentedViewController) return;
     runlog::line("%s: the game waits", why);
     [self openMenu];
+}
+
+- (app::PadKind)padKind {
+    NSString* category = [NSUserDefaults.standardUserDefaults stringForKey:@"RagePadKind"] ?: [self gamepad].controller.productCategory;
+    return app::padKind(category.UTF8String ?: "");
+}
+
+// Another one, or the first: its buttons may have other names. iOS keeps some of them for itself, unless asked.
+- (void)controllerCame {
+    if (GCExtendedGamepad* pad = [self gamepad]) {
+        pad.buttonMenu.preferredSystemGestureState = GCSystemGestureStateAlwaysReceive;
+        pad.buttonOptions.preferredSystemGestureState = GCSystemGestureStateAlwaysReceive;
+    }
+    [self updateControlsVisibility];
+    [self refreshMenu];
 }
 
 - (GCExtendedGamepad*)gamepad {
@@ -1963,11 +2165,13 @@ static NSString* onePassVersion() {
 - (void)drawInMTKView:(MTKView*)view {
     CFTimeInterval now = CACurrentMediaTime();
     float dt = _lastFrame > 0 ? float(std::min(now - _lastFrame, 0.1)) : 1 / 60.0f;
-    if (_lastFrame > 0) _worstMs = std::max(_worstMs, (now - _lastFrame) * 1000);
+    const double since = _lastFrame > 0 ? (now - _lastFrame) * 1000 : 0;
+    _worstMs = std::max(_worstMs, since);
     _lastFrame = now;
 
     FrameCamera cam;
     if (!_loadingView.hidden) [_loadingView advance:dt];
+    if (!_script.empty()) [self playScript:dt];
     if (self.presentedViewController || !_menuView.hidden || !_panel.hidden) [self driveMenuWithPad:dt];
     BOOL playing = [self uncovered] && !self.presentedViewController;
     if (_testSound && _testSounding != playing) [self setTestSounding:playing];
@@ -2032,6 +2236,13 @@ static NSString* onePassVersion() {
     cam.time = pictureTime(_time);
     _time += dt;
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
+    if (gpu && playing && !_loading) {
+        const bool warm = NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious;
+        if (_extras.add(float(_renderer->stats().gpuMs), _resolution.budget(), _settings.pictureScale() == 0 && _resolution.behind(), warm, dt)) {
+            [self updateResolution];
+            runlog::line("Glare, reflections and lights on walls %s, heat %s, gpu %.1f ms", _extras.on() ? "allowed again" : "off to spare the device", heatName(), _renderer->stats().gpuMs);
+        }
+    }
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
     [self watchOnePass:gpu != nullptr];
     _renderer->skipBehindWalls(_settings.walls == app::Walls::Automatic ? _walls.on() : _settings.walls == app::Walls::On);
@@ -2039,6 +2250,10 @@ static NSString* onePassVersion() {
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
     if (playing) _cpuTimes.add(cpu - _renderer->waitedMs());
+    // The first one after a menu took as long as that did.
+    const BOOL counts = playing && gpu && !_loading;
+    if (counts && _reported) _report.frame(since, cpu - _renderer->waitedMs(), _renderer->stats().gpuMs);
+    _reported = counts;
     if (playing && gpu && !_loading) _walls.add(float(cpu - _renderer->waitedMs()), float(_renderer->stats().gpuMs), dt);
     ++_frames;
     ++_hudFrames;
@@ -2054,6 +2269,7 @@ static NSString* onePassVersion() {
         // Before iOS says anything: its warning can come too late.
         const size_t left = [Diagnostics bytesFree];
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
+        if (counts) [self watchRun];
         if (playing) [self logFrames:now];
         else [self startLogLine:0];
         _hudTime = now;
@@ -2076,13 +2292,13 @@ static NSString* onePassVersion() {
     Vec3 f = _level && _level->play ? _level->play->game().playerFeet() : _camera.feet();
     const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes(), walls = _renderer->takeWallTimes();
     const bool chosen = _settings.pictureScale() > 0;
-    runlog::line("%s: %.0f of %ld fps, worst frame %.0f ms, cpu %.1f to %.0f ms, gpu %.1f to %.0f ms, picture %.0f%%%s, effects %.0f%%%s, heat %s, "
-                 "walls %s %.1f to %.0f ms in %zu of %.0f pictures, %zu draws left out, %zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
+    runlog::line("%s: %.0f of %ld fps, worst frame %.0f ms, cpu %.1f to %.0f ms, gpu %.1f to %.0f ms, picture %.0f%%%s, effects %.0f%%%s, glare %s, reflections %s, lights on walls %s, heat %s, "
+                 "walls %s %.1f to %.0f ms in %zu of %.0f pictures, %zu draws left out, %zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu of them in view, in %zu MB, %.1f pixels for each texel or better, %zu MB used, %zu free, at %.0f %.0f %.0f",
                  _level ? _level->name.c_str() : "-", _logFrames / (now - _logTime), long(_view.preferredFramesPerSecond), _logWorst, cpu.mean, cpu.worst,
                  gpu.mean, gpu.worst, double([self pictureScale]) * 100, chosen ? " as set" : "", double(chosen ? 1 : _resolution.effectShare()) * 100,
-                 _settings.places ? "" : " without places", heatName(),
+                 _settings.places ? "" : " without places", s.glare ? "on" : "off", s.reflections ? "on" : "off", s.thrown ? "on" : "off", heatName(),
                  _settings.walls == app::Walls::Automatic ? _walls.trying() ? "on trial" : _walls.on() ? "on" : "off" : _settings.walls == app::Walls::On ? "on as set" : "off as set",
-                 walls.mean, walls.worst, walls.count, _logFrames, s.behindWalls, s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
+                 walls.mean, walls.worst, walls.count, _logFrames, s.behindWalls, s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, s.pagesMissing, s.poolBytes / kMegabyte, double(s.sharpness), [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
                  double(f.y), double(f.z));
     _logTime = now, _logWorst = _logFrames = 0;
 }

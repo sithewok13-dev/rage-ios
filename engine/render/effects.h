@@ -95,7 +95,8 @@ struct SpriteBatch {
     uint32_t material;  // or kNone
     uint32_t first, count;  // quads
     bool filter;            // Material::filter
-    float softDepth = 0;    // Material::softDepth, for glows
+    float softDepth = 0;    // Material::softDepth, for glows; Sprite::soft
+    Glare glare = Glare::None;  // Material::glare
 };
 
 struct SpriteQuads {
@@ -142,5 +143,8 @@ void showEffects(DynamicFrame& frame, Vec3 at, float unitsPerMeter);
 MovingPicture showFilm(Scene& scene, const char* name = "orientation chart", bool copies = false);
 // Adds a pond of 3 x 2 metres to a scene.
 void showWater(Scene& scene, Vec3 middle);
+// Something with wounds, before the scene goes to the renderer, and then in every frame. Nothing if the scene has no such box.
+uint32_t showWounded(Scene& scene);
+void showWounded(DynamicFrame& frame, uint32_t mesh, Vec3 at);
 
 }  // namespace rage

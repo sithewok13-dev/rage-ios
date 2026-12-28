@@ -28,6 +28,7 @@ constant bool virtualTextured [[function_constant(ConstantVirtual)]];
 constant bool plainTextured = !virtualTextured;
 constant bool skinned [[function_constant(ConstantSkinned)]];
 constant bool blended [[function_constant(ConstantBlend)]];
+constant bool reflective [[function_constant(ConstantReflects)]];
 
 // See bendOf() in engine/render/look.h.
 static half3 bent(half3 c, half3 by, constant FrameUniforms& frame) {
@@ -64,6 +65,27 @@ struct ScenePixel {
     float behind [[color(1)]];
 };
 
+// Three rows per joint; see DynamicFrame in scene.h.
+static void pose(const device SkinData& skin, const device float4* joints, thread float4& p, thread float3& n) {
+    float4 r0(0.0f), r1(0.0f), r2(0.0f);
+    const uchar4 joint = skin.joints;
+    const float4 weight = float4(uchar4(skin.weights)) / 255.0f;
+    for (uint i = 0; i < 4; ++i) {
+        const device float4* m = joints + joint[i] * 3;
+        if (weight[i] == 0) continue;
+        r0 += m[0] * weight[i], r1 += m[1] * weight[i], r2 += m[2] * weight[i];
+    }
+    p = float4(dot(r0, p), dot(r1, p), dot(r2, p), 1);
+    n = float3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
+}
+
+// PlaceLight::on() in engine/scene/light_field.h.
+static float3 lightOn(float3 n, const device InstanceUniforms& inst, float3 toSun) {
+    const float3 light = inst.light[n.x < 0 ? 1 : 0].xyz * abs(n.x) + inst.light[n.y < 0 ? 3 : 2].xyz * abs(n.y) +
+                         inst.light[n.z < 0 ? 5 : 4].xyz * abs(n.z);
+    return light + float3(inst.normal0.w, inst.normal1.w, inst.normal2.w) * max(0.0f, dot(n, toSun) - 0.2f);
+}
+
 vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                             const device VertexData* vertices [[buffer(BufferVertices)]],
                             constant FrameUniforms& frame [[buffer(BufferFrame)]],
@@ -75,34 +97,18 @@ vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     const device InstanceUniforms& inst = instances[iid];
     float4 p = float4(float3(v.position), 1);
     float3 n = float3(char4(v.normal).xyz);
-    if (skinned) {
-        // Three rows per joint; see DynamicFrame in scene.h.
-        float4 r0(0.0f), r1(0.0f), r2(0.0f);
-        const uchar4 joint = skin[vid].joints;
-        const float4 weight = float4(uchar4(skin[vid].weights)) / 255.0f;
-        for (uint i = 0; i < 4; ++i) {
-            const device float4* m = joints + (inst.firstJoint + joint[i]) * 3;
-            if (weight[i] == 0) continue;
-            r0 += m[0] * weight[i], r1 += m[1] * weight[i], r2 += m[2] * weight[i];
-        }
-        p = float4(dot(r0, p), dot(r1, p), dot(r2, p), 1);
-        n = float3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
-    }
+    if (skinned) pose(skin[vid], joints + inst.firstJoint * 3, p, n);
     Varyings out;
     float4 at = inst.model * p;
     out.position = frame.viewProjection * at;
     out.depth = out.position.w;
-    out.uv = v.uv;
+    out.uv = float2(v.uv) + float2(mat.shift[0], mat.shift[1]);
     float4 color = float4(uchar4(v.color)) / 255.0f * inst.tint;
     color.rgb *= mat.vertexScale;
     if (mat.lit > 0.5f) {
-        // PlaceLight::on() in engine/scene/light_field.h.
         n = normalize(inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z);
         if (mat.twoSided > 0.5f && dot(n, frame.eye.xyz - at.xyz) < 0) n = -n;
-        float3 light = inst.light[n.x < 0 ? 1 : 0].xyz * abs(n.x) + inst.light[n.y < 0 ? 3 : 2].xyz * abs(n.y) +
-                       inst.light[n.z < 0 ? 5 : 4].xyz * abs(n.z);
-        light += float3(inst.normal0.w, inst.normal1.w, inst.normal2.w) * max(0.0f, dot(n, frame.toSun.xyz) - 0.2f);
-        color.rgb *= light;
+        color.rgb *= lightOn(n, inst, frame.toSun.xyz);
     }
     out.color = half4(color);
     return out;
@@ -131,19 +137,34 @@ static Footprint footprint(float2 uv, constant FrameUniforms& frame, constant Ma
 static uint2 pageAt(float2 uv, uint wide) { return min(uint2(uv * float(wide)), uint2(wide - 1)); }
 
 // Page table entries are described in engine/render/page_streamer.h (PageEntry).
-static half4 sampleVirtual(float2 uv, constant FrameUniforms& frame, constant MaterialUniforms& mat,
-                           texture2d<uint> table, texture2d_array<half> pool, sampler smp) {
+struct PagePlace {
+    float2 at, dx, dy;  // in the pool, 0..1, the same for both of its textures
+    uint layer;
+    bool there;
+};
+
+static PagePlace placeInPool(float2 uv, constant FrameUniforms& frame, constant MaterialUniforms& mat, texture2d<uint> table) {
+    PagePlace p;
     Footprint f = footprint(uv, frame, mat);
     uint level = uint(f.level);
     uint entry = table.read(pageAt(f.uv, mat.pagesWide >> level), level).r;
-    if (entry == 0xffffffffu) return half4(0.2h, 0.2h, 0.2h, 1.0h);
+    p.there = entry != 0xffffffffu;
     uint wide = mat.pagesWide >> (entry >> 28);
     float payload = mat.pageSize - 2 * mat.pageBorder;
     float2 inPage = f.uv * float(wide) - float2(pageAt(f.uv, wide));
     float2 tile = float2(entry & 255, entry >> 8 & 255);
-    float2 at = (tile * mat.pageSize + mat.pageBorder + inPage * payload) / mat.poolSize;
+    p.at = (tile * mat.pageSize + mat.pageBorder + inPage * payload) / mat.poolSize;
     float scale = float(wide) * payload / mat.poolSize;
-    return pool.sample(smp, at, entry >> 16 & 4095, gradient2d(f.dx * scale, f.dy * scale));
+    p.dx = f.dx * scale, p.dy = f.dy * scale;
+    p.layer = entry >> 16 & 4095;
+    return p;
+}
+
+static half4 sampleVirtual(float2 uv, constant FrameUniforms& frame, constant MaterialUniforms& mat,
+                           texture2d<uint> table, texture2d_array<half> pool, sampler smp) {
+    const PagePlace p = placeInPool(uv, frame, mat, table);
+    if (!p.there) return half4(0.2h, 0.2h, 0.2h, 1.0h);
+    return pool.sample(smp, p.at, p.layer, gradient2d(p.dx, p.dy));
 }
 
 // Keep in step with the software renderer (engine/render/preview): CI compares the two.
@@ -163,7 +184,223 @@ fragment ScenePixel sceneFragment(Varyings in [[stage_in]],
         c.a = saturate(c.a) * half(saturate(in.depth * mat.nearFade));
         return {half4(c.rgb * c.a, c.a * (1 - half(mat.glow))), in.depth};
     }
+    // The picture's alpha tells what shines: see engine/render/glare.h. A soft edge needs it to cover its share of the pixel.
+    if (!alphaMask || mat.softEdge < 0.5f) c.a = 1;
     return {c, in.depth};
+}
+
+// ---- What reflects: engine/render/shine.h -----------------------------------------------------------
+//
+// Also lights what is not baked pixel by pixel, by how the surface leans there.
+
+struct ReflectVaryings {
+    float4 position [[position]];
+    float2 uv;
+    half4 color;
+    float depth;
+    float3 normal, ray;  // from the eye
+    uint instance [[flat]];
+};
+
+vertex ReflectVaryings reflectVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                     const device VertexData* vertices [[buffer(BufferVertices)]],
+                                     constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                     const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                                     constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                     const device SkinData* skin [[buffer(BufferSkin), function_constant(skinned)]],
+                                     const device float4* joints [[buffer(BufferJoints), function_constant(skinned)]]) {
+    const device VertexData& v = vertices[vid];
+    const device InstanceUniforms& inst = instances[iid];
+    float4 p = float4(float3(v.position), 1);
+    float3 n = float3(char4(v.normal).xyz);
+    if (skinned) pose(skin[vid], joints + inst.firstJoint * 3, p, n);
+    const float4 at = inst.model * p;
+    ReflectVaryings out;
+    out.instance = iid;
+    out.position = frame.viewProjection * at;
+    out.depth = out.position.w;
+    out.uv = float2(v.uv);
+    float4 color = float4(uchar4(v.color)) / 255.0f * inst.tint;
+    color.rgb *= mat.vertexScale;
+    out.color = half4(color);
+    out.normal = inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z;
+    out.ray = at.xyz - frame.eye.xyz;
+    return out;
+}
+
+static ScenePixel reflecting(ReflectVaryings in, bool front, constant FrameUniforms& frame, constant MaterialUniforms& mat,
+                             const device InstanceUniforms* instances, texture2d<uint> table, texture2d_array<half> pool,
+                             texture2d_array<half> shines, texturecube<half> around, texturecube<half> before, sampler pages) {
+    constexpr sampler cube(filter::linear, mip_filter::nearest, address::clamp_to_edge);
+    const float3 right = dfdx(in.ray), below = dfdy(in.ray);
+    const float2 uvRight = dfdx(in.uv), uvBelow = dfdy(in.uv);
+    const PagePlace p = placeInPool(in.uv, frame, mat, table);
+    half4 c = half4(0.2h, 0.2h, 0.2h, 1.0h), shine = half4(0.5h, 0.5h, 0.0h, 0.0h);
+    if (p.there) {
+        c = pool.sample(pages, p.at, p.layer, gradient2d(p.dx, p.dy));
+        shine = shines.sample(pages, p.at, p.layer, gradient2d(p.dx, p.dy));
+    }
+    c *= half4(mat.baseColor);
+    if (alphaMask && c.a * in.color.a < half(mat.alphaCutoff)) discard_fragment();
+    // alongTexture() and leaning()
+    float3 n = normalize(in.normal);
+    if (!front) n = -n;
+    const float turn = uvRight.x * uvBelow.y - uvBelow.x * uvRight.y, way = turn < 0 ? -1.0f : 1.0f;
+    float3 along = (right * uvBelow.y - below * uvRight.y) * way, up = (below * uvRight.x - right * uvBelow.x) * way;
+    along -= n * dot(along, n), up -= n * dot(up, n);
+    const float a = length_squared(along), b = length_squared(up);
+    half3 more = half3(0.0h);
+    if (a > 0 && b > 0) {
+        const float2 lean = float2(shine.rg) * 2 - 256.0f / 255;
+        const float3 facing = along * (lean.x / sqrt(a)) + up * (lean.y / sqrt(b)) + n * sqrt(max(0.0f, 1 - length_squared(lean)));
+        const float3 d = in.ray - facing * (2 * dot(in.ray, facing));
+        n = facing;
+        const float rough = floor(clamp((1 - float(shine.b)) * 4, 0.0f, 3.0f));
+        half3 light = around.sample(cube, d, level(max(rough - frame.around.x, 0.0f))).rgb;
+        if (frame.around.z < 1) light = mix(before.sample(cube, d, level(max(rough - frame.around.y, 0.0f))).rgb, light, half(frame.around.z));
+        more = light * shine.a;
+    }
+    // reflectionOfLit() and reflection()
+    if (mat.lit > 0.5f) c.rgb = (c.rgb + more) * in.color.rgb * half3(lightOn(n, instances[in.instance], frame.toSun.xyz));
+    else if (mat.litByVertex > 0.5f) c.rgb = (c.rgb + more) * in.color.rgb;
+    else c.rgb = c.rgb * in.color.rgb + more * (2 / half(max(frame.fogColor.w, 0.05f)));
+    c.rgb = finishColor(c.rgb, in.depth, 0, 0, frame);
+    c.a = 1;
+    return {c, in.depth};
+}
+
+fragment ScenePixel reflectFragment(ReflectVaryings in [[stage_in]], bool front [[front_facing]],
+                                    constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                    constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                    const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                                    texture2d<uint> table [[texture(TexturePageTable)]],
+                                    texture2d_array<half> pool [[texture(TexturePagePool)]],
+                                    texture2d_array<half> shines [[texture(TextureShine)]],
+                                    texturecube<half> around [[texture(TextureAround)]],
+                                    texturecube<half> before [[texture(TextureAroundBefore)]],
+                                    sampler pages [[sampler(SamplerPages)]]) {
+    return reflecting(in, front, frame, mat, instances, table, pool, shines, around, before, pages);
+}
+
+// What glass adds to what is seen through it: reflectionOfGlass().
+fragment half4 mirrorFragment(ReflectVaryings in [[stage_in]], bool front [[front_facing]],
+                              constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                              constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                              texture2d<half> picture [[texture(TextureAlbedo)]],
+                              texturecube<half> around [[texture(TextureAround)]],
+                              texturecube<half> before [[texture(TextureAroundBefore)]],
+                              sampler repeating [[sampler(SamplerRepeat)]]) {
+    constexpr sampler cube(filter::linear, mip_filter::nearest, address::clamp_to_edge);
+    const float3 n = normalize(in.normal) * (front ? 1 : -1), d = in.ray - n * (2 * dot(in.ray, n));
+    half3 light = around.sample(cube, d, level(0)).rgb;
+    if (frame.around.z < 1) light = mix(before.sample(cube, d, level(0)).rgb, light, half(frame.around.z));
+    light *= half3(mat.mirror.xyz) * mix(half3(1), picture.sample(repeating, in.uv).rgb, half(mat.mirror.w));
+    return half4(finishColor(light, in.depth, 1, 0, frame), 0);
+}
+
+// ---- Where somebody was hurt: engine/render/wounds.h -----------------------------------------------
+
+struct WoundVaryings {
+    float4 position [[position]];
+    float2 uv;
+    half4 color;
+    float depth;
+    float3 normal, ray;  // from the eye
+    float3 place;        // in the pose in which the mesh is stored
+    uint instance [[flat]];
+};
+
+// Always skinned: see DynamicDraw::wounds.
+vertex WoundVaryings woundVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                 const device VertexData* vertices [[buffer(BufferVertices)]],
+                                 constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                 const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                                 constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                 const device SkinData* skin [[buffer(BufferSkin)]],
+                                 const device float4* joints [[buffer(BufferJoints)]]) {
+    const device VertexData& v = vertices[vid];
+    const device InstanceUniforms& inst = instances[iid];
+    float4 p = float4(float3(v.position), 1);
+    float3 n = float3(char4(v.normal).xyz);
+    WoundVaryings out;
+    out.place = p.xyz;
+    pose(skin[vid], joints + inst.firstJoint * 3, p, n);
+    const float4 at = inst.model * p;
+    out.instance = iid;
+    out.position = frame.viewProjection * at;
+    out.depth = out.position.w;
+    out.uv = float2(v.uv) + (reflective ? float2(0) : float2(mat.shift[0], mat.shift[1]));
+    out.ray = at.xyz - frame.eye.xyz;
+    n = inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z;
+    out.normal = n;
+    float4 color = float4(uchar4(v.color)) / 255.0f * inst.tint;
+    color.rgb *= mat.vertexScale;
+    if (!reflective && mat.lit > 0.5f) {
+        n = normalize(n);
+        if (mat.twoSided > 0.5f && dot(n, out.ray) > 0) n = -n;
+        color.rgb *= lightOn(n, inst, frame.toSun.xyz);
+    }
+    out.color = half4(color);
+    return out;
+}
+
+// woundAt()
+static float woundAt(float3 p, const device float4* wounds, uint count) {
+    float deep = -1;
+    for (uint i = 0; i < count; ++i) deep = max(deep, 1 - length(p - wounds[i].xyz) / max(wounds[i].w, 0.01f));
+    const float ragged = sin(p.x * 0.9f + 1.7f * sin(p.z * 0.55f)) * sin(p.y * 0.8f + p.z * 0.7f) +
+                         0.8f * sin(p.x * 2.3f + p.z * 1.1f) * sin(p.y * 2.1f - p.z * 1.9f);
+    return saturate((deep + 0.25f * ragged) * 9);
+}
+
+fragment ScenePixel woundFragment(WoundVaryings in [[stage_in]], bool front [[front_facing]],
+                                  constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                  constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                  const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                                  const device float4* joints [[buffer(BufferJoints)]],
+                                  texture2d<uint> table [[texture(TexturePageTable)]],
+                                  texture2d_array<half> pool [[texture(TexturePagePool)]],
+                                  texture2d_array<half> shines [[texture(TextureShine), function_constant(reflective)]],
+                                  texturecube<half> around [[texture(TextureAround), function_constant(reflective)]],
+                                  texturecube<half> before [[texture(TextureAroundBefore), function_constant(reflective)]],
+                                  sampler pages [[sampler(SamplerPages)]]) {
+    // showsWound()
+    constexpr uchar order[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    const device InstanceUniforms& inst = instances[in.instance];
+    const uint2 at = uint2(in.position.xy) & 3;
+    const bool shows = woundAt(in.place, joints + inst.firstWound, inst.woundCount) > (float(order[at.y * 4 + at.x]) + 0.5f) / 16;
+    if (shows != (inst.wounded != 0)) discard_fragment();
+    if (reflective) {
+        const ReflectVaryings v = {in.position, in.uv, in.color, in.depth, in.normal, in.ray, in.instance};
+        return reflecting(v, front, frame, mat, instances, table, pool, shines, around, before, pages);
+    }
+    half4 c = half4(mat.baseColor) * in.color * sampleVirtual(in.uv, frame, mat, table, pool, pages);
+    if (alphaMask && c.a < half(mat.alphaCutoff)) discard_fragment();
+    return {half4(finishColor(c.rgb, in.depth, half(mat.glow), mat.sky, frame), 1), in.depth};
+}
+
+// ---- The glare around what shines: engine/render/glare.h ------------------------------------------
+//
+// What shines is drawn once more, only into the alpha of the picture.
+
+static half shining(half3 c, half alpha, float depth, float sky, constant FrameUniforms& frame) {
+    float left = saturate(float(max3(c.r, c.g, c.b)) * frame.fogColor.w) * saturate(float(alpha));
+    if (frame.fog.z > 0 && sky < 0.5f) left *= exp2(-clamp(depth - frame.fog.x, 0.0f, frame.fog.y) * frame.fog.z);
+    return half(left);
+}
+
+fragment half4 shineFragment(Varyings in [[stage_in]],
+                             constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                             constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                             texture2d<half> albedo [[texture(TextureAlbedo), function_constant(plainTextured)]],
+                             texture2d<uint> table [[texture(TexturePageTable), function_constant(virtualTextured)]],
+                             texture2d_array<half> pool [[texture(TexturePagePool), function_constant(virtualTextured)]],
+                             sampler repeating [[sampler(SamplerRepeat)]], sampler pages [[sampler(SamplerPages)]]) {
+    half4 c = half4(mat.baseColor) * in.color;
+    if (virtualTextured) c *= sampleVirtual(in.uv, frame, mat, table, pool, pages);
+    else c *= albedo.sample(repeating, in.uv);
+    c.a = saturate(c.a) * half(saturate(in.depth * mat.nearFade));
+    return half4(0, 0, 0, saturate(shining(c.rgb, c.a, in.depth, mat.sky, frame) * half(mat.shines)));
 }
 
 // ---- Light in the air, and other blended surfaces with softDepth or edgeFade ------------------------
@@ -190,7 +427,7 @@ vertex FadeVaryings fadeVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     FadeVaryings out;
     out.position = frame.viewProjection * at;
     out.depth = out.position.w;
-    out.uv = v.uv;
+    out.uv = float2(v.uv) + float2(mat.shift[0], mat.shift[1]);
     out.color = float4(uchar4(v.color)) / 255.0f * inst.tint;
     out.color.rgb *= mat.vertexScale;
     out.normal = normalize(inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z);
@@ -300,6 +537,13 @@ fragment half4 glowFragmentTwoPasses(SpriteVaryings in [[stage_in]], uint sample
     return glow(in, behind.read(uint2(in.position.xy), sample).r, frame, softDepth, picture, repeating);
 }
 
+fragment half4 shineSpriteFragment(SpriteVaryings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                   constant float& shines [[buffer(BufferMaterial)]],
+                                   texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    const float4 c = picture.sample(repeating, in.uv) * in.color;
+    return half4(0, 0, 0, saturate(shining(half3(c.rgb), half(saturate(c.a)), in.depth, 0.0f, frame) * half(shines)));
+}
+
 // For decals that multiply what is behind them (Material::filter): source times what is there, plus what is there
 // times one minus alpha.
 fragment float4 filterFragment(SpriteVaryings in [[stage_in]], texture2d<float> picture [[texture(TextureAlbedo)]],
@@ -317,11 +561,58 @@ fragment half4 tintFragment(Varyings in [[stage_in]], constant MaterialUniforms&
     return half4(c.rgb * c.a, c.a);
 }
 
+// ---- Lights that are thrown on the walls: engine/render/thrown.h ----------------------------------------
+//
+// The far sides of the box of such a light are drawn; what is seen before them tells where in the box it stands.
+
+constexpr sampler clamped(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+
+struct ThrownVaryings {
+    float4 position [[position]];
+    float3 world;
+    float depth;
+};
+
+vertex ThrownVaryings thrownVertex(uint vid [[vertex_id]], constant packed_float3* corners [[buffer(BufferVertices)]],
+                                   constant FrameUniforms& frame [[buffer(BufferFrame)]]) {
+    ThrownVaryings out;
+    out.world = float3(corners[vid]);
+    out.position = frame.viewProjection * float4(out.world, 1);
+    out.depth = out.position.w;
+    return out;
+}
+
+// Source times what is there, plus what is there times one minus alpha.
+static float4 thrown(ThrownVaryings in, float behind, constant FrameUniforms& frame, constant ThrownUniforms& light,
+                     texture2d<float> picture, texture2d<float> falloff) {
+    const float4 at = float4(frame.eye.xyz + (in.world - frame.eye.xyz) * (behind / max(in.depth, 1e-3f)), 1);
+    const float3 inBox = float3(dot(light.across, at), dot(light.up, at), dot(light.along, at));
+    if (any(inBox < 0) || any(inBox > 1)) return 0;
+    const float4 a = picture.sample(clamped, float2(dot(light.turned[0], at), dot(light.turned[1], at)), level(0));
+    const float4 b = falloff.sample(clamped, float2(inBox.z, 0.5f), level(0));
+    float w = a.w * b.w;
+    if (light.fogged.x > 0 && frame.fog.z > 0) w *= exp2(-clamp(behind - frame.fog.x, 0.0f, frame.fog.y) * frame.fog.z);
+    const float3 c = saturate(a.xyz * b.xyz * light.color.xyz * w);
+    return light.color.w > 0.5f ? float4(1 - c, 1) : float4(c, 0);
+}
+
+fragment float4 thrownFragment(ThrownVaryings in [[stage_in]], float behind [[color(1)]],
+                               constant FrameUniforms& frame [[buffer(BufferFrame)]], constant ThrownUniforms& light [[buffer(BufferMaterial)]],
+                               texture2d<float> picture [[texture(TextureAlbedo)]], texture2d<float> falloff [[texture(TextureOther)]]) {
+    return thrown(in, behind, frame, light, picture, falloff);
+}
+
+fragment float4 thrownFragmentTwoPasses(ThrownVaryings in [[stage_in]], uint sample [[sample_id]],
+                                        texture2d_ms<float, access::read> behind [[texture(TextureBehind)]],
+                                        constant FrameUniforms& frame [[buffer(BufferFrame)]], constant ThrownUniforms& light [[buffer(BufferMaterial)]],
+                                        texture2d<float> picture [[texture(TextureAlbedo)]], texture2d<float> falloff [[texture(TextureOther)]]) {
+    return thrown(in, behind.read(uint2(in.position.xy), sample).r, frame, light, picture, falloff);
+}
+
 // ---- The screen -----------------------------------------------------------------------------------
 //
 // The finished scene comes as a texture and goes to the screen from there. The same as engine/render/screen.cpp.
 
-constexpr sampler clamped(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
 
 struct ScreenVaryings {
     float4 position [[position]];
@@ -336,8 +627,29 @@ vertex ScreenVaryings screenVertex(uint vid [[vertex_id]]) {
     return out;
 }
 
+// Makes a small picture of what shines, as addGlare() in engine/render/glare.cpp does: 16 pixels become one.
+fragment float4 glareFragment(ScreenVaryings in [[stage_in]], constant GlareUniforms& g [[buffer(BufferMaterial)]],
+                              texture2d<float> scene [[texture(TextureScene)]]) {
+    const int2 last = int2(scene.get_width(), scene.get_height()) - 1, from = int2(in.position.xy) * 4;
+    float3 sum = 0;
+    for (int i = 0; i < 16; ++i) {
+        const float4 c = scene.read(uint2(min(from + int2(i & 3, i >> 2), last)));
+        sum += c.rgb * ((1 - c.a) / max(max3(c.r, c.g, c.b), 1.0f / 255));
+    }
+    return float4(sum / 16, 1);
+}
+
+fragment float4 glareBlurFragment(ScreenVaryings in [[stage_in]], constant GlareUniforms& g [[buffer(BufferMaterial)]],
+                                  texture2d<float> glare [[texture(TextureScene)]]) {
+    const float bell[8] = {0.134598f, 0.127325f, 0.107778f, 0.081638f, 0.055335f, 0.033562f, 0.018216f, 0.008847f};  // kGlareBell
+    float3 sum = glare.sample(clamped, in.at, level(0)).rgb * bell[0];
+    for (int i = 1; i < 8; ++i)
+        sum += (glare.sample(clamped, in.at + g.step * float(i), level(0)).rgb + glare.sample(clamped, in.at - g.step * float(i), level(0)).rgb) * bell[i];
+    return float4(sum, 1);
+}
+
 fragment float4 screenFragment(ScreenVaryings in [[stage_in]], constant ScreenUniforms& e [[buffer(BufferMaterial)]],
-                               texture2d<float> scene [[texture(TextureScene)]]) {
+                               texture2d<float> scene [[texture(TextureScene)]], texture2d<float> glare [[texture(TextureGlare)]]) {
     const float2 off = in.at * 2 - 1, apart = e.places.xy * saturate(0.8f - off * off), one = in.at + apart;
     float3 c = scene.sample(clamped, one, level(e.levels.x)).rgb;
     if (e.levels.y > 0 && e.levels.z > 0) {
@@ -353,6 +665,7 @@ fragment float4 screenFragment(ScreenVaryings in [[stage_in]], constant ScreenUn
         c = mix(c, sum, sqrt(saturate(saturate(dot(sum, float3(0.33f, 0.59f, 0.11f))) * e.levels.z)));
     }
     if (any(e.places.xy != 0)) c = mix(c, scene.sample(clamped, in.at - apart, level(e.levels.x)).rgb, 0.5f);
+    if (e.glare.x > 0) c = min(c + glare.sample(clamped, in.at, level(0)).rgb * e.glare.x, 1.0f);
     c = mix(c, float3(dot(c, float3(0.33f, 0.59f, 0.11f))), e.levels.w);
     return float4(c, 1);
 }

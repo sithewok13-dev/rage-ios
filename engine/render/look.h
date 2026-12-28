@@ -22,6 +22,10 @@ inline Vec4 screenColor(Vec4 c) {
     return {v.x, v.y, v.z, c.w};
 }
 
+// A material at this moment: its colour in screen space, and what to add to its texture coordinates.
+Vec4 colorNow(const Material& m, float time);
+Vec2 shiftNow(const Material& m, float time);
+
 // ---- Quality ------------------------------------------------------------------------------------
 
 // What a player or the app can turn down when a device is slow or hot. The settings menu keeps the level; the numbers
@@ -30,11 +34,21 @@ enum class EffectLevel : uint8_t { Low, Medium, High };
 struct RenderQuality {
     bool grading = true;          // colour settings of the level; some twenty instructions for every pixel
     bool fog = true;
+    bool glare = true;            // around what shines; three small passes and one over the screen while there is any
+    bool thrown = true;           // lights that flicker on the walls: engine/render/thrown.h
+    bool softSmoke = true;        // smoke fades where it meets what is solid; every sample of it is shaded then
+    bool reflections = true;      // of floors and walls: engine/render/shine.h
     bool shadows = true;          // the soft ones under what moves
     uint32_t particles = 500;     // most sprites in a frame
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
     static RenderQuality of(EffectLevel level);
+    // The same without what is the first to go when the device gets warm: ExtraEffects in resolution_scaler.h.
+    RenderQuality spared(bool spare) const {
+        RenderQuality q = *this;
+        if (spare) q.glare = q.thrown = q.reflections = q.softSmoke = false;
+        return q;
+    }
     // The same with fewer particles.
     RenderQuality with(float share) const {
         RenderQuality q = *this;

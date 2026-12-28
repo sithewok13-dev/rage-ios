@@ -73,9 +73,80 @@ float smooth(float a, float b, float x) {
 }
 Vec4 grey(float v, Vec3 tint) { return {v * tint.x, v * tint.y, v * tint.z, 1}; }
 
+// Glazed tiles that reflect, as pages of a virtual texture that are made when they are asked for.
+class PanelPages : public VirtualTextureSource {
+public:
+    VirtualTextureInfo info() const override {
+        VirtualTextureInfo v;
+        v.widthPages = 4, v.levels = 3, v.pageSize = 64, v.border = 4, v.mips = 2;
+        v.shines = true;
+        return v;
+    }
+    bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out) override {
+        Texture shine;
+        return readPage(level, x, y, out, shine);
+    }
+    bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out, Texture& shine) override {
+        if (level > 2 || x >= 4u >> level || y >= 4u >> level) return false;
+        const float wide = float(4u >> level);
+        const auto fill = [&](Texture& t, uint32_t size, float border, auto&& texel) {
+            t = Texture();
+            t.width = t.height = size;
+            t.data.resize(layoutMips(t, 2));
+            for (const MipLevel& m : t.mips)
+                for (uint32_t j = 0; j < m.height; ++j)
+                    for (uint32_t i = 0; i < m.width; ++i) {
+                        const auto at = [&](uint32_t k, uint32_t page) {
+                            const float in = (float(k) + 0.5f) * float(size) / float(m.width) - border;
+                            return clampf((float(page) + in / (float(size) - 2 * border)) / wide, 0, 1);
+                        };
+                        const Vec4 c = texel(at(i, x), at(j, y));
+                        uint8_t* p = t.data.data() + m.offset + (size_t(j) * m.width + i) * 4;
+                        p[0] = byte(c.x), p[1] = byte(c.y), p[2] = byte(c.z), p[3] = byte(c.w);
+                    }
+        };
+        fill(out, 64, 4, [](float u, float v) {
+            const float fx = u * 6 - std::floor(u * 6), fy = v * 4 - std::floor(v * 4), edge = std::min(std::min(fx, 1 - fx), std::min(fy, 1 - fy));
+            const float dark = 0.4f + 0.6f * smooth(0.02f, 0.06f, edge);
+            return (int(u * 6) + int(v * 4)) % 2 ? Vec4{0.16f * dark, 0.24f * dark, 0.30f * dark, 1} : Vec4{0.36f * dark, 0.32f * dark, 0.24f * dark, 1};
+        });
+        // Each tile is a cushion; to the right they are sharper, and every other one reflects more.
+        fill(shine, 64 / kShinePart, 1, [](float u, float v) {
+            const float fx = u * 6 - std::floor(u * 6), fy = v * 4 - std::floor(v * 4);
+            return Vec4{128 / 255.0f + (fx - 0.5f) * 0.5f, 128 / 255.0f + (fy - 0.5f) * 0.5f, 0.1f + 0.8f * u, (int(u * 6) + int(v * 4)) % 2 ? 0.45f : 0.2f};
+        });
+        return true;
+    }
+
+private:
+    static uint8_t byte(float v) { return uint8_t(clampf(v, 0, 1) * 255 + 0.5f); }
+};
+
+// A dark floor, a bright sky and lamps, more blurred from level to level.
+Surroundings panelSurroundings() {
+    Surroundings s;
+    s.name = "test", s.size = 32, s.mips = 4;
+    for (uint32_t l = 0; l < s.mips; ++l)
+        for (uint32_t face = 0; face < 6; ++face) {
+            const uint32_t wide = s.size >> l;
+            for (uint32_t y = 0; y < wide; ++y)
+                for (uint32_t x = 0; x < wide; ++x) {
+                    const float a = (float(x) + 0.5f) / float(wide) * 2 - 1, b = (float(y) + 0.5f) / float(wide) * 2 - 1;
+                    const Vec3 ways[6] = {{1, -b, -a}, {-1, -b, a}, {a, 1, b}, {a, -1, -b}, {a, -b, 1}, {-a, -b, -1}};
+                    const Vec3 d = normalize(ways[face]);
+                    Vec3 c = lerp(Vec3{0.12f, 0.10f, 0.08f}, Vec3{0.45f, 0.55f, 0.65f}, clampf(d.z * 0.5f + 0.5f, 0, 1));
+                    const float soft = 0.03f * float(1 + 2 * l);
+                    for (Vec3 lamp : {Vec3{0.6f, -0.7f, 0.4f}, Vec3{-0.5f, -0.8f, 0.1f}, Vec3{0, 0.2f, 1}}) c += Vec3{0.9f, 0.8f, 0.6f} * smooth(0.96f - soft, 0.96f + soft, dot(d, normalize(lamp)));
+                    for (float v : {c.x, c.y, c.z}) s.rgba.push_back(uint8_t(clampf(v, 0, 1) * 255 + 0.5f));
+                    s.rgba.push_back(255);
+                }
+        }
+    return s;
+}
+
 // ---- Geometry -------------------------------------------------------------------------------
 
-enum Mat : uint32_t { kFloor, kBrick, kPlaster, kConcrete, kChart, kCrate, kFence, kGlass, kLamp, kShaft, kGlow, kTint, kMatCount };
+enum Mat : uint32_t { kFloor, kBrick, kPlaster, kConcrete, kChart, kCrate, kFence, kGlass, kLamp, kShaft, kGlow, kTint, kPanel, kPanelLit, kMatCount };
 
 struct Builder {
     struct Part {
@@ -293,16 +364,22 @@ Scene makeTestLevel() {
     Material& fence = mat(kFence, "fence", fenceTex, false);
     fence.alphaMode = AlphaMode::Mask, fence.twoSided = true, fence.softEdge = true;
     Material& glass = mat(kGlass, "glass", kNone, true);
-    glass.alphaMode = AlphaMode::Blend, glass.baseColor = {0.25f, 0.55f, 0.60f, 0.35f};
+    glass.alphaMode = AlphaMode::Blend, glass.baseColor = {0.25f, 0.55f, 0.60f, 0.35f}, glass.mirror = {0.2f, 0.4f, 0.5f, 1};
     mat(kLamp, "lamp", kNone, true).baseColor = {1.0f, 0.93f, 0.78f, 1};
     Material& shaft = mat(kShaft, "light shaft", kNone, true);
-    shaft.alphaMode = AlphaMode::Blend, shaft.twoSided = true, shaft.glow = 1, shaft.baseColor = {0.35f, 0.25f, 0.12f, 0.8f};
+    shaft.alphaMode = AlphaMode::Blend, shaft.twoSided = true, shaft.glow = 1, shaft.glare = Glare::Light, shaft.baseColor = {0.35f, 0.25f, 0.12f, 0.8f};
     shaft.nearFade = 0.3f, shaft.softDepth = 1.5f, shaft.edgeFade = true;
 
     Material& glow = mat(kGlow, "glow", glowTex, true);
-    glow.alphaMode = AlphaMode::Blend, glow.glow = 1, glow.nearFade = 0.2f, glow.softDepth = 1;
+    glow.alphaMode = AlphaMode::Blend, glow.glow = 1, glow.glare = Glare::Light, glow.nearFade = 0.2f, glow.softDepth = 1;
     Material& tint = mat(kTint, "tinted glass", kNone, true);
-    tint.alphaMode = AlphaMode::Blend, tint.filter = true, tint.baseColor = {0.9f, 0.3f, 0.2f, 0.9f};
+    tint.alphaMode = AlphaMode::Blend, tint.filter = true, tint.baseColor = {0.9f, 0.3f, 0.2f, 0.9f}, tint.mirror = {0.3f, 0.3f, 0.3f, 0};
+    Material& panel = mat(kPanel, "glazed tiles", kNone, true);
+    panel.virtualTexture = 0, panel.reflects = true;
+    Material& panelLit = mat(kPanelLit, "glazed box", kNone, false);
+    panelLit.virtualTexture = 0, panelLit.reflects = true;
+    s.virtualTextures.push_back(std::make_shared<PanelPages>());
+    s.environment.around.push_back(panelSurroundings()), s.environment.look.around = 0;
     const float T = 0.3f;  // wall thickness
     // Wall with a doorway, running along y at x0..x0+T.
     auto wallX = [&](uint32_t m, float x0, float y0, float y1, float z0, float z1, float d0, float d1, float dz0, float dz1) {
@@ -322,6 +399,7 @@ Scene makeTestLevel() {
     b.box(kChart, {5, 9.94f, 1}, {7, 10, 3}, 1 | 2 | 4 | 16 | 32, 2, true);
     b.box(kConcrete, {8, 1, 0}, {10, 3, 0.4f});  // low platform: one step up
     b.box(kConcrete, {8.5f, 1.5f, 0.4f}, {9.5f, 2.5f, 1.4f});
+    b.quad(kPanel, {7.5f, 9.97f, 0.6f}, {4, 0, 0}, {0, 0, 2.6f}, 2, true);
     b.quad(kShaft, {6, 8, 0}, {3, -5, 0}, {0, 0, 3});
     b.endPart("room 1");
 
@@ -400,6 +478,10 @@ Scene makeTestLevel() {
     place({32, 20, 0}, 0.5f, {2, 1, 1});
     place({33.5f, 21.5f, 0}, 1.1f, {-1, 1, 1.5f});  // mirrored
     place({17, 20, 0}, 0.0f, {1, 1, 0.4f});         // low enough to step on
+
+    b.box(kPanelLit, {-0.5f, -0.5f, 0}, {0.5f, 0.5f, 1}, 63, 1, true);
+    const uint32_t glazed = b.endPart("glazed box", false);
+    s.instances.push_back({glazed, Mat4::translation({9.2f, 8.8f, 0}) * Mat4::rotationZ(0.5f) * Mat4::scale({0.8f, 0.8f, 1.3f})});
 
     s.spawn.position = {2, 5, 0.05f};
     finalize(s);

@@ -3,7 +3,6 @@
 #include "engine/game/world/fields.h"
 
 namespace rage::game {
-namespace {
 
 JointMatrix inverseRigid(const JointMatrix& a) {
     // Joints may be scaled uniformly, so divide by the square of the length of an axis.
@@ -15,6 +14,8 @@ JointMatrix inverseRigid(const JointMatrix& a) {
     }
     return r;
 }
+
+namespace {
 
 // Plates that are worn on one side of a joint only: the spheres that the model gives for hits say on which. Splits `box`
 // there; false if they do not say.

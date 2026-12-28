@@ -331,6 +331,31 @@ TEST(entrances_lead_through_walls_and_onto_the_floor) {
     CHECK_NEAR(m.feet().z, 0, 2);
 }
 
+// He falls while they are on their way in. Put back to where they were sent from they could never get in again.
+TEST(who_is_coming_in_as_the_player_falls_gets_in) {
+    for (const bool gate : {false, true}) {
+        MutantRig r({{{-600, -900, 0}, {-560, 900, 400}}});
+        r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+        r.clip("over/up", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+        CHECK(r.start(entity("way", "idInfoTraversal", at(-700, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classB = true;\n") +
+                      r.mutant("m", {-710, 0, 0}, gate ? "movement = { useTraversalClassB = true; } spawnSettings = { initialState = \"AIOVERRIDE_FORCE_MOVE_TO_TRAVERSAL\"; }"
+                                                       : "spawnSettings = { initialState = \"AIOVERRIDE_PLAY_ENTRANCE_ANIMATION\"; entranceAnim = \"ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64\"; }", 1)));
+        r.send("m");
+        const Bandit& m = r.bandit("m");
+        r.run(0.4);
+        CHECK(m.state() == (gate ? Bandit::State::Traverse : Bandit::State::Enter));
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        r.run(2);
+        CHECK(m.feet().x > -560);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        CHECK(m.feet().x > -560);
+    }
+}
+
 TEST(an_entrance_ends_on_the_floor_of_the_paths_and_not_below_it) {
     MutantRig r({{{0, -600, 120}, {1200, 600, 128}}});  // a walkway above the ground
     twoFloors(r, "none");

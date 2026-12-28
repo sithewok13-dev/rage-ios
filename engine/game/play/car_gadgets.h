@@ -22,6 +22,7 @@ struct CarGadgetDef {
     std::string weapon;       // of the gun
     std::string humSound, endSound;
     float reach = 0;          // of the shock
+    float sees = 12000, loses = 14000;  // of a bomb: how far off it goes after somebody, and lets go of him
 };
 // False if there is no such thing, or it does nothing here.
 bool readCarGadget(DeclLibrary& decls, const std::string& item, CarGadgetDef& out);

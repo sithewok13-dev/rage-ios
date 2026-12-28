@@ -38,7 +38,7 @@ void DrawList::build(const Scene& s) {
             const Submesh& u = m.submeshes[k];
             if (!u.indexCount) continue;
             items_.push_back({inst.mesh, k, u.material, i, u.firstIndex, u.indexCount,
-                              transformAabb(inst.transform, u.bounds), mirrored, u.nearDistance, u.drawDistance});
+                              transformAabb(inst.transform, u.bounds), mirrored, u.nearDistance, u.drawDistance, s.materials[u.material].sky});
         }
     }
     auto key = [&](const DrawItem& d) {
@@ -67,7 +67,7 @@ void DrawList::cull(const Mat4& vp, Vec3 eye, VisibleSet& out, float minSize) co
         (i < solidCount_ ? out.solid : out.blended).push_back(i);
     }
     std::sort(out.blended.begin(), out.blended.end(), [&](uint32_t a, uint32_t b) {
-        float da = lengthSq(items_[a].bounds.center() - eye), db = lengthSq(items_[b].bounds.center() - eye);
+        const float da = items_[a].farFrom(eye), db = items_[b].farFrom(eye);
         return da != db ? da > db : a < b;
     });
 }
@@ -88,8 +88,8 @@ void DynamicDraws::build(const Scene& s) {
                 shape.joints[j].add(m.vertices[v].position);
             }
     }
-    modes_.clear();
-    for (const Material& m : s.materials) modes_.push_back(m.alphaMode);
+    modes_.clear(), virtual_.clear();
+    for (const Material& m : s.materials) modes_.push_back(m.alphaMode), virtual_.push_back(m.virtualTexture != kNone);
 }
 
 bool DynamicDraws::posed(const DynamicFrame& f, const DynamicInstance& i) const {
@@ -118,6 +118,8 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
     for (uint32_t n = 0; n < f.world.size() + f.viewModel.size(); ++n) {
         const DynamicInstance& i = instance(f, n);
         const bool view = n >= f.world.size();
+        const bool hurt = showWounds && i.mesh < shapes_.size() && posed(f, i) && i.woundCount && i.woundCount <= kMostWounds && i.firstWound <= f.wounds.size() && i.woundCount <= f.wounds.size() - i.firstWound;
+        if (i.wounded && !hurt) continue;
         if (!view && i.mesh < shapes_.size())
             for (Glow g : shapes_[i.mesh].glows) {
                 const Vec4 c = screenColor(i.tint);
@@ -134,14 +136,15 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
         for (const Submesh& u : shapes_[i.mesh].submeshes) {
             if (i.hidden >> (u.part & 63) & 1) continue;
             if (!u.indexCount || u.nearDistance > 0) continue;
-            const bool blend = modes_[u.material] == AlphaMode::Blend;
+            const bool blend = modes_[u.material] == AlphaMode::Blend, parted = hurt && !blend && virtual_[u.material];
+            if (i.wounded && !parted) continue;
             std::vector<DynamicDraw>& list = view ? (blend ? viewBlended : viewSolid) : (blend ? blended : solid);
             // Pieces that can come off are drawn along with the rest as long as they are on.
-            if (list.size() > firsts[blend] && list.back().material == u.material && list.back().firstIndex + list.back().indexCount == u.firstIndex) {
+            if (list.size() > firsts[blend] && list.back().material == u.material && list.back().wounds == parted && list.back().firstIndex + list.back().indexCount == u.firstIndex) {
                 list.back().indexCount += u.indexCount;
                 continue;
             }
-            list.push_back({i.mesh, u.material, n, u.firstIndex, u.indexCount, mirrored, skinned, distance});
+            list.push_back({i.mesh, u.material, n, u.firstIndex, u.indexCount, mirrored, skinned, distance, parted});
         }
     }
     std::stable_sort(solid.begin(), solid.end(), [](const DynamicDraw& a, const DynamicDraw& b) { return a.material < b.material; });
@@ -151,7 +154,7 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
 void mergeBlended(const DrawList& list, const VisibleSet& visible, const DynamicDraws* dynamic, Vec3 eye,
                   std::vector<BlendedDraw>& out) {
     out.clear();
-    for (uint32_t i : visible.blended) out.push_back({length(list.items()[i].bounds.center() - eye), false, i});
+    for (uint32_t i : visible.blended) out.push_back({list.items()[i].farFrom(eye), false, i});
     if (!dynamic || dynamic->blended.empty()) return;
     for (uint32_t i = 0; i < dynamic->blended.size(); ++i) out.push_back({dynamic->blended[i].distance, true, i});
     std::stable_sort(out.begin(), out.end(), [](const BlendedDraw& a, const BlendedDraw& b) { return a.distance > b.distance; });

@@ -25,7 +25,7 @@ constexpr float kBetween = 0.7f;                                  // seconds bet
 constexpr float kShieldFor = 10, kShieldRound = 100;  // seconds; how far out its plates are
 constexpr int kPlates = 4;
 constexpr float kMineSleeps = 0.7f, kMineFor = 90, kMineNear = 150;  // until it is live; until it is gone; how near one comes
-constexpr float kBombFor = 20, kBombNear = 120, kBombSees = 12000, kBombSpeed = 100 * kMilesPerHour;
+constexpr float kBombFor = 20, kBombNear = 120, kBombSpeed = 100 * kMilesPerHour;
 constexpr float kGunFor = 30, kGunSees = 4500, kGunHigh = 105, kGunAside = 75;
 constexpr float kGunBurst = 1.4f, kGunRests = 0.6f;
 constexpr float kShockUp = 620, kShockDamage = 9000;
@@ -83,6 +83,7 @@ struct Bomb {
     CarGadgetDef def;
     GameAssets::Car& kind;
     float floor;
+    EntityId after = kNoEntity;
     VehicleSpec spec;
     VehicleGround ground;
     Vehicle vehicle;
@@ -230,7 +231,7 @@ private:
             break;
         }
         case Kind::Bomb: {
-            const Game::Mark to = nearest(enemies(g, true), back, kBombSees);
+            const Game::Mark to = nearest(enemies(g, true), back, def.sees);
             const float yaw = to.entity == kNoEntity ? v.yaw() : std::atan2(to.at.y - back.y, to.at.x - back.x);
             for (int i = 0; i < kBombsAtOnce && bombs_.size() < kMostBombs; ++i) {
                 auto b = std::make_unique<Bomb>(def, *toy, g.assets().solids.model());
@@ -300,7 +301,12 @@ private:
     bool roll(Game& g, Bomb& b) {
         b.age += kDt;
         const Vec3 at = b.vehicle.middle();
-        const Game::Mark to = nearest(enemies(g, true), at, kBombSees);
+        const std::vector<Game::Mark> all = enemies(g, true);
+        Game::Mark to = nearest(all, at, b.def.sees);
+        if (to.entity == kNoEntity)
+            for (const Game::Mark& m : all)
+                if (m.entity == b.after && length(m.at - at) < b.def.loses) to = m;
+        b.after = to.entity;
         DriveInput in;
         in.engine = true;
         if (to.entity != kNoEntity) {
@@ -404,6 +410,12 @@ bool readCarGadget(DeclLibrary& decls, const std::string& item, CarGadgetDef& ou
     case Kind::Bomb:
         out.projectile = "projectile/vehicle/rcbomb";
         if (!decls.find("projectile", out.projectile)) return false;
+        // The same words as those of the cars that guard a place.
+        if (const Field* e = thing(d->text("entityDef")))
+            for (const Field* g : e->list("setup.engage.guard")) {
+                out.sees = clampf(float(g->number("engageDist", out.sees)), 0, 1e5f);
+                out.loses = clampf(float(g->number("disengageDist", out.loses)), out.sees, 1e5f);
+            }
         break;
     case Kind::Gun: {
         const Field* e = thing(d->text("entityDef"));

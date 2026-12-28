@@ -2,6 +2,7 @@
 
 static NSString* const kKey = @"RageSettings";
 static NSString* const kDeedsKey = @"RageDeeds";
+static NSString* const kAnswersKey = @"RageAnswers";
 
 rage::app::Settings loadAppSettings() {
     NSString* text = [NSUserDefaults.standardUserDefaults stringForKey:kKey];
@@ -22,4 +23,17 @@ rage::game::Deeds& appDeeds() {
 
 void saveAppDeeds() {
     if (appDeeds().takeChanged()) [NSUserDefaults.standardUserDefaults setObject:@(appDeeds().text().c_str()) forKey:kDeedsKey];
+}
+
+rage::app::Answers& appAnswers() {
+    static rage::app::Answers answers = [] {
+        NSString* text = [NSUserDefaults.standardUserDefaults stringForKey:kAnswersKey];
+        return rage::app::Answers::parse(text ? text.UTF8String : "");
+    }();
+    return answers;
+}
+
+void saveAppAnswers(const rage::app::Answers& answers) {
+    appAnswers() = answers;
+    [NSUserDefaults.standardUserDefaults setObject:@(answers.text().c_str()) forKey:kAnswersKey];
 }

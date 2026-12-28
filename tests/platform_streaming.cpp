@@ -12,6 +12,7 @@
 #include "engine/render/etc2.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/simplify.h"
+#include "engine/render/wounds.h"
 #include "engine/scene/test_level.h"
 #include "tests/check.h"
 
@@ -230,6 +231,30 @@ TEST(streamer_loads_what_the_view_needs) {
     CHECK(far.s.stats().loaded < c.s.stats().loaded);
 }
 
+TEST(streamer_reads_every_page_once_while_plans_change) {
+    std::shared_ptr<FakePages> source;
+    Client c(floorScene(32, 64, &source), size_t(64) << 20);
+    c.s.setView(above(10, 10, 2));
+    // Pages that were read but not copied yet must not be read again by the next plan.
+    for (int i = 0; i < 30; ++i) {
+        c.s.addFeedback({{0, 0, uint32_t(i), 20}});
+        c.take(2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    c.settle();
+    c.checkTables();
+    const PageStreamer::Stats s = c.s.stats();
+    CHECK(s.plans >= 2 && s.planMs >= 0 && s.waiting == 0);
+    CHECK(s.loaded <= source->reads && source->reads <= s.loaded + 20);  // a report is forgotten after some others
+}
+
+TEST(sets_of_pages) {
+    PageSet s;
+    CHECK(!s.has(0) && s.size() == 0);
+    for (uint64_t i = 0; i < 5000; ++i) CHECK(s.insert(i * i * 977) == true);
+    CHECK(s.size() == 5000 && !s.insert(977) && s.has(0) && s.has(4999ull * 4999 * 977) && !s.has(978));
+}
+
 TEST(streamer_stays_within_its_pool_while_moving) {
     const size_t page = 32 * 32 * 4, budget = 100 * page;
     std::shared_ptr<FakePages> source;
@@ -378,6 +403,27 @@ TEST(streamer_goes_on_after_a_leap) {
     CHECK(c.s.stats().waiting == 0);
 }
 
+TEST(pages_come_with_how_they_reflect) {
+    const Scene level = makeTestLevel();
+    PageStreamer s(level, size_t(4) << 20);
+    CHECK(s.pools().size() == 1 && s.pools()[0].shines);
+    PagePool plain = s.pools()[0];
+    plain.shines = false;
+    CHECK(s.pools()[0].bytes() * 16 == plain.bytes() * 17);
+    s.setView(above(9, 7, 2));
+    std::vector<PageStreamer::Upload> uploads;
+    std::vector<PageStreamer::TableChange> changes;
+    size_t pages = 0;
+    while (s.wait()) {
+        s.take(8, uploads, changes);
+        for (const PageStreamer::Upload& u : uploads) {
+            ++pages;
+            CHECK(u.tile.width == 64 && u.shine.width == 64 / kShinePart && u.shine.mips.size() == u.tile.mips.size());
+        }
+    }
+    CHECK(pages > 0 && s.stats().failed == 0);
+}
+
 TEST(streamer_can_be_destroyed_while_busy) {
     for (int i = 0; i < 20; ++i) {
         Client c(floorScene(32, 64), size_t(4) << 20, 3);
@@ -385,6 +431,8 @@ TEST(streamer_can_be_destroyed_while_busy) {
         if (i % 2) c.take(4);
     }
     Scene empty = makeTestLevel();
+    empty.virtualTextures.clear();
+    for (Material& m : empty.materials) m.virtualTexture = kNone;
     PageStreamer s(empty, size_t(4) << 20);
     s.setView(above(0, 0, 1));
     CHECK(!s.wait());
@@ -514,6 +562,63 @@ TEST(dynamic_instances_are_skinned) {
     // The skin is checked like everything else.
     s.meshes[0].skin.pop_back();
     CHECK(!validate(s, &e));
+}
+
+// Two meshes of one shape share each pixel between them: where the wound is the stained one shows, elsewhere the other.
+TEST(wounds_show_the_second_skin) {
+    Scene s;
+    s.virtualTextures.push_back(std::make_shared<FakePages>(1));
+    s.materials = {flat({0, 1, 0, 1}), flat({1, 0, 0, 1})};
+    for (Material& m : s.materials) m.virtualTexture = 0, m.unlit = true;
+    s.meshes = {card(40, 0), card(40, 1)};
+    for (Mesh& m : s.meshes) {
+        m.skin.resize(4);
+        for (Vertex& v : m.vertices) v.uv = {0.5f, 0.5f};
+    }
+    s.materials[0].baseColor = {0, 0, 0, 1};  // the pages have no green to speak of
+    finalize(s);
+    RenderParams p = lookingAlongX();
+    DynamicFrame f;
+    p.dynamic = &f;
+    PaletteMatrix palette[1];
+    f.pose(f.add(0, Mat4::translation({40, 0, 0})), palette, 1);
+    f.wounds.push_back({0, 10, 0, 6});
+    f.world[0].woundCount = 1;
+    DynamicInstance twin = f.world[0];
+    twin.mesh = 1, twin.wounded = true;
+    f.world.push_back(twin);
+    const auto count = [&](bool red) {
+        const Image img = renderSoftware(s, p);
+        int n = 0;
+        for (size_t i = 0; i + 3 < img.rgba.size(); i += 4) n += (img.rgba[i] > 150) == red && (red || img.rgba[i] < 20);
+        return n;
+    };
+    const int stained = count(true), all = stained + count(false);
+    CHECK(stained > 20 && stained < all / 4);
+    CHECK(all == int(renderSoftware(s, p).rgba.size() / 4));  // no holes that show something else
+    f.world[1].woundCount = f.world[0].woundCount = 2;  // more than there are: whole, and the second not at all
+    CHECK(count(true) == 0);
+    f.world[1].woundCount = f.world[0].woundCount = 1, f.world[1].jointCount = f.world[0].jointCount = 0;
+    CHECK(count(true) == 0);
+    f.world[1].jointCount = f.world[0].jointCount = 1;
+    s.materials[0].alphaMode = s.materials[1].alphaMode = AlphaMode::Blend;
+    CHECK(count(true) == 0);
+}
+
+TEST(wounds_grow_and_stay_few) {
+    std::vector<Vec4> w;
+    addWound(w, {0, 0, 0}, 8);
+    addWound(w, {2, 0, 0}, 8);
+    CHECK(w.size() == 1 && w[0].w > 8 && w[0].w < 16);
+    addWound(w, {std::nanf(""), 0, 0}, 8), addWound(w, {90, 0, 0}, 0);
+    CHECK(w.size() == 1);
+    for (int i = 1; i < 40; ++i) addWound(w, {float(i) * 30, 0, 0}, 8);
+    CHECK(w.size() == kMostWounds);
+    for (const Vec4& q : w) CHECK(q.w <= 20);
+    CHECK(woundAt({0, 0, 0}, w.data(), w.size()) == 1 && woundAt({0, 80, 0}, w.data(), w.size()) == 0 && woundAt({}, nullptr, 0) == 0);
+    int shows = 0;
+    for (int i = 0; i < 16; ++i) shows += showsWound(0.5f, i & 3, i >> 2), CHECK(showsWound(1, i & 3, i >> 2) && !showsWound(0, i & 3, i >> 2));
+    CHECK(shows == 8);
 }
 
 // Armour that comes off: a part of the mesh that one instance no longer shows. While it is on it costs no draw.

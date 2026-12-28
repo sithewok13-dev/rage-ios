@@ -3,6 +3,7 @@
 #include "engine/game/play/zipline.h"
 #include "engine/game/town/town_part.h"
 
+#include "engine/audio/sound_library.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/script_machine.h"
 
@@ -154,6 +155,10 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     w.clock = uint64_t(options.clock) * kTicksPerSecond;
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
+    if (assets_.game) {
+        const auto sounds = std::make_shared<SoundLibrary>(makeGameSoundSource(*assets_.game), SoundLibrary::Options{false, 0});
+        world_->setSoundSeconds([sounds, game = assets_.game](const std::string& name, bool voiceOver) { return sounds->seconds(name, voiceOver); });
+    }
     makeParts();
     sides_ = std::make_unique<Allegiance>(*assets_.decls);
     Allegiance::classes(*world_);
@@ -506,6 +511,25 @@ bool Game::shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const {
     return false;
 }
 
+// Doors are often shut by a script, and nothing tells by what. But if it opens for nobody now, and close behind it is a
+// trigger that he has set off, he has been over there, too.
+bool Game::shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward) {
+    constexpr float kBehind = 600;
+    for (int n = 0; n < 8 && !doorOf(world_->get(bar)); ++n) {
+        const Entity* const e = world_->get(bar);
+        if (!e) return false;
+        bar = e->bindParent;
+    }
+    const Locks locks = locksOnTheWay();
+    if (std::find(locks.doors.begin(), locks.doors.end(), bar) == locks.doors.end()) return false;
+    return std::any_of(world_->entities().begin(), world_->entities().end(), [&](const Entity& e) {
+        const auto* const t = dynamic_cast<const TriggerLogic*>(e.logic.get());
+        if (!t || !t->passed()) return false;
+        const Vec3 d = (e.clipBounds.valid() ? (e.clipBounds.min + e.clipBounds.max) * 0.5f : e.origin) - at;
+        return length(d) < kBehind && dot(d, onward) > 0;
+    });
+}
+
 // A gate may shut behind whoever went through, and an earlier rescue, or a game saved then, have him before it again.
 void Game::stepShutOut(float wish) {
     constexpr float kTries = 60, kNear = 300, kAhead = 600, kThrough = 300;
@@ -525,8 +549,7 @@ void Game::stepShutOut(float wish) {
                 EntityId bar = kNoEntity;
                 const Vec3 a = way[i] + d * (float(k - 1) / float(n)) + Vec3{0, 0, 50};
                 if (!solids_->trace(a, p + Vec3{0, 0, 50}, kContentsSolid | kContentsPlayerClip, hit, &bar)) continue;
-                const Entity* const e = world_->get(bar);
-                if (!e || doorOf(world_->get(bar)) || !shutFromBeyond(bar, hit.position, d)) return;
+                if (!world_->get(bar) || !(shutFromBeyond(bar, hit.position, d) || shutsAfterHim(bar, hit.position, d))) return;
                 since = 0;
                 continue;
             }
@@ -1143,6 +1166,7 @@ void Game::useThings(const GameInput& in) {
             if (items.empty() && loot_.empty()) items.push_back({gun_.def().ammo, b->weapon().melee ? 4 : 8});
             shareRounds(items);
             take(items);
+            deed("met/loot");
         }
     }
     if (options_.story && useStory(in, pressed)) return;
@@ -1314,14 +1338,28 @@ void Game::unlockSafePlace() {
     NavPath path;
     // He may have fallen on a slope or a thing that the paths know nothing of; a moment earlier he was on their floor.
     // Where they know of no way at all they cannot tell.
-    const auto known = [&](Vec3 to) { return assets_.nav.findPath(safePlace_, to, open, scratch, path) && path.complete; };
-    for (int tries = 0; !known(lately_[end].feet); --end)
-        if (end == 0 || ++tries >= kBeforeHeFell) return;
+    Vec3 from = safePlace_;
+    const auto known = [&](Vec3 start) {
+        from = start;
+        size_t at = count - 1;
+        for (int tries = 0; !assets_.nav.findPath(from, lately_[at].feet, open, scratch, path) || !path.complete; --at)
+            if (at == 0 || ++tries >= kBeforeHeFell) return false;
+        end = at;
+        return true;
+    };
+    // The quiet place, too, may be one that they do not reach, such as a dip. Then the one before it tells, or else where he was right after it.
+    bool any = known(safePlace_);
+    for (size_t n = earlier_.size(); n > 0 && !any; --n) any = known(earlier_[n - 1].at);
+    if (!any && (lately_.size() >= kLately || !known(lately_.front().feet))) return;
     const Vec3 last = lately_[end].feet;
     NavOptions now = open;
     // Not what he leaned against as he fell: a search does not end inside of anything.
-    std::vector<Aabb> boxes;
-    for (const Aabb& b : solids_->obstacles(Mover::Player))
+    std::vector<Aabb> boxes, solid = solids_->obstacles(Mover::Player);
+    // Doors are not among them, as most open for whoever comes; these do not.
+    const Locks locks = locksOnTheWay();
+    for (const FloorWay::Shut& door : locks.shut) solid.push_back(door.box);
+    for (const auto& door : locks.keys) solid.push_back(door.first);
+    for (const Aabb& b : solid)
         if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
     boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
@@ -1349,9 +1387,35 @@ void Game::unlockSafePlace() {
         }
         return true;
     };
-    if (leads(safePlace_)) return;
+    // Paths that do not go on to where he fell say nothing about the rest of the way. His own steps do: what stands across
+    // them now has shut behind him.
+    size_t past = 0;
+    for (size_t i = end + 1; i < count; ++i) {
+        const Vec3 up{0, 0, 40}, a = lately_[i - 1].feet + up, b = lately_[i].feet + up;
+        for (const Aabb& box : solid) {
+            // What he may have climbed over or onto has shut nothing.
+            if (box.max.z < std::max(a.z, b.z) + 60 || box.min.z > std::min(a.z, b.z)) continue;
+            const Aabb wide{box.min - Vec3{2, 2, 2}, box.max + Vec3{2, 2, 2}};
+            float in = 0, out = 1;
+            for (int k = 0; k < 3; ++k) {
+                const float from1 = (&a.x)[k], way = (&b.x)[k] - from1, low = (&wide.min.x)[k], high = (&wide.max.x)[k];
+                if (std::fabs(way) < 0.01f) {
+                    if (from1 < low || from1 > high) out = -1;
+                    continue;
+                }
+                const float t = (low - from1) / way, u = (high - from1) / way;
+                in = std::max(in, std::min(t, u)), out = std::min(out, std::max(t, u));
+            }
+            TraceHit hit;
+            EntityId what = kNoEntity;
+            // From side to side of it, not only into it.
+            if (in < out && in > 0 && out < 1 && solids_->trace(a + (b - a) * in, a + (b - a) * out, kContentsSolid | kContentsPlayerClip, hit, &what) && what != kNoEntity) past = i;
+        }
+    }
+    if (past == 0 && leads(from)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0;
+    if (past > 0) shut = end = past;
     while (shut < end) {
         const size_t middle = (shut + end) / 2;
         if (leads(lately_[middle].feet)) end = middle;
@@ -1542,6 +1606,10 @@ void Game::mix() {
 void Game::listPickup(const Entity& e) {
     if ((e.className == "idProp_Moveable" || e.className == "idProp_Flower" || e.className == "idProp_Breakable") && !e.fields.text("inventoryDecl").empty())
         pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
+    // One out of a few things. Which one goes by its number, so that it is the same after loading.
+    if (e.className == "idProp_Loot")
+        if (const std::vector<std::string> pool = e.fields.names("randomLootPool"); !pool.empty())
+            pickups_.push_back({e.id, pool[std::minstd_rand(uint32_t(e.id) * 7919u + 1)() / 97 % pool.size()], 1});
 }
 
 // Things that spawners make are not among the objects of the scene, but their models are.
@@ -2037,6 +2105,10 @@ void Game::draw(DynamicFrame& frame) {
     if (!world_) return;
     for (const std::vector<std::string>& layers : assets_.lookLayers)
         frame.areasThere.push_back(layers.empty() || std::any_of(layers.begin(), layers.end(), [&](const std::string& l) { return world_->layerOn(l); }));
+    for (const std::string& name : assets_.thrownLights) {
+        const Entity* const e = world_->find(name);
+        frame.lightsThere.push_back(e && e->present());
+    }
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];
         // There are hundreds of those panels.

@@ -62,6 +62,19 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
     }
 }
 
+std::vector<game::Game::Choice> quickChoices(game::Game& game) {
+    std::vector<game::Game::Choice> all = game.choices();
+    game::Game::Choice throws, uses;
+    throws.name = "To throw", uses.name = "To use";
+    for (const game::Game::Thing& t : game.things()) {
+        if (game::isThrowable(t.item)) throws.rounds.push_back({t.item, t.name, t.count, t.held});
+        else if (!game::isWeapon(t.item) && (game::isBandage(t.item) || !game.usable(t.item).empty())) uses.rounds.push_back({t.item, t.name, t.count, false});
+    }
+    for (game::Game::Choice* c : {&throws, &uses})
+        if (!c->rounds.empty()) all.push_back(std::move(*c));
+    return all;
+}
+
 std::vector<MenuFacts::Place> missingPlaces(const Installation& here) {
     std::vector<MenuFacts::Place> out;
     const auto lacks = [](const InstallationFile& f) { return !f.there || f.partly; };

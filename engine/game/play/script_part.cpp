@@ -73,6 +73,8 @@ public:
         } else if (e.text == "script pose" && game.people()) {
             game.people()->sendTo(self->id, e.text2);
         } else if ((e.text == "script color" || e.text == "script light") && self->className == "idLight") {
+            // One that is thrown on the walls shows by that.
+            if (self->fields.text("lightClass") == "LIGHT_BLENDED_ONLY") return game.world().setHidden(self->id, e.text == "script light" && !(e.value > 0));
             const auto [it, fresh] = lamps_.try_emplace(self->id);
             Lamp& l = it->second;
             const auto part = [&](const char* name) { return float(self->fields.number(name, 1)); };

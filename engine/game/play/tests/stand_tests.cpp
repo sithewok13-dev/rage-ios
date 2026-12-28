@@ -115,6 +115,25 @@ TEST(whoever_has_no_round_left_on_a_stand_gets_a_few) {
     }
 }
 
+// Or each new try would be harder than the one before.
+TEST(whoever_loses_the_show_gets_back_what_he_shot) {
+    for (const bool shoots : {true, false}) {
+        Stand r(false);
+        CHECK(r.go(posted("show", "idBashTVEncounter", std::string("bashTvJob = \"") + kJob + "\";"), "weapon/pistol", 40));
+        r.run(1);
+        const auto rounds = [&] { return r.game->inventory().count("ammo/a") + r.game->hud().clip; };
+        const int brought = rounds();
+        CHECK(brought >= 40);
+        for (int i = 0; i < 20 && shoots; ++i) r.shoot({3000, 0, 300}), r.run(0.5);
+        CHECK((rounds() < brought) == shoots);
+        if (!shoots) r.game->give("ammo/a", 5);
+        r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+        for (int i = 0; i < 40 && r.logged("contest: lost") == 0; ++i) r.run(0.5);
+        CHECK(r.logged("contest: lost") == 1 && r.game->playerAlive());
+        CHECK(rounds() == brought);  // nor does he keep what he found there
+    }
+}
+
 TEST(enemies_below_a_stand_mind_whom_they_came_for) {
     Stand r;
     CHECK(r.go(guy("ann", 3000, 0, carries("weapon/pistol") + kTown + "health = 4000; maxHealth = 4000;", 1) + guy("bob", 3900, 0, carries("weapon/pistol") + kGang + "health = 500;")));

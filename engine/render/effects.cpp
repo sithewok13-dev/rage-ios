@@ -341,6 +341,10 @@ void sidesOnSurface(const Sprite& s, Vec3& x, Vec3& y) {
     if (l > 1e-6f) y = along * (0.5f + high / l), x = cross(y, s.normal) * (half / length(y));
 }
 
+// What Sprite::soft is where nothing is said (guess: about the middle of what the game's particles say), and what is
+// too small to be worth it, both in units.
+constexpr float kUsualSoft = 10, kSmallSprite = 6;
+
 void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material>& materials, const Mat4& view,
                   const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out, const RenderQuality& quality, float fovY) {
     out.vertices.clear(), out.decals.clear(), out.glows.clear(), out.sprites.clear();
@@ -398,7 +402,9 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
                 if (alpha <= 0) continue;
             }
             const uint32_t quad = uint32_t(out.quads());
-            if (batches.empty() || batches.back().material != s.material) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter});
+            const bool soft = pass && quality.softSmoke && !s.onLens && s.size > kSmallSprite && s.material != kNone && materials[s.material].softDepth > 0 && !materials[s.material].filter;
+            const float softDepth = !soft ? 0 : s.soft > 0 ? s.soft : kUsualSoft;
+            if (batches.empty() || batches.back().material != s.material || batches.back().softDepth != softDepth) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter, softDepth, s.material != kNone ? materials[s.material].glare : Glare::None});
             const size_t row = s.over && pass == 0 ? size_t(std::sqrt(float(s.over->size())) + 0.5f) : 0;
             const bool lies = row > 1 && row * row == s.over->size();
             batches.back().count += lies ? uint32_t((row - 1) * (row - 1)) : 1;
@@ -443,7 +449,7 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
         const bool line = lengthSq(along) > 0;
         const Vec3 axis = normalize(along);
         const uint32_t quad = uint32_t(out.quads());
-        if (out.glows.empty() || out.glows.back().material != g.material) out.glows.push_back({g.material, quad, 0, false, m.softDepth});
+        if (out.glows.empty() || out.glows.back().material != g.material) out.glows.push_back({g.material, quad, 0, false, m.softDepth, m.glare});
         ++out.glows.back().count;
         for (int k = 0; k < 4; ++k) {
             const float side = k & 1 ? 1.0f : -1.0f;
@@ -533,6 +539,38 @@ void showWater(Scene& s, Vec3 middle) {
     s.instances.push_back({uint32_t(s.meshes.size()), {}});
     s.meshes.push_back(std::move(mesh));
     finalize(s);
+}
+
+uint32_t showWounded(Scene& s) {
+    const uint32_t from = findMesh(s, "glazed box");
+    if (from == kNone) return kNone;
+    const uint32_t first = uint32_t(s.meshes.size());
+    Mesh m = s.meshes[from];
+    m.name = "hurt box", m.skin.assign(m.vertices.size(), VertexSkin());
+    for (VertexSkin& k : m.skin) k.weights[0] = 255;
+    s.meshes.push_back(m);
+    m.name = "hurt box, stained";
+    for (Submesh& u : m.submeshes) {
+        Material stained = s.materials[u.material];
+        stained.name += ", stained", stained.baseColor = {0.6f, 0.02f, 0.01f, 1};
+        u.material = uint32_t(s.materials.size());
+        s.materials.push_back(stained);
+    }
+    s.meshes.push_back(std::move(m));
+    finalize(s);
+    return first;
+}
+
+void showWounded(DynamicFrame& f, uint32_t mesh, Vec3 at) {
+    if (mesh == kNone) return;
+    const PaletteMatrix still;
+    DynamicInstance& i = f.add(mesh, Mat4::translation(at) * Mat4::rotationZ(0.4f));
+    f.pose(i, &still, 1);
+    i.firstWound = uint32_t(f.wounds.size()), i.woundCount = 2;
+    f.wounds.insert(f.wounds.end(), {{-0.5f, 0.1f, 0.7f, 0.3f}, {-0.3f, -0.5f, 0.3f, 0.25f}});
+    DynamicInstance twin = i;
+    twin.mesh = mesh + 1, twin.wounded = true;
+    f.world.push_back(twin);
 }
 
 MovingPicture showFilm(Scene& s, const char* name, bool copies) {

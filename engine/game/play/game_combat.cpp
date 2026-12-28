@@ -920,7 +920,7 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     const bool own = by == world_->player(), aside = direction.x * direction.x + direction.y * direction.y > 0.01f;
     damage = who.takes(*this, where, damage * (own ? playerDamage_ : 1), own && (where || !aside) ? playerEye() : at - direction * 100, !where, stopped);
     if (own && where && who.heldOff()) world_->emit(Event::Type::Signal, who.entity(), by, "held off");
-    if (damage > 0 && !stopped) blood(at, direction);
+    if (damage > 0 && !stopped) blood(at, direction), who.wound(where, at, damage), splatter(who, at, direction);
     if ((kinds & kHarmElectric) && !stopped && !who.controlled()) who.shock(*this, kShockFor);
     if (by == world_->player()) {
         hitMark_ = 1;

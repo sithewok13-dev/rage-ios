@@ -157,9 +157,14 @@ TEST(only_the_picture_shakes) {
     const float pitch = r.game->view().pitch;
     r.game->world().activateByName("hit", r.game->world().player()), r.run(0.1);
     CHECK(off() > 0.005f && r.game->view().pitch == pitch);
-    r.game->senses().setShaking(false);
+    r.game->senses().setShaking(0);
     CHECK(off() == 0);
-    r.game->senses().setShaking(true), r.run(1);
+    // A part of it, for those who asked the system for less motion.
+    r.game->senses().setShaking(1);
+    const float all = off();
+    r.game->senses().setShaking(0.3f);
+    CHECK(all > 0 && std::fabs(off() - 0.3f * all) < 1e-4f);
+    r.game->senses().setShaking(1), r.run(1);
     CHECK(off() == 0);
     r.game->senses().shake(0.1f, {2, 2, 2}, {1, 1, 1}, 0.5f), r.run(0.1);
     CHECK(off() > 0.01f);

@@ -12,6 +12,7 @@ namespace rage::app {
 enum class Assist : int { Off, Slight, Normal, Strong, Count };
 enum class Picture : int { Automatic, Full, High, Medium, Low, Count };
 enum class Detail : int { Low, Medium, High, Count };
+enum class Press : int { Usual, Hold, Tap, Count };  // of a button that stays on
 enum class Walls : int { Automatic, On, Off, Count };
 
 struct Settings {
@@ -20,12 +21,15 @@ struct Settings {
     bool invertLook = false;
     bool leftHanded = false;  // the stick on the right, the buttons on the left
     float buttonSize = 1;
+    Press aim = Press::Usual;     // a tap on the glass, held on a controller
+    Press crouch = Press::Usual;  // a tap
     bool vibration = true;
     Assist assist = Assist::Normal;
     // Sound, 0..1.
     float music = 1, effects = 1, voices = 1;
     float echo = 1;          // of rooms
     bool subtitles = true;
+    int textSize = 0;    // of subtitles, hints and messages while playing; each step is larger
     bool hints = true;  // for new players: which button does what
     bool help = true;   // for who falls again and again in the same place
     // Picture.
@@ -44,7 +48,7 @@ struct Settings {
     // Whether a new game starts with waking up and the ride to the first settlement, or there.
     bool opening = true;
 
-    static constexpr int kDifficulties = 4;
+    static constexpr int kDifficulties = 4, kTextSizes = 3;
     static constexpr float kSlowest = 0.3f, kFastest = 2.5f, kSmallest = 0.8f, kLargest = 1.4f;
 
     std::string text() const;
@@ -53,6 +57,11 @@ struct Settings {
 
     // ---- What they mean.
     float lookScale(bool stick, bool aiming) const { return (stick ? stickSpeed : touchSpeed) * (aiming ? aimSpeed : 1); }
+    float textScale() const { return 1 + 0.2f * float(textSize); }
+    bool aimHolds(bool pad) const { return aim == Press::Usual ? pad : aim == Press::Hold; }
+    bool crouchHolds() const { return crouch == Press::Hold; }
+    // How much the picture shakes, 0..1. `lessMotion`: what the system is set to.
+    float shakes(bool lessMotion) const { return !shaking ? 0 : lessMotion ? 0.3f : 1; }
     float pitchSign() const { return invertLook ? -1.0f : 1.0f; }
     float assistAngle() const;      // radians, for GameOptions::aimAssist
     float damageToPlayer() const;   // for GameOptions::damageToPlayer

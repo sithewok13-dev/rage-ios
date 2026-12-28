@@ -117,31 +117,68 @@ static bool dark(const std::array<Vec3, 6>& cube) {
     return sum < 0.01f;
 }
 
-PlaceLight LightField::at(Vec3 p) const {
-    PlaceLight l;
+float LightField::Lamp::reaches(Vec3 p) const {
+    float off = 0;
+    if (spot) {
+        // How it fades towards its edges and its end is a guess.
+        const Vec3 d = p - center;
+        const float t = dot(d, target) / std::max(lengthSq(target), 1e-3f);
+        if (!(t > 1e-3f && t < 1)) return 0;
+        const float u = dot(d, right) / (std::max(lengthSq(right), 1e-3f) * t), v = dot(d, up) / (std::max(lengthSq(up), 1e-3f) * t);
+        off = u * u + v * v;
+        return off < 1 ? (1 - off) * (1 - t * t) : 0;
+    }
+    for (int a = 0; a < 3; ++a) {
+        const float t = dot(p - center, axis[a]) / std::max(radius[a], 1e-3f);
+        off += t * t;
+    }
+    return off < 1 ? (1 - off) * (1 - off) : 0;
+}
+
+namespace {
+// The most that arrives of any of them.
+float shine(const std::vector<LightField::Lamp>& lamps, Vec3 p, Vec3 (&cube)[6]) {
+    float most = 0;
+    for (const LightField::Lamp& lamp : lamps) {
+        const float much = lamp.reaches(p);
+        if (!(much > 0)) continue;
+        most = std::max(most, much);
+        const Vec3 dir = normalize(lamp.source - p, {0, 0, 1}), c = lamp.color * much;
+        for (int a = 0; a < 3; ++a) cube[2 * a + (dir[a] < 0)] += c * std::fabs(dir[a]);
+    }
+    return most;
+}
+}  // namespace
+
+float LightField::portraitAt(Vec3 p, PlaceLight& out) const {
+    out = PlaceLight();
+    const float most = shine(portrait, p, out.cube);
+    if (!(most > 0)) return 0;
+    addBaked(p, out);
+    for (Vec3& c : out.cube) c = c * scale;
+    return std::min(1.0f, most * 8);
+}
+
+void LightField::addBaked(Vec3 p, PlaceLight& l) const {
+    Vec3 sum[6];
     float count = 0;
     for (int k = 0; k < 9; ++k) {
         const Vec3 d = k == 8 ? Vec3{} : Vec3{k & 1 ? smooth : -smooth, k & 2 ? smooth : -smooth, k & 4 ? smooth : -smooth};
         const float w = k == 8 ? 2.0f : 1.0f;
         // Inside of walls it is black: that says nothing about the light in front of them.
         if (const auto* s = sample(p + d); s && (k == 8 || !dark(*s))) {
-            for (size_t i = 0; i < 6; ++i) l.cube[i] += (*s)[i] * w;
+            for (size_t i = 0; i < 6; ++i) sum[i] += (*s)[i] * w;
             count += w;
         }
     }
     if (count > 0)
-        for (Vec3& c : l.cube) c = c * (1 / count);
-    for (const Lamp& lamp : lamps) {
-        const Vec3 d = p - lamp.center;
-        float off = 0;
-        for (int a = 0; a < 3; ++a) {
-            const float t = dot(d, lamp.axis[a]) / std::max(lamp.radius[a], 1e-3f);
-            off += t * t;
-        }
-        if (!(off < 1)) continue;
-        const Vec3 dir = normalize(lamp.source - p, {0, 0, 1}), c = lamp.color * ((1 - off) * (1 - off));
-        for (int a = 0; a < 3; ++a) l.cube[2 * a + (dir[a] < 0)] += c * std::fabs(dir[a]);
-    }
+        for (int i = 0; i < 6; ++i) l.cube[i] += sum[i] * (1 / count);
+}
+
+PlaceLight LightField::at(Vec3 p) const {
+    PlaceLight l;
+    addBaked(p, l);
+    shine(lamps, p, l.cube);
     for (Vec3& c : l.cube) c = c * scale;
     l.toSun = sun.empty() ? Vec3{0, 0, 1} : sun.toSun();
     if (!sun.empty()) l.sun = sunColor * (scale * sun.visible(p, sunSoftness));
@@ -150,8 +187,11 @@ PlaceLight LightField::at(Vec3 p) const {
 
 PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p) { return field ? field->at(p) : placeLight(env); }
 
-PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away) {
-    PlaceLight l = lightAt(field, env, p);
+PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away, bool portrait) {
+    PlaceLight l, own;
+    const float counts = portrait && field ? field->portraitAt(p, own) : 0;
+    if (counts < 1) l = lightAt(field, env, p);
+    if (counts > 0) l = counts < 1 ? mix(l, own, counts) : own;
     auto gray = [](Vec3 c) { return c.x * 0.3f + c.y * 0.59f + c.z * 0.11f; };
     // The bare arm so close to a lamp would be nothing but white.
     const float near = held ? 1 : clampf((kHandsEnd - away) / (kHandsEnd - kHandsAway), 0, 1);
@@ -167,6 +207,9 @@ PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p
     // Where it is bright, some of that comes back from all around: no side is black.
     const float side = std::min(kLeastOfSide, have * 0.5f);
     for (Vec3& c : l.cube) c += tone * std::max(0.0f, side - gray(c));
+    // Several lamps for one person add up to far more than white: faces would lose their features.
+    for (Vec3& c : l.cube)
+        if (const float g = gray(c); g > kBrightLight) c = c * ((kBrightLight + kBrightRoom * (1 - std::exp((kBrightLight - g) / kBrightRoom))) / g);
     return l;
 }
 

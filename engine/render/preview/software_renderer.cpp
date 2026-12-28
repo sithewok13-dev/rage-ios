@@ -7,7 +7,11 @@
 #include <thread>
 
 #include "engine/render/effects.h"
+#include "engine/render/glare.h"
 #include "engine/render/screen.h"
+#include "engine/render/shine.h"
+#include "engine/render/thrown.h"
+#include "engine/render/wounds.h"
 #include "engine/scene/light_field.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -59,7 +63,7 @@ Vec4 sample(const DecodedTexture& t, float u, float v, float lod) {
     return f < 0.004f || l0 == l1 ? a : a * (1 - f) + sampleLevel(t.levels[l1], u, v) * f;
 }
 
-constexpr int kAttribs = 9;  // uv, colour rgba, world normal (water: position; sprites: glow)
+constexpr int kAttribs = 12;  // uv, colour rgba, world normal (water: position; sprites: glow), place in the stored mesh
 struct ClipVertex {
     Vec4 pos;
     float a[kAttribs];
@@ -80,6 +84,7 @@ struct Part {
     Vec4 tint;
     bool view;
     const PlaceLight* light;  // for what is not baked
+    const DynamicInstance* wounds = nullptr;  // if only a part of it shows
 };
 
 struct RasterTriangle {
@@ -93,6 +98,11 @@ struct RasterTriangle {
     float nearPlane, depthBase, depthScale;
     const DecodedTexture* sprite;  // null for ordinary surfaces
     float softDepth;
+    Glare glare;
+    uint32_t thrown = kNone;  // of a ThrownDraw
+    const PlaceLight* light = nullptr;  // for what is lit pixel by pixel
+    const DynamicInstance* wounds = nullptr;
+    float spread = 1;  // of what is in the hands, which has its own angle of view
 };
 
 DecodedTexture decode(const Texture& src) {
@@ -204,8 +214,8 @@ void finishScreen(Image& image, const Scene& s, const ScreenEffects& e, unsigned
 // Pages are decoded when they are first looked at.
 struct SoftwarePages::Tile {
     std::once_flag once;
-    Texture packed;
-    DecodedTexture decoded;
+    Texture packed, packedShine;
+    DecodedTexture decoded, shine;
 };
 struct SoftwarePages::Wishes {  // one flag per page table entry, by texture and level
     std::vector<std::vector<std::vector<std::atomic<bool>>>> flags;
@@ -235,6 +245,7 @@ void SoftwarePages::update(const PageStreamer::View& view, const std::vector<Pag
             auto tile = std::make_unique<Tile>();
             tile->packed = std::move(u.tile);
             tile->packed.srgb = streamer_.pools()[u.pool].srgb;
+            tile->packedShine = std::move(u.shine), tile->packedShine.srgb = false;
             tiles_[u.pool][size_t(u.layer) * side * side + u.y * side + u.x] = std::move(tile);
         }
         if (most == SIZE_MAX) continue;
@@ -263,7 +274,7 @@ PageStreamer::View streamingView(const RenderParams& p) {
 }
 
 // Same steps as sampleVirtual() in Shaders.metal.
-Vec4 SoftwarePages::sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy) const {
+Vec4 SoftwarePages::sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy, Vec4* shine) const {
     const VirtualTextureInfo& info = streamer_.info(m.virtualTexture);
     const PagePool& pool = streamer_.pools()[streamer_.poolOf(m.virtualTexture)];
     const float payload = float(info.pageSize - 2 * info.border);
@@ -284,13 +295,15 @@ Vec4 SoftwarePages::sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy) const {
     const PageEntry e = PageEntry::unpack(entry);
     wide = info.widthPages >> e.level;
     Tile& tile = *tiles_[streamer_.poolOf(m.virtualTexture)][size_t(e.layer) * pool.tilesPerSide * pool.tilesPerSide + e.y * pool.tilesPerSide + e.x];
-    std::call_once(tile.once, [&] { tile.decoded = decode(tile.packed), tile.packed = Texture(); });
+    std::call_once(tile.once, [&] { tile.decoded = decode(tile.packed), tile.packed = Texture();
+                                   if (!tile.packedShine.data.empty()) tile.shine = decode(tile.packedShine), tile.packedShine = Texture(); });
     const float px = float(info.pageSize), down = 1 / float(1u << e.level);
     const Vec2 at = {(float(info.border) + (uv.x * float(wide) - float(pageOf(uv.x, wide))) * payload) / px,
                      (float(info.border) + (uv.y * float(wide) - float(pageOf(uv.y, wide))) * payload) / px};
     const float inTile = clampf(0.5f * std::log2(std::max(width2, 1e-12f)) - float(e.level), 0, float(info.mips - 1));
     // Up to four samples along the longer side of the footprint, as the GPU's anisotropic filter does.
     const int n = int(clampf(std::ceil(std::sqrt(dot2(major) / std::max(width2, 1e-12f)) - 0.01f), 1, 4));
+    if (shine && !tile.shine.levels.empty()) *shine = rage::sample(tile.shine, clampf(at.x, 0, 0.9999f), clampf(at.y, 0, 0.9999f), clampf(0.5f * std::log2(std::max(width2, 1e-12f)) - float(e.level) - std::log2(float(kShinePart)), 0, float(info.mips - 1)));
     Vec4 sum;
     for (int i = 0; i < n; ++i) {
         const Vec2 q = at + major * (((float(i) + 0.5f) / float(n) - 0.5f) * down / px);
@@ -321,8 +334,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     // Everything in drawing order.
     std::vector<Part> parts;
     std::vector<std::unique_ptr<PlaceLight>> still(s.instances.size()), moved(p.dynamic ? p.dynamic->world.size() + p.dynamic->viewModel.size() : 0);
-    auto light = [&](std::unique_ptr<PlaceLight>& known, Vec3 at, bool moves, bool held) {
-        if (!known) known = std::make_unique<PlaceLight>(moves ? lightOnMoving(s.light.get(), s.environment, at, held, length(at - p.eye)) : lightAt(s.light.get(), s.environment, at));
+    auto light = [&](std::unique_ptr<PlaceLight>& known, Vec3 at, bool moves, bool held, bool portrait = false) {
+        if (!known) known = std::make_unique<PlaceLight>(moves ? lightOnMoving(s.light.get(), s.environment, at, held, length(at - p.eye), portrait) : lightAt(s.light.get(), s.environment, at));
         return known.get();
     };
     size_t calls = 0, submitted = 0;
@@ -337,7 +350,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         const DynamicInstance& i = DynamicDraws::instance(*p.dynamic, d.instance);
         parts.push_back({d.mesh, d.material, d.firstIndex, d.indexCount, d.mirrored, i.transform,
                          d.skinned ? &p.dynamic->joints[i.firstJoint] : nullptr, screenColor(i.tint), view,
-                         s.materials[d.material].unlit ? nullptr : light(moved[d.instance], view ? p.eye : moving.middles[d.instance], true, view)});
+                         s.materials[d.material].unlit ? nullptr : light(moved[d.instance], view ? p.eye : moving.middles[d.instance], true, view, DynamicDraws::instance(*p.dynamic, d.instance).portrait), d.wounds ? &i : nullptr});
         submitted += d.indexCount / 3, ++calls;
     };
     for (size_t k = 0; k < visible.solid.size(); ++k) {
@@ -399,10 +412,21 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         return t.get();
     };
 
+    LookBlend place;
+    Look look = p.look ? *p.look : place.update(s.environment, p.eye, 0, p.dynamic);
+    if (p.dynamic && p.dynamic->screen.lookShare > 0) look = mix(look, p.dynamic->screen.look, std::min(p.dynamic->screen.lookShare, 1.0f));
+    std::vector<ThrownDraw> thrown;
+    if (p.mode == ViewMode::Shaded) throwLights(s.thrown, p.dynamic, look, p.quality, p.time, vp, p.eye, p.fovY, thrown);
+    for (const ThrownDraw& t : thrown)
+        for (const uint32_t i : {t.picture, t.falloff})
+            if (i != kNone && !textures[i]) textures[i] = std::make_unique<DecodedTexture>(decode(s.textures[i]));
+    calls += thrown.size();
+
     std::vector<RasterTriangle> tris;
     std::vector<ClipVertex> cv;
+    const bool somethingAround = p.quality.reflections && look.around < s.environment.around.size();
     auto addTriangle = [&](const ClipVertex in[3], float nearPlane, bool view, bool mirrored, bool twoSided, uint32_t material, Vec4 tint,
-                           const DecodedTexture* sprite, float softDepth) {
+                           const DecodedTexture* sprite, float softDepth, Glare glare, const PlaceLight* light = nullptr) {
         ClipVertex poly[4];
         // Clip against the near plane only (w >= near); the rest is handled by the bounds.
         int n = 0;
@@ -463,7 +487,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             t.nearPlane = nearPlane;
             t.depthBase = view ? kViewModelDepth : 0;
             t.depthScale = view ? 1 - kViewModelDepth : split ? kViewModelDepth : 1;
-            t.sprite = sprite, t.softDepth = softDepth;
+            t.sprite = sprite, t.softDepth = softDepth, t.glare = glare, t.light = light;
+            if (view) t.spread = std::tan(p.dynamic->viewModelFovY * 0.5f) / std::tan(p.fovY * 0.5f);
             tris.push_back(t);
         }
     };
@@ -476,16 +501,30 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     for (size_t k = 0; k < 3; ++k) {
                         const SpriteVertex& v = quads.vertices[size_t(q) * 4 + size_t(corners[k])];
                         in[k].pos = vp * Vec4{v.position.x, v.position.y, v.position.z, 1};
-                        const float a[kAttribs] = {v.uv.x, v.uv.y, v.color.x, v.color.y, v.color.z, v.color.w, b.filter ? -1 : v.glow, 0, 0};
+                        const float a[kAttribs] = {v.uv.x, v.uv.y, v.color.x, v.color.y, v.color.z, v.color.w, b.filter ? -1 : v.glow, 0, 0, 0, 0, 0};
                         std::copy(a, a + kAttribs, in[k].a);
                     }
-                    addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, texture, b.softDepth);
+                    addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, texture, b.softDepth, b.glare);
                 }
         }
     };
+    auto addThrown = [&] {
+        for (uint32_t i = 0; i < thrown.size(); ++i)
+            for (size_t c = 0; c + 2 < thrown[i].corners.size(); c += 3) {
+                ClipVertex in[3];
+                for (size_t k = 0; k < 3; ++k) {
+                    const Vec3 v = thrown[i].corners[c + k];
+                    in[k].pos = vp * Vec4{v.x, v.y, v.z, 1};
+                    std::fill(in[k].a, in[k].a + kAttribs, 0.0f);
+                }
+                const size_t from = tris.size();
+                addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, nullptr, 0, Glare::None);
+                for (size_t k = from; k < tris.size(); ++k) tris[k].thrown = i;
+            }
+    };
     for (size_t number = 0; number < parts.size(); ++number) {
         const Part& item = parts[number];
-        if (number == solidParts) addSprites(quads.decals);
+        if (number == solidParts) addSprites(quads.decals), addThrown();
         if (number == worldParts) addSprites(quads.glows), addSprites(quads.sprites);
         const Mesh& mesh = s.meshes[item.mesh];
         const Material& mat = s.materials[item.material];
@@ -493,6 +532,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         const Mat4 mvp = (item.view ? viewVp : vp) * model;
         const float nearPlane = item.view ? viewNear : p.nearPlane;
         const NormalMatrix nm = normalMatrix(model);
+        const Vec2 shift = shiftNow(mat, p.time);
         auto shadeVertex = [&](uint32_t index) {
             const Vertex& v = mesh.vertices[index];
             Vec3 at = v.position, normal = v.normal;
@@ -516,22 +556,24 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             Vec3 n = mat.water > 0 ? transformPoint(model, at) : normalize(nm * normal);
             Vec3 lit{v.color[0] / 255.0f, v.color[1] / 255.0f, v.color[2] / 255.0f};
             if (mat.litByVertex) lit = lit * kBakedScale;
-            if (item.light && p.mode == ViewMode::Shaded) {
+            if (item.light && p.mode == ViewMode::Shaded && !(mat.reflects && somethingAround)) {
                 // Both sides of what is two-sided are lit as the one that is seen.
                 const bool away = mat.twoSided && dot(n, p.eye - transformPoint(model, at)) < 0;
                 lit = lit * item.light->on(away ? -n : n);
             }
-            const float a[kAttribs] = {v.uv.x, v.uv.y, lit.x, lit.y, lit.z, v.color[3] / 255.0f, n.x, n.y, n.z};
+            const float a[kAttribs] = {v.uv.x + shift.x, v.uv.y + shift.y, lit.x, lit.y, lit.z, v.color[3] / 255.0f, n.x, n.y, n.z, v.position.x, v.position.y, v.position.z};
             std::copy(a, a + kAttribs, c.a);
             return c;
         };
         for (uint32_t i = 0; i < item.indexCount; i += 3) {
             ClipVertex in[3];
             for (int k = 0; k < 3; ++k) in[k] = shadeVertex(mesh.indices[item.firstIndex + i + uint32_t(k)]);
-            addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr, mat.softDepth);
+            const size_t from = tris.size();
+            addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr, mat.softDepth, mat.glare, mat.reflects ? item.light : nullptr);
+            for (size_t k = from; k < tris.size(); ++k) tris[k].wounds = item.wounds;
         }
     }
-    if (parts.size() == solidParts) addSprites(quads.decals);
+    if (parts.size() == solidParts) addSprites(quads.decals), addThrown();
     if (parts.size() == worldParts) addSprites(quads.glows), addSprites(quads.sprites);
     if (stats) *stats = {parts.size(), list.items().size(), tris.size(), calls, submitted, quads.quads(), wallsMs, 0, 0};
     std::atomic<size_t> pixelsCovered{0}, pixelsBlended{0};
@@ -544,13 +586,21 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
 
     const Environment& env = s.environment;
     const bool shaded = p.mode == ViewMode::Shaded, encoded = shaded || p.mode == ViewMode::Albedo;  // the others are plain numbers
-    LookBlend place;
-    Look look = p.look ? *p.look : place.update(env, p.eye, 0, p.dynamic);
-    if (p.dynamic && p.dynamic->screen.lookShare > 0) look = mix(look, p.dynamic->screen.look, std::min(p.dynamic->screen.lookShare, 1.0f));
     const FinishTerms terms = finishTerms(look, p.quality);
     auto finish = [&](Vec3 c, float depth, float glow, bool sky) { return finishColor(c, depth, glow, sky, terms); };
     std::vector<Vec3> color(size_t(W) * H, shaded ? finish(screenColor(env.skyColor), 0, 0, true) : env.skyColor);
     std::vector<float> depth(size_t(W) * H, 0.0f);
+    // What shines there, for the glare: what is drawn over it hides it, what shines adds to it.
+    const float glare = shaded && p.quality.glare ? glareStrength(look) : 0;
+    const bool glares = glare > 0 && std::any_of(tris.begin(), tris.end(), [](const RasterTriangle& t) { return t.glare != Glare::None; });
+    std::vector<float> shine(glares ? size_t(W) * size_t(H) : 0, 0.0f);
+    auto shineAt = [&](size_t at, float covers, Vec3 light, float alpha, Glare how, float w, bool sky) {
+        if (!glares) return;
+        shine[at] *= 1 - covers;
+        if (how == Glare::None) return;
+        const float left = shines(light * look.exposure, alpha, how, look.glareOfParticles) * (terms.fog && !sky ? fogLeft(look, w) : 1);
+        shine[at] = 1 - (1 - shine[at]) * (1 - left);
+    };
 
     // What Material::softDepth leaves of a surface. Where nothing was drawn, nothing is near.
     auto left = [](const RasterTriangle& t, float behind, float w) {
@@ -583,20 +633,51 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     double iw = t.invW.at(px, py);
                     float z = t.depthBase + t.depthScale * float(iw * t.nearPlane);
                     size_t at = size_t(yi) * W + xi;
+                    if (t.thrown != kNone) {
+                        // The far side of its box, seen through what stands before it.
+                        if (!(depth[at] > t.depthBase) || z >= depth[at]) continue;
+                        const float w = t.depthScale * t.nearPlane / (depth[at] - t.depthBase);
+                        const Vec3 ray = right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2) - back;
+                        const ThrownDraw& l = thrown[t.thrown];
+                        Vec2 uv;
+                        float along;
+                        if (!inThrown(l, p.eye + ray * w, uv, along)) continue;
+                        ++blendedHere;
+                        const auto show = [&](uint32_t i, Vec2 q) { return i == kNone ? Vec4{1, 1, 1, 1} : sampleClamped(*textures[i], q, 0); };
+                        const Vec3 f = thrownFactor(l, show(l.picture, uv), show(l.falloff, {along, 0.5f}), fogLeft(look, w));
+                        color[at] = vmin(color[at] * f, {1, 1, 1});
+                        continue;
+                    }
                     if (z <= depth[at]) continue;
                     ++(t.sprite || mat.alphaMode == AlphaMode::Blend ? blendedHere : shadedHere);
                     double w = 1 / iw;
                     float a[kAttribs];
                     for (int j = 0; j < kAttribs; ++j) a[j] = float(t.attr[j].at(px, py) * w);
+                    if (const DynamicInstance* i = t.wounds; i && showsWound(woundAt({a[9], a[10], a[11]}, p.dynamic->wounds.data() + i->firstWound, i->woundCount), xi, yi) != i->wounded) continue;
 
-                    Vec4 c = encoded ? screenColor(mat.baseColor) : mat.baseColor;
+                    Vec4 c = encoded ? colorNow(mat, p.time) : mat.baseColor;
+                    Vec3 mirrored;  // what the vertex colour does not dim
                     if (mat.virtualTexture != kNone) {
                         auto slope = [&](const Plane& u, float value, bool down) {
                             return float(((down ? u.dy : u.dx) - value * (down ? t.invW.dy : t.invW.dx)) * w);
                         };
-                        Vec4 q = pages->sample(mat, {a[0], a[1]}, {slope(t.attr[0], a[0], false), slope(t.attr[1], a[1], false)},
-                                               {slope(t.attr[0], a[0], true), slope(t.attr[1], a[1], true)});
+                        const Vec2 dx{slope(t.attr[0], a[0], false), slope(t.attr[1], a[1], false)}, dy{slope(t.attr[0], a[0], true), slope(t.attr[1], a[1], true)};
+                        const bool reflects = mat.reflects && shaded && somethingAround;
+                        Vec4 how{0.5f, 0.5f, 0, 0};
+                        Vec4 q = pages->sample(mat, {a[0], a[1]}, dx, dy, reflects ? &how : nullptr);
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
+                        if (reflects) {
+                            const Vec3 ray = (right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2)) * t.spread - back;
+                            const Vec3 toRight = ray * float(-t.invW.dx * w * w) + right * float(2 * w / W) * t.spread, below = ray * float(-t.invW.dy * w * w) - up * float(2 * w / H) * t.spread;
+                            const Vec3 facing = normalize(Vec3{a[6], a[7], a[8]}) * t.flip;
+                            Vec3 u, v, leans = facing;
+                            const bool lit = t.light || mat.litByVertex, known = alongTexture(facing, toRight, below, dx, dy, u, v);
+                            Vec3 more;
+                            if (known) leans = leaning(how, facing, u, v);
+                            if (known && how.w > 0) (lit ? more : mirrored) = lit ? reflectionOfLit(env, look, how, ray, leans) : reflection(env, look, how, ray, facing, u, v);
+                            const Vec3 light = t.light ? t.light->on(leans) : Vec3{1, 1, 1};
+                            c.x = (c.x + more.x) * light.x, c.y = (c.y + more.y) * light.y, c.z = (c.z + more.z) * light.z;
+                        }
                     } else if (tex) {
                         const auto& top = tex->levels[0];
                         double dudx = (t.attr[0].dx - a[0] * t.invW.dx) * w * top.w;
@@ -608,11 +689,12 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
                     }
                     if (t.sprite) {
-                        const float alpha = clampf(c.w * a[5], 0, 1) * left(t, depth[at], float(w));
+                        const float whole = clampf(c.w * a[5], 0, 1), alpha = whole * left(t, depth[at], float(w));
                         // Below 0: a filter, see filterFragment() in Shaders.metal.
                         const Vec3 one{1, 1, 1}, light = finish(Vec3{c.x * a[2], c.y * a[3], c.z * a[4]}, float(w), std::max(a[6], 0.0f), false);
                         color[at] = a[6] < -0.5f ? vmin(color[at] * (Vec3{c.x * a[2], c.y * a[3], c.z * a[4]} * alpha + one * (1 - alpha)), one)
                                                : vmin(color[at] * (1 - alpha * (1 - a[6])) + light * alpha, one);  // as in 8 bits per channel
+                        shineAt(at, a[6] < -0.5f ? 0 : alpha * (1 - a[6]), {c.x * a[2], c.y * a[3], c.z * a[4]}, whole, t.glare, float(w), false);
                         continue;
                     }
                     if (mat.water > 0 && shaded) {
@@ -622,10 +704,11 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         if (tex) place.texture = [&](Vec2 uv, float repeats) { return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, covers * repeats * float(tex->levels[0].w)))); };
                         const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place);
                         color[at] = lerp(color[at], finish({q.x, q.y, q.z}, float(w), 0, false), q.w);
+                        shineAt(at, q.w, {}, 0, Glare::None, float(w), false);
                         continue;
                     }
                     if (shaded)
-                        c = {c.x * a[2] * t.tint.x, c.y * a[3] * t.tint.y, c.z * a[4] * t.tint.z, c.w * a[5] * t.tint.w};
+                        c = {c.x * a[2] * t.tint.x + mirrored.x, c.y * a[3] * t.tint.y + mirrored.y, c.z * a[4] * t.tint.z + mirrored.z, c.w * a[5] * t.tint.w};
                     // With softEdge every fourth of a pixel, or every fourth pixel, has its own cutoff.
                     static constexpr float kCutoffs[2][2] = {{0.125f, 0.625f}, {0.875f, 0.375f}};
                     if (mat.alphaMode == AlphaMode::Mask && c.w < (mat.softEdge ? kCutoffs[yi & 1][xi & 1] : mat.alphaCutoff)) continue;
@@ -646,6 +729,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     }
                     if (mat.alphaMode == AlphaMode::Blend && shaded) {
                         float alpha = clampf(c.w, 0, 1) * (mat.nearFade > 0 ? std::min(1.0f, float(w) * mat.nearFade) : 1.0f);
+                        const float whole = alpha;
                         alpha *= left(t, depth[at], float(w));
                         if (mat.edgeFade) {
                             // The back of a surface counts as its back even if it is two-sided.
@@ -654,9 +738,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         }
                         if (mat.filter) color[at] = vmin(color[at] * (Vec3{c.x, c.y, c.z} * alpha + Vec3{1, 1, 1} * (1 - alpha)), {1, 1, 1});
                         else color[at] = vmin(color[at] * (1 - alpha * (1 - mat.glow)) + rgb * alpha, {1, 1, 1});
+                        if (somethingAround && mat.mirrors()) {
+                            const Vec3 ray = (right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2)) * t.spread - back;
+                            const Vec4 q = tex ? sample(*tex, a[0], a[1], 0) : Vec4{1, 1, 1, 1};
+                            color[at] = vmin(color[at] + finish(reflectionOfGlass(env, look, mat, {q.x, q.y, q.z}, ray, n), float(w), 1, false), {1, 1, 1});
+                        }
+                        shineAt(at, mat.filter ? 0 : alpha * (1 - mat.glow), {c.x, c.y, c.z}, whole, mat.glare, float(w), mat.sky);
                     } else {
                         color[at] = rgb;
                         depth[at] = z;
+                        shineAt(at, 1, {}, 0, Glare::None, float(w), false);
                     }
                 }
             }
@@ -686,6 +777,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             for (int c = 0; c < 3; ++c) px[c] = uint8_t((encoded ? sum[c] / float(ss * ss) : linearToSrgb(sum[c] / float(ss * ss))) * 255 + 0.5f);
             px[3] = 255;
         }
+    if (glares) {
+        std::vector<float> mean(size_t(p.width) * p.height);
+        for (size_t y = 0; y < p.height; ++y)
+            for (size_t x = 0; x < p.width; ++x) {
+                float sum = 0;
+                for (size_t k = 0; k < size_t(ss * ss); ++k) sum += shine[(y * size_t(ss) + k / size_t(ss)) * size_t(W) + x * size_t(ss) + k % size_t(ss)];
+                mean[y * p.width + x] = sum / float(ss * ss);
+            }
+        addGlare(out.rgba, mean, p.width, p.height, glare);
+    }
     if (shaded && p.dynamic && p.dynamic->screen.active()) finishScreen(out, s, p.dynamic->screen, threads);
     return out;
 }
