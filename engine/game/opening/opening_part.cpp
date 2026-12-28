@@ -18,6 +18,7 @@ namespace {
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kDateSeconds = 6, kFadeIn = 1.5f;
 constexpr float kReachSeat = 130;
+constexpr Vec3 kDoor{0, -40, 40};  // where one gets in
 constexpr float kDrawWithin = 9000, kDriveWithin = 14000;
 constexpr float kSkipAfter = 0.4f;
 constexpr const char* kSeat = "passenger";       // tag of the vehicle's model
@@ -112,11 +113,22 @@ public:
         if (arrived_ && stage_ == Stage::Out) finish(g);
     }
 
-    // Whoever has strayed while Dan calls finds back to him.
+    // Out of the Ark, down to where the others are, and to Dan, who only calls whoever is near.
     bool goal(Game& g, Vec3& to) override {
-        const Driven* const d = stage_ == Stage::Waiting ? own() : nullptr;
-        if (!d || !d->ride || !d->ride->takesAlong() || !g.playerAlive()) return false;
-        return to = d->car->vehicle.position(), true;
+        if (!g.playerAlive() || !g.story() || !openingUnderWay(g.world().jobs(), g.assets().map)) return false;
+        if (stage_ == Stage::Waiting) {
+            const Driven* const d = own();
+            if (!d) return false;
+            const RigidTransform at = d->car->vehicle.pose();
+            return to = at.translation + rotate(at.rotation, kDoor), true;
+        }
+        if (stage_ != Stage::Before) return false;
+        for (const char* const name : {"door_arkdoor_intro", "triggers_trigger_ghost_ambush"}) {
+            const Entity* const e = g.world().find(name);
+            if (!e || !e->present() || (e->className == "idTrigger" && e->logic && e->logic->idle())) continue;
+            return to = e->clipBounds.valid() ? e->clipBounds.center() : e->origin, true;
+        }
+        return false;
     }
 
     void event(Game& g, const Event& e) override {
@@ -350,7 +362,7 @@ private:
         useHeld_ = in.use;
         if (!d.ride->takesAlong() || !g.playerAlive()) return;
         const RigidTransform at = d.car->vehicle.pose();
-        const Vec3 to = at.translation + rotate(at.rotation, {0, -40, 40}) - g.playerEye();
+        const Vec3 to = at.translation + rotate(at.rotation, kDoor) - g.playerEye();
         near_ = std::hypot(to.x, to.y) < kReachSeat && std::fabs(to.z) < 110 && dot(normalize(Vec3{to.x, to.y, 0}), forwardFromAngles(g.yaw(), 0)) > 0.3f;
         if (!near_ || !use) return;
         near_ = false;

@@ -1377,6 +1377,24 @@ TEST(before_a_shut_gate_the_arrow_leads_back_to_the_vehicle_if_another_road_gets
     }
 }
 
+// Nobody says so in the first minutes, and there is no note yet.
+TEST(at_the_very_beginning_the_arrow_leads_out_and_down) {
+    Trip t;
+    t.more = entity("door_arkdoor_intro", "idInfo", at(700, 0, 0)) + entity("triggers_trigger_ghost_ambush", "idTrigger", at(1500, 900, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }") + entity(Story::kArkSpot, "idPlayerStart", at(0, 0, 10));
+    t.campaign.story().newGameInArk();
+    CHECK(t.enter());
+    const auto leadsTo = [&](Vec3 to) {
+        t.rig.run(3);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        return !line.empty() && std::hypot(line.back().x - to.x, line.back().y - to.y) < 60;
+    };
+    CHECK(leadsTo({700, 0, 0}) && t.game().hud().objective.empty());
+    t.game().world().setHidden(t.game().world().find("door_arkdoor_intro")->id, true);
+    CHECK(leadsTo({1500, 900, 0}));
+    t.game().world().applyJob("jobs/wasteland1/hagar/hidden/talk_to_dan_1", JobState::Accepted);
+    CHECK(!leadsTo({1500, 900, 0}));
+}
+
 // The back door of a garage, with the front door shut as well, belongs to the level and never opens.
 TEST(round_what_stands_on_the_road_for_good_the_arrow_takes_another_road) {
     for (const auto& [another, drives] : {std::pair{true, false}, {true, true}, {false, false}, {false, true}}) {
