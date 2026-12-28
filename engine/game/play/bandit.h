@@ -137,8 +137,14 @@ public:
     const Ragdoll& ragdoll() const { return doll_; }
     // The place it is in or on its way to; null if none.
     const Vec3* coverSpot() const { return state_ == State::Cover ? &spot_ : nullptr; }
+    bool afraid() const { return afraid_ > 0; }
+    bool comingRound() const { return flank_.has_value(); }  // on its way to the player's side
     void comment(Game& game, const char* event, float chance) { say(game, event, chance); }
-    void lost(const Bandit& other) { felled_ += other.traits_.clan == traits_.clan, bodies_.push_back(other.entity_); }  // he saw a comrade die
+    // He saw a comrade die.
+    void lost(const Bandit& other) {
+        if (other.traits_.clan == traits_.clan) ++felled_, fear_ += 0.5f;
+        bodies_.push_back(other.entity_);
+    }
     void missed(Game& game, Vec3 from, Vec3 to);  // a shot of the player's went that way
     bool searched = false;  // the player took what the body had
 
@@ -270,7 +276,11 @@ private:
     bool dive(Game& game);
     bool stagger(Game& game, bool front);
     bool shuns(Game& game);
-    bool evades(Game& game);  // under fire: a dive, if there is room  // dives away from what is about to go off beside him
+    bool evades(Game& game, float ahead, float aside);  // a dive, if there is room, with these chances
+    void minds(Game& game, float dt);                   // that it is being aimed at, and that its comrades die
+    bool comesRound(Game& game, float dt);              // goes out of the player's sight to a place at his side
+    float aimedAt_ = 0, fear_ = 0, afraid_ = 0, flankWait_ = 0, flankFor_ = 0;
+    std::optional<Vec3> flank_, flankOf_;  // where it goes to come from the side, and where the player was then
     bool reels(Game& game, const HitBox* where, Vec3 from);  // the same for people, by how hard and where they were hit
     const NavMesh& nav(const Game& game) const;
     // Moves over things and into the level: clips played one after another with nothing in the way, bent so that they

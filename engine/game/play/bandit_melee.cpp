@@ -12,6 +12,11 @@ constexpr float kStopShort = 40;       // where a leap or lunge comes to an end
 // Guesses. The large ones lash out with one arm after the other, and as wide as they hit here, one step could catch
 // all of them at once: more than anybody survives.
 constexpr float kPasses = 60;           // how near a shot has to go past to scare somebody; a guess
+// Each can be turned off by itself: dives aside from the player's aim, takes cover when too many comrades die, and one
+// of several comes round to the player's side.
+constexpr bool kDodgesAim = true, kLosesHeart = true, kComesRound = true;
+constexpr float kFear = 0.9f;                       // two comrades who die within a few seconds; a guess
+constexpr float kAimedAt = 0.35f, kAimNear = 30;  // how long and how near to his chest the player has to aim; guesses
 constexpr float kLarge = 100, kBetweenBlows = 0.4f;
 constexpr float kPush = 0.15f, kPushUp = 110;  // guesses: inches per second for each unit of the data
 constexpr float kBlowWidth = 32;       // of the player and what hits him together; as generous as it has to be to feel fair
@@ -263,11 +268,11 @@ bool Bandit::dive(Game& game) {
     return react(game, {"combat/diveforward"});
 }
 
-bool Bandit::evades(Game& game) {
+bool Bandit::evades(Game& game, float ahead, float aside) {
     if (mutant_ || kind_ || turret_ || friendly_ || marksman() || !model_ || errand_ || diveWait_ > 0 || !motion_.grounded || gate_ != kNoEntity || game.stand()) return false;
     if (!sees_ || (state_ != State::Chase && state_ != State::Shoot)) return false;
     const bool runs = state_ == State::Chase && actual_ > 130;
-    const float chance = runs ? traits_.dives : traits_.divesAside;
+    const float chance = runs ? ahead : aside;
     if (chance <= 0) return false;
     diveWait_ = game.random(traits_.dodgeMin, traits_.dodgeMax);
     if (game.random(0, 1) >= chance || (runs && flat(foe_.feet - motion_.feet) < 420)) return false;
@@ -287,7 +292,69 @@ void Bandit::missed(Game& game, Vec3 from, Vec3 to) {
     const float l = lengthSq(way), t = l > 1 ? clampf(dot(off, way) / l, 0, 1) : 0;
     if (length(off - way * t) > kPasses) return;
     if (traits_.flinches > 0 && game.random(0, 1) < traits_.flinches) aimTime_ = 0, pause_ = std::max(pause_, 0.35f);
-    evades(game);
+    fear_ += 0.03f;
+    evades(game, traits_.dives, traits_.divesAside);
+}
+
+void Bandit::minds(Game& game, float dt) {
+    // Fear passes, whoever the enemy is by then.
+    afraid_ -= dt;
+    fear_ = std::max(0.0f, fear_ - dt / 40);
+    if (mutant_ || kind_ || friendly_ || !fighting() || !foe_.isPlayer) return void(aimedAt_ = 0);
+    if (kDodgesAim) {
+        const Vec3 to = chest() - game.playerEye(), way = forwardFromAngles(game.yaw(), game.pitch());
+        const float along = dot(to, way);
+        aimedAt_ = sees_ && along > 0 && length(to - way * along) < kAimNear ? aimedAt_ + dt : 0;
+        if (aimedAt_ > kAimedAt && evades(game, traits_.aimedDives, traits_.aimedAside)) aimedAt_ = 0, game.log("dodges the aim");
+    }
+    if (!kLosesHeart || !traits_.fears) return;
+    const float near = flat(foe_.feet - motion_.feet) < 350 && sees_ ? 0.15f * traits_.fearsNear : 0;
+    if (afraid_ > -12 || fear_ + near < kFear) return;
+    afraid_ = 6, fear_ = 0, coverWait_ = 0;
+    game.log("loses heart");
+    if (say(game, "misc.intimidated"))
+        if (Bandit* b = comrade(game, 900)) game.talk().ask(b->entity_, "squadResponses.respondIntimidated", game.seconds() + 1.7);
+    if (state_ == State::Chase || state_ == State::Shoot) findCover(game);
+}
+
+// Out of the player's sight to a place from where it comes at him from the side.
+bool Bandit::comesRound(Game& game, float dt) {
+    if (!kComesRound || !traits_.flanks || mutant_ || kind_ || friendly_ || charging_ || stays_ || guards_ || holds() || marksman() || !ranged() || game.stand() || !foe_.isPlayer || nav(game).empty()) return false;
+    flankWait_ -= dt;
+    const float distance = flat(foe_.feet - motion_.feet);
+    if (flank_) {
+        flankFor_ += dt;
+        if (flat(*flank_ - motion_.feet) < 60 || flankFor_ > 12 || distance < 300 || flat(*flankOf_ - foe_.feet) > 350 || (flankFor_ > 1 && flat(wish_) < 1 && flat(motion_.velocity) < 5)) return flank_.reset(), false;
+        follow(game, dt, *flank_, run_);
+        return true;
+    }
+    if (flankWait_ > 0 || distance < 450 || distance > 1600) return false;
+    flankWait_ = game.random(8, 16);
+    // One of three at most, and not alone.
+    int others = 0, round = 0;
+    for (const std::unique_ptr<Bandit>& b : game.bandits())
+        if (b.get() != this && !b->dead() && b->fighting() && b->traits_.clan == traits_.clan && length(b->motion_.feet - foe_.feet) < 1800) ++others, round += b->flank_.has_value();
+    if (others < 2 || (round + 1) * 3 > others + 1) return false;
+    thread_local NavScratch scratch;
+    NavPath path;
+    const float a = yawTo(foe_.feet, motion_.feet), side = game.random(0, 1) < 0.5f ? 1.0f : -1.0f;
+    for (const float turn : {1.4f * side, -1.4f * side}) {
+        const NavHit to = nav(game).nearest(foe_.feet + Vec3{std::cos(a + turn), std::sin(a + turn), 0} * 600.0f, 150);
+        if (!to || !nav(game).findPath(motion_.feet, to.position, ways(game), scratch, path) || !path.complete || path.length() > 2.2f * distance + 400) continue;
+        bool close = false;
+        for (const NavPoint& p : path.points) close |= flat(p.position - foe_.feet) < 350;
+        // Nor where the player could not follow him.
+        NavOptions his;
+        his.maxDrop = 60, his.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+        his.obstacles = game.solids().obstacles(Mover::Player).data(), his.obstacleCount = game.solids().obstacles(Mover::Player).size();
+        if (close || !game.assets().nav.findPath(foe_.feet, to.position, his, scratch, path)) continue;
+        flank_ = to.position, flankOf_ = foe_.feet, flankFor_ = 0;
+        path_.points.clear(), repath_ = 0;
+        game.log("comes round");
+        if (Bandit* b = comrade(game, 900); b && b->say(game, "squadOrders.orderFlank")) game.talk().ask(entity_, "squadResponses.respondIllDoIt", game.seconds() + 1.7);
+        return true;
+    }
+    return false;
 }
 
 bool Bandit::shuns(Game& game) {
@@ -312,6 +379,7 @@ bool Bandit::shuns(Game& game) {
             if (dot(to, away) <= most || (!nav(game).empty() && !nav(game).walkStraight(motion_.feet, motion_.feet + to * 200.0f).reached)) continue;
             most = dot(to, away), best = w.clip;
         }
+        if (!best && traits_.cowers && kLosesHeart && react(game, {"combat/cower"})) return shunWait_ = 3, true;
         if (!best || !react(game, {best})) return false;
         say(game, "avoidance.avoidEnemyGrenade");
         return shunWait_ = 3, true;

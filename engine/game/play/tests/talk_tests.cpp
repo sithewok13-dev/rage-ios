@@ -1,3 +1,4 @@
+#include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/play/talk.h"
 
@@ -82,5 +83,48 @@ TEST(a_bandit_finds_a_dead_comrade_and_searches) {
         r.run(60);
         CHECK(r.logged("finds ") == (minds ? 1 : 0));
         CHECK((r.logged("searching.giveupSearch") == 1) == minds);
+    }
+}
+
+// Two comrades dead before his eyes and he hides for a while, but not for good. One of whom the data says how sure of
+// himself he stays never does.
+TEST(a_bandit_loses_heart_and_finds_it_again) {
+    for (const bool sure : {false, true}) {
+        Rig r;
+        r.files["aibehavior/gang"] = std::string("{ edit = { rolePreferenceOrder = { num = 1; item[0] = \"ROLE_NONE\"; } ") + (sure ? "intimidation = { minConfidenceLevel = \"CONFIDENCE_FEARLESS\"; } " : "") + "} }";
+        const std::string more = carries("weapon/pistol") + "health = 100; aiEditable = { behaviors = { decl = \"gang\"; } }";
+        GameOptions o;
+        o.damageToPlayer = 0;
+        CHECK(r.start(guy("a", 900, 0, more) + guy("b", 700, 200, more) + guy("c", 700, -200, more), o));
+        r.run(14);
+        CHECK(r.bandit("a").fighting() && r.logged("loses heart") == 0);
+        for (const char* n : {"b", "c"}) r.game->world().damage(r.game->world().find(n)->id, 1000, r.game->world().player());
+        r.run(1);
+        CHECK(r.logged("loses heart") == (sure ? 0 : 1));
+        r.run(8);
+        CHECK(r.logged("loses heart") == (sure ? 0 : 1) && !r.bandit("a").afraid());
+    }
+}
+
+// One of three goes to the player's side. Two alone do not split up, nor those whose data do not have it.
+TEST(one_of_several_comes_round_the_side) {
+    for (const int many : {3, 2, 0}) {
+        Rig r;
+        r.assets.nav = floorTo(1900, 1000);
+        r.files["aibehavior/gang"] = std::string("{ edit = { rolePreferenceOrder = { num = 1; item[0] = \"") + (many ? "ROLE_FLANK" : "ROLE_NONE") + "\"; } } }";
+        const std::string more = carries("weapon/pistol") + "health = 100; aiEditable = { behaviors = { decl = \"gang\"; } }";
+        GameOptions o;
+        o.damageToPlayer = 0;
+        CHECK(r.start(guy("a", 1300, 0, more) + guy("b", 1300, 300, more) + (many == 2 ? "" : guy("c", 1300, -300, more)), o));
+        for (const char* n : {"a", "b", "c"}) if (n[0] != 'c' || many != 2) r.bandit(n).turnOn(*r.game, r.game->world().player());
+        int most = 0;
+        for (int i = 0; i < 200; ++i) {
+            r.run(0.1);
+            int now = 0;
+            for (const auto& b : r.game->bandits()) now += b->comingRound();
+            most = std::max(most, now);
+        }
+        CHECK(most == (many == 3 ? 1 : 0));
+        CHECK((r.logged("comes round") >= 1) == (many == 3));
     }
 }
