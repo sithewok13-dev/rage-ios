@@ -195,7 +195,7 @@ void applyMood(const GameData& game, const std::string& map, const LevelMood& mo
     Environment& env = s.environment;
     env.around.clear();
     std::map<std::string, uint32_t> known;
-    const bool reflects = std::any_of(s.materials.begin(), s.materials.end(), [](const Material& m) { return m.reflects; });
+    const bool reflects = std::any_of(s.materials.begin(), s.materials.end(), [](const Material& m) { return m.reflects || m.mirrors(); });
     auto look = [&](const std::string& name) {
         Look l;
         std::string around;

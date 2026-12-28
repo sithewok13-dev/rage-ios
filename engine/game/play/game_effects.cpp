@@ -134,6 +134,24 @@ void Game::blood(Vec3 at, Vec3 away) {
     }
 }
 
+// What comes out behind somebody who is hit lands on the wall or the floor there. The picture and how long it stays are the
+// game's; how far it flies and how large it gets are guesses.
+void Game::splatter(const Bandit& who, Vec3 at, Vec3 away) {
+    constexpr float kReach = 130, kEvery = 0.1f;  // the pellets of one shot leave one
+    const Entity* e = world_->get(who.entity());
+    if (!e || lengthSq(away) < 0.5f || seconds() < nextSplatter_) return;
+    const Field* how = e->fields.find("aiEditable.death.hurtSprayDecalParms");
+    const uint32_t material = how ? assets_.particles.mark(how->text("decalMat")) : kNone;
+    if (material == kNone) return;
+    TraceHit hit;
+    const Vec3 d = normalize(away + Vec3{looks(-0.15f, 0.15f), looks(-0.15f, 0.15f), looks(-0.35f, 0.0f)});
+    // If there is no wall it falls to the ground on its way.
+    const Vec3 falls = at + d * (kReach * 0.5f);
+    if (!solids_->trace(at, at + d * kReach, kContentsSolid, hit) && !solids_->trace(falls, falls - Vec3{0, 0, kReach}, kContentsSolid, hit)) return;
+    nextSplatter_ = seconds() + kEvery;
+    show_.mark(material, hit.position, hit.normal, looks(22, 38), clampf(how->number("lifetime", 15000) / 1000, 1, 60), looks(0, 6.28f));
+}
+
 bool Game::burst(const std::string& effect, Vec3 at) {
     const auto def = assets_.particles.find(effect);
     if (def) show_.start(def, at, Vec3{0, 0, 1});
@@ -227,7 +245,7 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
     };
     for (size_t i = firstPerson; i < lastPerson && i < frame.world.size(); ++i) {
         const DynamicInstance& d = frame.world[i];
-        if (d.jointCount >= 40) shadow({d.transform.m[12], d.transform.m[13], d.transform.m[14]}, {}, 48, 0.85f, 60);
+        if (d.jointCount >= 40 && !d.wounded) shadow({d.transform.m[12], d.transform.m[13], d.transform.m[14]}, {}, 48, 0.85f, 60);
     }
     std::vector<Car*> cars;
     if (car_) cars.push_back(car_.get());

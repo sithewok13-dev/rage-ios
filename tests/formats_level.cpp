@@ -200,6 +200,44 @@ TEST(constant_colours_and_fading_surfaces) {
     CHECK(found == 3);
 }
 
+// Glass: a tint, and how much of what is around it is added. Some have no tint at all.
+TEST(glass_that_reflects) {
+    const std::string at = "maps/game/toy/toy/";
+    std::vector<fake::Entry> e = overgrownEntries();
+    e[0].data = "mapProcFile005\ninterAreaPortals { 5 0 }\n";
+    const auto pane = [&](const char* area, const char* name, const std::string& body) {
+        const std::string model = at + "_combo/_area" + area + ".bmodel";
+        e.push_back({"model", model, model, str(fake::squareModel(name, 50, 1))});
+        e.push_back({"material", name, std::string(name) + ".decl", "{\nstageProgram environmentAdd\n" + body + "\n}"});
+    };
+    pane("2", "tinted", "blendProgram basicFilter\ntransMap leaf\nspareSpecularMap constantColor( 0.5, 0.25, 0, 1)\nenvScale { 2, 2, 2, 2 }");
+    pane("3", "clear", "spareSpecularMap leaf");
+    pane("4", "dull", "blendProgram basicFilter\ntransMap leaf");
+    e.push_back({"renderProg", "environmentadd", "renderprogs/environmentadd.decl", "{\nstate {\nblend GL_ONE GL_ONE\ndepthmask\n}\n}"});
+    e.push_back({"renderProg", "basicfilter", "renderprogs/basicfilter.decl", "{\nstate {\nblend GL_DST_COLOR GL_ZERO\ndepthmask\n}\n}"});
+    Folder f("panes");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    Scene s;
+    std::string error;
+    CHECK(load(f, {}, s, error));
+    size_t found = 0;
+    for (const Material& m : s.materials) {
+        if (m.name == "tinted") {
+            ++found;
+            CHECK(m.filter && m.alphaMode == AlphaMode::Blend && m.mirror.w == 0 && m.mirror.z == 0);
+            CHECK_NEAR(m.mirror.x, 1, 1e-4);
+            CHECK_NEAR(linearToSrgb(m.mirror.y), 0.5, 1e-3);
+        }
+        if (m.name == "clear") {
+            ++found;
+            CHECK(m.mirrors() && m.mirror.w == 1 && !m.filter && m.alphaMode == AlphaMode::Blend && m.albedoTexture != kNone);
+            CHECK(m.baseColor.x == 0 && m.baseColor.y == 0 && m.baseColor.z == 0);
+        }
+        if (m.name == "dull") ++found, CHECK(m.filter && !m.mirrors());
+    }
+    CHECK(found == 3);
+}
+
 // The colour of an entity, and how strong it is, are for its light. What is solid keeps its own.
 TEST(colour_and_strength_of_an_entity) {
     std::vector<fake::Entry> e = levelEntries();

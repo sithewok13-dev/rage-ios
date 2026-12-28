@@ -21,6 +21,7 @@ struct BodyHit {
     float fraction = 1;  // along the segment
     const HitBox* box = nullptr;
 };
+JointMatrix inverseRigid(const JointMatrix& a);  // of what turns, moves and scales evenly
 // The first box on the segment a..b, given in model space. `model` holds the posed joint matrices.
 bool hitBody(const std::vector<HitBox>& boxes, const std::vector<JointMatrix>& model, Vec3 a, Vec3 b, BodyHit& hit);
 
@@ -34,6 +35,10 @@ struct CharacterModel {
     std::string meshName;  // in Scene::meshes
     uint32_t mesh = kNone;
     AnimatedModel model;   // the vertices may be dropped once the scene has them
+    // The same shape in the skin that shows where it was hurt; the name is empty if it has none.
+    std::string woundedName;
+    std::vector<std::string> woundedMaterials;  // for each of model.parts
+    uint32_t wounded = kNone;
     std::vector<HitBox> hitBoxes;
     std::vector<JointShare> aim;  // joints that turn towards the target
     std::vector<DeathClip> deaths;

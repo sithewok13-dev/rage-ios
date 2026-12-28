@@ -102,6 +102,8 @@ struct PaletteMatrix {
     float m[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};  // rows
 };
 
+constexpr size_t kMostWounds = 8;  // on one body
+
 struct DynamicInstance {
     uint32_t mesh = 0;
     Mat4 transform;           // mesh to world; affine
@@ -109,6 +111,10 @@ struct DynamicInstance {
     uint32_t firstJoint = 0, jointCount = 0;  // in DynamicFrame::joints; 0 joints: bind pose
     bool portrait = false;    // has lamps of its own in the level, if any are near: LightField::portrait
     uint64_t hidden = 0;      // bit n: submeshes of part n are not drawn, armour that came off
+    // In DynamicFrame::wounds. What has any leaves gaps there, which its twin with `wounded` set fills, and only those:
+    // engine/render/wounds.h. For virtual textures that do not blend; all else is drawn whole by the first of the two.
+    uint32_t firstWound = 0, woundCount = 0;
+    bool wounded = false;
 };
 
 // A flat picture: smoke, dust, blood, fire. With a normal it lies on a surface (a decal), otherwise it faces the
@@ -214,6 +220,7 @@ struct DynamicFrame {
     std::vector<Sprite> sprites;  // decals are drawn in this order, the others far to near
     std::vector<Vec4> rings;      // on water, that run outwards: x, y, radius, how steep. At most kMostRings
     std::vector<PaletteMatrix> joints;
+    std::vector<Vec4> wounds;     // middle, in the space of the mesh as it is stored, and radius
     std::vector<uint8_t> areasThere;  // for each of Environment::areas; empty: as when the level begins
     std::vector<uint8_t> lightsThere; // the same for each of Scene::thrown
     float viewModelFovY = radians(55);
@@ -221,7 +228,7 @@ struct DynamicFrame {
     ScreenEffects screen;
     std::vector<MovingPicture> pictures;  // of each texture one at most; all of them each time
 
-    void clear() { pictures.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), areasThere.clear(), lightsThere.clear(), screen.clear(); }
+    void clear() { pictures.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), wounds.clear(), areasThere.clear(), lightsThere.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -354,6 +361,7 @@ struct Material {
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     bool reflects = false;            // what is around it, as the second picture of the pages says: engine/render/shine.h
+    Vec4 mirror{0, 0, 0, 0};          // Blend only, no virtual texture: so much of what is around it is added, linear; w: 1 times the picture as well
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 
     // A water surface when above 0: the length of its longer ripples in world units. Its albedoTexture, if it has one,
@@ -361,6 +369,8 @@ struct Material {
     // Its vertex colours are masks: red where it churns, green where there is foam, alpha where there is any.
     float water = 0;
     Vec3 reflection{0.3f, 0.35f, 0.4f};
+
+    bool mirrors() const { return mirror.x > 0 || mirror.y > 0 || mirror.z > 0; }
 };
 
 // ---- Scene ----------------------------------------------------------------------------------

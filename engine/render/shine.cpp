@@ -1,5 +1,7 @@
 #include "engine/render/shine.h"
 
+#include "engine/render/look.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -64,6 +66,12 @@ Vec3 reflectionOfLit(const Environment& env, const Look& look, const Vec4& shine
 Vec3 reflection(const Environment& env, const Look& look, const Vec4& shine, Vec3 ray, Vec3 normal, Vec3 along, Vec3 up) {
     // The level's exposure is not meant for it, but comes over everything later.
     return reflectionOfLit(env, look, shine, ray, leaning(shine, normal, along, up)) * (2 / std::max(look.exposure, 0.05f));
+}
+
+Vec3 reflectionOfGlass(const Environment& env, const Look& look, const Material& glass, Vec3 picture, Vec3 ray, Vec3 n) {
+    const Vec3 light = reflectionOfLit(env, look, {0.5f, 0.5f, 1, 1}, ray, n), all = lerp(Vec3{1, 1, 1}, picture, glass.mirror.w);
+    const Vec4 c = screenColor(glass.mirror);
+    return {light.x * all.x * c.x, light.y * all.y * c.y, light.z * all.z * c.z};
 }
 
 std::vector<uint8_t> paintDrops(const Surroundings& s, const std::vector<uint8_t>& slopes, const std::vector<uint8_t>& mask) {

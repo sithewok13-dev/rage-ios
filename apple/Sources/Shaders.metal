@@ -28,6 +28,7 @@ constant bool virtualTextured [[function_constant(ConstantVirtual)]];
 constant bool plainTextured = !virtualTextured;
 constant bool skinned [[function_constant(ConstantSkinned)]];
 constant bool blended [[function_constant(ConstantBlend)]];
+constant bool reflective [[function_constant(ConstantReflects)]];
 
 // See bendOf() in engine/render/look.h.
 static half3 bent(half3 c, half3 by, constant FrameUniforms& frame) {
@@ -227,16 +228,9 @@ vertex ReflectVaryings reflectVertex(uint vid [[vertex_id]], uint iid [[instance
     return out;
 }
 
-fragment ScenePixel reflectFragment(ReflectVaryings in [[stage_in]], bool front [[front_facing]],
-                                    constant FrameUniforms& frame [[buffer(BufferFrame)]],
-                                    constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
-                                    const device InstanceUniforms* instances [[buffer(BufferInstances)]],
-                                    texture2d<uint> table [[texture(TexturePageTable)]],
-                                    texture2d_array<half> pool [[texture(TexturePagePool)]],
-                                    texture2d_array<half> shines [[texture(TextureShine)]],
-                                    texturecube<half> around [[texture(TextureAround)]],
-                                    texturecube<half> before [[texture(TextureAroundBefore)]],
-                                    sampler pages [[sampler(SamplerPages)]]) {
+static ScenePixel reflecting(ReflectVaryings in, bool front, constant FrameUniforms& frame, constant MaterialUniforms& mat,
+                             const device InstanceUniforms* instances, texture2d<uint> table, texture2d_array<half> pool,
+                             texture2d_array<half> shines, texturecube<half> around, texturecube<half> before, sampler pages) {
     constexpr sampler cube(filter::linear, mip_filter::nearest, address::clamp_to_edge);
     const float3 right = dfdx(in.ray), below = dfdy(in.ray);
     const float2 uvRight = dfdx(in.uv), uvBelow = dfdy(in.uv);
@@ -273,6 +267,116 @@ fragment ScenePixel reflectFragment(ReflectVaryings in [[stage_in]], bool front 
     c.rgb = finishColor(c.rgb, in.depth, 0, 0, frame);
     c.a = 1;
     return {c, in.depth};
+}
+
+fragment ScenePixel reflectFragment(ReflectVaryings in [[stage_in]], bool front [[front_facing]],
+                                    constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                    constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                    const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                                    texture2d<uint> table [[texture(TexturePageTable)]],
+                                    texture2d_array<half> pool [[texture(TexturePagePool)]],
+                                    texture2d_array<half> shines [[texture(TextureShine)]],
+                                    texturecube<half> around [[texture(TextureAround)]],
+                                    texturecube<half> before [[texture(TextureAroundBefore)]],
+                                    sampler pages [[sampler(SamplerPages)]]) {
+    return reflecting(in, front, frame, mat, instances, table, pool, shines, around, before, pages);
+}
+
+// What glass adds to what is seen through it: reflectionOfGlass().
+fragment half4 mirrorFragment(ReflectVaryings in [[stage_in]], bool front [[front_facing]],
+                              constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                              constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                              texture2d<half> picture [[texture(TextureAlbedo)]],
+                              texturecube<half> around [[texture(TextureAround)]],
+                              texturecube<half> before [[texture(TextureAroundBefore)]],
+                              sampler repeating [[sampler(SamplerRepeat)]]) {
+    constexpr sampler cube(filter::linear, mip_filter::nearest, address::clamp_to_edge);
+    const float3 n = normalize(in.normal) * (front ? 1 : -1), d = in.ray - n * (2 * dot(in.ray, n));
+    half3 light = around.sample(cube, d, level(0)).rgb;
+    if (frame.around.z < 1) light = mix(before.sample(cube, d, level(0)).rgb, light, half(frame.around.z));
+    light *= half3(mat.mirror.xyz) * mix(half3(1), picture.sample(repeating, in.uv).rgb, half(mat.mirror.w));
+    return half4(finishColor(light, in.depth, 1, 0, frame), 0);
+}
+
+// ---- Where somebody was hurt: engine/render/wounds.h -----------------------------------------------
+
+struct WoundVaryings {
+    float4 position [[position]];
+    float2 uv;
+    half4 color;
+    float depth;
+    float3 normal, ray;  // from the eye
+    float3 place;        // in the pose in which the mesh is stored
+    uint instance [[flat]];
+};
+
+// Always skinned: see DynamicDraw::wounds.
+vertex WoundVaryings woundVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                 const device VertexData* vertices [[buffer(BufferVertices)]],
+                                 constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                 const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                                 constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                 const device SkinData* skin [[buffer(BufferSkin)]],
+                                 const device float4* joints [[buffer(BufferJoints)]]) {
+    const device VertexData& v = vertices[vid];
+    const device InstanceUniforms& inst = instances[iid];
+    float4 p = float4(float3(v.position), 1);
+    float3 n = float3(char4(v.normal).xyz);
+    WoundVaryings out;
+    out.place = p.xyz;
+    pose(skin[vid], joints + inst.firstJoint * 3, p, n);
+    const float4 at = inst.model * p;
+    out.instance = iid;
+    out.position = frame.viewProjection * at;
+    out.depth = out.position.w;
+    out.uv = float2(v.uv) + (reflective ? float2(0) : float2(mat.shift[0], mat.shift[1]));
+    out.ray = at.xyz - frame.eye.xyz;
+    n = inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z;
+    out.normal = n;
+    float4 color = float4(uchar4(v.color)) / 255.0f * inst.tint;
+    color.rgb *= mat.vertexScale;
+    if (!reflective && mat.lit > 0.5f) {
+        n = normalize(n);
+        if (mat.twoSided > 0.5f && dot(n, out.ray) > 0) n = -n;
+        color.rgb *= lightOn(n, inst, frame.toSun.xyz);
+    }
+    out.color = half4(color);
+    return out;
+}
+
+// woundAt()
+static float woundAt(float3 p, const device float4* wounds, uint count) {
+    float deep = -1;
+    for (uint i = 0; i < count; ++i) deep = max(deep, 1 - length(p - wounds[i].xyz) / max(wounds[i].w, 0.01f));
+    const float ragged = sin(p.x * 0.9f + 1.7f * sin(p.z * 0.55f)) * sin(p.y * 0.8f + p.z * 0.7f) +
+                         0.8f * sin(p.x * 2.3f + p.z * 1.1f) * sin(p.y * 2.1f - p.z * 1.9f);
+    return saturate((deep + 0.25f * ragged) * 9);
+}
+
+fragment ScenePixel woundFragment(WoundVaryings in [[stage_in]], bool front [[front_facing]],
+                                  constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                  constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                  const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                                  const device float4* joints [[buffer(BufferJoints)]],
+                                  texture2d<uint> table [[texture(TexturePageTable)]],
+                                  texture2d_array<half> pool [[texture(TexturePagePool)]],
+                                  texture2d_array<half> shines [[texture(TextureShine), function_constant(reflective)]],
+                                  texturecube<half> around [[texture(TextureAround), function_constant(reflective)]],
+                                  texturecube<half> before [[texture(TextureAroundBefore), function_constant(reflective)]],
+                                  sampler pages [[sampler(SamplerPages)]]) {
+    // showsWound()
+    constexpr uchar order[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    const device InstanceUniforms& inst = instances[in.instance];
+    const uint2 at = uint2(in.position.xy) & 3;
+    const bool shows = woundAt(in.place, joints + inst.firstWound, inst.woundCount) > (float(order[at.y * 4 + at.x]) + 0.5f) / 16;
+    if (shows != (inst.wounded != 0)) discard_fragment();
+    if (reflective) {
+        const ReflectVaryings v = {in.position, in.uv, in.color, in.depth, in.normal, in.ray, in.instance};
+        return reflecting(v, front, frame, mat, instances, table, pool, shines, around, before, pages);
+    }
+    half4 c = half4(mat.baseColor) * in.color * sampleVirtual(in.uv, frame, mat, table, pool, pages);
+    if (alphaMask && c.a < half(mat.alphaCutoff)) discard_fragment();
+    return {half4(finishColor(c.rgb, in.depth, half(mat.glow), mat.sky, frame), 1), in.depth};
 }
 
 // ---- The glare around what shines: engine/render/glare.h ------------------------------------------
