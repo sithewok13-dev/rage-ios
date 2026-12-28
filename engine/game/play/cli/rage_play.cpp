@@ -3100,7 +3100,10 @@ int main(int argc, char** argv) {
                     const Bandit* b = s.game->driving() ? nullptr : s.bot->nearest(true);
                     if (b && n % 240 == 60 && s.game->hud().clip == 0 && s.game->hud().reserve == 0) s.game->selectWeapon("weapon/fists");
                     GameInput in;
+                    // Somebody is left who is not to be seen from here: one goes and looks for him.
+                    const Bandit* hidden = b || s.game->driving() || n < 8 * 60 ? nullptr : s.bot->nearest(false);
                     if (b) in = s.bot->toward(b->feet());
+                    else if (hidden && hidden->fighting() && length(hidden->feet() - s.game->playerFeet()) < 1500) in = s.bot->toward(hidden->feet());
                     else if (!s.game->driving() && n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0, s.bot->minds(in);  // off what one has climbed
                     s.bot->rearm(in);  // it may have found rounds since
                     s.step(in);
@@ -3109,16 +3112,21 @@ int main(int argc, char** argv) {
                 if (!h.foe.empty() && s.game->playerAlive() && !s.game->driving()) {
                     // Nobody gets past that one. New rounds come from a machine, if there is one.
                     const Entity* full = nullptr;
-                    if (h.clip + h.reserve == 0)
+                    int rockets = 0;
+                    const int launcher = s.bot->able ? s.bot->launcher(rockets) : -1;
+                    const bool spent = launcher >= 0 && rockets <= 0;  // a pistol would take for ever
+                    if (h.clip + h.reserve == 0 || spent)
                         for (const Entity& e : s.game->world().entities())
                             if (sameName(e.fields.text("scriptObject.type"), "rocket_dispenser") && e.present() && s.game->world().promptOf(e)) full = &e;
                     // With his fists up he may still have some.
-                    if (full && s.bot->armed()) {
+                    if (full && !spent && s.bot->armed()) {
                         GameInput in;
                         s.bot->rearm(in), s.step(in);
                         continue;
                     }
-                    s.step(full ? s.bot->reach(s.game->gripOf(*full)) : s.bot->foe(h));
+                    GameInput in = full ? s.bot->reach(s.game->gripOf(*full)) : s.bot->foe(h);
+                    if (rockets > 0 && s.game->inventory().weapons()[size_t(launcher)].name != s.game->inventory().heldName()) in.weapon = launcher;
+                    s.step(in);
                     continue;
                 }
                 if (!h.way) break;
