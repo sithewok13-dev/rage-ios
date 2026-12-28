@@ -66,6 +66,8 @@ public:
     // Goes round them until it fell at it once. From then on it fights them like anybody else, which went better wherever
     // it was measured with several of them.
     bool flanks = true;
+    // Goes for a collector's card as soon as there is a way to it, if that is not longer than this.
+    float collects = 0;
 
 private:
     bool outflanks(GameInput& in, const Bandit& who);  // true if it has its hands full with that
@@ -82,6 +84,10 @@ private:
     float gunFor_ = 0;          // shot at one for so long. Those that stand that are left alone for a while
     void feel();  // what the last step did to it
     bool gathers(Vec3& at);
+    bool card(Vec3& at, float& far);  // the nearest one it can walk to
+    std::map<EntityId, int> cards_;   // how often it went for each
+    float cardLook_ = 0;              // so many looks around until the next for one
+    bool forCard_ = false;
     void follow(GameInput& in, Vec3 goal);
     void watchProgress();
     bool breaks(GameInput& in, Vec3 to);  // boards in the way there
