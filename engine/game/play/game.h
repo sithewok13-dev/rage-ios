@@ -882,7 +882,19 @@ private:
     // it is a contest.
     int inRow_ = 0;
     int abyss_ = 0;  // of those by a fall or the like, on foot
+    EntityId abyssBy_ = kNoEntity;  // what did that
+    int sameAbyss_ = 0;             // and how often in a row the same one
     bool wakeByCar();
+    bool wakeBeyond();
+    // Off a lift, that is where he comes back to if it has gone down without him since: it may never come again.
+    struct OffLift {
+        EntityId lift = kNoEntity;
+        Vec3 at, stop;        // where he got off, and where it stood then
+        float yaw = 0, rests = 0;
+        bool off = false;     // else `at` is still on it
+    } offLift_;
+    void watchLift(bool taken);
+    void leaveLostLift();
     Vec3 fellAt_;
     EntityId felledBy_ = kNoEntity;
     static constexpr int kHardPlace = 3, kHarderPlace = 5;

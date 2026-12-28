@@ -915,6 +915,36 @@ TEST(a_vehicle_in_a_deadly_pit_comes_back_at_once) {
     }
 }
 
+// The only way leads through what kills him, as over the shaft of a lift that is gone: in the end he comes back behind it.
+TEST(whoever_dies_again_and_again_on_the_only_way_comes_back_behind_it) {
+    for (const bool there : {true, false}) {
+        Trip t;
+        t.rig.assets.nav = floorTo(1500);
+        t.rig.assets.volumes = [was = t.rig.assets.volumes](const std::string& name, ClipVolume& v) {
+            if (name != "test/across") return was(name, v);
+            v.pieces.push_back({{{-60, -700, -50}, {60, 700, 50}}, {}});  // no way round it
+            return true;
+        };
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(1400, 0, 0)) + entity("pit", "idTrigger_Hurt", at(1150, 0, 0) + "triggerOnce = false; clipModelInfo = { clipModelName = \"test/across\"; }");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        World& w = t.game().world();
+        t.game().placePlayer({0, 0, 1}, 0), t.rig.run(5);
+        const Aabb box = w.find("pit")->clipBounds;
+        for (int falls = 1; falls <= 6; ++falls) {
+            CHECK(t.game().playerFeet().x < box.min.x);
+            t.game().placePlayer({box.min.x - 60, 0, 1}, 0), t.rig.run(0.6);
+            w.damage(w.player(), 1000, there ? w.find("pit")->id : kNoEntity);
+            t.rig.run(0.2);
+            CHECK(!t.game().playerAlive());
+            t.game().respawn(), t.rig.run(0.2);
+        }
+        CHECK(t.rig.logged("no other way than through") == int(there) && (t.game().playerFeet().x > box.max.x) == there);
+    }
+}
+
 // On the run-up of a leap, whose road ends at the edge: nobody walks on from there, so the arrow leads to the vehicle.
 TEST(the_arrow_leads_to_the_vehicle_where_only_a_leap_leads_on) {
     for (const bool his : {true, false}) {

@@ -59,6 +59,7 @@ constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun.
 constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
 constexpr int kDeadly = 2;
+constexpr int kNoOtherWay = 6;  // so often by the same thing on his way, and he comes back behind it
 constexpr int kAbyss = 3;  // so often in the same one, and he comes back by his vehicle
 constexpr int kBeforeHeFell = 6;  // seconds
 constexpr float kUnderLift = 400;  // so far below it one still fell down its shaft
@@ -204,8 +205,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     kicking_ = sprints_ = false, healWait_ = sprintWait_ = 0;
     pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
-    fallen_ = deadlyPlace_ = inRow_ = abyss_ = 0, stirred_ = false, landed_ = -10, earlier_.clear();
-    fall_ = {}, wedged_ = {}, niche_ = {}, begins_ = true;
+    fallen_ = deadlyPlace_ = inRow_ = abyss_ = sameAbyss_ = 0, stirred_ = false, landed_ = -10, earlier_.clear();
+    fall_ = {}, wedged_ = {}, niche_ = {}, offLift_ = {}, begins_ = true;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
     kills_ = 0;
@@ -869,6 +870,7 @@ void Game::step(const GameInput& input) {
         if (const std::string how = by->fields.text("crushDamage"); !how.empty()) world_->damage(world_->player(), damageOf(*assets_.decls, how), by->id);
     if ((solids_->appeared() || (taken && ticks_ >= roomAgain_)) && playerAlive() && !driving() && !seat_ && ride_.empty()) makeRoom();
 
+    watchLift(taken);
     if (ticks_ % 60 == 0) {
         buryDead();
         if (motion_.grounded && playerAlive() && !driving()) {
@@ -1515,6 +1517,41 @@ EntityId Game::carrierOf(EntityId part) const {
     return part;
 }
 
+void Game::watchLift(bool taken) {
+    constexpr float kRests = 1, kStepsOff = 400, kLevel = 60;
+    OffLift& o = offLift_;
+    if (taken) return void(o = {safeOn_, motion_.feet, {}, yaw_, 0, false});
+    const Entity* const lift = world_->get(o.lift);
+    if (!lift || o.off || !motion_.grounded || !playerAlive() || driving() || seat_ || !ride_.empty()) return;
+    if (const Entity* const on = world_->get(solids_->under(tuning_.capsule, motion_.feet))) {
+        if (on->id == o.lift && (o.rests += kStep) >= kRests) o.at = motion_.feet, o.stop = lift->origin;
+    } else if (std::hypot(motion_.feet.x - o.at.x, motion_.feet.y - o.at.y) > kStepsOff || std::fabs(motion_.feet.z - o.at.z) > kLevel) {
+        o = {};  // fallen, or taken away
+    } else if (!atAnEdge() && wayFits()(motion_.feet)) {
+        o.at = motion_.feet, o.stop = lift->origin, o.yaw = yaw_, o.off = true;
+    }
+}
+
+// He would wake up down on it, and up there is where his way goes on.
+void Game::leaveLostLift() {
+    constexpr float kLost = 200, kBeside = 400, kLevel = 60;
+    const OffLift o = offLift_;
+    const Entity* const lift = world_->get(o.lift);
+    if (!lift || safeOn_ != o.lift || (!o.off && o.rests < 1) || lift->origin.z > o.stop.z - kLost) return;
+    Vec3 to = o.at;
+    if (!o.off) {
+        const NavHit floor = assets_.nav.empty() ? NavHit() : assets_.nav.nearest(o.at, kBeside);
+        if (!floor || std::fabs(floor.position.z - o.at.z) > kLevel) return;
+        to = floor.position + Vec3{0, 0, 1};
+    }
+    TraceHit hit;
+    Contact c;
+    if (!solids_->trace(to + Vec3{0, 0, 30}, to - Vec3{0, 0, kFloorBelow}, kContentsSolid | kContentsPlayerClip, hit) || !wayFits()(to)) return;
+    if (LevelSolids::Query(*solids_, Mover::Player, world_->player(), true, false).deepest({kRadius, kStandHeight}, to, 3, c)) return;
+    safePlace_ = to, safeYaw_ = o.yaw, safeOn_ = kNoEntity, deadlyPlace_ = 0, offLift_ = {};
+    log("the lift has gone down since: back where it had brought him");
+}
+
 // In the middle of its floor, or as near to that as there is room. False if there is none.
 bool Game::wakeOn(EntityId lift) {
     const Entity* const e = world_->get(lift);
@@ -1567,6 +1604,41 @@ void Game::leaveDeadlyPlace(bool astray) {
         if (!assets_.nav.findPath(start->origin, bad, now, scratch, path) || !path.complete) return log("stays where it is deadly: nothing leads here from the start");
     }
     if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
+}
+
+// His way leads right through what kills him, and there is no other: the lift over that shaft has gone for good, say. Any
+// save made down there would be lost.
+bool Game::wakeBeyond() {
+    constexpr float kAround = 40, kFloor = 60;
+    const Entity* const by = world_->get(abyssBy_);
+    if (!by || !by->present() || by->className != "idTrigger_Hurt" || !by->clipBounds.valid() || !assets_.roads.empty() || !guide_.known()) return false;
+    Aabb box = by->clipBounds;
+    box.min -= Vec3{kAround, kAround, kStandHeight}, box.max += Vec3{kAround, kAround, kAround};
+    const std::vector<Vec3>& way = guide_.line();
+    const Fits fits = wayFits();
+    bool through = false;
+    for (size_t i = 0; i < way.size(); ++i) {
+        const Vec3 p = way[i];
+        const bool in = p.x > box.min.x && p.x < box.max.x && p.y > box.min.y && p.y < box.max.y && p.z > box.min.z && p.z < box.max.z;
+        const bool crosses = i > 0 && comesBy({way[i - 1], p}, box.center(), std::min(box.extent().x, box.extent().y) / 2);
+        if (in || crosses) through = true;
+        float z = p.z;
+        if (!through || in || !treadAt(p, z) || std::fabs(z - p.z) > kFloor) continue;
+        const Vec3 at{p.x, p.y, z + 1};
+        if (world_->get(solids_->under(tuning_.capsule, at)) || !fits(at)) continue;
+        // Not where he gets to without it: that is before it still.
+        NavScratch scratch;
+        NavPath path;
+        if (!assets_.nav.empty() && assets_.nav.findPath(safePlace_, at, NavOptions(), scratch, path) && path.complete) {
+            std::vector<Vec3> walk{safePlace_};
+            for (const auto& q : path.points) walk.push_back(q.position);
+            if (!comesBy(walk, box.center(), std::max(box.extent().x, box.extent().y))) continue;
+        }
+        const Vec3 d = way[std::min(i + 1, way.size() - 1)] - p;
+        safePlace_ = at, safeYaw_ = lengthSq(d) > 1 ? std::atan2(d.y, d.x) : yaw_, safeOn_ = kNoEntity;
+        return log("no other way than through " + by->name + ": back behind it"), true;
+    }
+    return false;
 }
 
 // Whoever climbs about by an abyss and falls again and again is off the road. That is where his vehicle can get him on.
@@ -1633,6 +1705,7 @@ void Game::respawn() {
         log("respawn");
         return;
     }
+    leaveLostLift();
     // Whoever came back only to die there again, and by nobody's hand, would do so for ever. A careless step beside an abyss is no reason yet.
     if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace(!stirred_);
     // Nor where the floor was only there for a while, as over the shaft of a lift.
@@ -1647,7 +1720,7 @@ void Game::respawn() {
         const Entity* const on = world_->get(safeOn_);
         return !(on && on->present()) && solids_->filledBy(Mover::Player, {tuning_.capsule.radius, kStandHeight}, safePlace_) != kNoEntity;
     };
-    if (abyss_ >= kAbyss && wakeByCar()) abyss_ = 0;
+    if (abyss_ >= kAbyss && wakeByCar()) abyss_ = sameAbyss_ = 0;
     if (!floorThere()) wakeOn(carrierOf(safeOn_));
     // The lift went without him, its lever with it, and he fell down its shaft: from up there he would do so for ever.
     for (const World::Passage& p : world_->passages()) {
@@ -1665,7 +1738,8 @@ void Game::respawn() {
         EntityId what = kNoEntity;
         if (solids_->trace(safePlace_ + Vec3{0, 0, 120}, safePlace_ + Vec3{0, 0, 2}, kContentsSolid, floor, &what) && what == on->id && floor.normal.z > 0.7f) safePlace_.z = floor.position.z + 1;
     }
-    unlockSafePlace();
+    if (sameAbyss_ >= kNoOtherWay && wakeBeyond()) abyss_ = sameAbyss_ = 0;  // that nothing leads there from here is the reason for it
+    else unlockSafePlace();
     lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);
     // Whoever comes back into the same fight can first get away or take cover, the longer the more often it went wrong.
@@ -1787,6 +1861,7 @@ void Game::handle(const Event& e) {
             else deadlyPlace_ = 0;
             const Entity* const felled = world_->get(e.other);
             abyss_ = driving() || (felled ? felled->actor.has_value() : !fell) ? 0 : inRow_ > 1 ? abyss_ + 1 : 1;
+            sameAbyss_ = !abyss_ || !felled ? 0 : felled->id == abyssBy_ ? sameAbyss_ + 1 : 1, abyssBy_ = e.other;
             ride_.clear();
             sound("player_death", playerEye(), uint64_t(e.entity));
         } else if (bandit) {
