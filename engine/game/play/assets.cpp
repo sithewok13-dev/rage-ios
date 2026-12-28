@@ -550,6 +550,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             for (const std::string& u : fieldsFrom(edit).names("upgradeDecls")) upgrades.insert(lowerName(u));
         if (e.className == "idDoor_Animated" || (e.className == "idRaceSpectator" && out.race)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idAnimCamera" || (e.className == "idMover" && hasJoints(e.renderModel))) wanted.insert(lowerName(e.renderModel));
+        if (e.className == "idSplineFollower" && edit) wanted.insert(lowerName(e.renderModel)), addExplosion(*game, fieldsFrom(edit).text("fxDecl"), out.effectDecls, out.particles);
         if (standsJointed(e.className, e.renderModel)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idHugeMutant") wanted.insert(lowerName(e.renderModel)), out.props[kGiantRock] = kNone, out.particles.addMark(edit ? fieldsFrom(edit).text("targetDecal.decalMat") : "");
         if ((e.className == "idProp_Breakable" || e.className == "idBreakable" || e.className == "idDamageableEntity" || e.className == "idProp_BreakableLoot") && edit)
