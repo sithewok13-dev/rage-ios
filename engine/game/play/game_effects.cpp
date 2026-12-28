@@ -221,7 +221,8 @@ bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
     ParticleShow one{uint32_t(shots_ * 977)};
     // One that comes many times a second has to stay small, or it is more than people with photosensitive epilepsy can
     // stand: a quarter of what one sees at a glance, three times a second.
-    one.start(def, at, axis, scale * wider * (gun_.def().automatic ? 1.0f : 1.6f));
+    // For the same reason it is as large in the picture whatever the angle the hands are seen under.
+    one.start(def, at, axis, scale * std::tan(v.fovY * 0.5f) / std::tan(radians(kFlashLens * 0.5f)) * (gun_.def().automatic ? 1.0f : 1.6f));
     one.update((1 - muzzleFlash_) * 0.05f);
     one.draw(frame);
     return true;

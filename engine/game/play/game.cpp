@@ -2275,8 +2275,10 @@ void Game::draw(DynamicFrame& frame) {
         if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
             const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation);
             if (gun.shine != WeaponDef::Shine::Plasma && drawOwnFlash(tip, look.x, frame)) return;
-            if (m.glow != kNone) sprite(tip, 9, gun.shine == WeaponDef::Shine::Plasma ? Vec4{0.35f, 0.7f, 1, 1} : Vec4{1, 0.7f, 0.3f, 1}, DynamicFrame::ViewModel);
-            sprite(tip, 4.5f, {1, 1, 0.85f, 1}, DynamicFrame::ViewModel);
+            // As large in the picture whatever the angle the hands are seen under: see drawOwnFlash.
+            const float lens = std::tan(frame.viewModelFovY * 0.5f) / std::tan(radians(kFlashLens * 0.5f));
+            if (m.glow != kNone) sprite(tip, 9 * lens, gun.shine == WeaponDef::Shine::Plasma ? Vec4{0.35f, 0.7f, 1, 1} : Vec4{1, 0.7f, 0.3f, 1}, DynamicFrame::ViewModel);
+            sprite(tip, 4.5f * lens, {1, 1, 0.85f, 1}, DynamicFrame::ViewModel);
         }
 }
 

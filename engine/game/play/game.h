@@ -198,6 +198,7 @@ class Game {
 public:
     static constexpr float kStandHeight = 88, kCrouchHeight = 50;
     static constexpr float kHipFov = 80;  // degrees across a 16:9 picture; films that end in the player's own view end at this
+    static constexpr float kFlashLens = 55;  // degrees: flashes at the muzzle are as large in the picture as under this angle
     enum class Phase : uint8_t { Playing, Cinematic, Dead, Complete };
 
     explicit Game(const GameAssets& assets);
