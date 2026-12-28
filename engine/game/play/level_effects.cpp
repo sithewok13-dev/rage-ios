@@ -16,6 +16,12 @@ constexpr size_t kMostParticles = 420;     // made in one picture for what the l
 constexpr float kMostCovered = 1.6f;       // of the picture by them, each pixel counted as often as it is drawn
 constexpr float kStays = 1.2f, kJoins = 0.8f;  // of these two: what is shown stays up to here, others come only below that
 constexpr float kFades = 2;                // a second, when one comes or goes because of them
+// A wall of flame right before the eye flickers seven times a second between bright and dark, more than people with
+// photosensitive epilepsy can stand. Near by it burns more slowly, and closer still one sees through its tongues.
+// Measured with rage_play --flashes. Smaller ones would make it worse: there are gaps between them then.
+constexpr float kTongue = 25;              // such a size a particle of fire has at least to be one
+constexpr float kSlow = 0.5f, kSlowCalm = 0.35f, kSlowFrom = 250, kSlowTo = 450;  // of the speed, and where that begins and ends
+constexpr float kThin = 0.3f, kThinCalm = 0.2f, kThinFrom = 0.012f, kThinTo = 0.06f;  // of the strength, and what one covers of the picture
 constexpr float kFills = 0.45f;            // of the picture by one of them: from half of this on it is thinner
 constexpr size_t kMostKinds = 160;         // of particle effects in a level
 constexpr float kNearest = 900, kFarthest = 7000;  // how far they are seen, by how large they are
@@ -42,7 +48,7 @@ void axesOf(const Axis& a, Vec3 (&out)[3]) { out[0] = a.x, out[1] = a.y, out[2] 
 struct Emitter {
     EntityId id = kNoEntity;
     std::shared_ptr<const ParticleDef> def;
-    bool on = false, seen = true;
+    bool on = false, seen = true, flames = false;
     double age = 0, ended = 1e9;
     float reach = 0;
     Vec3 spread{1, 1, 1};
@@ -85,6 +91,7 @@ class EffectsPart : public GamePart {
                 m.spread = e.fields.vector("distributionScale", {1, 1, 1});
                 const Field* c = e.fields.find("renderModelInfo.color");
                 if (c) m.color = {clampf(float(c->number("r", 1)), 0, 8), clampf(float(c->number("g", 1)), 0, 8), clampf(float(c->number("b", 1)), 0, 8), clampf(float(c->number("a", 1)), 0, 1)};
+                m.flames = std::any_of(m.def->stages.begin(), m.def->stages.end(), [](const ParticleStage& s) { return s.material.find("/fire/") != std::string::npos && 2 * std::max(s.size.at(0, 0.5f), s.size.at(1, 0.5f)) >= kTongue; });
                 m.reach = m.def->reach() + length(m.spread - Vec3{1, 1, 1});
                 emitters_.push_back(std::move(m));
             } else if (e.className == "idVolume_PlayerViewEffect") {
@@ -195,7 +202,12 @@ class EffectsPart : public GamePart {
     void step(Game& g, const GameInput&) override {
         constexpr float dt = 1.0f / kTicksPerSecond;
         const Vec3 eye = g.playerEye();
-        for (Emitter& m : emitters_) m.age += double(dt);
+        const float slow = g.lessFlashing() ? kSlowCalm : kSlow;
+        for (Emitter& m : emitters_) {
+            const Entity* e = m.flames && m.on ? g.world().get(m.id) : nullptr;
+            const float share = e ? clampf((length(e->origin - eye) - kSlowFrom) / (kSlowTo - kSlowFrom), 0, 1) : 1;
+            m.age += double(dt * (slow + (1 - slow) * share));
+        }
         // Behind walls there is nothing to be drawn. A few are looked at in every step.
         for (int i = 0, tried = 0; tried < kSightsPerStep && i < 64 && !emitters_.empty(); ++i) {
             Emitter& m = emitters_[look_ = (look_ + 1) % emitters_.size()];
@@ -248,7 +260,7 @@ class EffectsPart : public GamePart {
     static float farOf(const Emitter& m) { return clampf(m.reach * kFarPerReach, kNearest, kFarthest); }
 
     // Smoke right before the eyes covers everything, costs the most, and is hardly seen. Returns how much is covered.
-    static float thin(DynamicFrame& frame, size_t from, Vec3 eye, Vec3 forward, float fovY) {
+    static float thin(DynamicFrame& frame, size_t from, float strength, Vec3 eye, Vec3 forward, float fovY) {
         const float high = 2 * std::tan(fovY * 0.5f);
         const Vec3 right = normalize(cross(forward, {0, 0, 1}), {0, 1, 0});
         float all = 0;
@@ -259,6 +271,7 @@ class EffectsPart : public GamePart {
             if (away < 1) continue;
             const float part = o.size / (away * high), covers = part * part * o.aspect / 1.8f;
             o.color.w *= clampf(2 - 2 * covers / kFills, 0, 1);
+            o.color.w *= 1 - (1 - strength) * clampf((covers - kThinFrom) / (kThinTo - kThinFrom), 0, 1);
             if (!(o.color.w > 0.004f)) continue;
             // Of it, what is in the picture.
             const Vec3 d = o.position - eye;
@@ -329,7 +342,7 @@ class EffectsPart : public GamePart {
             p.color.w *= clampf((1 - std::sqrt(d) / farOf(m)) * 5, 0, 1) * m.shown;
             const size_t from = frame.sprites.size();
             drawParticles(*m.def, p, frame);
-            covered += thin(frame, from, v.eye, forward, v.fovY);
+            covered += thin(frame, from, !m.flames ? 1 : g.lessFlashing() ? kThinCalm : kThin, v.eye, forward, v.fovY);
             made += frame.sprites.size() - from;
         }
     }
