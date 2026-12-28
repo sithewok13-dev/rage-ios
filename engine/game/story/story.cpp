@@ -1222,6 +1222,28 @@ const std::vector<std::pair<const char*, const char*>> kWhere = {
     // The stairs that one came by have fallen in: out over the streets.
     {"jobnote/wl1/wspr/rdata/r_return", "volume_showgui_leveltransition_dc_streets"},
 };
+// Who has to fall before the guide goes on. The same one until he does, or until that has taken so long that there may be
+// no way to him: then for a while on as if nobody were there.
+const Entity* Story::foeAt(World& world, const Entity& guide) {
+    constexpr float kFight = 2000, kFightHigh = 600;
+    constexpr uint64_t kAfterHim = 120 * kTicksPerSecond, kLeaveHim = 60 * kTicksPerSecond;
+    const auto fights = [&](const Entity* e) {
+        if (!e || !e->present() || !e->actor || e->actor->kind != ActorKind::Ai || e->actor->dead || e->actor->enemy == kNoEntity) return false;
+        const Vec3 d = e->origin - guide.origin;
+        return (e->actor->enemy == guide.id || e->actor->enemy == world.player()) && std::hypot(d.x, d.y) < kFight && std::fabs(d.z) < kFightHigh;
+    };
+    const uint64_t now = world.tick();
+    if (const Entity* e = world.get(foeAt_); fights(e)) {
+        if (now - foeSince_ < kAfterHim) return e;
+        if (now - foeSince_ < kAfterHim + kLeaveHim) return nullptr;
+    }
+    const Entity *best = nullptr, *player = world.get(world.player());
+    for (const Entity& e : world.entities())
+        if (player && fights(&e) && (!best || length(e.origin - player->origin) < length(best->origin - player->origin))) best = &e;
+    foeAt_ = best ? best->id : kNoEntity, foeSince_ = now;
+    return best;
+}
+
 constexpr float kWithGuide = 110, kGuideWent = 150, kLeftGuide = 1000;
 constexpr float kBesideMark = 600, kChargesBeside = 500;
 
@@ -1280,6 +1302,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         if (far < kWithGuide) metGuide_ = e->origin;
         else if (metGuide_ && far > kLeftGuide * float(1 << std::min(leftGuide_, 4))) metGuide_.reset(), ++leftGuide_;
         if (!metGuide_ && there(e)) return o;
+        // As long as somebody fights him or the player there he does not go on: then to them.
+        if (there(foeAt(world, *e))) return o;
     }
     if (there(world.find(note->text("edit.waypointEntOverride")))) return beside(), o;
     const Field* job = decls_.find("job", o.job);

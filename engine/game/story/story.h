@@ -204,6 +204,7 @@ private:
     std::string personOf(const std::string& job) const;  // whom a job under way without a note sends the player to
     const Field* silentOf(const std::string& job) const;  // one off the main story that is under way and has no notes, but a place on the map
     Objective objectiveOf(World& world, const std::string& note, bool outside = false);
+    const Entity* foeAt(World& world, const Entity& guide);
     const std::string& placeOf(World& world, const std::string& job);
     const std::string& placeAfter(World& world, const std::string& note);
     // `again`: without what has had its turn or is not there.
@@ -214,6 +215,8 @@ private:
     mutable EntityId wayOut_ = kNoEntity;  // the one last pointed at
     std::map<EntityId, EntityId> barred_;  // ways out of this level, and the door that keeps from each
     std::optional<Vec3> metGuide_;  // where the player last caught up with who goes ahead
+    EntityId foeAt_ = kNoEntity;     // whom the way leads to, as he keeps the guide where he is
+    uint64_t foeSince_ = 0;
     int leftGuide_ = 0;              // how often he has been driven off from there since
     void applyLayers(const std::vector<JobChange>& changes);
     void handOver(const std::string& job);
