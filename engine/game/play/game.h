@@ -425,7 +425,7 @@ public:
     };
     std::vector<Dummy> dummies;
     const Dummy* dummyOf(EntityId id) const;
-    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity);
+    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity, bool atHead = false);
     uint64_t nextSoundOwner() { return ++soundOwner_; }  // no entity has it, nor does anything add to it what others have
     Bandit* banditAt(EntityId id);
     // Things of the level that mind being shot, on the way of something from a to b, where it was stopped.

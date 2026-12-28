@@ -1530,6 +1530,23 @@ Vec3 Bandit::local(Vec3 p) const {
     return {p.x * c + p.y * s, -p.x * s + p.y * c, p.z};
 }
 
+const HitBox* Bandit::headBox() const {
+    if (model_)
+        for (const HitBox& h : model_->hitBoxes)
+            if (h.damageGroup.find("head") != std::string::npos) return &h;
+    return nullptr;
+}
+
+Vec3 Bandit::head() {
+    const HitBox* const box = headBox();
+    if (!box) return eye();
+    pose();
+    if (size_t(box->joint) >= joints_.size()) return eye();
+    const Vec3 p = transformPoint(toMat4(joints_[size_t(box->joint)]), box->box.center());
+    const float c = std::cos(yaw_), s = std::sin(yaw_);
+    return motion_.feet + Vec3{p.x * c - p.y * s, p.x * s + p.y * c, p.z + hop_};
+}
+
 Vec3 Bandit::muzzle() {
     if (sits_) return barrel_;
     const float c = std::cos(yaw_), s = std::sin(yaw_);
