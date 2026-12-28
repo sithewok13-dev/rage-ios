@@ -340,6 +340,8 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 - (UIButton*)button:(NSString*)symbol label:(NSString*)name action:(SEL)action {
     UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
     [b setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    // The button does not grow with the text size of the system, so its symbol must not either.
+    [b setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17] forImageInState:UIControlStateNormal];
     b.tintColor = UIColor.whiteColor;
     b.accessibilityLabel = name;
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];

@@ -437,6 +437,8 @@ struct SavingTo {
     b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
     b.layer.borderWidth = 1;
     [b setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    // The button does not grow with the text size of the system, so its symbol must not either.
+    [b setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17] forImageInState:UIControlStateNormal];
     b.accessibilityLabel = label;
     [b.widthAnchor constraintEqualToConstant:size].active = YES;
     [b.heightAnchor constraintEqualToConstant:size].active = YES;
