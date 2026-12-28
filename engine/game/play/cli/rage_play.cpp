@@ -80,6 +80,7 @@ const char* kUsage =
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
     "                 dead, and looks for a view of whom it cannot get to\n"
     "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
+    "  --gadgets      the bot puts out sentry bots and turrets in a fight, and makes more of them from the parts it finds\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
     "  --knows-shields  the bot goes round who has a shield, or throws what bursts, before it has learnt that by falling\n"
     "  --person       the bot plays as slowly and unsteadily as somebody on a phone (guesses, see person.h), with the\n"
@@ -668,8 +669,139 @@ public:
     // Seconds of this level, whatever --clock says.
     double time() const { return double(game->ticks() - uint64_t(options.clock) * kTicksPerSecond) / kTicksPerSecond; }
 
+    int own(const std::string& item) const { return std::max(campaign->story().count(item), game->inventory().count(item)); }
+    // How many stand around there whom a blast would reach.
+    int around(Vec3 at, float within, EntityId but = kNoEntity) const {
+        int n = 0;
+        for (const auto& b : game->bandits()) {
+            const Entity* e = game->world().get(b->entity());
+            n += e && e->present() && !b->dead() && b->quarry() && b->entity() != but && length(b->feet() - at) < within && game->solids().sees(b->chest(), at + Vec3{0, 0, 40});
+        }
+        return n;
+    }
+    // The one with most of the others about him, among those in view.
+    const Bandit* crowd(int least, float nearest, float furthest, bool leads) const {
+        const Bandit* best = nullptr;
+        for (const auto& b : game->bandits()) {
+            const Entity* e = game->world().get(b->entity());
+            if (!e || !e->present() || b->dead() || !b->quarry()) continue;
+            const float d = length(b->feet() - game->playerFeet());
+            if (d < nearest || d > furthest || std::fabs(b->feet().z - game->playerFeet().z) > (leads ? 600 : 110) || !game->solids().sees(game->playerEye(), b->chest())) continue;
+            if (leads && !b->canBeControlled(*game)) continue;
+            if (const int n = around(b->feet(), leads ? 600 : 260, b->entity()); n >= least) best = b.get(), least = n + 1;
+        }
+        return best;
+    }
+    // A bomb car into the midst of them.
+    bool sends() {
+        const char* car = nullptr;
+        for (const char* kind : {"vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"})
+            if (own(kind) > 0) car = kind;
+        const Bandit* aim = car && !carDone() ? crowd(2, 250, 1300, false) : nullptr;
+        if (!aim || !game->useItem(car)) return false;
+        std::printf("%8.2f  sends a bomb car among %d\n", time(), around(aim->feet(), 200));
+        const double end = time() + 14;
+        for (int n = 0; n < 20; ++n) step({});
+        Vec3 stood = game->view().eye;
+        double since = time();
+        while (game->hud().remote && time() < end && game->playerAlive()) {
+            const GameView v = game->view();
+            const Vec3 at = v.eye + forwardFromAngles(v.yaw, 0) * 60;
+            if (around(at, 170) >= 3) break;
+            const Bandit* to = nullptr;
+            float best = 1e9f;
+            for (const auto& b : game->bandits())
+                if (!b->dead() && b->quarry() && length(b->feet() - at) < 2000)
+                    if (const float d = length(b->feet() - at) - 300.0f * float(around(b->feet(), 200, b->entity())); d < best) to = b.get(), best = d;
+            if (!to) break;
+            const Vec3 d = to->feet() - at;
+            const float a = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
+            GameInput in;
+            in.throttle = std::fabs(a) > 1 ? 0.4f : 1, in.right = clampf(-2.5f * a, -1, 1);
+            if (length(v.eye - stood) > 30) stood = v.eye, since = time();
+            if (time() - since > 1) in.throttle = -1, in.right = -in.right;
+            if (time() - since > 1.8) since = time();
+            step(in);
+        }
+        const GameView v = game->view();
+        std::printf("%8.2f  it goes off among %d\n", time(), around(v.eye + forwardFromAngles(v.yaw, 0) * 60, 200));
+        GameInput off;
+        off.fire = true;
+        for (int n = 0; n < 40; ++n) step(n < 6 ? off : GameInput());
+        return true;
+    }
+    // One of them, led among the others.
+    bool leads() {
+        constexpr const char* kBolt = "ammo/crossbow/controller";
+        const Bandit* aim = !ledDone() && own(kBolt) > 0 && own("weapon/crossbow") > 0 ? crowd(2, 100, 1100, true) : nullptr;
+        if (!aim) return false;
+        const EntityId who = aim->entity();
+        if (!game->choose("weapon/crossbow", kBolt)) return false;
+        std::printf("%8.2f  a bolt for one of %d\n", time(), around(aim->feet(), 500));
+        for (const double end = time() + 6; time() < end && game->playerAlive() && game->hud().prompt != "Blow him up";) {
+            const Bandit* b = game->banditAt(who);
+            if (!b || b->dead()) return true;
+            GameInput in = bot->look(b->chest());
+            in.fire = std::fabs(in.yaw) + std::fabs(in.pitch) < 0.01f && steps % 20 < 10 && game->solids().sees(game->playerEye(), b->chest());
+            step(in);
+        }
+        for (const double end = time() + 25; time() < end && game->playerAlive() && game->hud().prompt == "Blow him up";) {
+            const Bandit* b = game->banditAt(who);
+            if (!b || b->dead()) break;
+            GameInput in;
+            if (around(b->feet(), 220, who) >= 3) in.fire = steps % 10 < 5;
+            const Bandit* to = nullptr;
+            float best = 1e9f;
+            for (const auto& o : game->bandits())
+                if (!o->dead() && o->quarry() && o->entity() != who)
+                    if (const float d = length(o->feet() - b->feet()) - 300.0f * float(around(o->feet(), 220, o->entity())); d < best) to = o.get(), best = d;
+            if (!to) break;
+            const Vec3 d = to->feet() - b->feet();
+            in.yaw = clampf(std::remainder(std::atan2(d.y, d.x) - game->yaw(), 2 * kPi), -0.1f, 0.1f), in.forward = 1;
+            step(in);
+        }
+        return true;
+    }
+    bool carDone() const { return game->deeds() && game->deeds()->count("RAGE_STAT_BOMBCAR_SINGLE_MAX_KILLS") >= 3; }
+    bool ledDone() const { return game->deeds() && game->deeds()->count("RAGE_STAT_MIND_CONTROLLED_SINGLE_MAX_KILLS") >= 3; }
+
+    // Puts out a sentry bot or turret where somebody fights him, and makes the next out of the parts in the bag once it is
+    // quiet. Two of what a lock grinder needs are kept.
+    void puts() {
+        if (!campaign || !game->playerAlive() || game->driving() || game->screen() || game->hud().remote || game->phase() != Game::Phase::Playing) return;
+        constexpr std::array<std::pair<const char*, const char*>, 4> kKinds = {{{"deployable/sentrybotupgrade", "inventory/recipes/sentrybot_upgrade"}, {"deployable/turretfull", "inventory/recipes/turretfull"}, {"deployable/sentrybot", "inventory/recipes/sentrybot"}, {"deployable/turret", "inventory/recipes/turret"}}};
+        if (const Bandit* const by = bot->nearest(true)) {
+            quietSince = time();
+            if (time() - tried > 4 && (tried = time(), sends() || leads())) return;
+            if (time() - putOut < 15 || length(by->feet() - game->playerFeet()) > 900) return;
+            for (const auto& [item, plan] : kKinds)
+                if (own(item) > 0 && game->useItem(item)) return void((putOut = time(), std::printf("%8.2f  puts out %s\n", time(), item)));
+            return;
+        }
+        if (time() - quietSince < 4 || time() - made < 20) return;
+        made = time();
+        const auto makes = [&](const char* item, const char* plan) {
+            game->openWorkbench();
+            Screen* const bench = game->screen();
+            if (!bench) return false;
+            const int had = own(item);
+            for (const char* id : {"make", plan, "do make", "close"}) bench->page({874, 402}), bench->press(id);
+            if (own(item) <= had) return false;
+            std::printf("%8.2f  makes %s\n", time(), item);
+            return true;
+        };
+        if (!carDone() && own("inventory/recipes/rcbomb") > 0 && own("vehicle/rcbombcontroller") < 1 && own("inventory/ingredients/rc_carkit") > 0 && makes("vehicle/rcbombcontroller", "inventory/recipes/rcbomb")) return;
+        if (!ledDone() && own("inventory/recipes/mindsnare_bolt") > 0 && own("ammo/crossbow/controller") < 2 && own("inventory/ingredients/ghost_toxin") > 0 && own("ammo/crossbow/steeltip") >= 12 && makes("ammo/crossbow/controller", "inventory/recipes/mindsnare_bolt")) return;
+        for (const auto& [item, plan] : kKinds) {
+            if (own(plan) <= 0 || own(item) >= 2) continue;
+            if (own("inventory/ingredients/electricalwirekit") <= 2 || own("inventory/ingredients/hardwarepacket") <= 1) continue;
+            if (makes(item, plan)) return;
+        }
+    }
+
     void step(GameInput in) {
         getUp(in);
+        if (gadgets && !within && steps % 15 == 0) within = true, puts(), within = false;
         bot->lookAround();
         if (trail > 0 && std::fabs(time() - trailed) >= trail) {
             const Vec3 p = game->playerFeet();
@@ -840,7 +972,9 @@ public:
     bool asks = false;  // see askAll
     size_t asked = 0;
     std::string first;  // what the menu does in a race before the first step
-    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false, gadgets = false;
+    bool within = false;
+    double tried = -1e9, putOut = -1e9, made = -1e9, quietSince = 0;
     float collects = 0;
     bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
@@ -982,6 +1116,7 @@ int main(int argc, char** argv) {
         else if (o == "--log") s.log = true;
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
+        else if (o == "--gadgets") s.gadgets = true;
         else if (o == "--collects") s.collects = 4000;
         else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
         else if (o == "--knows-shields") s.knowsShields = true;
@@ -2059,8 +2194,9 @@ int main(int argc, char** argv) {
             s.waitingFor = word();
             int rounds = int(number(60));
             if (!known) rounds = 0;
-            const Vec3 stand = s.game->playerFeet();
-            const double end = s.time() + 240;
+            Vec3 stand = s.game->playerFeet();
+            if (Vec3 at = p, from; known && !s.game->solids().sees(s.game->playerEye(), p) && s.bot->sightOf(at, from)) stand = from, std::printf("          %s is seen from %.0f %.0f %.0f\n", name.c_str(), double(from.x), double(from.y), double(from.z));
+            const double end = s.time() + 60;
             for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && !s.game->screen() && !s.game->leaving() && s.time() < end; pause -= 1.0f / kTicksPerSecond) {
                 // First whoever shoots, and after dying the way back.
                 if (s.thrifty && (!s.game->playerAlive() || s.bot->flees() || s.bot->nearest(true) || !s.bot->arrived(stand, 45))) {
@@ -2260,6 +2396,10 @@ int main(int argc, char** argv) {
             Vec3 p;
             if (!place(name, p)) {
                 fail("foot " + name + ": no such place");
+                continue;
+            }
+            if (const Entity* e = s.game->world().find(name); (!e || !e->present()) && name.find(',') == std::string::npos) {
+                fail("foot " + name + ": it is not there");
                 continue;
             }
             const LevelSolids::Query solid(s.game->solids(), Mover::Player, s.game->world().player());
