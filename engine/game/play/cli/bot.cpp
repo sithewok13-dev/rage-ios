@@ -458,7 +458,7 @@ bool Bot::breaks(GameInput& in, Vec3 to) {
     if ((boards_ -= kStep) <= 0 || game_.hud().clip <= 0) return false;
     const Vec3 eye = game_.playerEye(), feet = game_.playerFeet(), on = normalize(Vec3{to.x - feet.x, to.y - feet.y, 0}, {1, 0, 0});
     for (const Entity& e : game_.world().entities()) {
-        if (e.className != "idProp_Breakable" || !e.present()) continue;
+        if ((e.className != "idProp_Breakable" && e.className != "idDamageableEntity") || !e.present()) continue;
         Aabb box = game_.solids().boxOf(e.id);
         if (!box.valid()) continue;
         const Vec3 middle = box.center();

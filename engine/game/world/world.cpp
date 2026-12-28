@@ -895,6 +895,12 @@ void World::useClip(Entity& e) {
     touchable_.insert(e.id);
 }
 
+// The kind of model that falls to pieces: "breakable/….break".
+static bool fallsApart(const std::string& model) {
+    constexpr std::string_view kEnd = ".break";
+    return model.size() > kEnd.size() && model.compare(model.size() - kEnd.size(), kEnd.size(), kEnd) == 0;
+}
+
 void World::useStrikes(Entity& e, const Aabb& fallback) {
     const Field& f = e.fields;
     e.target.reset();
@@ -905,7 +911,7 @@ void World::useStrikes(Entity& e, const Aabb& fallback) {
         e.target = std::move(v);
     }
     for (const char* name : {"clipModelInfo.clipModelName", "renderModelInfo.model"})
-        if (!e.target) e.target = volume(lowerName(f.text(name)));
+        if (const std::string model = lowerName(f.text(name)); !e.target && (e.className == "idDamageableEntity" || !fallsApart(model))) e.target = volume(model);
     if (!e.target) {
         auto v = std::make_shared<ClipVolume>();
         v->pieces.push_back({fallback, {}});

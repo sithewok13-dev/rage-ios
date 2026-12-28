@@ -1,3 +1,4 @@
+#include "engine/game/vehicle/vehicle_spec.h"
 #include "engine/game/play/solids.h"
 
 #include <algorithm>
@@ -285,14 +286,14 @@ std::shared_ptr<const SolidShape> scaledShape(const SolidShape& shape, Vec3 scal
     return makeShape(std::move(m));
 }
 
-std::shared_ptr<const SolidShape> boxShape(const Aabb& box) {
+std::shared_ptr<const SolidShape> boxShape(const Aabb& box, uint32_t surfaceType) {
     for (int i = 0; i < 3; ++i)
         if (!(box.max[i] > box.min[i]) || !(std::fabs(box.min[i]) < 32000) || !(std::fabs(box.max[i]) < 32000)) return nullptr;
     static const uint16_t faces[6][4] = {{0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}};
     BcmModel m;
     BcmChunk& c = m.chunks.emplace_back();
     BcmMaterial solid;
-    solid.contents = kContentsSolid;
+    solid.contents = kContentsSolid, solid.surfaceType = surfaceType;
     c.materials.push_back(solid);
     for (int i = 0; i < 8; ++i) c.vertices.push_back({i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z});
     BcmPolygon p{};
@@ -408,14 +409,19 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         // Those that are entities are not in the level's own shape. So is a board that leans somewhere: one walks up it.
         const bool ramp = e.className == "idDynamicEntity" && e.axis.z.z > 0.7f && e.axis.z.z < 0.97f;
         const bool still = e.className == "idStaticEntity" || ramp;
-        const bool breaks = e.className == "idProp_Breakable" || e.className == "idBreakable";
+        const bool breaks = e.className == "idProp_Breakable" || e.className == "idBreakable" || e.className == "idDamageableEntity";
         if (breaks && e.active && e.target && e.fields.text("clipModelInfo.type") != "CLIPMODEL_NONE") {
-            // Not what cannot be seen: the kind of model that falls to pieces is not read yet.
+            // Not what cannot be seen. Of those that fall to pieces only crates: the rest are doors and walls that a script brings down.
             const std::string model = lowerName(e.fields.text("renderModelInfo.model"));
-            if (model.empty() || (model.size() > 6 && model.compare(model.size() - 6, 6, ".break") == 0)) continue;
+            if (model.empty() || (e.className != "idDamageableEntity" && model.size() > 6 && model.compare(model.size() - 6, 6, ".break") == 0)) continue;
             Item i;
             i.entity = e.id, i.blocksPaths = true;
-            i.shape = boxShape(e.target->bounds({}, Axis()));
+            // "surfaceonly/wood"
+            const std::string over = lowerName(e.fields.text("clipModelInfo.overrideClipMaterial")), kind = over.substr(over.rfind('/') + 1);
+            uint32_t surface = 0;
+            for (uint32_t n = 1; n < kSurfaceTypes && !surface; ++n)
+                if (kind == surfaceName(n)) surface = n;
+            i.shape = boxShape(e.target->bounds({}, Axis()), surface);
             if (i.shape) place(i, e), items_.push_back(std::move(i));
             continue;
         }

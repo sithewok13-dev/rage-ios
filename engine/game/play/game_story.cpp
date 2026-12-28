@@ -859,7 +859,7 @@ void Game::findWay() {
             // Boards are shot to pieces, though not where the way round is short.
             const auto breaks = [&](const Aabb& b) {
                 const Entity* const it = driving() || car ? nullptr : world_->get(solids_->ownerOf(b));
-                return it && it->className == "idProp_Breakable" && it->fields.number("health") > 0;
+                return it && ((it->className == "idProp_Breakable" && it->fields.number("health") > 0) || it->className == "idDamageableEntity");
             };
             for (const Aabb& b : closed) all.push_back({b, !opens(b) && !breaks(b), solids_->askew(solids_->ownerOf(b))});
             // A gate that keeps the player out does not open for the car either, so he need not stand before it first.
