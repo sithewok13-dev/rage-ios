@@ -310,7 +310,7 @@ void Bandit::minds(Game& game, float dt) {
     if (!kLosesHeart || !traits_.fears) return;
     const float near = flat(foe_.feet - motion_.feet) < 350 && sees_ ? 0.15f * traits_.fearsNear : 0;
     if (afraid_ > -12 || fear_ + near < kFear) return;
-    afraid_ = 6, fear_ = 0, coverWait_ = 0;
+    afraid_ = 6, fear_ = 0, coverWait_ = 0, flank_.reset();
     game.log("loses heart");
     if (say(game, "misc.intimidated"))
         if (Bandit* b = comrade(game, 900)) game.talk().ask(b->entity_, "squadResponses.respondIntimidated", game.seconds() + 1.7);

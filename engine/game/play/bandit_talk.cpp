@@ -1,6 +1,7 @@
 // What bandits and enforcers call to each other in a fight. Which occasions there are, how often each may come and whether
 // a man says it alone is in the data; when an occasion is there (distances, seconds) is not, and chosen here.
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 #include "engine/game/play/game.h"
@@ -14,6 +15,7 @@ constexpr float kHeard = 2500;         // from the player on nobody talks: he wo
 constexpr float kFinds = 700;          // sees a body
 constexpr float kOften = 0.35f;        // for what there is to say nearly all the time
 constexpr float kAnswers = 1.7f;       // after what was called
+constexpr double kSpotAgain = 15;       // seconds until the same is said of a place again
 constexpr float kLine = 1.6f;          // seconds, where the length of a line is not known
 
 float flatLength(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
@@ -31,7 +33,19 @@ Bandit* Bandit::comrade(Game& game, float within, bool blind) const {
     return best;
 }
 
-bool Bandit::say(Game& game, const char* event, float chance) {
+// A place that has its own words, "idVolume_LocationCalling", if the player stands there. Some are only for one group.
+const Entity* Bandit::spot(Game& game) const {
+    const Vec3 at = game.playerFeet();
+    const Aabb body{at + Vec3{-10, -10, 10}, at + Vec3{10, 10, 60}};
+    for (const Entity& e : game.world().entities()) {
+        if (e.className != "idVolume_LocationCalling" || !e.present() || !e.clip || !e.clipBounds.overlaps(body) || !e.clip->touches(e.origin, e.axis, body)) continue;
+        const std::string group = e.fields.text("groupName"), sound = e.fields.text("locationSs");
+        if (!sound.empty() && (group.empty() || sameName(group, group_)) && game.talk().free(traits_.clan, sound, game.seconds(), INT_MAX)) return &e;
+    }
+    return nullptr;
+}
+
+bool Bandit::say(Game& game, const char* event, float chance, bool where) {
     const auto line = traits_.lines.find(event);
     if (line == traits_.lines.end()) return false;
     const BanditTraits::Line& l = line->second;
@@ -48,14 +62,18 @@ bool Bandit::say(Game& game, const char* event, float chance) {
         if (!own) game.talk().said(traits_.clan, event, now, 0, wait, 0);
         return false;
     }
-    const std::string& name = l.voiceOver.empty() ? l.sound : l.voiceOver;
-    double lasts = own ? 0 : game.world().soundSeconds(name, !l.voiceOver.empty());
+    // In place of the general words, so that nobody talks more than otherwise.
+    const Entity* const there = where && !own ? spot(game) : nullptr;
+    const bool over = !there && !l.voiceOver.empty();
+    const std::string name = there ? there->fields.text("locationSs") : over ? l.voiceOver : l.sound;
+    double lasts = own ? 0 : game.world().soundSeconds(name, over);
     lasts = lasts > 0 ? std::min(lasts, 6.0) : double(kLine);
     if (own) said_[event] = now + wait;
     else game.talk().said(traits_.clan, event, now, lasts, wait, l.priority);
+    if (there) game.talk().said(traits_.clan, name, now, 0, kSpotAgain, 0);
     speaking_ = now + lasts, speakingPriority_ = l.priority;
-    if (!cry) game.log("says " + std::to_string(entity_) + " " + event);
-    if (!l.voiceOver.empty()) game.voice(name, eye(), uint64_t(entity_));
+    if (!cry) game.log("says " + std::to_string(entity_) + " " + event + (there ? " by " + there->name : ""));
+    if (over) game.voice(name, eye(), uint64_t(entity_));
     else game.sound(name, eye(), uint64_t(entity_), "voice");
     return true;
 }
@@ -110,9 +128,9 @@ void Bandit::remark(Game& game, float dt) {
             const Vec3 d = foe_.feet - b->motion_.feet;
             const float a = std::remainder(yawOf(d) - b->yaw_, 2 * kPi), side = std::fabs(a);
             const char* where = d.z > 120 ? "enemyUpThere" : d.z < -120 ? "enemyDownThere" : side > 2.2f ? "enemyBehind" : side > 0.9f ? (a > 0 ? "enemyOnLeft" : "enemyOnRight") : "enemyOverHere";
-            if (say(game, (std::string("squadEnemyTracking.") + where).c_str(), kOften)) return;
+            if (say(game, (std::string("squadEnemyTracking.") + where).c_str(), kOften, true)) return;
         }
-    } else if (sinceSeen_ > 1 && sinceSeen_ < 3 && say(game, "squadEnemyTracking.enemyInCover", kOften)) {
+    } else if (sinceSeen_ > 1 && sinceSeen_ < 3 && say(game, "squadEnemyTracking.enemyInCover", kOften, true)) {
         return;
     }
     const Entity* player = game.world().get(game.world().player());
