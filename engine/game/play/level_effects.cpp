@@ -189,6 +189,10 @@ class EffectsPart : public GamePart {
     void step(Game& g, const GameInput&) override {
         constexpr float dt = 1.0f / kTicksPerSecond;
         const Vec3 eye = g.playerEye();
+        // Saved by an earlier version while it burnt unseen: see EffectLogic::go.
+        if (!std::exchange(looked_, true))
+            for (const Emitter& m : emitters_)
+                if (const Entity* e = m.on ? g.world().get(m.id) : nullptr; e && e->hidden && e->fields.boolean("flags.hide") && switched_.count(m.id)) g.world().setHidden(m.id, false);
         for (Emitter& m : emitters_) m.age += double(dt);
         // Behind walls there is nothing to be drawn. A few are looked at in every step.
         for (int i = 0, tried = 0; tried < kSightsPerStep && i < 64 && !emitters_.empty(); ++i) {
@@ -324,6 +328,7 @@ class EffectsPart : public GamePart {
     void state(StateIo& io) override {
         uint8_t version = 1;
         io.io(version);
+        if (io.reading()) looked_ = false;
         if (version != 1) return io.fail();
         std::vector<std::pair<EntityId, bool>> all(switched_.begin(), switched_.end());
         all.resize(io.count(all.size(), 5));
@@ -340,6 +345,7 @@ class EffectsPart : public GamePart {
     }
 
     std::vector<Emitter> emitters_;
+    bool looked_ = false;  // for those that an old save hides
     std::vector<Running> running_;
     std::vector<EntityId> volumes_;
     std::vector<std::pair<float, size_t>> near_;
