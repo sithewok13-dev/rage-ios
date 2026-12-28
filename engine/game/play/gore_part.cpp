@@ -15,6 +15,7 @@ constexpr float kSeenWithin = 3000;
 // An explosion far away kills in one piece. How far is a guess: this is the damage that it still has to do.
 constexpr float kTearsFrom = 45;
 constexpr float kTrailEvery = 14, kTrailFrom = 90;  // units; units per second
+constexpr float kHard = 3000;                   // impulses from here on: walls and roofs, against a gas tank's 800
 constexpr float kFireEvery = 30;                // of burning pieces, at least: more would crowd out everything else
 constexpr uint32_t kAll = 1u << 31;
 
@@ -118,19 +119,22 @@ class GorePart : public GamePart {
     void event(Game& g, const Event& e) override {
         if (e.type != Event::Type::Signal || e.text != "break") return;
         const Entity* self = g.world().get(e.entity);
-        const auto def = g.assets().breakables.find(lowerName(e.text2));
-        if (!self || def == g.assets().breakables.end()) return;
+        const auto def = self ? g.assets().breakables.find(breaksInto(self->fields)) : g.assets().breakables.end();
+        if (def == g.assets().breakables.end()) return;
+        const BreakDef& into = def->second;
         const Vec3 o = self->origin;
         const Axis& a = self->axis;
         const Mat4 place{{a.x.x, a.x.y, a.x.z, 0, a.y.x, a.y.y, a.y.z, 0, a.z.x, a.z.y, a.z.z, 0, o.x, o.y, o.z, 1}};
-        const float force = self->fields.text("explodeDamage").empty() ? 0.4f : 1;
-        for (const GoreDef::Piece& p : def->second.pieces) {
+        const float force = into.push >= kHard || !self->fields.text("explodeDamage").empty() ? 1 : 0.4f, spin = clampf(4 + 0.08f * into.turns, 4, 20);
+        const bool aside = lengthSq(into.from) > 1;
+        const Vec3 from = apply(place, into.from, 1), way = normalize(o - from, {0, 0, 1});
+        for (const GoreDef::Piece& p : into.pieces) {
             const Mat4 now = place * p.place;
-            const Vec3 out = normalize(apply(now, {}, 1) - self->origin + Vec3{g.looks(-6, 6), g.looks(-6, 6), 0}, {0, 0, 1});
-            throwOne(g, p, now, (out * g.looks(110, 280) + Vec3{0, 0, g.looks(140, 340)}) * force, 8);
+            const Vec3 out = normalize(apply(now, {}, 1) - from + Vec3{g.looks(-6, 6), g.looks(-6, 6), 0}, {0, 0, 1});
+            throwOne(g, p, now, aside ? (out + way) * g.looks(80, 230) + Vec3{0, 0, g.looks(0, 120)} : (out * g.looks(110, 280) + Vec3{0, 0, g.looks(140, 340)}) * force, spin);
             if (loose_.empty() || loose_.back().piece != &p) continue;
             Loose& l = loose_.back();
-            l.gravity = def->second.gravity, l.bounce = def->second.bounce, l.lasts = std::max(def->second.seconds, 4.0f) + kShrinks;
+            l.radius = 0.5f, l.half = p.half, l.gravity = into.gravity, l.bounce = into.bounce, l.lasts = std::max(into.seconds, 4.0f) + kShrinks;
         }
     }
 

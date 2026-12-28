@@ -35,6 +35,8 @@ struct RageLevelReport {
 // neighbouring geometry with one submesh per material. The textures of the level and of props are virtual:
 // no page is read here, and options.memoryBudget decides the size of the pool for them.
 // A model that has come apart, by its name in the declarations: "models/….lwo".
+// Of "breakable/….break" the model that its decl names; anything else stays as it is.
+std::string brokenModelOf(const GameData& game, const std::string& name);
 bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel& out, std::string& error);
 
 // The surface of an idDynamicWaterEntity, by its render model: "maps/game/…/func_dynamicwater_1".

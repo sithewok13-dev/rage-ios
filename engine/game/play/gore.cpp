@@ -1,6 +1,9 @@
 #include "engine/game/play/gore.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string_view>
 
 #include "engine/formats/bmodel.h"
 #include "engine/formats/rage_level.h"
@@ -22,10 +25,10 @@ std::vector<GoreDef::Piece> piecesOf(DeclLibrary& decls, const std::string& name
     const Field* d = name.empty() ? nullptr : decls.find("breakable", lowerName(name));
     const std::string model = d ? modelName(d->text("model")) : std::string();
     if (model.empty() || !broken) return out;
-    for (const Mat4& m : broken(model)) {
+    for (const BrokenPiece& b : broken(model)) {
         if (out.size() >= kMostPieces) break;
         GoreDef::Piece p;
-        p.model = model + "#" + std::to_string(out.size()), p.place = m;
+        p.model = model + "#" + std::to_string(out.size()), p.place = b.place, p.half = b.half;
         out.push_back(std::move(p));
     }
     // Counted from 1.
@@ -80,18 +83,27 @@ std::vector<std::string> GoreDef::stains() const {
     return out;
 }
 
-std::vector<Mat4> brokenPieces(const GameData& game, const std::string& model) {
+std::vector<BrokenPiece> brokenPieces(const GameData& game, const std::string& model) {
     BrokenModel whole;
     std::string ignored;
-    std::vector<Mat4> out;
+    std::vector<BrokenPiece> out;
     if (!loadBrokenModel(game, model, whole, ignored)) return out;
     for (const BrokenModel::Piece& p : whole.pieces) {
         Mat4 m;
         for (int row = 0; row < 3; ++row)
             for (int column = 0; column < 4; ++column) m.m[column * 4 + row] = p.placement[row * 4 + column];
-        out.push_back(m);
+        Vec3 half;
+        for (size_t i = 0; i + 2 < p.corners.size(); i += 3) half = {std::max(half.x, std::fabs(p.corners[i])), std::max(half.y, std::fabs(p.corners[i + 1])), std::max(half.z, std::fabs(p.corners[i + 2]))};
+        out.push_back({m, half});
     }
     return out;
+}
+
+std::string breaksInto(const Field& fields) {
+    constexpr std::string_view kEnd = ".break";
+    const std::string model = lowerName(fields.text("renderModelInfo.model"));
+    if (model.size() > kEnd.size() && model.compare(model.size() - kEnd.size(), kEnd.size(), kEnd) == 0) return model.substr(0, model.size() - kEnd.size());
+    return lowerName(fields.text("breakable"));
 }
 
 BreakDef readBreakable(DeclLibrary& decls, const std::string& name, const BrokenSource& broken) {
@@ -100,6 +112,8 @@ BreakDef readBreakable(DeclLibrary& decls, const std::string& name, const Broken
     if (!d) return out;
     out.pieces = piecesOf(decls, name, broken, false);
     out.blast = lowerName(d->text("explosion.fx"));
+    out.push = clampf(float(d->number("explosion.impulse")), 0, 1e7f), out.turns = clampf(float(d->number("explosion.angular", 50)), 0, 1000);
+    if (float x = 0, y = 0, z = 0; std::sscanf(d->text("explosion.position").c_str(), "%f %f %f", &x, &y, &z) == 3) out.from = {clampf(x, -1000, 1000), clampf(y, -1000, 1000), clampf(z, -1000, 1000)};
     // "0 0 -750": what counts is the last one.
     const std::string pull = d->text("gravity");
     if (const float down = -std::strtof(pull.c_str() + (pull.rfind(' ') + 1), nullptr); down > 0) out.gravity = std::min(down, 4000.0f);

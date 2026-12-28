@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
+#include <sstream>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 
@@ -1196,6 +1198,24 @@ std::string levelTitle(const std::string& map) {
     return t;
 }
 
+std::string brokenModelOf(const GameData& game, const std::string& name) {
+    constexpr std::string_view kEnd = ".break";
+    if (name.size() <= kEnd.size() || name.compare(name.size() - kEnd.size(), kEnd.size(), kEnd) != 0) return name;
+    std::vector<uint8_t> bytes;
+    std::string ignored;
+    const GameData::Hit hit = game.find("breakable", name.substr(0, name.size() - kEnd.size()));
+    if (!hit || !game.read(hit, bytes, ignored)) return {};
+    // "{ model path", before anything else that could be called so.
+    std::istringstream words(std::string(bytes.begin(), bytes.end()));
+    for (std::string w; words >> w;)
+        if (w == "model" || w == "{model") {
+            words >> w;
+            for (char& c : w) c = c == '\\' ? '/' : c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
+            return w;
+        }
+    return {};
+}
+
 bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel& out, std::string& error) {
     const GameData::Hit hit = game.find("discreteAnimation", name);
     std::vector<uint8_t> bytes;
@@ -1312,6 +1332,20 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             pieces.emplace_back();
             pieces.back().name = name;
             pieces.back().model = onePiece(it->second, size_t(std::strtoul(name.c_str() + cut + 1, nullptr, 10)));
+            measure(pieces.back());
+            return true;
+        }
+        // What will fall to pieces has no other model.
+        if (const std::string whole = brokenModelOf(game, name); whole != name) {
+            const auto [known, first] = brokenPieces.try_emplace(name, pieces.size());
+            piece = known->second;
+            if (!first) return true;
+            const auto [it, fresh] = broken.try_emplace(whole);
+            std::string why;
+            if (fresh && !loadBrokenModel(game, whole, it->second, why)) ++report.missingModels, it->second = BrokenModel();
+            pieces.emplace_back();
+            pieces.back().name = name;
+            pieces.back().model = allPieces(it->second);
             measure(pieces.back());
             return true;
         }

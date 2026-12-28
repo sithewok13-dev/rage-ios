@@ -577,6 +577,9 @@ TEST(models_that_have_come_apart_are_read_piece_by_piece) {
     CHECK(two.surfaces.size() == 1 && two.surfaces[0].vertices.size() == 3 && two.surfaces[0].indices.size() == 3);
     CHECK(two.surfaces[0].vertices[0].position[0] == 3 && two.sources.size() == 1 && two.sources[0].material == "two" && two.sources[0].firstVertex == 0 && two.sources[0].lastVertex == 2);
     CHECK(onePiece(b, 2).surfaces.empty() && onePiece(BrokenModel(), 0).surfaces.empty());
+    const Model all = allPieces(b);
+    CHECK(all.surfaces.size() == 1 && all.surfaces[0].indices.size() == 6 && all.sources.size() == 2 && allPieces(BrokenModel()).surfaces.empty());
+    CHECK(all.surfaces[0].vertices[1].position[0] == 1 && all.surfaces[0].vertices[3].position[0] == 13 && all.surfaces[0].boundsMax[0] == 15 && all.surfaces[0].vertices[3].normal[2] == 0xff);
     for (size_t n = 0; n < m.b.size(); ++n) {
         const std::vector<uint8_t> cut(m.b.begin(), m.b.begin() + long(n));
         CHECK(!parseDModel(cut.data(), cut.size(), b));
@@ -585,7 +588,7 @@ TEST(models_that_have_come_apart_are_read_piece_by_piece) {
         std::vector<uint8_t> bent = m.b;
         bent[n] = 0xff;
         if (parseDModel(bent.data(), bent.size(), b))
-            for (size_t p = 0; p <= b.pieces.size(); ++p) onePiece(b, p);
+            for (size_t p = 0; p <= b.pieces.size() + 1; ++p) p > b.pieces.size() ? allPieces(b) : onePiece(b, p);
     }
 }
 

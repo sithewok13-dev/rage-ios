@@ -1,6 +1,7 @@
 // Bodies that come apart. The body, its pieces and the decls are made up.
 #include "engine/game/play/gore.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/play/tumble.h"
 
 using namespace rig;
 
@@ -22,7 +23,7 @@ struct Butcher : Rig {
         files["breakable/breakable/arm"] = "{ model models/arm.lwo }";
         files["entitydef/prop/head"] = "{ edit = { renderModelInfo = { model = \"models/head.lwo\"; } } }";
         assets.gore["test"] = readGore(*assets.decls, "test", [](const std::string& model) {
-            return model == "models/all.lwo" ? std::vector<Mat4>{Mat4::translation({0, 0, 20}), Mat4::translation({0, 0, 60})} : model == "models/arm.lwo" ? std::vector<Mat4>{Mat4::translation({0, 0, 50})} : std::vector<Mat4>();
+            return model == "models/all.lwo" ? std::vector<BrokenPiece>{Mat4::translation({0, 0, 20}), Mat4::translation({0, 0, 60})} : model == "models/arm.lwo" ? std::vector<BrokenPiece>{Mat4::translation({0, 0, 50})} : std::vector<BrokenPiece>();
         });
         assets.props = {{"models/stub.lwo", kStub}, {"models/head.lwo", kHead}, {"models/arm.lwo#0", kArm}, {"models/all.lwo#0", kChunk}, {"models/all.lwo#1", kChunk}};
         auto m = std::make_shared<CharacterModel>();
@@ -239,7 +240,7 @@ TEST(a_thing_breaks_into_burning_pieces) {
     Butcher r;
     r.files["breakable/breakable/tank"] = "{\n model models\\all.lwo\n bouncyness 0.1\n gravity 0 0 -1000\n maxSimulationTime 3\n trail {\n pieces { 1 }\n particleTrail test/fire\n trailSpacing 4\n minTrailVelocity 0\n duration 2\n }\n"
                                           " explosion {\n position 0 0 0\n radius 100\n fx Test/Blast\n }\n}";
-    const auto two = [](const std::string&) { return std::vector<Mat4>{Mat4::translation({0, 0, 20}), Mat4::translation({0, 0, 60})}; };
+    const auto two = [](const std::string&) { return std::vector<BrokenPiece>{Mat4::translation({0, 0, 20}), Mat4::translation({0, 0, 60})}; };
     const BreakDef& d = r.assets.breakables["breakable/tank"] = readBreakable(*r.assets.decls, "Breakable/Tank", two);
     CHECK(d.pieces.size() == 2 && d.blast == "test/blast" && d.gravity == 1000 && d.bounce == 0.1f && d.seconds == 3);
     if (d.pieces.size() != 2) return;
@@ -275,4 +276,21 @@ TEST(a_thing_breaks_into_burning_pieces) {
     CHECK(r.drawn(kChunk) == 6 && seen() >= beside + 5);  // three more of the first, and all of its own
     r.run(6);
     CHECK(r.drawn(kChunk) == 0 && seen() == 0);
+}
+
+// A board that falls on its end does not stay standing there.
+TEST(boards_lie_down) {
+    Rig r;
+    CHECK(r.start(""));
+    Tumbling t;
+    t.at = t.before = r.game->playerFeet() + Vec3{100, 0, 60}, t.half = {20, 4, 1}, t.radius = 0.5f;
+    t.axis = {{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}};
+    const float floor = r.game->playerFeet().z;
+    TraceHit hit;
+    for (int i = 0; i < 300; ++i) {
+        t.step(r.game->solids(), 1 / 60.0f, hit);
+        CHECK(t.at.z > floor);
+    }
+    CHECK(t.rests && std::fabs(t.axis.z.z) > 0.999f && std::fabs(length(t.axis.x) - 1) < 0.01f && std::fabs(dot(t.axis.x, t.axis.y)) < 0.01f);
+    CHECK_NEAR(double(t.at.z - floor), 1, 0.3);
 }

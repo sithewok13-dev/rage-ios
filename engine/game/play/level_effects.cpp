@@ -147,7 +147,7 @@ class EffectsPart : public GamePart {
             }
         } else if (e.text == "break") {
             start(g, *self, fxOf(*self), "FX_PROP_BREAK", false);
-            if (const auto into = g.assets().breakables.find(lowerName(e.text2)); into != g.assets().breakables.end()) {
+            if (const auto into = g.assets().breakables.find(breaksInto(self->fields)); into != g.assets().breakables.end()) {
                 // Those that stand together go off as one: the smoke of each would cover the picture again and again, and soot on soot is black.
                 const std::string& blast = into->second.blast;
                 const bool joins = std::any_of(running_.begin(), running_.end(), [&](const Running& r) { return r.name == blast && r.age < kOneBlast && r.particle && lengthSq(r.at - self->origin) < kBeside * kBeside; });
