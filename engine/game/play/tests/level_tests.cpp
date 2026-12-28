@@ -35,6 +35,33 @@ TEST(shots_at_a_core_open_its_gate) {
     CHECK(!laserGateOf(w.find("gate"))->powered());
 }
 
+TEST(lightning_before_the_eye_is_no_wider_than_farther_away) {
+    const auto widest = [](float x) {
+        Rig r;
+        r.assets.effects.streak = 0;
+        CHECK(r.start(entity("bolts", "idElectricBoltEmitter", at(x, -200, 60) + "targets = { num = 1; item[0] = \"end\"; }") + entity("end", "idInfoNull", at(x, 200, 60))));
+        r.run(0.3);
+        const uint32_t streak = r.game->assets().effects.streak;
+        const Vec3 eye = r.game->view().eye;
+        float most = 0;
+        size_t count = 0;
+        DynamicFrame frame;
+        r.game->draw(frame);
+        for (const DynamicInstance& i : frame.world) {
+            if (i.mesh != streak) continue;
+            const Mat4& t = i.transform;
+            const Vec3 wide{t.at(0, 1), t.at(1, 1), t.at(2, 1)};  // see strip()
+            const Vec3 from{t.at(0, 3), t.at(1, 3), t.at(2, 3)}, way{t.at(0, 0), t.at(1, 0), t.at(2, 0)};
+            const float at = clampf(dot(eye - from, way) / dot(way, way), 0, 1);
+            ++count, most = std::max(most, length(wide) / length(from + way * at - eye));
+        }
+        CHECK(count >= 14);
+        return most;
+    };
+    const float near = widest(60), far = widest(300);
+    CHECK(near > 0 && near < far * 1.5f);
+}
+
 TEST(a_barrel_is_solid_until_it_goes_off) {
     Rig r;
     r.files["damage/boom"] = "{ edit = { maxDamage = 60; radius = 200; } }";
