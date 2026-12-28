@@ -199,6 +199,16 @@ void Bot::keepOut(GameInput& in, const std::vector<Aabb>& of) const {
     if (flat(way) < 0.05f) return;
     for (const Aabb& b : of)
         if (!within(b, feet) && (within(b, feet + normalize(way) * 25) || within(b, feet + normalize(way) * 50))) in.forward = in.right = 0;
+    // Where no path leads, not over an edge with something deadly at the bottom either.
+    if (!able || !noWay_) return;
+    for (const float far : {40.0f, 90.0f}) {
+        const Vec3 next = feet + normalize(way) * far, from = next + Vec3{0, 0, 40};
+        for (const Aabb& b : of) {
+            if (next.x < b.min.x || next.x > b.max.x || next.y < b.min.y || next.y > b.max.y || next.z < b.max.z || next.z - b.max.z > 3000) continue;
+            TraceHit hit;
+            if (!game_.solids().trace(from, Vec3{next.x, next.y, b.max.z}, kContentsSolid | kContentsPlayerClip, hit)) in.forward = in.right = 0, in.jump = false;
+        }
+    }
 }
 
 // The middle of what of somebody's head can be hit from here. False: nothing of it.
