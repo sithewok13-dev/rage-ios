@@ -8,6 +8,7 @@
 #include "engine/game/app/journal.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/menu_layout.h"
+#include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/tryout.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/story/story.h"
@@ -146,9 +147,11 @@ void Monkey::board() {
 }
 
 bool Monkey::leaveBy(EntityId way) {
-    if (chance(0.5f)) board();
-    Game& g = game();
     const double was = came_;
+    const Game* const before = &game();
+    if (chance(0.5f)) board();
+    if (&game() != before || came_ != was) return true;  // he has rolled in there already
+    Game& g = game();
     host_.say("  monkey: leaves by " + g.world().get(way)->name + " for " + g.world().get(way)->fields.text("mapName"));
     g.world().activate(way, g.world().player());
     for (const double end = played_ + 20; played_ < end && came_ == was;) picture(1 / 60.0f, {});
@@ -168,14 +171,21 @@ int Monkey::commute() {
                 const Entity* const t = w.find(next[i]);
                 if (!t) continue;
                 if (t->id == way.id) {
-                    if (nav.empty() || !game().assets().roads.empty()) return true;
                     const Vec3 at = door.clipBounds.valid() ? door.clipBounds.center() : door.origin;
-                    NavOptions o;
-                    o.snapDistance = 200;
-                    // Doors open for whoever comes; what else stands there does not.
+                    // Doors open for whoever comes, unless they are locked; what else stands there does not.
                     std::vector<Aabb> shut;
                     for (const Aabb& b : game().solids().obstacles(Mover::Player))
                         if (const Entity* const by = w.get(game().solids().ownerOf(b)); by && by->className.compare(0, 6, "idDoor") != 0) shut.push_back(b);
+                    for (const Entity& e : w.entities())
+                        if (const DoorLogic* const leaf = e.present() ? doorOf(w.get(e.id)) : nullptr; leaf && leaf->locked())
+                            if (const Aabb box = game().solids().boxOf(e.id); box.valid()) shut.push_back(box);
+                    if (const RoadNetwork& roads = game().assets().roads; !roads.empty()) {
+                        if (length(at - game().playerFeet()) < 1000 || !roads.route(game().playerFeet(), at, RoadNetwork::Use::Walk, 200, shut).empty()) return true;
+                        break;
+                    }
+                    if (nav.empty()) return true;
+                    NavOptions o;
+                    o.snapDistance = 200;
                     o.obstacles = shut.data(), o.obstacleCount = shut.size();
                     NavScratch scratch;
                     NavPath path;
@@ -188,10 +198,20 @@ int Monkey::commute() {
         }
         return false;
     };
+    const auto walks = [&] {
+        const Vec3 from = game().playerFeet();
+        for (int k = 0; k < 120; ++k) {
+            GameInput in;
+            in.forward = k / 30 % 2 ? -1.0f : 1.0f, in.right = k / 60 ? 1.0f : 0.0f;
+            picture(1 / 60.0f, in);
+            if (length(game().playerFeet() - from) > 15 || game().driving()) return true;
+        }
+        return false;
+    };
     const auto ways = [&](const std::string& to) {
         std::vector<EntityId> all;
         for (const Entity& e : game().world().entities())
-            if (e.active && e.className == "idTarget_LevelTransition" && (to.empty() || e.fields.text("mapName") == to) && opens(e)) all.push_back(e.id);
+            if (e.active && e.className == "idTarget_LevelTransition" && (to.empty() || lowerName(e.fields.text("mapName")) == lowerName(to)) && opens(e)) all.push_back(e.id);
         return all;
     };
     const auto moves = [&](const std::string& by) {
@@ -201,7 +221,8 @@ int Monkey::commute() {
     std::set<std::string> done;
     int n = 0;
     for (double end = played_ + 200; played_ < end && (game().phase() != Game::Phase::Playing || game().screen());) free();
-    while (game().assets().map == home) {
+    // Nobody leaves in the middle of a flight, a ride or a film, or before the first of them.
+    while (!openingUnderWay(game().world().jobs(), home) && (n > 0 || walks()) && game().assets().map == home) {
         std::vector<EntityId> all = ways("");
         all.erase(std::remove_if(all.begin(), all.end(), [&](EntityId id) { return done.count(game().world().get(id)->name) > 0; }), all.end());
         if (all.empty()) break;
