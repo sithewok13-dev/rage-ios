@@ -176,6 +176,7 @@ jobs:
             TEST_RUNNER_RAGE_FILM="$PWD/tests/made_up_film.mp4" TEST_RUNNER_RAGE_PLAYABLE="$PWD/playable" TEST_RUNNER_RAGE_STRANGER="$PWD/stand-in" TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/looks/$device" xcodebuild test-without-building -project build-sim/rage_ios.xcodeproj \
               -scheme RageApp -configuration Release -destination "id=$id" \
               -only-testing:RageUITests/RageUITests/testAStrangerSetsItUp \
+              -only-testing:RageUITests/RageUITests/testWhatBreaksTheCopyOff \
               -only-testing:RageUITests/RageUITests/testLooksOnThisDevice \
               -only-testing:RageUITests/RageUITests/testFilm \
               -only-testing:RageUITests/RageUITests/testInterruptions \
