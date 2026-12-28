@@ -154,3 +154,39 @@ TEST(what_cannot_be_drawn_is_left_out) {
     CHECK(validate(s, &error));
     for (const ScreenPicture& q : f.screen.pictures) CHECK(drawable(q, s.textures.size()));
 }
+
+TEST(hot_air_bends_what_is_behind_it) {
+    const Mat4 view;  // looks along -z, up is y
+    AirBend air;
+    air.position = {0, 0, -100}, air.size = 40, air.bend = 1, air.texture = 0;
+    ScreenEffects e;
+    e.pictures.push_back({});
+    const float high = 2 * std::tan(0.5f) * 100;
+    showBends({air}, view, {0, 0, 0}, 1, {}, e);
+    CHECK(e.pictures.size() == 2 && e.pictures[0].kind == ScreenPicture::Kind::Water);  // under what lies on the glass
+    CHECK_NEAR(e.pictures[0].half.x, 20 / high, 1e-4);
+    // To the right and above, turned: its middle is where it is seen, on a screen of any shape.
+    air.position = {30, 20, -100}, air.turn = 0.7f;
+    e.pictures.clear();
+    showBends({air}, view, {0, 0, 0}, 1, {}, e);
+    CHECK(e.pictures.size() == 1);
+    for (const float aspect : {1.0f, 2.2f}) {
+        Vec2 c[4];
+        screenCorners(e.pictures[0], aspect, c);
+        CHECK_NEAR((c[0].x + c[3].x) / 2, 0.5f + 30 / high / aspect, 1e-4);
+        CHECK_NEAR((c[0].y + c[3].y) / 2, 0.5f - 20 / high, 1e-4);
+    }
+    // Behind the eye, behind a wall, without a picture, and nonsense.
+    e.pictures.clear();
+    showBends({air}, view, {0, 0, 0}, 1, [](Vec3) { return false; }, e);
+    AirBend other = air;
+    other.position.z = 100;
+    AirBend bare = air;
+    bare.texture = kNone;
+    AirBend odd = air;
+    odd.size = std::nanf("");
+    showBends({other, bare, odd}, view, {0, 0, 0}, 1, {}, e);
+    CHECK(e.pictures.empty());
+    showBends(std::vector<AirBend>(100, air), view, {0, 0, 0}, 1, {}, e);
+    CHECK(e.pictures.size() == kMostBends);
+}

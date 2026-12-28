@@ -213,12 +213,23 @@ struct MovingPicture {
 };
 // Whether it fits.
 bool usable(const MovingPicture& p, const std::vector<Texture>& textures);
+// Something in the air that bends what is seen behind it. No renderer draws these: showBends() in engine/render/screen.h
+// makes a ScreenPicture of each.
+struct AirBend {
+    Vec3 position;
+    Vec3 normal;            // zero: it faces the eye
+    float size = 1, aspect = 1, turn = 0;
+    Vec4 rect{0, 0, 1, 1};
+    uint32_t texture = kNone;
+    float strength = 1, bend = 0;  // 0 to 1
+};
 constexpr size_t kMostRings = 8;  // on water, in one picture
 
 struct DynamicFrame {
     enum Layer { World, ViewModel };
     std::vector<DynamicInstance> world, viewModel;
     std::vector<Sprite> sprites;  // decals are drawn in this order, the others far to near
+    std::vector<AirBend> bends;
     std::vector<Vec4> rings;      // on water, that run outwards: x, y, radius, how steep. At most kMostRings
     std::vector<PaletteMatrix> joints;
     std::vector<Vec4> wounds;     // middle, in the space of the mesh as it is stored, and radius
@@ -229,7 +240,7 @@ struct DynamicFrame {
     ScreenEffects screen;
     std::vector<MovingPicture> pictures;  // of each texture one at most; all of them each time
 
-    void clear() { pictures.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), wounds.clear(), areasThere.clear(), lightsThere.clear(), screen.clear(); }
+    void clear() { pictures.clear(), bends.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), wounds.clear(), areasThere.clear(), lightsThere.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -354,6 +365,7 @@ struct Material {
     bool unlit = false;              // lighting is already baked into the albedo or vertex colours
     bool litByVertex = false;        // with unlit: the vertex colour is the light, times kBakedScale (light_field.h)
     float glow = 0;                  // Blend only: 0 covers what is behind, 1 only adds light to it
+    float bends = 0;                 // Blend only, of particles: shows nothing itself but bends what is behind so much; see DynamicFrame::bends
     float nearFade = 0;              // Blend only: thinner the nearer it is, all of it from 1 / nearFade units on; 0: never
     float softDepth = 0;             // Blend only: fades out on the last units in front of what is solid; 0: never
     bool edgeFade = false;           // Blend only: thinner the more it is seen from the side, and nothing from behind

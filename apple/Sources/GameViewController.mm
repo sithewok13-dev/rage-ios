@@ -1913,6 +1913,7 @@ static uint64_t ownState(uint64_t* bytes) {
     }
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
     const BOOL effects = _effects, onGlass = _onGlass, blasts = _blasts;
+    const bool haze = [NSUserDefaults.standardUserDefaults boolForKey:@"RageHaze"];  // hot air bends what is behind it; not for players yet
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     const std::string language = [self language];
     BOOL builtIn = !entry;
@@ -1956,6 +1957,7 @@ static uint64_t ownState(uint64_t* bytes) {
                     tell(Part::Mission, 0);
                     level->play = std::make_unique<PlaySession>();
                     ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, language, error);
+                    options.bends = haze;
                     if (ok) level->play->addTo(options);
                     options.collision = false;  // that is for looking around
                 }

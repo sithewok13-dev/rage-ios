@@ -108,6 +108,38 @@ bool drawable(const ScreenPicture& p, size_t textures) {
     return p.texture < textures && (!two || p.other < textures) && p.strength > 0.002f && std::isfinite(p.at.x + p.at.y + p.half.x + p.half.y + p.shift.x + p.shift.y + p.turn);
 }
 
+void showBends(const std::vector<AirBend>& bends, const Mat4& view, Vec3 eye, float fovY, const std::function<bool(Vec3)>& seen, ScreenEffects& out) {
+    if (bends.empty()) return;
+    const Vec3 right{view.at(0, 0), view.at(0, 1), view.at(0, 2)}, up{view.at(1, 0), view.at(1, 1), view.at(1, 2)}, back{view.at(2, 0), view.at(2, 1), view.at(2, 2)};
+    constexpr float kLeast = 0.01f, kMost = 1.5f;  // half of one, in heights of the screen
+    constexpr float kFar = 0.2f;                   // of the smaller half: how far it moves anything at most (guess)
+    std::vector<std::pair<ScreenPicture, Vec3>> made;
+    for (const AirBend& b : bends) {
+        const Vec3 d = b.position - eye;
+        const float away = -dot(d, back), high = 2 * std::tan(fovY * 0.5f) * away;  // of what the screen shows there
+        if (!(away > 1) || b.texture == kNone) continue;
+        ScreenPicture p;
+        p.kind = ScreenPicture::Kind::Water, p.texture = b.texture, p.rect = b.rect, p.turn = -b.turn;
+        p.half = {b.size * 0.5f / high, b.size * 0.5f * b.aspect / high};
+        // One that lies flat is seen from the side.
+        if (lengthSq(b.normal) > 0) p.turn = 0, p.half.y *= std::max(0.05f, std::fabs(dot(b.normal, normalize(d))));
+        const float x = dot(d, right) / high, y = -dot(d, up) / high, larger = std::max(p.half.x, p.half.y);
+        if (!(larger > kLeast) || !(larger < kMost) || std::fabs(y) > 0.5f + larger || std::fabs(x) > 1.2f + larger) continue;
+        // From the middle of the screen, in its heights: so its shape need not be known here.
+        const float s = std::sin(p.turn), c = std::cos(p.turn);
+        p.shift = {x * c + y * s, y * c - x * s};
+        // Nothing jumps when one grows out of the picture or comes too near.
+        p.strength = clampf(b.strength, 0, 1) * clampf((kMost - larger) * 4, 0, 1) * clampf((larger - kLeast) * 100, 0, 1);
+        p.bend = b.bend * kFar * std::min(p.half.x, p.half.y);
+        made.push_back({p, b.position});
+    }
+    std::stable_sort(made.begin(), made.end(), [](const auto& a, const auto& b) { return a.first.half.x * a.first.half.y > b.first.half.x * b.first.half.y; });
+    if (made.size() > kMostBends) made.resize(kMostBends);
+    size_t at = 0;
+    for (const auto& [picture, place] : made)
+        if (!seen || seen(place)) out.pictures.insert(out.pictures.begin() + long(at++), picture);
+}
+
 void showScreen(Scene& scene, ScreenEffects& out) {
     const auto add = [&](const char* name, uint32_t w, uint32_t h, const std::function<Vec4(float, float)>& shade) {
         std::vector<uint8_t> px;

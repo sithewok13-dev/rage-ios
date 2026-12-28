@@ -31,6 +31,8 @@ struct ParticleStage {
     std::string name, material;
     uint32_t sceneMaterial = kNone;  // stages without one are not drawn
     bool additive = false;           // of that material
+    float bends = 0;                 // of that material: DynamicFrame::bends
+    uint32_t bendTexture = kNone;
     uint32_t count = 0;
     float bunching = 1;              // 0: all at once, 1: spread over their life
     float delay = 0;                 // seconds
