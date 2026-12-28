@@ -199,7 +199,9 @@ int RoadNetwork::unbury(const std::function<bool(Vec3)>& buried, const std::func
                 for (int y = -most; y <= most; ++y)
                     if (const Vec3 d{float(x) * kEvery, float(y) * kEvery, 0}; length(d) <= kFar && length(d) > 0) places.push_back({length(d), at + d});
             std::sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-            for (auto [far, to] : places) {
+            for (const auto& place : places) {
+                const float far = place.first;
+                Vec3 to = place.second;  // ground() sets it down
                 if (buried(to) || !ground(to) || std::fabs(to.z - at.z) > std::max(100.0f, far / 2) || !std::all_of(beside.begin(), beside.end(), [&](Vec3 p) { return leads(p, to); })) continue;
                 for (Road& o : roads)
                     for (RoadPoint& p : o.points)
