@@ -582,7 +582,7 @@ TEST(wounds_show_the_second_skin) {
     p.dynamic = &f;
     PaletteMatrix palette[1];
     f.pose(f.add(0, Mat4::translation({40, 0, 0})), palette, 1);
-    f.wounds = {{0, 10, 0, 6}};
+    f.wounds.push_back({0, 10, 0, 6});
     f.world[0].woundCount = 1;
     DynamicInstance twin = f.world[0];
     twin.mesh = 1, twin.wounded = true;

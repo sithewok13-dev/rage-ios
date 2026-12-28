@@ -65,6 +65,7 @@ struct Level {
     SpawnPoint spawn;
     ScreenEffects glass;  // see RageScreen
     MovingPicture film, console;  // see RageEffects
+    uint32_t hurt = kNone;        // the same
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -1712,7 +1713,7 @@ static NSString* onePassVersion() {
             Scene scene;
             if (builtIn) {
                 scene = makeTestLevel();
-                if (effects) showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
+                if (effects) level->hurt = showWounded(scene), showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
                 if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
@@ -1812,6 +1813,7 @@ static NSString* onePassVersion() {
     _show.clear();
     if (_onGlass) _show.screen = level->glass;
     if (_effects) {
+        showWounded(_show, level->hurt, {5.5f, 6.4f, 0});
         if (level->film.pixels) _show.pictures.push_back(level->film);
         if (level->console.pixels) _show.pictures.push_back(level->console);
         const Vec3 feet = _camera.feet(), forward{std::cos(_camera.yaw()), std::sin(_camera.yaw()), 0};

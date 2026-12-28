@@ -541,6 +541,38 @@ void showWater(Scene& s, Vec3 middle) {
     finalize(s);
 }
 
+uint32_t showWounded(Scene& s) {
+    const uint32_t from = findMesh(s, "glazed box");
+    if (from == kNone) return kNone;
+    const uint32_t first = uint32_t(s.meshes.size());
+    Mesh m = s.meshes[from];
+    m.name = "hurt box", m.skin.assign(m.vertices.size(), VertexSkin());
+    for (VertexSkin& k : m.skin) k.weights[0] = 255;
+    s.meshes.push_back(m);
+    m.name = "hurt box, stained";
+    for (Submesh& u : m.submeshes) {
+        Material stained = s.materials[u.material];
+        stained.name += ", stained", stained.baseColor = {0.6f, 0.02f, 0.01f, 1};
+        u.material = uint32_t(s.materials.size());
+        s.materials.push_back(stained);
+    }
+    s.meshes.push_back(std::move(m));
+    finalize(s);
+    return first;
+}
+
+void showWounded(DynamicFrame& f, uint32_t mesh, Vec3 at) {
+    if (mesh == kNone) return;
+    const PaletteMatrix still;
+    DynamicInstance& i = f.add(mesh, Mat4::translation(at) * Mat4::rotationZ(0.4f));
+    f.pose(i, &still, 1);
+    i.firstWound = uint32_t(f.wounds.size()), i.woundCount = 2;
+    f.wounds.insert(f.wounds.end(), {{-0.5f, 0.1f, 0.7f, 0.3f}, {-0.3f, -0.5f, 0.3f, 0.25f}});
+    DynamicInstance twin = i;
+    twin.mesh = mesh + 1, twin.wounded = true;
+    f.world.push_back(twin);
+}
+
 MovingPicture showFilm(Scene& s, const char* name, bool copies) {
     MovingPicture film;
     for (uint32_t i = 0; i < s.textures.size() && film.texture == kNone; ++i)
