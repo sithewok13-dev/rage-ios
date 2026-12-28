@@ -44,11 +44,28 @@ TEST(screens_show_their_films) {
     Cinema r;
     CHECK(r.grey(7) == 0 && r.grey(3) == 128 && r.frame.pictures.size() == 2);
     r.run(0.12);
-    CHECK(r.grey(7) == 128 && r.grey(3) == 0);
+    const int now = r.grey(7);
+    CHECK(now > 40 && now <= 128 && r.grey(3) < 90);  // on its way there: see calmFilm()
     const uint64_t stamp = r.frame.pictures[0].stamp;
-    CHECK(r.grey(7) == 128 && r.frame.pictures[0].stamp == stamp);  // still the same picture
+    CHECK(r.grey(7) == now && r.frame.pictures[0].stamp == stamp);  // still the same picture
     r.run(0.1);
-    CHECK(r.grey(7) == 0);  // from the beginning
+    CHECK(r.grey(7) < now);  // from the beginning
+}
+
+TEST(a_film_does_not_flash) {
+    const auto all = [](uint8_t v) { return std::vector<uint8_t>(size_t(ScreenVideo::kSize) * ScreenVideo::kSize * 4, v); };
+    std::vector<uint8_t> shown = all(0);
+    int pictures = 0, before = 0;
+    for (; shown[0] < 250 && pictures < 100; ++pictures) {
+        std::vector<uint8_t> next = all(255);
+        calmFilm(shown, next, 1);
+        CHECK(next[0] > before);
+        before = next[0], shown = next;
+    }
+    CHECK(pictures > 5 && pictures < 60);
+    std::vector<uint8_t> a_little = all(uint8_t(before + 2)), late = all(0), small(12, 0);
+    calmFilm(shown, a_little, 1), calmFilm(shown, late, 30), calmFilm(shown, small, 1);
+    CHECK(a_little[0] == before + 2 && late[0] == 0 && small[0] == 0);  // what changes little, or comes much later, is shown at once
 }
 
 TEST(no_screen_is_left_out_when_another_goes_on) {
@@ -82,6 +99,6 @@ TEST(no_pictures_are_made_for_a_screen_out_of_sight) {
     r.run(0.12);
     CHECK(r.grey(7) == 0);  // what it showed last
     put(0, 300);
-    CHECK(r.grey(7) == 128);  // where the film has come to
+    CHECK(r.grey(7) > 40);   // on the way to where the film has come
     CHECK(r.grey(3) == -1);   // hangs nowhere
 }
