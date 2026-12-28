@@ -385,6 +385,7 @@ public:
     int give(const std::string& item, int count = 1, bool quiet = false);
     bool readArm(const std::string& weapon, WeaponDef& out, const std::string& ammo, Upgraded* upgraded = nullptr) const;  // with the player's upgrades of it
     bool spend(const std::string& item, int count);  // false if there are not enough
+    void emptyBag();                                 // to try whether one gets on with nothing: weapons, plans and what a job needs stay
     bool selectWeapon(const std::string& name);      // puts the other one away first
     bool hasGunFor(const std::string& ammo) const;  // whether one of the player's takes it
     bool selectAmmo(const std::string& ammo);        // for the weapon in hand; false if there is none or it does not fit

@@ -2,6 +2,7 @@
 // through the level.
 #include "engine/game/town/town_part.h"
 #include "engine/game/play/deeds.h"
+#include "engine/game/play/gadget.h"
 #include "engine/game/play/part.h"
 
 namespace rage::game {
@@ -285,6 +286,17 @@ bool Game::spend(const std::string& item, int count) {
     if (!inventory_.take(item, count)) return false;
     if (sameName(item, gun_.def().ammo)) gun_.setReserve(inventory_.count(item));
     return true;
+}
+
+void Game::emptyBag() {
+    Inventory::State s = inventory_.state();
+    for (Inventory::Weapon& w : s.weapons) w.clip = 0;
+    for (auto& [item, n] : s.items)
+        if (isAmmo(item) || isBandage(item) || isThrowable(item) || isGadget(item) || sameName(item, kDollars) || lowerName(item).find("/ingredients/") != std::string::npos) n = 0;
+    for (auto i = s.items.begin(); i != s.items.end();) i = i->second <= 0 ? s.items.erase(i) : std::next(i);
+    s.throwable.clear();
+    inventory_.restore(std::move(s));
+    equip(inventory_.heldName());
 }
 
 bool Game::hasGunFor(const std::string& ammo) const {

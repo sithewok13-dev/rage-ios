@@ -114,6 +114,7 @@ const char* kUsage =
     "  wingsticks [SECONDS]        throw at the targets of the training as they come up\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
+    "  emptybag                    no rounds, bandages, dollars, nothing to throw or to build with; the weapons stay\n"
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
     "  page | press ID             what an open shop shows, and its buttons\n"
     "  trade                       buy one of everything in the shop that is open, sell what can be sold, and check it\n"
@@ -1615,6 +1616,8 @@ int main(int argc, char** argv) {
         } else if (c == "give") {
             const std::string item = word();
             if (s.game->give(item, int(number(1))) <= 0) fail("give " + item);
+        } else if (c == "emptybag") {
+            s.game->emptyBag();
         } else if (c == "useitem") {
             const std::string item = word();
             if (!s.game->useItem(item)) fail("useitem " + item);
