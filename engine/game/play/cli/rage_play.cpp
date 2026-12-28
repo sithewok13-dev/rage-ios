@@ -177,6 +177,7 @@ const char* kUsage =
     "  chase VEHICLE SECONDS       drive after it and shoot, until it is a wreck\n"
     "  ram VEHICLE SECONDS         the same without shooting\n"
     "  gun on|off                  the trigger, while driving\n"
+    "  leaves on|off               leaves the fight to turrets, bots and bomb cars, and shoots only at who gets close\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
     "  memory NAME                 what is in use now, and how many things there are\n"
     "  cards [DISTANCE]            goes to every collector's card that near and takes it\n"
@@ -891,7 +892,7 @@ public:
         for (int n = 0; n < 25; ++n) step({});
         return true;
     }
-    bool carDone() const { return game->deeds() && game->deeds()->count("RAGE_STAT_BOMBCAR_SINGLE_MAX_KILLS") >= 3; }
+    bool carDone() const { return !leaves && game->deeds() && game->deeds()->count("RAGE_STAT_BOMBCAR_SINGLE_MAX_KILLS") >= 3; }
     bool ledDone() const { return game->deeds() && game->deeds()->count("RAGE_STAT_MIND_CONTROLLED_SINGLE_MAX_KILLS") >= 3; }
 
     // Puts out a sentry bot or turret where somebody fights him, and makes the next out of the parts in the bag once it is
@@ -905,7 +906,7 @@ public:
             // Not while one that he put out shoots at the same ones.
             const bool alone = std::fabs(time() - putOut) > 12;
             if (std::fabs(time() - tried) > 1.5 && (tried = time(), (alone && (sends() || leads())) || stalks() || sticks())) return;
-            if (time() - putOut < 15 || length(by->feet() - game->playerFeet()) > 900) return;
+            if (time() - putOut < (leaves ? 5 : 15) || length(by->feet() - game->playerFeet()) > 900) return;
             for (const auto& [item, plan] : kKinds)
                 if (own(item) > 0 && game->useItem(item)) return void((putOut = time(), turretOut = item[11] == 't' ? putOut : -1e9, std::printf("%8.2f  puts out %s\n", time(), item)));
             return;
@@ -961,7 +962,7 @@ public:
         }
         if (gun && game->driving()) in.fire = true;
         // Leaves them to the turret as long as nobody gets close.
-        if (std::fabs(time() - turretOut) < 20 && game->deeds() && game->deeds()->count("RAGE_STAT_TURRET_SINGLE_MAX_KILLS") < 5) {
+        if ((leaves && std::fabs(time() - putOut) < 40 && !game->driving()) || (std::fabs(time() - turretOut) < 20 && game->deeds() && game->deeds()->count("RAGE_STAT_TURRET_SINGLE_MAX_KILLS") < 5)) {
             const Bandit* const by = bot->nearest(true);
             if (by && length(by->feet() - game->playerFeet()) > 160) in.fire = in.throwItem = false;
         }
@@ -1188,7 +1189,7 @@ public:
     bool asks = false;  // see askAll
     size_t asked = 0;
     std::string first;  // what the menu does in a race before the first step
-    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false, gadgets = false;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, leaves = false, person = false, knowsShields = false, gadgets = false;
     bool within = false;
     std::vector<EntityId> led;
     double tried = -1e9, putOut = -1e9, turretOut = -1e9, made = -1e9, loaded = -1e9, quietSince = 0;
@@ -3126,6 +3127,8 @@ int main(int argc, char** argv) {
                     for (size_t i = 0; i < ways.size() && i < 40 && !hit; ++i) attempt(ways[i].yaw, ways[i].from + clampf(ways[i].speed * ways[i].speed / 900, 300, 2600) * run, ways[i].speed);
             }
             if (!hit) std::printf("          nearest: %.0f (%.0f above it, at most %.0f fast of %.0f), from %.0f away, heading %.0f\n", double(best), double(bestAt.z), double(bestFast), double(s.game->car()->vehicle.spec().maxSpeed), double(bestFar), double(bestYaw * 180 / kPi)), fail("leap " + name);
+        } else if (c == "leaves") {
+            s.leaves = word() == "on";
         } else if (c == "gun") {
             s.gun = word() == "on";
         } else if (c == "memory") {
