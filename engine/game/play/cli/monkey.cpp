@@ -12,6 +12,7 @@
 #include "engine/game/race/race_part.h"
 #include "engine/game/story/story.h"
 #include "engine/game/town/screen.h"
+#include "engine/game/world/entities.h"
 
 namespace rage::game {
 namespace {
@@ -156,10 +157,41 @@ bool Monkey::leaveBy(EntityId way) {
 
 int Monkey::commute() {
     const std::string home = game().assets().map;
+    // Only by a door that he could walk to and open; the levels also have some that nothing leads to.
+    const auto opens = [&](const Entity& way) {
+        World& w = game().world();
+        const NavMesh& nav = game().assets().nav;
+        for (const Entity& door : w.entities()) {
+            if (!transitionAvailable(w, door)) continue;
+            std::vector<std::string> next = door.targets;
+            for (size_t i = 0; i < next.size() && i < 50; ++i) {
+                const Entity* const t = w.find(next[i]);
+                if (!t) continue;
+                if (t->id == way.id) {
+                    if (nav.empty() || !game().assets().roads.empty()) return true;
+                    const Vec3 at = door.clipBounds.valid() ? door.clipBounds.center() : door.origin;
+                    NavOptions o;
+                    o.snapDistance = 200;
+                    // Doors open for whoever comes; what else stands there does not.
+                    std::vector<Aabb> shut;
+                    for (const Aabb& b : game().solids().obstacles(Mover::Player))
+                        if (const Entity* const by = w.get(game().solids().ownerOf(b)); by && by->className.compare(0, 6, "idDoor") != 0) shut.push_back(b);
+                    o.obstacles = shut.data(), o.obstacleCount = shut.size();
+                    NavScratch scratch;
+                    NavPath path;
+                    const bool free = nav.findPath(game().playerFeet(), at, o, scratch, path) && path.complete;
+                    if (free) return true;
+                    break;
+                }
+                next.insert(next.end(), t->targets.begin(), t->targets.end());
+            }
+        }
+        return false;
+    };
     const auto ways = [&](const std::string& to) {
         std::vector<EntityId> all;
         for (const Entity& e : game().world().entities())
-            if (e.active && e.className == "idTarget_LevelTransition" && (to.empty() || e.fields.text("mapName") == to)) all.push_back(e.id);
+            if (e.active && e.className == "idTarget_LevelTransition" && (to.empty() || e.fields.text("mapName") == to) && opens(e)) all.push_back(e.id);
         return all;
     };
     const auto moves = [&](const std::string& by) {
