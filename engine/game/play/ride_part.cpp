@@ -10,6 +10,7 @@ namespace rage::game {
 namespace {
 
 constexpr double kBegins = 1.5;  // seconds
+constexpr double kOver = 15;     // so long after it has come to a stop the ride is over, whatever the level says. Guess
 
 class RidePart : public GamePart {
     const char* name() const override { return "ride"; }
@@ -55,12 +56,15 @@ class RidePart : public GamePart {
         low_ = {angle("clampedMinAngles.yaw", -180), -angle("clampedMaxAngles.pitch", 80)};
         high_ = {angle("clampedMaxAngles.yaw", 180), -angle("clampedMinAngles.pitch", -80)};
         look_ = hold({angle("startingAngles.yaw", 0), -angle("startingAngles.pitch", 0)});
-        now_ = placeOf(*c);
+        now_ = placeOf(*c), movedAt_ = game.seconds();
     }
 
     void step(Game& game, const GameInput& in) override {
         const Entity* const c = game.world().get(camera_);
         if (!c || !c->present()) return void(camera_ = kNoEntity);
+        // Saves were written by players who still sat there though the ship had long landed.
+        if (lengthSq(c->origin - now_.at) > 0) movedAt_ = game.seconds();
+        if (game.seconds() - movedAt_ > kOver) return void((camera_ = kNoEntity, game.log("the ride is over")));
         now_ = placeOf(*c);
         look_ = hold({look_.yaw + in.yaw, look_.pitch + in.pitch});
     }
@@ -108,6 +112,7 @@ class RidePart : public GamePart {
     EntityId camera_ = kNoEntity;
     Look look_, low_, high_;
     Place now_;
+    double movedAt_ = 0;
     GameView view_;
     bool bare_ = false, rode_ = false;
 };

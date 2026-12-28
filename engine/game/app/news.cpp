@@ -7,6 +7,13 @@ const std::vector<News>& news() {
         {0,
          "December 28, 2026",
          {
+             "Mutant Bash TV goes on if you are down as a round ends.",
+             "You can leave Subway Town on foot after the airship ride.",
+             "Smaller flashes when you hold the trigger of a machine gun.",
+         }},
+        {1041,
+         "December 28, 2026",
+         {
              "The opening and closing movies play, if you add their files.",
              "Grenades land where you look, and no longer fly through people.",
              "Lights no longer flash the whole screen, and dark sewer rooms can be seen.",

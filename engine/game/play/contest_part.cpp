@@ -76,7 +76,8 @@ public:
         } else if (e.type == Event::Type::Signal && self && e.text == "knock") {
             knock(g, *self, e.text2);
         } else if (e.type == Event::Type::Signal && self && e.text == "show gui") {
-            asked(g, *self, e.text2);
+            owed_ = {e.entity, e.text2};
+            if (g.playerAlive()) asked(g);
         } else if (e.type == Event::Type::Signal && self && e.text.rfind("contest ", 0) == 0) {
             const Field& f = self->fields;
             if (e.text == "contest start") {
@@ -97,8 +98,10 @@ public:
         contest_.tick(kDt);
         // Not while he may still get up again, and not if he did.
         if (lost_ > 0 && !g.rising() && g.playerAlive()) lost_ = 0;
+        // The last one of a round may fall while he lies there himself, and the round does not go on without its card.
+        if (owed_.first != kNoEntity && !screen_ && g.playerAlive()) asked(g);
         if (lost_ > 0 && !g.rising() && (lost_ -= kDt) <= 0) {
-            lost_ = 0;
+            lost_ = 0, owed_ = {kNoEntity, {}};
             // He keeps what the rounds before brought him. That the job is lost takes him home, see Story::trip.
             g.world().applyJob(job_, JobState::Failed);
             if (Story* s = g.story()) s->setGameState(Game::kLostShows, std::min(s->gameState(Game::kLostShows) + 1, 1000));
@@ -120,6 +123,7 @@ public:
         for (const std::string& s : screen_->takeSounds()) g.sound(s, g.playerEye());
         if (!screen_->closed()) return true;
         screen_.reset();
+        owed_ = {kNoEntity, {}};
         g.log("screen closed");
         std::function<void(Game&)> then = std::exchange(then_, nullptr);
         if (then) then(g);
@@ -168,10 +172,13 @@ private:
         if (!heard.empty()) g.sound(heard, g.playerFeet());
     }
 
-    void asked(Game& g, const Entity& self, const std::string& which) {
-        const EntityId id = self.id;
+    void asked(Game& g) {
+        const auto [id, which] = owed_;
+        const Entity* const by = g.world().get(id);
+        if (!by) return void(owed_ = {kNoEntity, {}});
+        const Entity& self = *by;
         if (which == "SHOWGUI_BASHTV_INPROGRESS") {
-            if (!contest_.begun() || contest_.rounds().back().paid) return;
+            if (!contest_.begun() || contest_.rounds().back().paid) return void(owed_ = {kNoEntity, {}});
             const std::string onwards = contest_.rounds().back().onwards;
             open(g, roundCard(contest_, text_), kRoundSound, [this, onwards](Game& to) {
                 const int won = contest_.pay();
@@ -182,7 +189,7 @@ private:
                 to.world().activateByName(onwards, to.world().player());
             });
         } else if (which == "SHOWGUI_BASHTV_RESULTS") {
-            open(g, resultCard(contest_, text_), kEndSound, [id](Game& to) {
+            open(g, resultCard(contest_, text_), kEndSound, [id = id](Game& to) {
                 if (const Entity* e = to.world().get(id)) to.world().activateTargets(*e, to.world().player());
             });
         } else if (which == "SHOWGUI_BASHTV_BONUS") {
@@ -191,10 +198,11 @@ private:
             c.text = "Each hit on the target makes one wheel stand still. A prize is yours to keep. A mutant ends the game, and then they come. The wheels turn faster each time.";
             const std::string onwards = self.fields.text("acceptTarget");
             open(g, std::move(c), "", [onwards](Game& to) { to.world().activateByName(onwards, to.world().player()); });
+        } else {
+            owed_ = {kNoEntity, {}};
         }
     }
     void open(Game& g, ContestCard card, const char* sound, std::function<void(Game&)> then) {
-        if (!g.playerAlive()) return;
         screen_ = std::make_unique<ContestScreen>(std::move(card));
         then_ = std::move(then);
         if (*sound) g.sound(sound, g.playerEye());
@@ -214,6 +222,7 @@ private:
     float lost_ = 0;
     std::unique_ptr<ContestScreen> screen_;
     std::function<void(Game&)> then_;
+    std::pair<EntityId, std::string> owed_{kNoEntity, {}};  // which card was asked for, by whom, until he is through with it
 };
 
 }  // namespace
