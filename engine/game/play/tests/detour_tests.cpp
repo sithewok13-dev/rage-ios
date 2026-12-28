@@ -79,6 +79,27 @@ TEST(a_gap_in_the_paths_is_no_reason_for_a_long_way_round) {
     CHECK(atOnce);  // and nobody waits for it, unless it goes round everything
 }
 
+// Nor is it shorter through what stands in the gap: the paths of the level know better.
+TEST(a_rock_in_the_gap_is_no_shorter_way) {
+    Rig r({{{140, 40, 0}, {160, 4700, 300}}, {{140, -5000, 0}, {160, -40, 300}}});
+    r.assets.nav = halls(4900);
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    o.part = [] { return std::make_unique<Goal>(); };
+    CHECK(r.start(entity("rock", "idDynamicEntity", at(150, 0, 0) + "\"bool\" solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }\n"), o));
+    r.run(8);
+    for (int i = 0; i < 60; ++i) {
+        r.run(0.1f);
+        CHECK(r.game->guide().known() && r.game->guide().length() > 9000);
+    }
+    // Once it is gone it is.
+    r.game->world().find("rock")->hidden = true;
+    r.run(20);
+    CHECK(r.game->guide().length() < 500);
+}
+
 // A barrier that stays shut, with nothing round it: the arrow leads to what clears it away, and then on.
 TEST(what_clears_the_way_comes_before_the_way) {
     for (const bool shot : {true, false}) {

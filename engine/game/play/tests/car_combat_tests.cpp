@@ -130,6 +130,7 @@ TEST(a_vehicle_kept_inside_of_the_ground_does_not_come_from_there) {
     Road r;
     BcmModel land = boxes({{{-20000, -20000, -50}, {20000, 20000, 0}}});
     land.chunks[0].polygons.erase(land.chunks[0].polygons.begin() + 4);  // like land, a surface without an underside
+    land.chunks[0].refs.pop_back(), --land.chunks[0].nodes[0].numPolygons;
     r.assets.solids.build(std::move(land));
     CHECK(r.begin(Road::enemy("below", 3000, 0, "", "spawnPosition = { x = 3000; y = 0; z = -900; }") + Road::enemy("near", 3000, 1500) + Road::enemy("sunk", 3000, -1500, "", "spawnPosition = { x = 3000; y = -1500; z = -30; }")));
     r.run(5);
@@ -535,4 +536,42 @@ TEST(driving_into_a_drone_pays_once_and_slows_time) {
     CHECK(std::abs(steps(1) - 30) <= 2);
     steps(1.2f);
     CHECK(std::abs(steps(1) - 60) <= 2);
+}
+
+TEST(another_vehicle_comes_as_soon_as_the_map_says) {
+    for (const bool often : {true, false}) {
+        Road r;
+        CHECK(r.begin(Road::enemy("foe", 5000, 0, std::string("death = { respawnType = \"RESPAWN_AT_SPAWN_POINT\"; minRespawnTime = 2; maxRespawnTime = 4; ") + (often ? "" : "numRespawns = 1; ") + "}")));
+        r.game->placePlayer({-3000, 0, 0}, kPi);  // he does not look there
+        ProjectileDef bang;
+        bang.name = "test", bang.blast = 5000, bang.blastRadius = 500, bang.breakSound = "none";
+        for (int i = 0; i < 3; ++i) {
+            r.run(1);
+            r.game->placePlayer({-3000, 0, 0}, kPi);
+            if (r.foeOf("foe").state != State::Driving) break;
+            r.game->explode(bang, r.foeOf("foe").at + Vec3{0, 0, 60}, r.game->world().player());
+            r.run(0.1);
+            CHECK(r.foeOf("foe").state == State::Wreck);
+            r.run(33);
+        }
+        CHECK(r.logged("vehicle foe is a wreck") == (often ? 3 : 2));
+    }
+}
+
+TEST(a_rocket_that_follows_is_heard) {
+    Road r;
+    r.files["entitydef/vehicle/class2/foe"] = "{ edit = { health = 600; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/tube\"; } } }";
+    r.assets.car->spec.sounds.lockedOn = "beep";
+    CHECK(r.begin(Road::enemy("a", 4500, 0)));
+    r.board();
+    int began = 0, ended = 0;
+    uint64_t owner = 0;
+    for (int i = 0; i < 1800; ++i) {
+        r.run(1 / 60.0);
+        for (const SoundCue& c : r.game->takeSounds()) {
+            if (c.sound == "beep") ++began, owner = c.owner;
+            if (c.kind == SoundCue::Kind::StopLoops && owner && c.owner == owner) ++ended;
+        }
+    }
+    CHECK(began > 0 && (ended == began || ended == began - 1));
 }

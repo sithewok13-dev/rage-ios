@@ -18,7 +18,7 @@ const char* const kDrive = "jobs/wasteland1/wellspring/recoverlostidentification
 const char* const kData = "jobs/wasteland1/wellspring/hidden/canretrievedata";  // the captain has the next errand to give
 const char* const kErrand = "jobs/wasteland1/wellspring/retrieveresearchdata";             // and that is it
 const char* const kNearby = "volume_default_player_near_bottom_interaction";
-constexpr double kBreath = 0.4, kLook = 0.1;  // seconds between two lines, and between two looks at how it goes
+constexpr double kBreath = 0.4, kLook = 0.1;  // seconds between two lines (a guess), and between two looks at how it goes
 constexpr float kClose = 260;                 // or as near as this to the captain, about where one can talk to him
 constexpr int kLongest = 600;                 // looks; no line is longer
 
@@ -28,23 +28,24 @@ struct Line {
     const char* voice;
     const char* sets = nullptr;
     const char* job = nullptr;  // with somebody who speaks: left out if it is completed, as he has said it by himself then
+    double after = 0;           // seconds that it is quiet before, where the script of the level says so
 };
-constexpr Line says(const char* who, const char* voice, const char* unless = nullptr) { return {who, voice, nullptr, unless}; }
+constexpr Line says(const char* who, const char* voice, const char* unless = nullptr, double after = 0) { return {who, voice, nullptr, unless, after}; }
 constexpr Line sets(const char* entity) { return {nullptr, nullptr, entity}; }
 constexpr Line until(const char* job) { return {nullptr, nullptr, nullptr, job}; }
 
 const std::vector<Line>& afterRescue() {
     static const std::vector<Line> lines{
         says(kCaptain, "wasteland1/wellspring/marshall/id/triggered_01", kRescue), sets("target_jobs_setstate_rescuecomplete"),
-        says(kFriend, "wasteland1/wellspring/elizabeth/recover/triggered_01"), until(kDrive),
-        says(kFriend, "wasteland1/wellspring/elizabeth/pickup/radio_07"),
+        says(kFriend, "wasteland1/wellspring/elizabeth/recover/triggered_01", nullptr, 2), until(kDrive),
+        says(kFriend, "wasteland1/wellspring/elizabeth/pickup/radio_07", nullptr, 2),
     };
     return lines;
 }
 const std::vector<Line>& afterDrive() {
     static const std::vector<Line> lines{
         says(kCaptain, "wasteland1/wellspring/marshall/id/complete_01", kDrive), sets("target_jobs_setstate_recoveriddrivecomplete"),
-        says(kCaptain, "wasteland1/wellspring/marshall/research/triggered_01"), says(kFriend, "wasteland1/wellspring/elizabeth/recover/triggered_02"),
+        says(kCaptain, "wasteland1/wellspring/marshall/research/triggered_01", nullptr, 1), says(kFriend, "wasteland1/wellspring/elizabeth/recover/triggered_02"),
         says(kCaptain, "wasteland1/wellspring/marshall/research/triggered_02"), says(kFriend, "wasteland1/wellspring/elizabeth/recover/triggered_03"),
         says(kCaptain, "wasteland1/wellspring/marshall/research/triggered_03"), says(kFriend, "wasteland1/wellspring/elizabeth/recover/triggered_04"),
         says(kCaptain, "wasteland1/wellspring/marshall/research/triggered_04"), sets("target_jobs_setstate_canretrievedata"),
@@ -95,7 +96,7 @@ private:
                 if (over) release(world, *e);
             }
         }
-        if (over) ++at_, begun_ = false, wait = kBreath;
+        if (over) ++at_, begun_ = false, wait = at_ < int(lines_.size()) ? std::max(kBreath, lines_[size_t(at_)].after) : kBreath;
         if (at_ < int(lines_.size())) world.afterScript(self, wait, kNext, kNoEntity);
     }
     // He is free to be spoken to again.

@@ -6,7 +6,7 @@ namespace rage::game {
 namespace {
 
 constexpr float kControlFor = 25;       // seconds; not in the data
-constexpr float kWalk = 95;
+constexpr float kWalk = 68;               // as fast as the animation walks
 constexpr float kPopAt = 0.45f;         // seconds into the last animation, if it does not say
 constexpr const char* kInto = "mindcontrol/mindcontrol_into";
 constexpr const char* kStand = "mindcontrol/mindcontrol_stand";
@@ -27,7 +27,25 @@ void Bandit::shock(Game& game, float seconds) {
     reload_ = 0;
 }
 
+MindControl Bandit::mindControl(Game& game) const {
+    const Entity* e = game.world().get(entity_);
+    const std::string how = e ? e->fields.text("aiEditable.behaviors.decl") : "";
+    const Field* b = how.empty() ? nullptr : game.assets().decls->find("aibehavior", how);
+    const std::string type = b ? b->text("edit.mindControlType") : "";
+    if (type == "AIMINDCONTROL_NONE") return MindControl::None;
+    if (type == "AIMINDCONTROL_BERZERK" || type == "AIMINDCONTROL_RAGE") return MindControl::Rage;
+    return MindControl::Led;
+}
+
 bool Bandit::canBeControlled(const Game& game) const { return !dead() && (!sits_ || stands_) && model_ && clip(game, kStand) && state_ != State::Enter; }
+
+float Bandit::eventAt(const char* type, float fallback) const {
+    const AnimEvents* list = player_.clip() && model_ ? model_->model.def.eventsOf(player_.clip()->name()) : nullptr;
+    if (list)
+        for (const AnimEvent& e : list->events)
+            if (e.type == type) return clampf(float(e.frame) / float(std::max(1, player_.clip()->framesPerSecond())), 0, 10);
+    return fallback;
+}
 
 void Bandit::control(Game& game, bool on) {
     if (on) leave(game);
@@ -89,7 +107,18 @@ public:
     const char* name() const override { return "control"; }
 
     bool control(Game& game, Bandit& who) override {
-        if (who_ != kNoEntity || !who.canBeControlled(game)) return false;
+        const MindControl how = who.mindControl(game);
+        if (how == MindControl::Rage && !who.dead() && who.quarry()) {
+            // Nobody leads this one: it turns on everybody, its friends too. For how long the data do not say; here for good.
+            const Entity* e = game.world().get(who.entity());
+            const std::string side = "faction/berzerker";
+            if (!e || game.sides().side(game.world(), who.entity()).faction == side) return false;
+            game.sides().swap(who.entity(), {side, {}});
+            game.sound("weapons/crossbow/posess_01", who.chest(), uint64_t(who.entity()));
+            game.log("enrages " + e->name);
+            return true;
+        }
+        if (who_ != kNoEntity || how == MindControl::None || !who.canBeControlled(game)) return false;
         who.control(game, true);
         who_ = who.entity(), age_ = 0, pop_ = -1, held_ = true;
         game.sound("weapons/crossbow/posess_01", who.chest(), uint64_t(who_));
@@ -117,13 +146,14 @@ public:
                 pop_ = 0;
                 who->lead({}, game.yaw());
                 who->perform(game, kPop, false, 0.08f);
+                popAt_ = who->eventAt("ae_mindControlPop", kPopAt);
             }
         } else {
             pop_ += kStep;
             who->lead({}, game.yaw());
         }
         look(game, *who);
-        if (pop_ > kPopAt) burst(game, *who);
+        if (pop_ > popAt_) burst(game, *who);
     }
 
     const GameView* seat(float ahead) override {
@@ -179,7 +209,7 @@ private:
     }
 
     EntityId who_ = kNoEntity;
-    float age_ = 0, pop_ = -1;
+    float age_ = 0, pop_ = -1, popAt_ = kPopAt;
     bool held_ = false;
     GameView view_, before_, shown_;
 };

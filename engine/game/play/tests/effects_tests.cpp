@@ -125,6 +125,24 @@ TEST(a_rocket_leaves_smoke_behind_and_takes_its_fire_along) {
     for (const Sprite& s : fire.sprites) CHECK(std::isfinite(s.position.x + s.size));
 }
 
+TEST(a_rocket_fired_on_foot_smokes_as_its_effect_says) {
+    Rig r;
+    puffs(r, "test/smoke");
+    r.assets.effectDecls.add("test/rocket", fx("{\n FXVersion 1\n {\n startCondition FX_PROJECTILE_TRAIL\n particle \"test/smoke\"\n trailSpacing 35\n }\n}"));
+    CHECK(r.start(""));
+    ProjectileDef rocket;
+    rocket.name = "rocket", rocket.kind = ProjectileDef::Kind::Dart, rocket.speed = 1200;
+    rocket.trail = ProjectileDef::Trail::Smoke, rocket.fxDecl = "test/rocket";
+    const auto fly = [&] { r.game->launch(rocket, r.game->world().player(), r.game->playerEye() + Vec3{40, 0, 40}, {1200, 0, 0}), r.run(0.1); };
+    fly();
+    CHECK(r.game->trails().smoke() > 0 && drawn(r) > 0);
+    r.run(6);
+    CHECK(r.game->trails().smoke() == 0);
+    rocket.fxDecl = "nothing";  // then it is made up
+    fly();
+    CHECK(r.game->trails().smoke() == 0 && !r.game->trails().has("nothing"));
+}
+
 TEST(only_the_picture_shakes) {
     Rig r;
     CHECK(r.start(entity("hit", "idTarget_PlayerWhiplash", at(100, 0, 0) + "radius = 512; magnitude = 1;\n") + entity("away", "idTarget_PlayerWhiplash", at(1500, 0, 0) + "radius = 512; magnitude = 1;\n")));

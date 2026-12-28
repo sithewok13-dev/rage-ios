@@ -125,7 +125,7 @@ TEST(spec_from_decls) {
     for (int i = 0; i < 4; ++i)
         wheels += "item[" + std::to_string(i) + "] = { wheelJoint = \"w" + std::to_string(i) + "\"; wheelRadius = 12; suspensionUp = 9; suspensionDown = 4; steering = " + (i < 2 ? "1" : "0") +
                   "; hasDrive = " + (i < 2 ? "false" : "true") + "; friction_lateral = \"grip\"; } ";
-    files["vehicle/p"] = "{ edit = { maxSpeed = 100; brakeForce = 500; baseBoostUpgrade = 2; motorTorque = \"missing\"; " + wheels + "} } }";
+    files["vehicle/p"] = "{ edit = { maxSpeed = 100; maxReverseSpeed = 80; sounds = { explode = \"bang\"; lockOnWarningSound = \"beep\"; landing = { easy = \"soft\"; medium = \"thud\"; } } brakeForce = 500; baseBoostUpgrade = 2; motorTorque = \"missing\"; " + wheels + "} } }";
     files["table/grip"] = "{ min 0 max 2 left 0 right 10 { 0:1, 1:0.5 } }";
     const DeclLibrary::Reader reader = [&](const std::string& type, const std::string& name, std::string& text) {
         const auto it = files.find(lowerName(type) + "/" + lowerName(name));
@@ -138,6 +138,9 @@ TEST(spec_from_decls) {
     CHECK(s.model == "m.md6" && s.occupantModel == "man.md6" && s.wheels.size() == 4 && s.boostLevel == 2);
     CHECK(std::fabs(s.boostSeconds - 2 * VehicleSpec().boostSeconds) < 1e-3f);
     CHECK_NEAR(s.maxSpeed, 1760, 0.1);
+    CHECK_NEAR(s.reverseSpeed, 0.8f, 1e-3);
+    CHECK(s.sounds.explode == "bang" && s.sounds.lockedOn == "beep");
+    CHECK(s.sounds.landing[0] == "soft" && s.sounds.landing[1] == "thud" && s.sounds.landing[2] == "thud");
     CHECK_NEAR(s.brake, 500, 0.1);
     if (s.wheels.size() == 4) {
         CHECK(s.wheels[0].joint == "w0" && !s.wheels[0].drive && s.wheels[3].drive && s.wheels[0].steering == 1 && s.wheels[3].steering == 0);

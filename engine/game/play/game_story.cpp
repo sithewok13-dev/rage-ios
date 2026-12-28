@@ -828,6 +828,10 @@ void Game::findWay() {
             for (const Entity& e : world_->entities())
                 if (mayBurn(e)) all.push_back({e.clipBounds, false});
             all.insert(all.end(), lifts.begin(), lifts.end());
+            // What a shorter way was found to lead through, and nobody gets through.
+            if (lengthSq(shortShutTo_ - wayTo_) > 1) shortShut_.clear(), shortShutTo_ = wayTo_;
+            for (const EntityId id : shortShut_)
+                if (const Entity* const e = world_->get(id); e && e->present() && solids_->boxOf(id).valid()) all.push_back({solids_->boxOf(id), true, solids_->askew(id)});
             // One can talk to somebody over a counter or a fence.
             const bool behind = !key && goal && isFriendly(*goal);
             // What hangs on a pillar or on a wall is reached from the floor beside it.
@@ -839,17 +843,23 @@ void Game::findWay() {
             floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, links, all, car ? FloorWay::To::ByCar : store || behind ? FloorWay::To::Near : FloorWay::To::There, solids_.get());
             std::vector<Vec3> line = floorWay_.way(motion_.feet);
             if (car && line.empty() && !floorWay_.seeking()) wayNoCar_ = o.entity, wayNoCarFrom_ = motion_.feet;  // something has to open first
+            const bool found = !line.empty();
             // Also while it is only asked again for the car, or he would turn back each time.
             if (line.empty()) line = floorWay_.meanwhile(motion_.feet);
             if (detour && !plunge && !locks.on(guide_.line(), false)) {
-                float found = 0;
+                float far = 0;
                 bool falls = false;  // that is for where nothing else leads
                 for (size_t i = 1; i < line.size(); ++i) {
                     const Vec3 d = line[i] - line[i - 1];
-                    found += length(d), falls |= -d.z > std::max(kShortDrop, 1.2f * length(Vec3{d.x, d.y, 0}));
+                    far += length(d), falls |= -d.z > std::max(kShortDrop, 1.2f * length(Vec3{d.x, d.y, 0}));
                 }
-                if (falls || found * (shorter ? 1.1f : 2.0f) > known || locks.on(line, false)) line.clear();
-                else if (!line.empty()) wayShort_ = true, wayShortTo_ = wayTo_;
+                if (falls || far * (shorter ? 1.1f : 2.0f) > known || locks.on(line, false)) line.clear();
+                // Nor is it shorter through a rock, unless the search that knew of it found nothing round it. What moves may well open when he comes.
+                else if (const EntityId in = blockedBy(line); in != kNoEntity && world_->get(in)->className != "idMover" && !doorOf(world_->get(in)) &&
+                                                             (std::find(shortShut_.begin(), shortShut_.end(), in) == shortShut_.end() || !found)) {
+                    line.clear(), wayShort_ = false;
+                    if (std::find(shortShut_.begin(), shortShut_.end(), in) == shortShut_.end()) shortShut_.push_back(in);
+                } else if (!line.empty()) wayShort_ = true, wayShortTo_ = wayTo_;
             }
             // Whoever follows the long one meanwhile only has to come back.
             if (long_ && lengthSq(wayCheckedTo_ - wayTo_) > 1) wayCheckedTo_ = wayTo_, wayChecks_ = ticks_ + kChecks;

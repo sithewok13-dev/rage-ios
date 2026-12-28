@@ -253,6 +253,8 @@ void GameAssets::bind(Scene& scene) {
     particles.bind(scene);
     senses.images.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
+    thrownLights.clear();
+    for (const ThrownLight& t : scene.thrown) thrownLights.push_back(t.name);
     lookLayers.clear();
     for (const LookArea& a : scene.environment.areas) lookLayers.push_back(a.layers);
 }
@@ -321,7 +323,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     });
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
-    addParticles(*game, out.particles);
+    addParticles(*game, *out.decls, out.particles);
     loadSenses(*game, *out.decls, out.senses);
     out.volumes = clipsFromGame(*game);
     out.shapes = shapesFromGame(*game);
@@ -670,7 +672,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     for (const std::string& fx : flights) addFlightEffect(*game, *out.decls, fx, out.effectDecls, out.particles);
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;
-        if (readProjectile(*out.decls, projectile, def) && !def.model.empty()) out.props[lowerName(def.model)] = kNone;
+        if (!readProjectile(*out.decls, projectile, def)) return;
+        if (!def.model.empty()) out.props[lowerName(def.model)] = kNone;
+        if (def.trail == ProjectileDef::Trail::Smoke) addFlightEffect(*game, *out.decls, def.fxDecl, out.effectDecls, out.particles);
     };
     for (const std::string& i : items) {
         WeaponDef def;

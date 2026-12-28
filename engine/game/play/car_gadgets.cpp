@@ -20,7 +20,7 @@ using Kind = CarGadgetDef::Kind;
 constexpr float kDt = 1.0f / kTicksPerSecond;
 constexpr uint64_t kSound = 1ull << 47;
 
-// The data does not say any of these; they are by feel.
+// The data does not say any of these but how far a bomb sees; they are by feel.
 constexpr float kBetween = 0.7f;                                  // seconds between two uses
 constexpr float kShieldFor = 10, kShieldRound = 100;  // seconds; how far out its plates are
 constexpr int kPlates = 4;

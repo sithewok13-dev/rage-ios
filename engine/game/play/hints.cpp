@@ -23,6 +23,10 @@ constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
 // Another: how to get at who has a shield on his arm. Once when the player keeps shooting at it, once when he falls again and again.
 constexpr const char *kShieldHint = "own/shield", *kShieldAgain = "own/shield_again";
+// And one for who lost the show and stands before it with hardly a round: the arrow only leads back in.
+constexpr const char *kShowHint = "own/show_rounds", *kShowHall = "game/wasteland1/bash_tv_entrance";
+constexpr const char* kShowJobs[] = {"jobs/wasteland1/wellspring/mutantcontest1", "jobs/wasteland1/wellspring/mutantcontest2"};
+constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
 constexpr int kShieldShots = 20, kShieldFalls = 2;
 
 const struct {
@@ -215,6 +219,14 @@ private:
             if (Goods gun; g.assets().decls && readGoods(*g.assets().decls, kPrisonGun, gun) && gun.price > 0) h.touch += " for " + std::to_string(gun.price) + " dollars";
             h.pad = h.touch += ".";
             if (std::none_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); })) want(g, std::move(h));
+        }
+        if (sameName(g.assets().map, kShowHall) && std::any_of(std::begin(kShowJobs), std::end(kShowJobs), [&](const char* j) { return g.world().jobs().state(j) == JobState::Failed; })) {
+            int rounds = 0;
+            for (const auto& [item, n] : g.inventory().state().items) rounds += isAmmo(item) && g.hasGunFor(item) ? n : 0;
+            Hint h;
+            h.name = kShowHint, h.walking = true, h.seconds = 12;
+            h.touch = h.pad = "Low on ammo? You can leave here, buy some in Wellspring and come back.";
+            if (rounds < kFewRounds) want(g, std::move(h));
         }
         const HudState h = g.hud();
         if (h.clip == 0 && h.reserve > 0 && !h.fists && !h.reloading && !h.weapon.empty()) want(g, kReloadHint);

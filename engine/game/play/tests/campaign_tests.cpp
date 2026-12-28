@@ -604,6 +604,28 @@ TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
     }
 }
 
+// The same with a door that a script has shut, so that nothing on the map says why.
+TEST(whoever_is_shut_out_by_a_door_gets_back_there) {
+    for (const int how : {0, 1, 2}) {  // he has been behind it; he has not; it opens by hand
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(800, 0, 0)) +
+                 entity("door", "idDoor_Parametric", at(0, 0, 0) + (how == 2 ? "" : "locked = true; ") + "clipModelInfo = { clipModelName = \"test/wide\"; }") +
+                 entity("plate", "idTrigger", at(300, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("nothing"));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (how != 1) t.game().placePlayer({300, 0, 1}, 0);
+        t.rig.run(1);
+        t.game().placePlayer({-100, 0, 1}, 0);
+        t.rig.run(130, forward());
+        CHECK((t.game().playerFeet().x > 0) == (how == 0));
+        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 ? 1 : 0));
+    }
+}
+
 // The way out hangs in the middle of a ladder, where nothing is to stand on.
 TEST(the_arrow_leads_up_the_ladder_that_the_goal_hangs_on) {
     Trip t;

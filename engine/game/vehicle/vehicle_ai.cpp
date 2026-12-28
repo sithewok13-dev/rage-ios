@@ -90,11 +90,16 @@ bool readVehicleOrders(DeclLibrary& decls, const Field& fields, VehicleOrders& o
     out.damageTakenScale = number(*s, "difficultyLevel.damageTakenScale", out.damageTakenScale, 0, 100);
     out.takesDamage = s->boolean("takesDamage", true);
     out.speedLimit = number(*s, "control.speedLimit", 0, 0, 500) * kMilesPerHour;
-    // Waves are how often its whole group may come; -1: for ever.
-    const int times = int(number(*s, "death.numRespawns", 0, -1, 1000)), waves = int(number(*s, "death.numWaves", 0, -1, 1000));
-    out.respawns = s->text("death.respawnType") == "NO_RESPAWN" ? 0 : waves < 0 || times < 0 ? -1 : times;
-    out.respawnMin = number(*s, "death.minRespawnTime", out.respawnMin, 0, 3600);
-    out.respawnMax = std::max(out.respawnMin, number(*s, "death.maxRespawnTime", out.respawnMax, 0, 3600));
+    // Waves are how often its whole group may come; -1: for ever. Those that are to come back only once or never say so, and
+    // most that say nothing have times of their own: they come for ever.
+    const std::string kind = s->text("death.respawnType");
+    const int times = int(number(*s, "death.numRespawns", kind == "RESPAWN_AT_SPAWN_POINT" ? -1 : 0, -1, 1000)), waves = int(number(*s, "death.numWaves", 0, -1, 1000));
+    out.respawns = kind == "NO_RESPAWN" ? 0 : waves < 0 || times < 0 ? -1 : times;
+    // With only the longest time stated, the shortest is not above it.
+    const float longest = number(*s, "death.maxRespawnTime", out.respawnMax, 0, 3600);
+    out.respawnMin = number(*s, "death.minRespawnTime", std::min(out.respawnMin, longest), 0, 3600);
+    out.respawnMax = std::max(out.respawnMin, longest);
+    out.backFrom = number(*s, "death.minBackgroundDistance", out.backFrom, 500, 20000);
     out.startMin = number(fields, "minStartDelay", 0, 0, 600), out.startMax = std::max(out.startMin, number(fields, "maxStartDelay", 0, 0, 600));
     out.startActive = fields.boolean("startActive", true);
     return true;

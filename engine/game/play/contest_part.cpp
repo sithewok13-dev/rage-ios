@@ -1,5 +1,6 @@
 // A contest in its own level, Mutant Bash TV: while it goes on there are its clock, its prizes and its cards between the rounds. What happens in the arenas is the level's own script.
 #include <algorithm>
+#include <map>
 
 #include "engine/game/play/deeds.h"
 #include "engine/game/play/contest.h"
@@ -40,6 +41,7 @@ public:
             for (const Field* c : d->list("edit.completion"))
                 if (goal_.empty()) goal_ = text_(c->text("triggerMessage"));
         lead(g, kWay);
+        if (!job_.empty()) brought_ = usedUp(g.inventory().state(), -1);
     }
 
     bool contest() const override { return !job_.empty(); }
@@ -91,6 +93,14 @@ public:
             // He keeps what the rounds before brought him. That the job is lost takes him home, see Story::trip.
             g.world().applyJob(job_, JobState::Failed);
             g.respawn();
+            // What he shot is given back, or each new try would be harder than the one before. What he picked up there stays
+            // there, or it would pay to lose.
+            std::map<std::string, int> more = brought_;
+            for (const auto& [item, n] : usedUp(g.inventory().state(), g.hud().clip)) more[item] -= n;
+            for (const auto& [item, n] : more) {
+                if (n > 0) g.give(item, n, true);
+                if (const int extra = std::min(-n, g.inventory().count(item)); extra > 0) g.spend(item, extra);
+            }
             g.log("contest: lost");
         }
     }
@@ -118,6 +128,16 @@ public:
     bool wakes() override { return lost_ > 0; }
 
 private:
+    // All that a fight uses up, the rounds in the guns included. `clip`: in the one in his hands, if that is not kept count of.
+    static std::map<std::string, int> usedUp(const Inventory::State& s, int clip) {
+        std::map<std::string, int> out;
+        for (const auto& [item, n] : s.items)
+            if (n > 0 && (isAmmo(item) || isThrowable(item) || isBandage(item))) out[item] = n;
+        for (const Inventory::Weapon& w : s.weapons)
+            if (isAmmo(w.ammo)) out[w.ammo] += clip >= 0 && w.name == s.held ? clip : w.clip;
+        return out;
+    }
+
     template <size_t N>
     void lead(Game& g, const Stop (&stops)[N]) {
         std::vector<ContestWay::Place> places;
@@ -172,6 +192,7 @@ private:
     }
     void shut() { screen_.reset(), then_ = nullptr; }
 
+    std::map<std::string, int> brought_;
     ContestText text_;
     Contest contest_;
     ContestWay way_;

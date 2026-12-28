@@ -53,8 +53,9 @@ constexpr size_t kMostThreads = 1000;
 constexpr size_t kMostFrames = 64, kMostValues = 4096;
 constexpr int kMostNested = 12;       // threads that start others at once
 constexpr float kDegrees = 180 / kPi;
-constexpr float kLine = 4;            // guess, in seconds: how long somebody speaks
-constexpr float kSound = 2;           // guess: how long a sound is
+constexpr float kLine = 4;            // guess, in seconds: how long somebody speaks where the recording does not tell
+constexpr float kSound = 2;           // guess: the same for a sound
+constexpr double kLongest = 60;       // guess: nobody waits longer than that for a sound to end
 constexpr float kUnheard = 0.25f;     // seconds until an order counts as one that nobody carries out
 constexpr float kHeeds = 700;         // guess: how near the player is when somebody whose script waits for that takes notice
 constexpr float kGesture = 3;         // guess: how long an animation is that a script waits for
@@ -632,6 +633,10 @@ private:
     // ---- What every script can use.
 
     static double number(const std::vector<Value>& a, size_t i, double other = 0) { return i < a.size() ? a[i].asNumber() : other; }
+    static double secondsOf(const World& world, const std::string& sound, bool voiceOver) {
+        const double s = world.soundSeconds(sound, voiceOver);
+        return s > 0 ? std::min(s, kLongest) : double(voiceOver ? kLine : kSound);
+    }
     static std::string text(const std::vector<Value>& a, size_t i) { return i < a.size() ? a[i].asText() : std::string(); }
     static EntityId entity(const std::vector<Value>& a, size_t i) { return i < a.size() ? a[i].entity : kNoEntity; }
     static Vec3 vector(const std::vector<Value>& a, size_t i) { return i < a.size() ? a[i].vector : Vec3{}; }
@@ -973,14 +978,14 @@ private:
         }
         if (name == "getHealth") return Value::of(e->actor ? double(e->actor->health) : 0.0);
         // What is seen and heard.
-        if (name == "startSoundShader") return tell(world, on, "script sound " + text(a, 1), text(a, 0)), Value::of(double(kSound));
+        if (name == "startSoundShader") return tell(world, on, "script sound " + text(a, 1), text(a, 0)), Value::of(secondsOf(world, text(a, 0), false));
         if (name == "stopSound") return tell(world, on, "script sound " + text(a, 0), ""), Value();
         if (name == "fadeSound") {
             const float db = clampf(float(number(a, 1)), -100, 100);
             if (e->className == "idSound") speakerOf(*e).fade = db;
             return tell(world, on, "script fade " + text(a, 0), text(a, 2), db), Value();
         }
-        if (name == "playVoiceOver") return tell(world, on, "script say " + text(a, 2), text(a, 0)), Value::of(double(kLine));
+        if (name == "playVoiceOver") return tell(world, on, "script say " + text(a, 2), text(a, 0)), Value::of(secondsOf(world, text(a, 0), true));
         if (name == "startVoiceOver") return tell(world, on, "script say ", text(a, 1)), Value();
         if (name == "accelSound") return tell(world, on, "script sound body", text(a, 0)), Value();
         if (name == "isPlayingSound") {

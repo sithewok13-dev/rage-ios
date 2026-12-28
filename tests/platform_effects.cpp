@@ -144,6 +144,23 @@ TEST(sprite_quads) {
     CHECK(q.vertices.empty() && q.decals.empty() && q.sprites.empty());
 }
 
+TEST(smoke_fades_where_it_meets_a_wall) {
+    std::vector<Material> materials(2);
+    materials[0].albedoTexture = materials[1].albedoTexture = 0, materials[0].softDepth = 64;
+    const Mat4 view = viewFromAngles({0, 0, 0}, 0, 0), vp = perspectiveReversedInfinite(radians(65), 1, 0.1f) * view;
+    std::vector<Sprite> in(5);
+    for (Sprite& s : in) s.size = 20, s.material = 0;
+    for (size_t i = 0; i < in.size(); ++i) in[i].position = {100 - float(i) * 10, 0, 0};  // the farthest comes first
+    in[0].soft = in[1].soft = 25, in[3].material = 1, in[4].size = 2;
+    SpriteQuads out;
+    RenderQuality q;
+    buildSprites(in, materials, view, vp, {0, 0, 0}, 0.1f, out, q);
+    CHECK(out.sprites.size() == 4 && out.sprites[0].count == 2 && out.sprites[0].softDepth == 25);
+    CHECK(out.sprites[1].softDepth > 0 && out.sprites[1].softDepth < 64 && out.sprites[2].softDepth == 0 && out.sprites[3].softDepth == 0);
+    buildSprites(in, materials, view, vp, {0, 0, 0}, 0.1f, out, q.spared(true));
+    for (const SpriteBatch& b : out.sprites) CHECK(b.softDepth == 0);
+}
+
 TEST(water_moves_and_mirrors) {
     Material m;
     m.water = 2, m.baseColor = {0.1f, 0.1f, 0.05f, 0.6f}, m.reflection = {0.4f, 0.5f, 0.6f};
@@ -232,6 +249,30 @@ TEST(frame_times_are_summed_up) {
     CHECK(r.count == 3 && r.worst == 30);
     CHECK_NEAR(r.mean, 14, 1e-9);
     CHECK(t.take().worst == 0);
+}
+
+TEST(extra_effects_go_first_and_come_back_late) {
+    ExtraEffects x;
+    const auto run = [&](float seconds, float gpu, bool warm) {
+        int changes = 0;
+        for (float t = 0; t < seconds; t += 1 / 60.0f) changes += x.add(gpu, 16, false, warm, 1 / 60.0f);
+        return changes;
+    };
+    CHECK(run(10, 8, false) == 0 && x.on());
+    CHECK(run(1, 20, false) == 1 && !x.on());
+    CHECK(run(50, 8, false) == 0 && !x.on());
+    CHECK(run(20, 8, false) == 1 && x.on());
+    // Hot at once: off at once, and twice the wait.
+    CHECK(run(0.1f, 8, true) == 1 && !x.on());
+    CHECK(run(100, 8, false) == 0);
+    CHECK(run(30, 8, false) == 1 && x.on());
+    // They lasted this time.
+    CHECK(run(100, 8, false) == 0 && run(1, 8, true) == 1 && run(65, 8, false) == 1);
+    CHECK(x.add(8, 16, true, false, 1 / 60.0f) && !x.on());
+    for (EffectLevel l : {EffectLevel::Low, EffectLevel::High}) {
+        const RenderQuality q = RenderQuality::of(l), less = q.spared(true);
+        CHECK(!less.glare && !less.thrown && !less.reflections && !less.softSmoke && less.shadows == q.shadows && q.spared(false).glare == (l == EffectLevel::High));
+    }
 }
 
 TEST(resolution_follows_the_gpu) {

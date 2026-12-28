@@ -14,7 +14,7 @@
 namespace rage::game {
 namespace {
 
-constexpr const char* kBlastSound = "vehicles/explosion/vehicle_explosion";
+constexpr const char* kBlastSound = "object_event/explosion/vehicle_s1";
 constexpr float kBlast = 90, kBlastRadius = 220, kBombRadius = 320;
 constexpr float kRunsDown = 160;  // slower than this it only pushes
 constexpr float kSmall = 60;      // health below which it is a toy with a bomb
@@ -226,7 +226,8 @@ private:
             if (e.bindParent == d.id_ && e.present() && e.actor && !e.actor->dead) riders.push_back(e.id);
         for (const EntityId id : riders) world.damage(id, 1e4f, d.killer);
         ProjectileDef blast;
-        blast.name = "ride", blast.breakSound = kBlastSound;
+        blast.name = "ride", blast.breakSound = d.car.kind->spec.sounds.explode;
+        if (blast.breakSound.empty()) blast.breakSound = kBlastSound;
         blast.blast = d.bomb ? 260 : kBlast, blast.blastRadius = d.bomb ? kBombRadius : kBlastRadius;
         g.explode(blast, at, d.id_);
         if (!d.trigger.empty()) world.activateByName(d.trigger, world.player());
