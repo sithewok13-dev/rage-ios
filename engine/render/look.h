@@ -103,6 +103,10 @@ struct FinishTerms {
     bool fog = true, graded = true;
     float bend = 0;  // after exposure
 };
+// How much steeper the edge of a leaf gets, by how often its texture is made smaller, as a power of two: below 0 it is
+// made larger. Right before the eye one pixel of it is wide, and its soft edge would show as four steps, which is as many
+// as a phone's pixels have. Shaders.metal does the same.
+inline float edgeSteepness(float level) { return clampf(0.5f * std::exp2(-level), 1, 64); }
 FinishTerms finishTerms(const Look& look, const RenderQuality& quality);
 Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f);
 

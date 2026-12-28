@@ -178,6 +178,8 @@ fragment ScenePixel sceneFragment(Varyings in [[stage_in]],
     half4 c = half4(mat.baseColor) * in.color;
     if (virtualTextured) c *= sampleVirtual(in.uv, frame, mat, table, pool, pages);
     else c *= albedo.sample(repeating, in.uv);
+    // edgeSteepness() in engine/render/look.h
+    if (plainTextured && alphaMask && mat.softEdge > 0.5f) c.a = saturate((c.a - 0.5h) * half(clamp(0.5f * exp2(-albedo.calculate_unclamped_lod(repeating, in.uv)), 1.0f, 64.0f)) + 0.5h);
     if (alphaMask && c.a < half(mat.alphaCutoff)) discard_fragment();
     c.rgb = finishColor(c.rgb, in.depth, half(mat.glow), mat.sky, frame);
     if (blended) {

@@ -59,6 +59,12 @@ RenderParams ahead() {
 
 }  // namespace
 
+TEST(leaves_have_clean_edges_near_by) {
+    CHECK(edgeSteepness(3) == 1 && edgeSteepness(0) == 1 && edgeSteepness(-1) == 1);  // far away nothing changes
+    CHECK_NEAR(edgeSteepness(-4), 8, 1e-4f);
+    CHECK(edgeSteepness(-40) == 64);
+}
+
 TEST(grading_without_settings_changes_nothing) {
     const GradingTerms g = gradingTerms(Grading());
     for (float v : {0.0f, 0.2f, 0.5f, 0.9f, 1.0f}) CHECK(near(applyGrading({v, v * 0.5f, 1 - v}, g), {v, v * 0.5f, 1 - v}));

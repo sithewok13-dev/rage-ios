@@ -667,6 +667,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
 
                     Vec4 c = encoded ? colorNow(mat, p.time, p.quality.calm) : mat.baseColor;
                     Vec3 mirrored;  // what the vertex colour does not dim
+                    float steep = 1;
                     if (mat.virtualTexture != kNone) {
                         auto slope = [&](const Plane& u, float value, bool down) {
                             return float(((down ? u.dy : u.dx) - value * (down ? t.invW.dy : t.invW.dx)) * w);
@@ -695,7 +696,9 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         double dudy = (t.attr[0].dy - a[0] * t.invW.dy) * w * top.w;
                         double dvdy = (t.attr[1].dy - a[1] * t.invW.dy) * w * top.h;
                         double r2 = std::max(dudx * dudx + dvdx * dvdx, dudy * dudy + dvdy * dvdy);
-                        Vec4 q = sample(*tex, a[0], a[1], r2 > 0 ? float(0.5 * std::log2(r2)) : 0);
+                        const float level = r2 > 0 ? float(0.5 * std::log2(r2)) : 0;
+                        Vec4 q = sample(*tex, a[0], a[1], level);
+                        if (mat.softEdge) steep = edgeSteepness(level);
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
                     }
                     if (t.sprite) {
@@ -721,6 +724,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         c = {c.x * a[2] * t.tint.x + mirrored.x, c.y * a[3] * t.tint.y + mirrored.y, c.z * a[4] * t.tint.z + mirrored.z, c.w * a[5] * t.tint.w};
                     // With softEdge every fourth of a pixel, or every fourth pixel, has its own cutoff.
                     static constexpr float kCutoffs[2][2] = {{0.125f, 0.625f}, {0.875f, 0.375f}};
+                    if (steep > 1) c.w = clampf((c.w - 0.5f) * steep + 0.5f, 0, 1);
                     if (mat.alphaMode == AlphaMode::Mask && c.w < (mat.softEdge ? kCutoffs[yi & 1][xi & 1] : mat.alphaCutoff)) continue;
                     Vec3 rgb{c.x, c.y, c.z};
                     Vec3 n = normalize(Vec3{a[6], a[7], a[8]}) * t.flip;
