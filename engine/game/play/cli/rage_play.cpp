@@ -1395,7 +1395,9 @@ int main(int argc, char** argv) {
             s.step(in);
         }
         ++sent;
-        press(&GameInput::gadget), run(0.3f, {});
+        // By name, as from the workbench: the key takes what was used last, and that may be the monocular.
+        for (const char* kind : {"vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"})
+            if (!s.game->hud().remote && s.campaign->story().count(kind) > 0) s.game->useItem(kind), run(0.3f, {});
         if (!s.game->hud().remote) return along(true);
         std::printf("%8.2f  a car on its way to %s\n", s.time(), store.name.c_str());
         steer(way, s.time() + 60, [] { return static_cast<const Entity*>(nullptr); });
@@ -2608,7 +2610,7 @@ int main(int argc, char** argv) {
                             for (int step = 0;; ++step) {
                                 const Vec3 q = spots[at];
                                 const bool road = onto[at] == at;
-                                if (step % 4 == 0 || road) way = std::to_string(int(q.x)) + "," + std::to_string(int(q.y)) + "," + std::to_string(int(q.z)) + (way.empty() ? "" : ">") + way;
+                                if (step % 2 == 0 || road) way = std::to_string(int(q.x)) + "," + std::to_string(int(q.y)) + "," + std::to_string(int(q.z)) + (way.empty() ? "" : ">") + way;
                                 if (road) break;
                                 at = onto[at];
                             }
