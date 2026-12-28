@@ -738,7 +738,8 @@ void Game::step(const GameInput& input) {
         return;
     }
     stepSenses();
-    if (phase_ != Phase::Dead) fade_ = decay(fade_, 0.7f);
+    if (phase_ != Phase::Dead) fade_ = decay(fade_, comesUp_);
+    if (fade_ <= 0) comesUp_ = kComesUp;
 
     before_ = motion_.feet;
     eyeBefore_ = eyeHeight_;
