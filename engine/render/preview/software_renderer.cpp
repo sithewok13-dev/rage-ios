@@ -716,7 +716,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         // A pixel covers so many units; more of them the flatter it is looked at, which the hardware's filter does in part.
                         const float covers = float(w) * 2 * high / float(p.height) / std::sqrt(std::max(0.05f, std::fabs(p.eye.z - a[8]) / std::max(1.0f, float(w))));
                         if (tex) place.texture = [&](Vec2 uv, float repeats) { return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, covers * repeats * float(tex->levels[0].w)))); };
-                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place);
+                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place, p.quality.reflections);
                         color[at] = lerp(color[at], finish({q.x, q.y, q.z}, float(w), 0, false), q.w);
                         shineAt(at, q.w, {}, 0, Glare::None, float(w), false);
                         continue;

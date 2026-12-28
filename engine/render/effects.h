@@ -134,7 +134,8 @@ struct WaterPlace {
     // The texture at so many repeats; `repeats` is how many there are along a unit of the world.
     std::function<Vec4(Vec2 uv, float repeats)> texture;
 };
-Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place = {});
+// `mirrors`: it shows what is around it, if the material says what; else only the mean colour of that.
+Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place = {}, bool mirrors = true);
 
 // A small arrangement of all of this near a place, for tests and pictures.
 void showEffects(DynamicFrame& frame, Vec3 at, float unitsPerMeter);

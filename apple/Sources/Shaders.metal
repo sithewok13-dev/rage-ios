@@ -760,7 +760,9 @@ vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]
 // The same steps as shadeWater() in engine/render/effects.cpp.
 fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
                               constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
-                              texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+                              texture2d<float> picture [[texture(TextureAlbedo)]], texturecube<half> around [[texture(TextureAround)]],
+                              sampler repeating [[sampler(SamplerRepeat)]]) {
+    constexpr sampler cube(filter::linear, mip_filter::nearest, address::clamp_to_edge);
     const float4 waves[4] = {float4(0.80f, 0.60f, 1.00f, 0.100f), float4(-0.55f, 0.84f, 1.73f, 0.090f),
                              float4(0.25f, -0.97f, 3.10f, 0.085f), float4(-0.92f, -0.39f, 5.30f, 0.070f)};
     const float speeds[4] = {175, 255, 366, 493};  // so often in kPictureSeconds: see engine/render/effects.h
@@ -794,7 +796,9 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
     float mirror = 0.04f + 0.96f * pow(1 - saturate(abs(dot(n, v))), 5.0f);
     float glint = pow(saturate(dot(n, normalize(v + frame.toSun.xyz))), 300.0f) * calm;
     float up = saturate(2 * dot(n, v) * n.z - v.z);
-    float3 c = mix(mat.baseColor.xyz, mat.reflection.xyz * (0.75f + 0.5f * up), mirror) * clamp(1 - 0.8f * dot(slope, v.xy), 0.4f, 2.0f) + frame.sunColor.xyz * glint;
+    float3 shown = mat.reflection.xyz * (0.75f + 0.5f * up);
+    if (mat.waterLevel >= 0) shown = float3(around.sample(cube, n * (2 * dot(n, v)) - v, level(mat.waterLevel)).rgb);
+    float3 c = mix(mat.baseColor.xyz, shown, mirror) * clamp(1 - 0.8f * dot(slope, v.xy), 0.4f, 2.0f) + frame.sunColor.xyz * glint;
     c = mix(c, mat.reflection.xyz * white, foam);
     float a = saturate(mat.baseColor.w + (1 - mat.baseColor.w) * mirror + glint + foam) * float(in.masks.a);
     c = float3(finishColor(half3(c), in.depth, 0.0h, 0.0f, frame));

@@ -176,6 +176,19 @@ TEST(water_moves_and_mirrors) {
     }
     CHECK(most > least + 0.01f);
     CHECK(std::isfinite(shadeWater(m, env, {1, 2, 3}, {1, 2, 3}, 5).x));  // the eye in the surface
+    // With a picture of what is around it: red towards +x, green towards -x.
+    Surroundings s;
+    s.size = s.mips = 1, s.first = 2;
+    for (int face = 0; face < 6; ++face)
+        for (int k = 0; k < 4; ++k) s.rgba.push_back(k == 3 || k == (face == 0 ? 0 : face == 1 ? 1 : 2) ? 255 : 0);
+    env.around.push_back(s);
+    CHECK(shadeWater(m, env, {30, 0, 0}, {0, 0, 1}, 0).y == flat.y);  // the material has to say so
+    m.waterAround = 0;
+    const Vec4 red = shadeWater(m, env, {30, 0, 0}, {0, 0, 1}, 0), green = shadeWater(m, env, {-30, 0, 0}, {0, 0, 1}, 0);
+    CHECK(red.x > 2 * red.y && green.y > 2 * green.x);
+    CHECK(shadeWater(m, env, {30, 0, 0}, {0, 0, 1}, 0, {}, false).y == flat.y);
+    m.waterAround = 7;  // a damaged one
+    CHECK(shadeWater(m, env, {30, 0, 0}, {0, 0, 1}, 0).y == flat.y);
 }
 
 TEST(water_does_not_jump_when_the_time_begins_again) {

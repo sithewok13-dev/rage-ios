@@ -341,6 +341,9 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
     id<MTLBuffer> staging = [device newBufferWithLength:r->stagingSize(white) + r->stagingSize(effects) options:MTLResourceStorageModeShared];
     NSUInteger offset = 0;
     r->white_ = r->uploadTexture(white, blit, staging, offset);
+    MTLTextureDescriptor* nothing = [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm size:1 mipmapped:NO];
+    nothing.storageMode = MTLStorageModePrivate, nothing.usage = MTLTextureUsageShaderRead;
+    r->nothingAround_ = [device newTextureWithDescriptor:nothing];
     r->effects_ = r->uploadTexture(effects, blit, staging, offset);
     [blit endEncoding];
     [cmd commit];
@@ -895,6 +898,11 @@ struct MetalRenderer::Pass {
                 }
             } else if (!feedback) {
                 [enc setFragmentTexture:m.albedoTexture == kNone ? r.white_ : g.textures[m.albedoTexture] atIndex:TextureAlbedo];
+                if (m.water > 0) {
+                    id<MTLTexture> all = r.quality_.reflections && m.waterAround < g.around.size() ? g.around[m.waterAround] : nil;
+                    u.waterLevel = all ? float(std::clamp(m.waterRough - int(g.environment.around[m.waterAround].first), 0, int(all.mipmapLevelCount) - 1)) : -1;
+                    [enc setFragmentTexture:all ? all : r.nothingAround_ atIndex:TextureAround];
+                }
             }
             [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
             [enc setVertexBytes:&u length:sizeof(u) atIndex:BufferMaterial];

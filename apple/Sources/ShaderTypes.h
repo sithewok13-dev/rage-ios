@@ -63,7 +63,8 @@ struct MaterialUniforms {
     float softEdge;              // Material::softEdge
     float shift[2];              // added to texture coordinates
     float litByVertex;           // Material::litByVertex: the vertex colour is the light
-    float pad[3];
+    float waterLevel;            // of water only: the level of what is around it that it shows; below 0: only the mean colour
+    float pad[2];
 };
 
 // rage::ScreenEffects

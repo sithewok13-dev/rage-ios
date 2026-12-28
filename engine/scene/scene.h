@@ -373,6 +373,9 @@ struct Material {
     // Its vertex colours are masks: red where it churns, green where there is foam, alpha where there is any.
     float water = 0;
     Vec3 reflection{0.3f, 0.35f, 0.4f};
+    std::string waterShows;           // the picture of its surroundings that this water reflects, if it has its own
+    uint32_t waterAround = kNone;     // the same in Environment::around; without it `reflection` is all it shows
+    int waterRough = 3;               // how blurred: see lookAround()
 
     bool mirrors() const { return mirror.x > 0 || mirror.y > 0 || mirror.z > 0; }
 };

@@ -480,7 +480,10 @@ private:
         float far[4] = {c[0], c[1], c[2], 0};
         decl.constant("waterfogfarcolor", far);
         for (int k = 0; k < 3; ++k) c[k] = clampf((c[k] + far[k]) / 2, 0, 1);
-        if (const std::string* around = decl.image("envmap")) averageColor(*around, m.reflection);
+        if (const std::string* around = decl.image("envmap")) averageColor(*around, m.reflection), m.waterShows = *around;
+        float rough[4] = {2, 0, 0, 0};  // what the game takes if nothing is said
+        decl.constant("waterpowermip", rough);
+        m.waterRough = int(clampf(rough[0], 0, 3));
         // Those are colours of the screen, and half as bright again there. Others are kept linear.
         const auto seen = [&](int k) { return srgbToLinear(clampf(1.5f * c[k], 0, 1)); };
         m.baseColor = {seen(0), seen(1), seen(2), 0.72f};
