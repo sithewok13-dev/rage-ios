@@ -88,6 +88,8 @@ public:
 
 private:
     void change(const std::string& job, JobState state, std::string_view map, std::vector<JobChange>& out, int depth);
+    // Whether it has been completed before, by another job that was only to be had after that.
+    bool wasDone(const std::string& job) const;
     bool addNote(const std::string& note);
     void step(const Field& edit, const std::string& job, JobState state, std::string_view map, JobChange& c,
               std::vector<std::pair<std::string, JobState>>& others);

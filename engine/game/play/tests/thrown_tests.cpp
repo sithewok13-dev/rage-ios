@@ -76,6 +76,10 @@ TEST(a_bump_or_a_seat_in_a_vehicle_throws_nobody) {
     Rail slow(0);
     slow.ram(350);
     CHECK(slow.game->driving() && slow.logged("thrown off the vehicle") == 0);
+    // Too late on the brakes: a hard stop, but he stays on it.
+    Rail late(0);
+    late.ram(750);
+    CHECK(late.game->driving() && late.logged("thrown off the vehicle") == 0);
     Rail held(0, false);
     held.ram(900);
     CHECK(held.game->driving() && held.logged("thrown off the vehicle") == 0);
