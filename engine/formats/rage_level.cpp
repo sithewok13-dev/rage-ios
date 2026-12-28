@@ -303,7 +303,7 @@ private:
                 const std::string* blend = decl.program("blendprogram");
                 RenderProg prog;
                 if (stage && blend && startsWith(*stage, "environment") && programs_.resolve(*blend, prog))
-                    state.blend = classifyBlend(prog.state);  // reflections are not drawn, only the tint
+                    state.blend = classifyBlend(prog.state);  // of the tint; what it reflects comes with mirrorOf()
                 const bool sky = stage && startsWith(*stage, "sky");
                 if (stage && startsWith(*stage, "skybox") && decl.image("envmap")) {
                     look.kind = SurfaceLook::Kind::SkyBox;
@@ -317,6 +317,10 @@ private:
                 }
                 const std::string* image = sky && decl.image("spare1map") ? decl.image("spare1map") : decl.mainImage();
                 if (!image && forSprites) image = decl.image("transsortmap");
+                const Vec4 mirror = stage && startsWith(*stage, "environment") && !forSprites ? mirrorOf(decl, image) : Vec4{0, 0, 0, 0};
+                // Some are nothing but a reflection.
+                const bool clear = !image && mirror.x + mirror.y + mirror.z > 0;
+                if (clear) image = decl.image("sparespecularmap");
                 if (!image || state.blend == SurfaceBlend::Other) break;
                 // A light without a picture, meant for the glow around bright things: here it would be a white board.
                 if (forSprites && stage && *stage == "softparticleaddemissive") break;
@@ -326,12 +330,14 @@ private:
                 Material& made = scene_.materials[look.material];
                 if (stage && startsWith(*stage, "eyehighquality")) made.unlit = false;  // they do not shine by themselves
                 if (made.alphaMode == AlphaMode::Blend && !made.filter && !sky) made.glare = glareOf(decl);
+                if (made.alphaMode == AlphaMode::Blend) made.mirror = mirror;
                 made.nearFade = state.nearFade, made.softDepth = state.softDepth, made.edgeFade = state.edgeFade;
                 // One that changes with time is an expression, and stays as it is.
                 if (float c[4]; decl.constant("color", c)) {
                     const bool counts = state.blend == SurfaceBlend::Alpha || state.blend == SurfaceBlend::AddAlpha;
                     made.baseColor = {srgbToLinear(std::max(c[0], 0.0f)), srgbToLinear(std::max(c[1], 0.0f)), srgbToLinear(std::max(c[2], 0.0f)), counts ? clampf(c[3], 0, 1) : 1};
                 }
+                if (clear) made.baseColor = {0, 0, 0, 1};
                 if (!sky) setMotion(look.material, decl);
                 if (stage && *stage == "skydrawandscroll") look.glow = cloudMaterial(name, decl.image("transmap"), decl, "cloudscale", "");
                 look.kind = SurfaceLook::Kind::Plain;
@@ -342,6 +348,28 @@ private:
             }
         }
         return look;
+    }
+
+    // Material::mirror. Which way its relief leans is left out. If only one picture is there for both the tint and how much is
+    // reflected, that is looked at; of another only the mean counts.
+    Vec4 mirrorOf(const MaterialDecl& decl, const std::string* picture) const {
+        const std::string* how = decl.image("sparespecularmap");
+        if (!how) return {0, 0, 0, 0};
+        float scale[4] = {1, 1, 1, 1};
+        decl.constant("envscale", scale);
+        Vec3 c{1, 1, 1};
+        const bool same = !picture || normalizeImageName(*picture) == normalizeImageName(*how);
+        if (const std::vector<float> v = constantColor(*how); startsWith(normalizeImageName(*how), "constantcolor")) {
+            if (v.size() < 3) return {0, 0, 0, 0};
+            c = {v[0], v[1], v[2]};
+        } else if (!same) {
+            Vec3 mean;
+            averageColor(*how, mean);
+            const Vec4 q = screenColor(Vec4{mean.x, mean.y, mean.z, 1});
+            c = {q.x, q.y, q.z};
+        }
+        const auto part = [&](float x) { return srgbToLinear(clampf(x * scale[0], 0, 1)); };  // a few ask for several times all of it
+        return {part(c.x), part(c.y), part(c.z), same && !startsWith(normalizeImageName(*how), "constantcolor") ? 1.0f : 0.0f};
     }
 
     // Some programs draw what shines both into the picture and into the glare around it, others only into the latter:

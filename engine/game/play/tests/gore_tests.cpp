@@ -164,3 +164,72 @@ TEST(what_a_body_lost_is_saved) {
         CHECK(r.drawn(kHead) == 0 && r.drawn(kChunk) == 0);
     }
 }
+
+// A second mesh in the stained skin shows where somebody was hit, and stays at that place of the body.
+TEST(a_hit_leaves_a_wound) {
+    constexpr uint32_t kStained = 8;
+    Butcher r;
+    CHECK(r.start(Butcher::man("man")));
+    r.run(0.2);
+    const auto twin = [&](DynamicFrame& frame) -> const DynamicInstance* {
+        frame.clear();
+        r.game->draw(frame);
+        for (const DynamicInstance& i : frame.world)
+            if (i.mesh == kStained) return &i;
+        return nullptr;
+    };
+    DynamicFrame frame;
+    r.hit("chest", 5, 0);
+    CHECK(!twin(frame) && frame.wounds.empty());  // no such skin
+    r.assets.models["test/man.md6"]->wounded = kStained;
+    r.hit("chest", 0, 0);
+    CHECK(!twin(frame));
+    r.hit("chest", 5, 0);
+    const DynamicInstance* i = twin(frame);
+    CHECK(i && i->wounded && i->woundCount == 1 && frame.wounds.size() == 1);
+    if (!i || frame.wounds.empty()) return;
+    const Vec4 first = frame.wounds[0];
+    CHECK(first.w > 5 && first.w < 16);
+    CHECK(r.drawn(kBody) == 1);
+    for (const DynamicInstance& other : frame.world)
+        if (other.mesh == kBody) CHECK(!other.wounded && other.woundCount == 1 && other.firstJoint == i->firstJoint && other.jointCount == i->jointCount);
+    // The joint takes it along: it is given for the stored pose, in which this body stands.
+    const Vec3 chest = r.bandit("man").chest() - r.bandit("man").feet();
+    CHECK_NEAR(double(first.z), double(chest.z), 3);
+    r.hit("chest", 5, 0);
+    i = twin(frame);
+    CHECK(i && i->woundCount == 1 && frame.wounds[0].w > first.w);  // the same place
+    r.hit("chest", 500, 0);
+    r.run(1);
+    CHECK(twin(frame));  // the dead keep them
+}
+
+TEST(blood_lands_behind_who_is_hit) {
+    Butcher r;
+    Scene scene;
+    scene.materials.resize(2);
+    scene.materials[1].albedoTexture = 0, scene.materials[1].alphaMode = AlphaMode::Blend;
+    Mesh m;
+    m.name = std::string(kSpriteMeshes) + "drops";
+    m.submeshes.emplace_back();
+    m.submeshes[0].material = 1;
+    scene.meshes.push_back(m);
+    r.assets.particles.addMark("drops"), r.assets.particles.bind(scene);
+    CHECK(r.start(Butcher::man("man", "hurtSprayDecalParms = { decalMat = \"drops\"; lifetime = 3000; }") + entity("other", "idAI2", at(400, 300, 0) + "team = 1; health = 100;")));
+    r.run(0.2);
+    const auto marks = [&] {
+        DynamicFrame frame;
+        r.game->draw(frame);
+        return std::count_if(frame.sprites.begin(), frame.sprites.end(), [](const Sprite& s) { return s.material == 1 && s.normal.z > 0.9f; });
+    };
+    const auto shoot = [&](const char* who, Vec3 way) { r.game->strikeBody(r.bandit(who), nullptr, 5, r.bandit(who).chest(), normalize(way), r.game->world().player(), kHarmHealth); };
+    shoot("other", {1, 0, -1});
+    CHECK(marks() == 0);
+    for (int i = 0; i < 8; ++i) shoot("man", {1, 0, -1});  // the pellets of one shot
+    CHECK(marks() == 1);
+    r.run(0.2);
+    shoot("man", {1, 0, 0});  // no wall there
+    CHECK(marks() == 2);
+    r.run(4);
+    CHECK(marks() == 0);
+}

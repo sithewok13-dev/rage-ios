@@ -69,9 +69,12 @@ public:
 private:
     bool outflanks(GameInput& in, const Bandit& who);  // true if it has its hands full with that
     bool readiesBlast();                               // what bursts is what it throws next; false if it has nothing like that
+    bool takesLauncher(GameInput& in, const Bandit& who);  // true if it reaches for one
     void learns();
     NavPath round_;  // beside who has a shield
     size_t roundNext_ = 1;
+    static constexpr float kCircles = 6;  // seconds. Guess
+    float circled_ = 0;                   // so long he has gone round somebody without getting past the shield
     float roundSide_ = 0, roundFor_ = 0, blastWait_ = 0, burning_ = 0;
     bool blast_ = false;
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.

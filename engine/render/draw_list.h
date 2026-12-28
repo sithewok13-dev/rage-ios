@@ -51,6 +51,7 @@ struct DynamicDraw {
     bool mirrored;
     bool skinned;    // the instance's palette is valid and covers every joint the mesh uses
     float distance;  // from the eye to the middle
+    bool wounds = false;  // only a part of it shows: engine/render/wounds.h
 };
 
 // The draws of a DynamicFrame. Instances with a bad mesh number are ignored, those with too short a palette
@@ -67,6 +68,7 @@ public:
     size_t instances = 0;                             // visible ones, view models included
     std::vector<Vec3> middles;                        // by DynamicDraw::instance; only set for visible ones
     std::vector<Aabb> boxes;                          // the same, in world space
+    bool showWounds = true;                           // a renderer that cannot leaves all of them out
 
     static const DynamicInstance& instance(const DynamicFrame& f, uint32_t i) {
         return i < f.world.size() ? f.world[i] : f.viewModel[i - f.world.size()];
@@ -84,6 +86,7 @@ private:
     bool posed(const DynamicFrame& frame, const DynamicInstance& instance) const;
     std::vector<Shape> shapes_;
     std::vector<AlphaMode> modes_;  // by material
+    std::vector<bool> virtual_;     // the same
 };
 
 // Static and dynamic blended draws in one order, far to near.
