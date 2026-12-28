@@ -2850,6 +2850,7 @@ int main(int argc, char** argv) {
                 if (what == "save") return s.save(error) || (broke("cannot save"), false);
                 const std::string was = c.map();
                 if (what == "travel") {
+                    if (s.piles) s.printMemory("before " + c.map());
                     c.leave(*s.game);
                     if (!c.write(c.pack(), error)) broke("cannot save on the way");
                 } else if (what == "entrance") {
