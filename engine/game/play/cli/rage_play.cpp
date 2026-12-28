@@ -904,7 +904,7 @@ public:
             Bandit* b = game->banditAt(who);
             Vec3 head;
             if (!b || b->dead() || !bot->headOf(*b, head)) return true;
-            GameInput in = bot->look(head);
+            GameInput in = bot->look(b->head());  // the middle of it, as that is what a wingstick then flies to
             in.throwItem = std::fabs(in.yaw) + std::fabs(in.pitch) < 0.03f && steps % 12 < 6;
             step(in);
         }
