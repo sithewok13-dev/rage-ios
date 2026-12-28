@@ -218,6 +218,10 @@ public:
     // The settings while the game goes on. `skill` counts for enemies that appear from now on.
     void tune(float damageToPlayer, float aimAssist, int skill, bool help) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill, options_.help = help; }
     int skill() const { return options_.skill; }
+    float mercy();  // what is left of the harm that enemies do to him
+    int fallsHere() const { return inRow_; }  // one after another in the same place
+    static constexpr const char* kLostShows = "own/lost_shows";  // a state of the campaign: how many in a row
+    static constexpr int kManyLostShows = 3;
 
     Phase phase() const { return phase_; }
     GameView view() const;
@@ -869,7 +873,6 @@ private:
     EntityId felledBy_ = kNoEntity;
     static constexpr int kHardPlace = 3, kHarderPlace = 5;
     bool helped() const;
-    float mercy() const;  // of what enemies do to him
     float safeYaw_ = 0, deadFor_ = 0;
 
     // Mission.

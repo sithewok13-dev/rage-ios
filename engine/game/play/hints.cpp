@@ -26,8 +26,10 @@ constexpr const char *kShieldHint = "own/shield", *kShieldAgain = "own/shield_ag
 // And one for who lost the show and stands before it with hardly a round: the arrow only leads back in.
 constexpr const char *kShowHint = "own/show_rounds", *kShowHall = "game/wasteland1/bash_tv_entrance";
 constexpr const char* kShowJobs[] = {"jobs/wasteland1/wellspring/mutantcontest1", "jobs/wasteland1/wellspring/mutantcontest2"};
+// And for who does not get on at all.
+constexpr const char* kEasierHint = "own/easier";
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
-constexpr int kShieldShots = 20, kShieldFalls = 2;
+constexpr int kShieldShots = 20, kShieldFalls = 2, kManyFalls = 10;
 
 const struct {
     Control control;
@@ -228,6 +230,13 @@ private:
             h.name = kShowHint, h.walking = true, h.seconds = 12;
             h.touch = h.pad = "Low on ammo? You can leave here, buy some in Wellspring and come back.";
             if (rounds < kFewRounds) want(g, std::move(h));
+        }
+        const bool lost = sameName(g.assets().map, kShowHall) && g.story() && g.story()->gameState(Game::kLostShows) >= Game::kManyLostShows;
+        if (g.skill() > 0 && (lost || (g.skill() >= Bandit::kHard && g.fallsHere() >= kManyFalls))) {
+            Hint h;
+            h.name = kEasierHint, h.walking = true, h.seconds = 10;
+            h.touch = h.pad = "Too hard? You can lower the difficulty at any time in the settings.";
+            want(g, std::move(h));
         }
         const HudState h = g.hud();
         if (h.clip == 0 && h.reserve > 0 && !h.fists && !h.reloading && !h.weapon.empty()) want(g, kReloadHint);

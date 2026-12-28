@@ -88,6 +88,19 @@ TEST(a_charge_is_laid_and_a_chain_of_explosions_follows) {
         if (e.type == Type::JobReward) CHECK(e.text2 == "pack" && e.value == 3);
 }
 
+TEST(a_hidden_emitter_is_lit_first_whatever_it_starts_as) {
+    Rig r;
+    CHECK(r.load(entity("a", "idParticleEmitter", "startOff = true; flags = { hide = true; } particleSystem = \"fire\";") + entity("b", "idParticleEmitter", "startOff = false; flags = { hide = true; } particleSystem = \"fire\";")));
+    r.world.spawnPlayer();
+    for (const bool on : {true, false}) {
+        set(r, "a"), set(r, "b");
+        r.steps(2);
+        r.take();
+        CHECK(r.count(Type::Signal, on ? "effect on" : "effect off") == 2);
+        CHECK(r.world.find("a")->present() && r.world.find("b")->present());
+    }
+}
+
 TEST(emitters_switch_repeat_and_pass_on) {
     const std::string level = entity("fire", "idParticleEmitter", "startOff = true; flags = { hide = true; } cycleTrigger = false; particleSystem = \"fire\"; " + targets({"n"})) +
                               entity("smoke", "idParticleEmitter", "startOff = false; cycleTrigger = false; particleSystem = \"smoke\";") +
