@@ -537,7 +537,7 @@ void Game::useWeapons(const GameInput& in) {
 
     const Gun::Result r = gun_.step(kStep, in.fire && free, in.reload, in.aim && motion_.canJump());
     const bool shells = def.shellsPerReload > 0, noisy = sameName(def.name, kPistol) || !hands_;
-    if (r.chargeStarted) playHands("charging", false), sound("weapon/regime_pulse_cannon/private_alt_chargeup", playerEye(), uint64_t(world_->player()));
+    if (r.chargeStarted) playHands("charging", false), sound("weapon/regime_pulse_cannon/private_alt_chargeup", playerEye(), uint64_t(world_->player()), "charge"), chargeHeard_ = true;
     if (r.chargeStopped) handsAlias_.clear(), sound(def.chargeStopSound, playerEye(), uint64_t(world_->player()));
     if (r.fired) fireGun();
     seekLock();

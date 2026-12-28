@@ -24,6 +24,7 @@ constexpr float kQuick = 2.5f;                      // whoever needs no longer g
 constexpr float kLeast = 0.25f, kForError = 0.12f;  // of the health: at least, and less for each wrong way
 constexpr float kPeace = 1.5f;                      // on his feet again, nobody hits him for a moment
 constexpr float kShocked = 3;                       // how long those who live through it are out of it
+constexpr uint64_t kBeat = 1ull << 55;  // owner of its sound
 constexpr const char* kUsed = "engine/defib_used";  // kept with the campaign, as nothing there means a full one
 constexpr const char* kKnown = "engine/defib_known";
 
@@ -65,6 +66,7 @@ class DefibPart : public GamePart {
         before_[0] = before_[1] = 0;
         ways(g);
         g.rising(true, kSlow);
+        g.sound(beep_, g.playerEye(), kBeat);  // it goes on by itself
         g.log("defibrillator: begins");
     }
 
@@ -80,8 +82,6 @@ class DefibPart : public GamePart {
         }
         if (g.playerAlive()) return end(g);  // somebody else brought him back
         left_ -= kSecond, wrong_ = std::max(0.0f, wrong_ - kSecond);
-        beat_ -= kSecond;
-        if (beat_ <= 0) beat_ = 0.8f, g.sound(beep_, g.playerEye());
         const uint8_t now[2] = {in.riseLeft, in.riseRight};
         switch (stage_) {
         case Stage::None: break;
@@ -134,6 +134,7 @@ class DefibPart : public GamePart {
     void enter(Stage s, float seconds) { stage_ = s, left_ = whole_ = seconds; }
     void end(Game& g) {
         stage_ = Stage::None;
+        g.silence(kBeat);
         g.rising(false, 1);
     }
     void miss(Game& g) {
@@ -199,7 +200,7 @@ class DefibPart : public GamePart {
     uint32_t ticks_ = 0;
     std::string beep_, zap_;
     Stage stage_ = Stage::None;
-    float left_ = 0, whole_ = 1, taken_ = 0, hold_ = 0, wrong_ = 0, beat_ = 0;
+    float left_ = 0, whole_ = 1, taken_ = 0, hold_ = 0, wrong_ = 0;
     int pair_ = 0, errors_ = 0;
     uint8_t way_[2] = {}, before_[2] = {};
     bool done_[2] = {};

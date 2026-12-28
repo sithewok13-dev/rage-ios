@@ -324,6 +324,34 @@ TEST(a_zipline_does_not_end_before_a_railing) {
     }
 }
 
+TEST(a_ride_is_no_longer_heard_however_it_ended) {
+    for (const bool dies : {false, true}) {
+        Rig r;
+        CHECK(r.start(entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"way\"; } ziplineSounds = { sndStart = \"start\"; sndMoveDown = \"down\"; }") +
+                      entity("way", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 130; y = 0; z = 180; } item[1] = { x = 690; y = 0; z = 180; } }")));
+        GameInput use;
+        use.use = true;
+        r.run(0.1), r.run(0.1, use);
+        CHECK(r.game->riding());
+        r.run(0.3);
+        std::map<std::string, uint64_t> heard;
+        const auto listen = [&] {
+            for (const SoundCue& c : r.game->takeSounds()) {
+                if (c.kind == SoundCue::Kind::Play && (c.sound == "start" || c.sound == "down")) heard[c.sound] = c.owner;
+                if (c.kind != SoundCue::Kind::Stop || !c.channel.empty()) continue;
+                for (auto it = heard.begin(); it != heard.end();) it = it->second == c.owner ? heard.erase(it) : std::next(it);
+            }
+        };
+        listen();
+        CHECK(heard.size() == 2 && heard["start"] && heard["down"]);
+        if (dies) r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(dies ? 0.1 : 4);
+        CHECK(!r.game->riding());
+        listen();
+        CHECK(heard.empty());
+    }
+}
+
 TEST(who_stands_right_under_a_line_can_take_hold_of_it) {
     for (const float yaw : {0.f, 2.f, -2.f}) {
         Rig r;

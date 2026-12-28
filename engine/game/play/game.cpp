@@ -665,6 +665,7 @@ void Game::step(const GameInput& input) {
     sparedFor_ = std::max(0.0f, sparedFor_ - kStep), sinceBack_ += kStep;
     stirred_ |= input.forward != 0 || input.right != 0 || input.jump;
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
+    endSounds();
     blowSeen_ = clampf(blowSeen_ + (blowFor_ > 0 ? kStep / 0.05f : -kStep / 0.25f), 0, 1);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
     if (messageFor_ <= 0) title_.clear(), text_.clear();
@@ -931,7 +932,7 @@ void Game::movePlayer(const GameInput& in) {
         motion_.velocity = {};
         if (ride_.empty()) {
             const Entity* line = world_->get(rideOn_);
-            sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, uint64_t(rideOn_) | kLineSound, {}, false});
+            endSounds();
             if (line) sound(line->fields.text("ziplineSounds.sndStop"), motion_.feet), sound(line->fields.text("ziplineSounds.sndDetach"), motion_.feet);
             motion_.grounded = false;
             // Out of whatever the end of the line hangs next to.
@@ -1805,8 +1806,11 @@ void Game::handle(const Event& e) {
             letGo(line);
             rideOn_ = e.entity;
             rideSpeed_ = kSlowestRide;
-            sound(self->fields.text("ziplineSounds.sndAttach"), playerEye()), sound(self->fields.text("ziplineSounds.sndStart"), playerEye());
-            sounds_.push_back({SoundCue::Kind::Play, self->fields.text("ziplineSounds.sndMoveDown"), {}, false, uint64_t(rideOn_) | kLineSound, {}, true});
+            rideHeard_ = uint64_t(rideOn_) | kLineSound;
+            sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
+            // Both may go on and on.
+            sound(self->fields.text("ziplineSounds.sndStart"), playerEye(), rideHeard_);
+            sounds_.push_back({SoundCue::Kind::Play, self->fields.text("ziplineSounds.sndMoveDown"), {}, false, rideHeard_, {}, true});
         }
         break;
     default: break;
@@ -1896,6 +1900,14 @@ void Game::sound(const std::string& name, Vec3 at, uint64_t owner, const std::st
     c.sound = name, c.position = at, c.owner = owner, c.channel = channel;
     c.positioned = !world_ || lengthSq(at - playerEye()) > 1;
     sounds_.push_back(std::move(c));
+}
+
+void Game::endSounds() {
+    if (rideHeard_ && ride_.empty()) hush(std::exchange(rideHeard_, 0));
+    if (chargeHeard_ && (gun_.charge() <= 0 || !playerAlive())) {
+        chargeHeard_ = false;
+        sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, uint64_t(world_->player()), "charge", false});
+    }
 }
 
 void Game::silence(uint64_t owner) {
