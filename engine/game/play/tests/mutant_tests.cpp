@@ -808,3 +808,32 @@ TEST(who_is_let_down_from_a_hook_stands_on_the_first_floor) {
     r.run(1.5);
     CHECK(std::fabs(r.bandit("hung").feet().z - 100) < 2);
 }
+
+// Data never say when it is over, and whoever died with the motor of a minigun running was heard until the level was left.
+TEST(what_goes_on_and_on_in_a_motion_ends_with_it) {
+    MutantRig r;
+    AnimEvent motor;
+    motor.type = "ae_soundWeapon", motor.frame = 4, motor.parameters = {{"sound", "gun/motor"}};
+    r.events("club/combat/runforward", {motor});
+    r.clip("club/death/front", 30, [](float) { return Vec3{}; }), r.events("club/death/front", {motor});
+    DeathClip end;
+    end.alias = "club/death/front", end.side = "front";
+    r.body->deaths.push_back(end);
+    CHECK(r.start(r.mutant("runs", {1500, 0, 0}, kAware)));
+    const EntityId id = r.game->world().find("runs")->id;
+    int going = 0, begun = 0;
+    const auto listen = [&] {
+        for (const SoundCue& c : r.game->takeSounds())
+            if (c.sound == "gun/motor") CHECK(c.owner == uint64_t(id)), ++going, ++begun;
+            else if (c.kind == SoundCue::Kind::StopLoops && c.owner == uint64_t(id)) going = 0;
+    };
+    for (int i = 0; i < 210; ++i) r.run(1 / 60.0), listen(), CHECK(going <= 1);  // never two at once, however often it comes round
+    CHECK(going == 1 && begun >= 2);
+    r.game->world().damage(id, 1000, kNoEntity);
+    r.run(0.05), listen();
+    CHECK(r.bandit("runs").dead() && going == 0);
+    // Nor what the fall itself brings along.
+    const int before = begun;
+    r.run(3), listen();
+    CHECK(begun == before + 1 && going == 0);
+}

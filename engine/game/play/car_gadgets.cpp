@@ -259,7 +259,7 @@ private:
         }
         wait_ = kBetween;
         g.log("used " + def.item);
-        g.sound(def.sound, g.playerEye(), kSound + 2);
+        g.sound(def.sound, g.playerEye(), def.kind == Kind::Shield ? kSound : kSound + 2);  // that of a shield goes on until it is gone
         const EntityId me = g.world().player();
         switch (def.kind) {
         case Kind::Mine: drop(g, def, v, me); break;

@@ -1,5 +1,7 @@
 // A made-up level to test the game in.
 #pragma once
+#include <algorithm>
+
 #include "engine/game/play/game.h"
 #include "tests/check.h"
 
@@ -64,6 +66,26 @@ inline std::string facing(int x, int y) {
 inline std::string carries(const std::string& weapon) { return "startingInventory = { num = 1; item[0] = { inventoryDecl = \"" + weapon + "\"; } }\n"; }
 
 // A floor with a wall at x = 2000. No models, animations or path data: everything must also do without.
+// What would still be heard if all sounds went on and on, as some do in the data without anything there that ends them.
+struct Sounding {
+    struct One { std::string sound, channel; uint64_t owner; };
+    std::vector<One> all;
+    void hear(Game& game) {
+        for (const SoundCue& c : game.takeSounds()) {
+            const bool play = c.kind == SoundCue::Kind::Play;
+            if (!play && c.kind != SoundCue::Kind::Stop && c.kind != SoundCue::Kind::StopLoops) continue;
+            // Of nobody's, one goes through once.
+            all.erase(std::remove_if(all.begin(), all.end(), [&](const One& o) {
+                return o.owner == c.owner && (play ? (!c.channel.empty() && o.channel == c.channel) || o.sound == c.sound : c.kind == SoundCue::Kind::StopLoops || c.channel.empty() || o.channel == c.channel);
+            }), all.end());
+            if (play && c.owner && !c.sound.empty()) all.push_back({c.sound, c.channel, c.owner});
+        }
+    }
+    int of(const std::string& sound) const {
+        return int(std::count_if(all.begin(), all.end(), [&](const One& o) { return o.sound == sound; }));
+    }
+};
+
 struct Rig {
     std::map<std::string, std::string> files;
     GameAssets assets;

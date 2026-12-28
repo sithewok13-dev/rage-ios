@@ -282,6 +282,13 @@ void SoundSystem::stopLoops(uint64_t owner, float fade) {
         if (sounds_[i]->owner == owner && sounds_[i]->looping) stop(sounds_[i]->handle, fade);
 }
 
+std::vector<SoundSystem::Loop> SoundSystem::owned() const {
+    std::vector<Loop> out;
+    for (const auto& s : sounds_)
+        if (s->looping && s->owner && !s->stopping) out.push_back({s->handle, s->decl->name, s->owner});
+    return out;
+}
+
 void SoundSystem::stopAll(float fade) {
     for (size_t i = 0; i < sounds_.size(); ++i) stop(sounds_[i]->handle, fade);
 }

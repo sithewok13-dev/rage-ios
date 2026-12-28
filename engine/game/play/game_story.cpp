@@ -2374,7 +2374,9 @@ bool Game::useStory(const GameInput&, bool pressed) {
 void Game::signal(const Event& e) {
     const Entity* self = world_->get(e.entity);
     if (!self) return;
-    if (e.text == "vehicle") {
+    if (e.text == "power off") {
+        silence(uint64_t(e.entity));  // the hum of what works
+    } else if (e.text == "vehicle") {
         bringCar(e);
     } else if (e.text == "area") {
         if (const std::string name = assets_.strings.get(e.text2); !name.empty() && name != area_) area_ = name, news_.push_back({"", name, 4});

@@ -2047,7 +2047,8 @@ void Game::handle(const Event& e) {
         if (self && !dynamic_cast<const DoorLogic*>(self->logic.get()) && playerAlive() && lengthSq(self->origin - motion_.feet) < kShutNear * kShutNear && cutsOff(*self)) shutBehind_ = true;
         break;
     case Event::Type::DoorSound:
-        if (self) sound(e.text, self->origin, uint64_t(e.entity));
+        // Of a way out, what turns on and on there would still be heard if the journey comes to nothing.
+        if (self) sound(e.text, self->origin, self->className.find("Leveltransition") != std::string::npos ? 0 : uint64_t(e.entity));
         break;
     case Event::Type::ScriptCall:
         // The level's script changes the music with these, where we have a logic of our own for it.

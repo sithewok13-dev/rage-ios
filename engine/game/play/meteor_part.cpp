@@ -177,6 +177,7 @@ private:
             if (m.height <= 0) {
                 m.state = Meteor::State::Lying;
                 g.burst(m.ground + Vec3{0, 0, 30}, true);
+                g.silence(kSound + m.looks);  // its falling goes on and on
                 g.sound(landed_, m.ground, kSound + m.looks);
             }
         }
@@ -221,6 +222,8 @@ private:
         g.log(std::string("meteors: ") + (good ? "done" : "lost"));
         if (CarCombat* cars = CarCombat::of(g); cars && shower_ && !rivals_.empty())
             if (const Entity* to = g.world().find(away_)) cars->send(rivals_[0], to->origin);
+        for (const Meteor& m : all_)
+            if (m.state == Meteor::State::Falling) g.silence(kSound + m.looks);
         self_ = kNoEntity, all_.clear();
         if (e) g.world().activateByName(e->fields.text(good ? "jobCompleted" : "jobFailed"), g.world().player());
     }

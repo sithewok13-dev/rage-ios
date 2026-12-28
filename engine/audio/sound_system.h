@@ -121,6 +121,14 @@ public:
     };
     void setReport(std::map<std::string, Fate>* report) { report_ = report; }
 
+    // What goes on and on now and belongs to somebody, for finding what nobody ends.
+    struct Loop {
+        SoundHandle handle = 0;
+        std::string name;
+        uint64_t owner = 0;
+    };
+    std::vector<Loop> owned() const;
+
     struct Stats {
         int active = 0, audible = 0, mixed = 0;
     };
