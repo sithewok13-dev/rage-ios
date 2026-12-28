@@ -262,6 +262,7 @@ private:
     bool react(Game& game, std::initializer_list<const char*> what);  // false if it has no animation for any
     bool dive(Game& game);
     bool stagger(Game& game, bool front);
+    bool reels(Game& game, const HitBox* where, Vec3 from);  // the same for people, by how hard and where they were hit
     const NavMesh& nav(const Game& game) const;
     // Moves over things and into the level: clips played one after another with nothing in the way, bent so that they
     // end at `to` if that is known.
@@ -325,6 +326,7 @@ private:
     // Wounded: which part was hit most, and the clip and share of the speed it leaves for running.
     bool canLimp_ = false, limps_ = false;
     float healthBefore_ = 0, limp_ = 1;
+    float felt_ = 0;  // share of the full health that the last hit took
     std::map<std::string, float> harmed_;
     std::string limping_;
     bool blind_ = false;  // until it is hit, touched, sent or hears something

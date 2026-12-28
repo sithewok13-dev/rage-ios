@@ -262,6 +262,26 @@ bool Bandit::dive(Game& game) {
     return react(game, {"combat/diveforward"});
 }
 
+bool Bandit::reels(Game& game, const HitBox* where, Vec3 from) {
+    if (mutant_ || kind_ || errand_ || turret_ || !model_ || reactWait_ > 0 || !motion_.grounded || gate_ != kNoEntity) return false;
+    if (state_ != State::Chase && state_ != State::Notice && state_ != State::Shoot && !(state_ == State::Strike && !leaps_)) return false;
+    const bool runs = actual_ > 130;
+    const float least = traits_.staggers[runs ? 2 : actual_ > 25 ? 1 : 0];
+    if (least >= 1 || felt_ < least) return false;
+    const float a = std::remainder(yawTo(motion_.feet, from) - yaw_, 2 * kPi);
+    const std::string front = std::cos(a) >= 0 ? "front/" : "back/", side = std::fabs(a) < 0.8f ? "front/" : std::fabs(a) > 2.35f ? "back/" : a > 0 ? "left/" : "right/";
+    std::string part = where && where->painGroup.compare(0, 5, "pain_") == 0 ? where->painGroup.substr(5) : "chest";
+    part.erase(std::remove(part.begin(), part.end(), '_'), part.end());
+    const bool leg = part.find("leg") != std::string::npos;
+    // Those with a pipe have the arms the other way about, and for some sides there is only an upper and a lower half.
+    const std::string turned = part == "leftarm" ? "armleft" : part == "rightarm" ? "armright" : part;
+    const std::string prefix = lowerName(weapon_.animPrefix) + "/pain/";
+    for (const std::string& way : {prefix + (runs ? "moving/" + side : "stagger/" + front), prefix + (runs ? "moving/" : "stagger/") + front, prefix + "stagger/" + front})
+        for (const std::string& what : {part, turned, std::string(leg ? "lower" : "upper"), std::string("chest"), std::string("gut")})
+            if (react(game, {(way + what).c_str()})) return reactWait_ = traits_.staggerWait >= 0 ? player_.clip()->seconds() + traits_.staggerWait : game.random(1.5f, 3), true;
+    return false;
+}
+
 bool Bandit::stagger(Game& game, bool front) {
     if (!mutant_ || !model_ || reactWait_ > 0 || !motion_.grounded || (state_ != State::Chase && state_ != State::Notice && !(state_ == State::Strike && !leaps_))) return false;
     reactWait_ = game.random(1.5f, 3);

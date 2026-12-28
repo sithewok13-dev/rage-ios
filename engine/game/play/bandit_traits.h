@@ -28,6 +28,10 @@ struct BanditTraits {
     float dives = 0, tauntsHit = 0, tauntsKill = 0, ragesHurt = 0;
     // Below this share of their health so many run on as wounded men, if the level lets them.
     float woundedBelow = 0.6f, wounded = 1;
+    // A hit that takes this share of the full health makes one stagger: standing, walking, running. 1: none does. Most
+    // bandits say nothing; the game's own value is not known, and ours lies between those of the weak and the enforcers.
+    float staggers[3] = {0.25f, 0.25f, 0.25f};
+    float staggerWait = -1;                       // seconds until it may again; -1: not said
     float punch = 0, kick = 0;                    // damage of blows without a weapon; 0: unknown
     float punchPush = 0, kickPush = 0;            // and how they throw whom they meet
 

@@ -70,6 +70,10 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         t.dives = chance(*b, "dodging.gunfireForwardDiveChance");
         t.woundedBelow = std::clamp(float(b->number("damageBehaviors.injuredRunThreshold", t.woundedBelow)), 0.0f, 1.0f);
         t.wounded = std::clamp(float(b->number("damageBehaviors.injuredChance", 100)) / 100, 0.0f, 1.0f);
+        t.staggers[0] = float(b->number("damageBehaviors.staggerThresholdStanding", t.staggers[0]));
+        t.staggers[1] = float(b->number("damageBehaviors.staggerThresholdWalking", t.staggers[1]));
+        t.staggers[2] = float(b->number("damageBehaviors.staggerThresholdRunning", t.staggers[2]));
+        t.staggerWait = span(*b, "damageBehaviors.minStaggerPainInterval", -1);
         t.tauntsHit = chance(*b, "rageBehaviors.tauntRageAfterHitEnemyChance");
         t.tauntsKill = chance(*b, "rageBehaviors.tauntRageAfterKillingEnemyChance");
         t.ragesHurt = chance(*b, "rageBehaviors.angryRageAfterHurtChance");
