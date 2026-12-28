@@ -871,7 +871,7 @@ struct MetalRenderer::Pass {
             MaterialUniforms u{};
             const Vec2 shift = shiftNow(m, r.time_);
             u.shift[0] = shift.x, u.shift[1] = shift.y;
-            u.baseColor = v4(colorNow(m, r.time_)), u.virtualRect = v4(m.virtualRect);
+            u.baseColor = v4(colorNow(m, r.time_, r.quality_.calm)), u.virtualRect = v4(m.virtualRect);
             u.reflection = v4(screenColor(m.reflection), m.water), u.mirror = v4(screenColor(m.mirror));
             u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.litByVertex = m.litByVertex ? 1 : 0, u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;

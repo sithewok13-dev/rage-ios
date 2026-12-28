@@ -32,4 +32,9 @@ private:
     uint32_t rate_ = 0;
 };
 
+// Some films cut and flicker so hard that who stands close to the screen sees more large flashes in a second than people
+// with photosensitive epilepsy can stand. `next` goes only so far from `shown`, the picture before it `frames` thirtieths of a second earlier,
+// that no part of it changes too fast; a hard cut takes a few pictures. Of the size of ScreenVideo; others stay.
+void calmFilm(const std::vector<uint8_t>& shown, std::vector<uint8_t>& next, uint32_t frames);
+
 }  // namespace rage

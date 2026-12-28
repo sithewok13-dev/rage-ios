@@ -95,7 +95,7 @@ Vec4 paint(EffectPicture p, float x, float y) {
     }
     case EffectPicture::Scorch: return gray(1, step(0.98f, 0.1f, r + (cloud(x * 3, y * 3, seed) - 0.5f) * 0.6f) * 0.9f);
     case EffectPicture::Spark: return {1, 0.9f, 0.7f, step(0.9f, 0.05f, std::sqrt(x * x * 3 + y * y)) * inside};
-    case EffectPicture::Ring: return gray(1, step(0.32f, 0.02f, std::fabs(r - 0.6f)));
+    case EffectPicture::Shade: return gray(1, step(0.86f, 0.5f, std::pow(x * x * x * x + y * y * y * y, 0.25f)));  // half dark at 0.68: kShadeSize
     }
     return {};
 }

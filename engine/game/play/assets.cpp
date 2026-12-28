@@ -216,6 +216,7 @@ void GameAssets::addTo(LoadOptions& options) {
 
 void GameAssets::bind(Scene& scene) {
     settle();
+    light = scene.light;
     for (auto& [name, m] : models) {
         m->mesh = findMesh(scene, m->meshName);
         if (!m->woundedName.empty()) m->wounded = findMesh(scene, m->woundedName);

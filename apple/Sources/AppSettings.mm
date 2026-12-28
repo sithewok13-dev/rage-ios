@@ -1,5 +1,8 @@
 #import "AppSettings.h"
 
+#import <MediaAccessibility/MediaAccessibility.h>
+#import <UIKit/UIKit.h>
+
 static NSString* const kKey = @"RageSettings";
 static NSString* const kDeedsKey = @"RageDeeds";
 static NSString* const kAnswersKey = @"RageAnswers";
@@ -7,6 +10,12 @@ static NSString* const kAnswersKey = @"RageAnswers";
 rage::app::Settings loadAppSettings() {
     NSString* text = [NSUserDefaults.standardUserDefaults stringForKey:kKey];
     return rage::app::Settings::parse(text ? text.UTF8String : "");
+}
+
+bool systemWantsCalm() {
+    if (UIAccessibilityIsReduceMotionEnabled()) return true;
+    if (@available(iOS 16.4, *)) return MADimFlashingLightsEnabled();
+    return false;
 }
 
 void saveAppSettings(const rage::app::Settings& settings) {

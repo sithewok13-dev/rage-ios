@@ -8,6 +8,8 @@
 #include "engine/game/play/deeds.h"
 
 rage::app::Settings loadAppSettings();
+// Whether the system asks for less flashing: Reduce Motion, or Dim Flashing Lights where there is that.
+bool systemWantsCalm();
 void saveAppSettings(const rage::app::Settings& settings);
 
 // What was done over all games, for the achievements; only from the main thread. Writing does nothing if nothing is new.

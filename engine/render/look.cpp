@@ -132,9 +132,15 @@ const Look& LookBlend::update(const Environment& env, Vec3 eye, float time, cons
     return now_;
 }
 
-Vec4 colorNow(const Material& m, float time) {
+Vec4 colorNow(const Material& m, float time, bool calm) {
     if (!m.motion || !m.motion->colored) return screenColor(m.baseColor);
-    const Vec4 c = m.motion->color.at(time);
+    Vec4 c = m.motion->color.at(time);
+    if (calm && m.motion->color.moves()) {
+        constexpr int kLooks = 30;  // over the last second
+        Vec4 mean{0, 0, 0, 0};
+        for (int k = 0; k < kLooks; ++k) mean = mean + m.motion->color.at(time - float(k) / kLooks) * (1.0f / kLooks);
+        c = mean * (1 - kCalmSwing) + c * kCalmSwing;
+    }
     return {std::max(c.x, 0.0f), std::max(c.y, 0.0f), std::max(c.z, 0.0f), clampf(c.w, 0, 1)};
 }
 

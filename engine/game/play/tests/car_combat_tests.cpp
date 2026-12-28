@@ -6,6 +6,8 @@
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/story/story.h"
+#include "engine/render/effects.h"
+#include "engine/scene/light_field.h"
 
 using namespace rage;
 using namespace rage::game;
@@ -96,6 +98,37 @@ struct Road : Rig {
 using State = CarCombat::Foe::State;
 
 }  // namespace
+
+// The ground that is seen but not stood on, 1 unit above the other, has to catch the shadows, too.
+TEST(cars_and_people_have_shadows_in_the_sun) {
+    for (const bool seenOnly : {false, true})
+        for (const int sun : {0, 1, 2}) {  // none, from +x, and with a roof far above
+            Road r;
+            if (seenOnly) r.assets.solids.build(boxes({{{-20000, -20000, -50}, {20000, 20000, 0}, kContentsPlayerClip | kContentsVehicleClip}, {{-20000, -20000, -50}, {20000, 20000, 1}, kContentsOpaque}}));
+            r.assets.car->spec.box = {{-80, -40, 5}, {80, 40, 65}};
+            auto light = std::make_shared<LightField>();
+            if (sun) {
+                light->sun = SunMap(normalize(Vec3{1, 0, 1}), {{-5000, -5000, -50}, {5000, 5000, 3000}}, 256), light->sunColor = {1, 1, 1};
+                const float roof = sun == 2 ? 2500.0f : -40.0f;
+                light->sun.add({-9000, -9000, roof}, {9000, -9000, roof}, {0, 9000, roof});
+            }
+            r.assets.light = light;
+            CHECK(r.begin(""));
+            r.run(1);
+            DynamicFrame frame;
+            r.game->draw(frame);
+            const Vec4 rect = effectRect(EffectPicture::Shade);
+            size_t shades = 0;
+            for (const Sprite& s : frame.sprites)
+                if (s.shadow && s.rect.x == rect.x && s.rect.y == rect.y) {
+                    ++shades;
+                    const Vec3 car = r.game->car()->vehicle.position();
+                    CHECK(s.position.x < car.x - 10 && s.position.x > car.x - 80 && std::fabs(s.position.z) < 2);  // away from the sun
+                    CHECK(s.over && s.color.w > 0.3f && s.color.w <= 0.76f && s.size > 80 && s.size < 200);
+                }
+            CHECK(shades == (sun == 1 ? 1 : 0));
+        }
+}
 
 TEST(vehicles_of_the_level_come_and_attack) {
     Road r;

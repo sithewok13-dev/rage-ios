@@ -165,4 +165,29 @@ bool ScreenVideo::read(uint32_t frame, std::vector<uint8_t>& out) const {
     return true;
 }
 
+void calmFilm(const std::vector<uint8_t>& shown, std::vector<uint8_t>& next, uint32_t frames) {
+    constexpr uint32_t kParts = 4, kPart = ScreenVideo::kSize / kParts;
+    constexpr float kMost = 0.03f;  // of full brightness, linear, in a thirtieth of a second (measured on the game's own films)
+    if (shown.size() != next.size() || next.size() != size_t(ScreenVideo::kSize) * ScreenVideo::kSize * 4 || frames > 15) return;
+    float most = 0;
+    for (uint32_t part = 0; part < kParts * kParts; ++part) {
+        float changed = 0;
+        for (uint32_t y = 0; y < kPart; y += 2)
+            for (uint32_t x = 0; x < kPart; x += 2) {
+                const size_t at = (size_t(part / kParts * kPart + y) * ScreenVideo::kSize + part % kParts * kPart + x) * 4;
+                // Squares are near enough to what the screen makes of the numbers.
+                const auto light = [at](const std::vector<uint8_t>& p) { return 0.21f * float(p[at]) * float(p[at]) + 0.72f * float(p[at + 1]) * float(p[at + 1]) + 0.07f * float(p[at + 2]) * float(p[at + 2]); };
+                changed += light(next) - light(shown);
+            }
+        most = std::max(most, std::fabs(changed) * 4 / (float(kPart * kPart) * 65025));
+    }
+    const float allowed = kMost * float(std::max(1u, frames));
+    if (most <= allowed) return;
+    const int share = std::max(1, int(allowed / most * 256));
+    for (size_t i = 0; i < next.size(); ++i) {
+        const int d = (int(next[i]) - int(shown[i])) * share;
+        next[i] = uint8_t(int(shown[i]) + (d + (d < 0 ? -128 : 128)) / 256);
+    }
+}
+
 }  // namespace rage

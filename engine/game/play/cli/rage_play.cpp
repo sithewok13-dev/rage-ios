@@ -39,6 +39,7 @@
 #include "engine/game/world/job_board.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
+#include "engine/render/preview/flash_meter.h"
 #include "engine/render/preview/software_renderer.h"
 
 using namespace rage;
@@ -77,6 +78,8 @@ const char* kUsage =
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
     "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
+    "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
+    "  --calm         as with Reduce flashing in the settings\n"
     "  --effects L    low, medium or high: the switch in the settings\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
@@ -411,7 +414,7 @@ public:
     bool open(std::string& error) {
         // What depended on the last level goes before it does.
         bot.reset(), sound.reset(), game.reset(), pages.reset();
-        frame = DynamicFrame(), scene = Scene();
+        frame = DynamicFrame(), scene = Scene(), decoded.clear(), meter.clear();
         auto now = [] { return std::chrono::steady_clock::now(); };
 #ifdef __GLIBC__
         malloc_trim(0);  // so that what comes is this level's
@@ -469,6 +472,7 @@ public:
         game = std::make_unique<Game>(assets);
         options.trace = true;
         if (!game->start(options, error)) return false;
+        game->setCalm(calm);
         {
             // As in the app, whose first picture comes before the first step.
             DynamicFrame first;
@@ -744,6 +748,7 @@ public:
             const std::vector<SoundCue> cues = game->takeSounds();
             if (told) tell(cues);
         }
+        if (flashes) measureFlashes();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
             std::snprintf(name, sizeof name, "film_%04d", filmed++);
@@ -761,6 +766,66 @@ public:
         if (h.subtitle == lastTold) return;
         lastTold = h.subtitle;
         std::fprintf(told, "%.2f\tSHOWN\t%s\t%s\n", time(), h.speaker.c_str(), h.subtitle.c_str()), std::fflush(told);
+    }
+
+    // Second by second. How fast the player looks around stands with it: turning past bright things is his own doing.
+    void measureFlashes() {
+        if (steps % 2) return;
+        const GameView v = game->picture();
+        RenderStats r;
+        const double now = time(), whole = std::floor(now);
+        const bool moved = length(v.eye - lastView.eye) > 1 || std::fabs(v.yaw - lastView.yaw) + std::fabs(v.pitch - lastView.pitch) > 0.002f || v.fovY != lastView.fovY;
+        game->draw(frame);
+        Image before;
+        // The gun is before the eye wherever that is.
+        lastFrame.viewModel.clear(), frame.viewModel.clear();
+        if (moved && flashSecond >= 0) before = paint(v, lastFrame, lastTime, 192, 88, r);
+        const FlashMeter::Now& m = meter.add(paint(v, frame, now, 192, 88, r), now, before.rgba.empty() ? nullptr : &before);
+        lastFrame = frame, lastTime = now;
+        turned = std::max(turned, std::fabs(std::remainder(v.yaw - lastView.yaw, 2 * kPi)) + std::fabs(v.pitch - lastView.pitch)), lastView = v;
+        if (whole != flashSecond) {
+            const float most = std::max(flashNow.flashes, flashNow.red);
+            flashSeconds += most > 3, faintSeconds += flashNow.faint > 3;
+            if (std::max(most, flashNow.faint) > 3) std::printf("%8.0f  FLASHES %.1f, red %.1f, faint ones %.1f in a second, light %.2f to %.2f, looks around at %.0f degrees a second\n", flashSecond, double(flashNow.flashes), double(flashNow.red), double(flashNow.faint), double(lightLow), double(lightHigh), double(turned) * 30 * 180 / double(kPi));
+            flashMost = std::max(flashMost, most), faintMost = std::max(faintMost, flashNow.faint);
+            flashSecond = whole, flashNow = {}, lightLow = lightHigh = m.light, turned = 0;
+        }
+        flashNow.flashes = std::max(flashNow.flashes, m.flashes), flashNow.red = std::max(flashNow.red, m.red), flashNow.faint = std::max(flashNow.faint, m.faint);
+        lightLow = std::min(lightLow, m.light), lightHigh = std::max(lightHigh, m.light);
+    }
+    std::map<uint32_t, std::shared_ptr<const void>> decoded;
+    FlashMeter meter;
+    FlashMeter::Now flashNow;
+    GameView lastView;
+    DynamicFrame lastFrame;
+    double lastTime = 0;
+    double flashSecond = -1;
+    float turned = 0, lightLow = 0, lightHigh = 0, flashMost = 0, faintMost = 0;
+    int flashSeconds = 0, faintSeconds = 0;
+    bool flashes = false, calm = false;
+
+    Image paint(const GameView& v, const DynamicFrame& frame, double time, uint32_t w, uint32_t h, RenderStats& r) {
+        RenderParams p;
+        p.width = w, p.height = h;
+        p.threads = 2;
+        p.eye = v.eye;
+        p.view = viewMatrix(v);
+        p.fovY = v.fovY;
+        p.nearPlane = 0.05f * assets.unitsPerMeter;
+        p.time = time;
+        p.dynamic = &frame;
+        p.quality = quality, p.quality.calm = calm;
+        if (flashes) p.decoded = &decoded;
+        const PageStreamer::View view = streamingView(p);
+        DynamicDraws draws;
+        draws.build(scene);
+        draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(w) / float(h), p.nearPlane) * p.view, p.eye);
+        pages->update(view, streamedMeshes(frame, draws, p.eye));
+        Image image = renderSoftware(scene, p, &r, pages.get());
+        const float fade = game->hud().fade;
+        for (size_t i = 0; i < image.rgba.size() && fade > 0; ++i)
+            if (i % 4 != 3) image.rgba[i] = uint8_t(float(image.rgba[i]) * (1 - fade));
+        return image;
     }
 
     void shot(const std::string& name) { shot(name, nullptr); }
@@ -784,7 +849,7 @@ public:
         draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(width) / float(height), p.nearPlane) * p.view, p.eye);
         const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
-        p.quality = quality;
+        p.quality = quality, p.quality.calm = calm;
         RenderStats r;
         if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
@@ -1027,6 +1092,8 @@ int main(int argc, char** argv) {
         }
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
+        else if (o == "--flashes") s.flashes = true;
+        else if (o == "--calm") s.calm = true;
         else if (o == "--effects") {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
@@ -1039,7 +1106,7 @@ int main(int argc, char** argv) {
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
-    s.pictures = s.filmEvery > 0;
+    s.pictures = s.filmEvery > 0 || s.flashes;
     std::vector<std::string> todo(argv + i, argv + argc);
     for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -3712,6 +3779,7 @@ int main(int argc, char** argv) {
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
     if (s.ledger) s.printLedger();
     if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
+    if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.faintMost), s.faintSeconds);
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
     return failures ? 1 : 0;
 }

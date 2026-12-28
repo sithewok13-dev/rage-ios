@@ -45,7 +45,7 @@ void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now
         t.color = colorAt(time);
         // One that flickers over much of the picture would make all of it flash many times a second, which can harm people
         // and hides the way. It keeps the rhythm, but moves only a little around the mean of the last second.
-        if (const float calm = clampf((size - 0.25f) / 0.35f, 0, 1); calm > 0 && l.color.moves()) {
+        if (const float calm = quality.calm ? 1 : clampf((size - 0.25f) / 0.35f, 0, 1); calm > 0 && l.color.moves()) {
             constexpr int kLooks = 60;
             Vec3 mean;
             for (int k = 0; k < kLooks; ++k) mean = mean + vmin(colorAt(time - float(k) / kLooks), {1, 1, 1}) * (1.0f / kLooks);
