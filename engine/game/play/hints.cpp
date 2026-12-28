@@ -29,6 +29,18 @@ constexpr const char* kShowJobs[] = {"jobs/wasteland1/wellspring/mutantcontest1"
 // A great enemy is there, his launcher is empty and the machine that fills it is not looked at.
 constexpr const char *kRocketHint = "own/new_rockets", *kLauncher = "weapon/regimerocketlauncher";
 constexpr float kDry = 20;
+// Before the long fights there are few bandages to be found, and then there is no shop: while he is still where one is.
+constexpr const char* kBandagesHint = "own/few_bandages/";
+constexpr struct {
+    const char *job, *town;
+} kLongFights[] = {
+    {"jobs/wasteland1/wellspring/retrieveresearchdata", "game/wasteland1/wellspring"},
+    {"jobs/wasteland1/wellspring/rescuetheresistanceleader", "game/wasteland1/wellspring"},
+    {"jobs/wasteland2/subwaytown/stopthemutantexpansion", "game/wasteland2/subway_town"},
+    {"jobs/wasteland2/subwaytown/raidthegearheadvault", "game/wasteland2/subway_town"},
+    {"jobs/wasteland2/subwaytown/infiltratethepowerplant", "game/wasteland2/subway_town"},
+};
+constexpr int kFewBandages = 3;  // guess
 // And for who does not get on at all.
 constexpr const char* kEasierHint = "own/easier";
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
@@ -238,6 +250,15 @@ private:
             if (Goods gun; g.assets().decls && readGoods(*g.assets().decls, kPrisonGun, gun) && gun.price > 0) h.touch += " for " + std::to_string(gun.price) + " dollars";
             h.pad = h.touch += ".";
             if (std::none_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); })) want(g, std::move(h));
+        }
+        for (const auto& l : kLongFights) {
+            if (g.inventory().bandages() >= kFewBandages || !sameName(g.assets().map, l.town) || g.world().jobs().state(l.job) != JobState::Accepted) continue;
+            Hint h;
+            h.name = kBandagesHint + std::string(l.job).substr(std::string(l.job).rfind('/') + 1), h.walking = true, h.seconds = 12;
+            h.touch = "You have few bandages, and a long fight is ahead. A shop here sells them";
+            if (g.inventory().count("inventory/recipes/bandages") > 0) h.touch += ", or you can make them";
+            h.pad = h.touch += ".";
+            want(g, std::move(h));
         }
         if (sameName(g.assets().map, kShowHall) && std::any_of(std::begin(kShowJobs), std::end(kShowJobs), [&](const char* j) { return g.world().jobs().state(j) == JobState::Failed; })) {
             int rounds = 0;
