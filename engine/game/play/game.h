@@ -683,7 +683,7 @@ private:
     void addPassages();
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least, const Vec3* car = nullptr) const;  // `car`: from where it can be driven to
-    float roadEffort(Vec3 from, Vec3 goal, bool driving) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutRoad_.pieces); }
+    float roadEffort(Vec3 from, Vec3 goal, bool driving) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutPieces()); }
     // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
@@ -1024,8 +1024,11 @@ private:
         Aabb box;
         std::vector<Aabb> pieces;
     } shutRoad_;
+    std::vector<ShutRoad> shutWalls_;  // what stands on roads for good, round which another one leads
+    std::vector<Aabb> shutPieces() const;  // of all of them
     Vec3 fieldAsked_{1e9f, 0, 0};  // where the way was last found to end before a field
-    ShutRoad shutOnRoad(Vec3 from, Vec3 goal) const;  // the first one on the road, near its beginning
+    Vec3 wallAsked_{1e9f, 0, 0};  // and where one was last looked for from
+    ShutRoad shutOnRoad(Vec3 from, Vec3 goal, float ahead) const;  // the first one on the road, near its beginning
     EntityId lastRounds_ = kNoEntity;
     // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.
     struct RoundsSought {

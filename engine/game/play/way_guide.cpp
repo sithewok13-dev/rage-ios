@@ -189,7 +189,13 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (roads.empty()) return false;
     std::vector<RoadPoint> road;
     const RoadNetwork::Use use = !driving ? RoadNetwork::Use::Walk : hurries_ ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::DriveThenWalk;
-    if (!driving && !inTheWay_.empty()) road = roads.route(from, to, RoadNetwork::Use::Walk, 200, inTheWay_);
+    if (!driving && !inTheWay_.empty()) {
+        std::vector<Aabb> all = inTheWay_;
+        all.insert(all.end(), barred_.begin(), barred_.end());
+        road = roads.route(from, to, RoadNetwork::Use::Walk, 200, all);
+        // Rather round what is known to be shut than round everything else.
+        if (road.size() < 2 && !barred_.empty() && roads.route(from, to, RoadNetwork::Use::Walk, 200, barred_).size() < 2) road = roads.route(from, to, RoadNetwork::Use::Walk, 200, inTheWay_);
+    }
     // A thing beside a bridge must not send him to a road on the other side of the ravine.
     if (!road.empty() && rage::length(road.front().position - from) > 1.5f * roads.nearest(from, true).distance + kKnownWay) road.clear();
     const auto open = [&](Vec3 there) {
@@ -642,8 +648,8 @@ void WayGuide::planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
         std::vector<Vec3> part = std::move(line_);
         line_.clear();
         known_ = byRoad(roads, nav, from, to, driving);
-        // Somebody indoors is found by the path to the door, but not by a long way round.
-        if (known_ && close && part.empty() && length() > 2.5f * flat(to - from) + 300) known_ = false, line_.clear(), roadEnd_ = to;
+        // Somebody indoors is found by the path to the door, but not by a long way round, unless the short one is known to be shut.
+        if (known_ && close && barred_.empty() && part.empty() && length() > 2.5f * flat(to - from) + 300) known_ = false, line_.clear(), roadEnd_ = to;
         if (!known_) line_ = std::move(part);
     }
     if (line_.empty()) line_.push_back(from);

@@ -1377,6 +1377,32 @@ TEST(before_a_shut_gate_the_arrow_leads_back_to_the_vehicle_if_another_road_gets
     }
 }
 
+// The back door of a garage, with the front door shut as well, belongs to the level and never opens.
+TEST(round_what_stands_on_the_road_for_good_the_arrow_takes_another_road) {
+    for (const auto& [another, drives] : {std::pair{true, false}, {true, true}, {false, false}, {false, true}}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-9000, -9000, -50}, {9000, 9000, 0}}}));
+        std::vector<RoadNetwork::Road> roads = {{"road", {{{-300, 0, 0}}, {{1000, 0, 0}}, {{2000, 0, 0}}}}};
+        if (another) roads.push_back({"round", {{{-300, 0, 0}}, {{-300, -3000, 0}}, {{2000, -3000, 0}}, {{2000, 0, 0}}}});
+        t.rig.assets.roads.build(roads);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(2000, 0, 0));
+        t.campaign.story().give(kKey, 1);
+        for (const char* const x : {"800", "1200"}) t.more += entity(std::string("door") + x, "idDynamicEntity", at(std::stoi(x), 0, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer(drives ? Vec3{-300, 85, 1} : Vec3{300, 0, 1}, drives ? -kPi / 2 : 0);
+        if (drives) t.press(&GameInput::use);
+        CHECK(t.game().driving() == drives);
+        t.rig.run(3);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        const auto passes = [&](float x, float y) { return std::any_of(line.begin(), line.end(), [&](Vec3 p) { return std::hypot(p.x - x, p.y - y) < 300; }); };
+        CHECK(line.size() > 1 && length(line.back() - Vec3{2000, 0, 0}) < 100);
+        CHECK(passes(2000, -3000) == another);
+    }
+}
+
 // Over a ravine, and the road runs within the box of the bridge.
 TEST(the_arrow_leads_along_the_bridge_that_one_stands_on) {
     Trip t;
