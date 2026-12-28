@@ -499,6 +499,14 @@ TEST(parts_are_fitted_and_kept) {
     CHECK(carFit(d, *t.story, kBuggy).boost == 2 && Garage(*t.story).fitted(all, kBuggy, Kind::Paint, *t.story)->item == "up/paint_red");
     s->page(size), s->press("do leave");
     CHECK(left && s->closed());
+    // The quad has nothing to fit, and drives out all the same. Whoever has not chosen gets the better one.
+    t.story->give("inventory/keys/jetter", 1);
+    s = makeGarageScreen(d, *t.story, [](const std::string& k) { return k; }, [&] { left = true; });
+    CHECK(s->page(size).find("up/boost2") && s->page(size).find("inventory/keys/jetter"));
+    s->press("inventory/keys/jetter");
+    CHECK(s->page(size).find("do leave") && !s->page(size).find("up/boost2") && outOfReach(*s, size).empty());
+    left = false, s->press("do leave");
+    CHECK(left && Garage(*t.story).car() == "inventory/keys/jetter");
     VehicleSpec spec = onWheels("x");
     const float tank = spec.boostSeconds;
     applyFit(d, nullptr, carFit(d, *t.story, kBuggy), spec);
