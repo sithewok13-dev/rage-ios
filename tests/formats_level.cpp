@@ -466,7 +466,16 @@ TEST(level_adds_extra_meshes) {
     CHECK(s.meshes[a].skin.size() == s.meshes[a].vertices.size() && !s.meshes[a].vertices.empty());
     CHECK(s.instances.size() == 1);  // the level only
     Material m = s.materials[s.meshes[a].submeshes.at(0).material];
-    CHECK(m.virtualTexture != kNone);
+    CHECK(m.virtualTexture != kNone && m.grazing.w == 0);
+    // What it is to look like from the side.
+    std::vector<fake::Entry> e = levelEntries();
+    std::string& text = e[4].data;
+    text.insert(text.size() - 1, "viewGraze 0.5\ngrazingDiffuseColor { 0.1, 0.2, 0.3, 0 }\ngrazingSpecularColor { -1, 2, 0.5, 0 }\n");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    Scene edged;
+    CHECK(load(f, o, edged, error) && findMesh(edged, "made") != kNone);
+    if (const uint32_t i = findMesh(edged, "made"); i != kNone) m = edged.materials[edged.meshes[i].submeshes.at(0).material];
+    CHECK(m.reflects && m.grazing.w == 0.5f && m.grazing.y == 0.2f && m.grazingShine.x == 0 && m.grazingShine.y == 2);
     // Broken ones are refused, not read out of bounds.
     o.extraMeshes = {made};
     o.extraMeshes[0].mesh.indices[1] = 1000;

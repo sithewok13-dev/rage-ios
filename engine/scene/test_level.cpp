@@ -377,7 +377,7 @@ Scene makeTestLevel() {
     Material& panel = mat(kPanel, "glazed tiles", kNone, true);
     panel.virtualTexture = 0, panel.reflects = true;
     Material& panelLit = mat(kPanelLit, "glazed box", kNone, false);
-    panelLit.virtualTexture = 0, panelLit.reflects = true;
+    panelLit.virtualTexture = 0, panelLit.reflects = true, panelLit.grazing = {0.1f, 0.05f, 0, 0.6f}, panelLit.grazingShine = {0.2f, 0.3f, 0.6f};
     s.virtualTextures.push_back(std::make_shared<PanelPages>());
     s.environment.around.push_back(panelSurroundings()), s.environment.look.around = 0;
     const float T = 0.3f;  // wall thickness

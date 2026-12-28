@@ -42,6 +42,7 @@ struct MaterialUniforms {
     simd_float4 baseColor;
     simd_float4 virtualRect;
     simd_float4 mirror;      // rage::Material::mirror
+    simd_float4 grazing, grazingShine;  // rage::Material
     simd_float4 reflection;  // of water, and the length of its ripples; 0 for all else
     simd_float4 waterWaves[3];  // rage::Material::waterWaves
     float alphaCutoff;

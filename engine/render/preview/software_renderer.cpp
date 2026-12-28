@@ -688,6 +688,12 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                             Vec3 more;
                             if (known) leans = leaning(how, facing, u, v);
                             if (known && how.w > 0) (lit ? more : mirrored) = lit ? reflectionOfLit(env, look, how, ray, leans) : reflection(env, look, how, ray, facing, u, v), (lit ? more : mirrored) = (lit ? more : mirrored) * p.quality.extras;
+                            if (const float side = known && lit ? grazingShare(mat, ray, leans) * p.quality.extras : 0; side > 0) {
+                                const Vec3 all = reflectionOfLit(env, look, {how.x, how.y, how.z, 1}, ray, leans) * p.quality.extras, to = mat.grazingShine;
+                                more = lerp(more, {all.x * to.x, all.y * to.y, all.z * to.z}, side);
+                                const Vec3 own = lerp({c.x, c.y, c.z}, {mat.grazing.x, mat.grazing.y, mat.grazing.z}, side);
+                                c.x = own.x, c.y = own.y, c.z = own.z;
+                            }
                             const Vec3 light = t.light ? t.light->on(leans) : Vec3{1, 1, 1};
                             c.x = (c.x + more.x) * light.x, c.y = (c.y + more.y) * light.y, c.z = (c.z + more.z) * light.z;
                         }

@@ -977,6 +977,7 @@ TEST(drops_of_water_show_what_is_around_them) {
 
 TEST(the_panel_of_the_test_level_reflects) {
     Scene s = makeTestLevel();
+    for (Material& m : s.materials) m.grazing = {};  // the box has some; see below
     RenderParams p;
     p.width = 64, p.height = 48, p.supersample = 1;
     p.eye = {9.5f, 7.5f, 1.9f};
@@ -996,6 +997,24 @@ TEST(the_panel_of_the_test_level_reflects) {
     size_t up = 0, down = 0;
     for (size_t i = 0; i < plain.rgba.size(); ++i) up += leaning.rgba[i] > plain.rgba[i] + 4, down += leaning.rgba[i] + 4 < plain.rgba[i];
     CHECK(up > 500 && down > 20);
+    // Its colour changes towards the sides, but not that of the panel, which is not lit.
+    for (Material& m : s.materials)
+        if (m.reflects && !m.unlit) m.grazing = {0, 0, 0, 1.5f};
+    const Image edged = renderSoftware(s, p);
+    size_t darker2 = 0, brighter2 = 0;
+    for (size_t i = 0; i < edged.rgba.size(); ++i) darker2 += edged.rgba[i] + 8 < leaning.rgba[i], brighter2 += edged.rgba[i] > leaning.rgba[i];
+    CHECK(darker2 > 200 && brighter2 == 0);
+    for (Material& m : s.materials) m.grazing = {};
+    p.eye = {9.5f, 7.5f, 1.9f}, p.view = viewFromAngles(p.eye, radians(90), 0);
+    const Image panel = renderSoftware(s, p);
+    for (Material& m : s.materials)
+        if (m.reflects && m.unlit) m.grazing = {0, 0, 0, 1.5f};
+    CHECK(renderSoftware(s, p).rgba == panel.rgba);
+    Material m;
+    CHECK(grazingShare(m, {0, 5, 0}, {1, 0, 0}) == 0);
+    m.grazing.w = 0.5f;
+    CHECK(grazingShare(m, {0, 5, 0}, {1, 0, 0}) == 1 && grazingShare(m, {-5, 0, 0}, {1, 0, 0}) == 0);
+    CHECK_NEAR(grazingShare(m, {-0.25f, std::sqrt(1 - 0.0625f), 0}, {1, 0, 0}), 0.5f, 1e-5f);
 }
 
 TEST(glass_shows_what_is_around_it) {

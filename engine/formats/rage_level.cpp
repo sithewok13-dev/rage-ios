@@ -303,7 +303,7 @@ private:
                 look.kind = SurfaceLook::Kind::Plain;
                 look.mapped = true;
                 look.mapping = decl.mapping;
-                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add, state.blend != SurfaceBlend::Add);  // holograms, the shine on an eye
+                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add, state.blend != SurfaceBlend::Add, state.blend != SurfaceBlend::Add ? grazingOf(decl) : Grazing{});  // holograms, the shine on an eye
                 if (look.material == kNone) {
                     ++report_.missingTextures;
                     m.baseColor = {0.3f, 0.3f, 0.3f, 1};
@@ -430,9 +430,23 @@ private:
         return Glare::None;
     }
 
+    // Material::grazing and grazingShine; all 0 without.
+    using Grazing = std::array<float, 7>;
+    static Grazing grazingOf(const MaterialDecl& decl) {
+        Grazing g{};
+        float v[4];
+        if (!decl.constant("viewgraze", v) || !(v[0] > 0)) return g;
+        g[3] = clampf(v[0], 0.01f, 4);
+        if (decl.constant("grazingdiffusecolor", v))
+            for (size_t i = 0; i < 3; ++i) g[i] = clampf(v[i], 0, 4);
+        if (decl.constant("grazingspecularcolor", v))
+            for (size_t i = 0; i < 3; ++i) g[4 + i] = clampf(v[i], 0, 4);
+        return g;
+    }
+
     // The material for everything that shows pages of one file in the same way, or kNone without the file.
     // Surfaces of the level (`baked`) are already lit.
-    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false, bool reflects = false) {
+    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false, bool reflects = false, const Grazing& grazing = {}) {
         const auto source = std::make_tuple(file, baked, masked);
         auto known = sources_.find(source);
         if (known == sources_.end()) {
@@ -454,7 +468,7 @@ private:
         }
         if (known->second == kNone) return kNone;
         if (reflects) pageFiles_[known->second]->setShines();
-        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows, reflects));
+        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows, reflects, grazing));
         if (fresh) {
             Material m;
             m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "") + (glows ? " added" : "");
@@ -463,6 +477,7 @@ private:
             m.glow = glows ? 1 : 0, m.glare = glows ? Glare::Light : Glare::None;
             m.twoSided = twoSided;
             m.virtualTexture = known->second, m.reflects = reflects;
+            m.grazing = {grazing[0], grazing[1], grazing[2], grazing[3]}, m.grazingShine = {grazing[4], grazing[5], grazing[6]};
             it->second = addMaterial(m);
         }
         return it->second;
@@ -726,7 +741,7 @@ private:
     RageLevelReport& report_;
     RenderProgSet programs_;
     std::map<std::tuple<std::string, bool, bool>, uint32_t> sources_;     // to Scene::virtualTextures
-    std::map<std::tuple<uint32_t, bool, bool, bool>, uint32_t> pageMaterials_;
+    std::map<std::tuple<uint32_t, bool, bool, bool, Grazing>, uint32_t> pageMaterials_;
     std::map<uint32_t, std::shared_ptr<PageFileSource>> pageFiles_;  // by virtual texture
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;

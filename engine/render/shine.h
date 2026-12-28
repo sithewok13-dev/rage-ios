@@ -31,6 +31,9 @@ Vec3 reflection(const Environment& env, const Look& look, const Vec4& shine, Vec
 // multiplied by the light. `facing`: how it leans there.
 Vec3 reflectionOfLit(const Environment& env, const Look& look, const Vec4& shine, Vec3 ray, Vec3 facing);
 
+// How much of Material::grazing there is. `facing`: a unit vector.
+float grazingShare(const Material& m, Vec3 ray, Vec3 facing);
+
 // What glass adds to what is seen through it, before exposure. `picture`: the colour of its picture there.
 Vec3 reflectionOfGlass(const Environment& env, const Look& look, const Material& glass, Vec3 picture, Vec3 ray, Vec3 facing);
 

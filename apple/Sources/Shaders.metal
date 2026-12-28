@@ -260,7 +260,12 @@ static ScenePixel reflecting(ReflectVaryings in, bool front, constant FrameUnifo
         const float rough = floor(clamp((1 - float(shine.b)) * 4, 0.0f, 3.0f));
         half3 light = around.sample(cube, d, level(max(rough - frame.around.x, 0.0f))).rgb;
         if (frame.around.z < 1) light = mix(before.sample(cube, d, level(max(rough - frame.around.y, 0.0f))).rgb, light, half(frame.around.z));
-        more = light * (shine.a * half(frame.around.w));
+        half3 much = half3(shine.a);
+        if (mat.grazing.w > 0 && (mat.lit > 0.5f || mat.litByVertex > 0.5f)) {  // grazingShare()
+            const half side = half(saturate((mat.grazing.w - abs(dot(n, normalize(in.ray)))) / mat.grazing.w) * frame.around.w);
+            much = mix(much, half3(mat.grazingShine.xyz), side), c.rgb = mix(c.rgb, half3(mat.grazing.xyz), side);
+        }
+        more = light * much * half(frame.around.w);
     }
     // reflectionOfLit() and reflection()
     if (mat.lit > 0.5f) c.rgb = (c.rgb + more) * in.color.rgb * half3(lightOn(n, instances[in.instance], frame.toSun.xyz));

@@ -380,6 +380,10 @@ struct Material {
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     bool reflects = false;            // what is around it, as the second picture of the pages says: engine/render/shine.h
+    // With `reflects`, seen from the side: its colour and how much it reflects go over to these. grazing.w: from which
+    // cosine of the angle to the eye on, all of it at 0; 0: never.
+    Vec4 grazing{0, 0, 0, 0};
+    Vec3 grazingShine;
     Vec4 mirror{0, 0, 0, 0};          // Blend only, no virtual texture: so much of what is around it is added, linear; w: 1 times the picture as well
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 
