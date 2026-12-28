@@ -332,7 +332,7 @@ static const NSTimeInterval kPatience = 90;
     for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
     XCTAssertTrue(_app.staticTexts[@"40 mph"].exists && _app.staticTexts[@"0.2 mi"].exists);
-    XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Press the boost button to boost.");
+    XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Push the stick forward to drive. Pull it back to brake. The use button (hand) gets you out.");
     [self screenshot:@"driving-controls"];
     [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]];
     [_app.buttons[@"Boost"] pressForDuration:0.4];
@@ -445,15 +445,27 @@ static const NSTimeInterval kPatience = 90;
     [self lookWithAController];
 }
 
+// A hint and who speaks, at the same time.
+- (void)checkBeside {
+    XCUIElement *const hint = _app.staticTexts[@"hint"], *const speech = _app.staticTexts[@"speech"];
+    XCTAssertFalse(CGRectIntersectsRect(CGRectInset(hint.frame, -8, -8), speech.frame));
+    [self checkClear:speech];
+}
+
 - (void)lookAtLargeText {
     NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ];
-    for (NSArray<NSString*>* what in @[ @[ @"hint", @"hint" ], @[ @"talk", @"speech" ], @[ @"message", @"message" ] ]) {
+    for (NSArray<NSString*>* what in @[ @[ @"hint", @"hint" ], @[ @"talk", @"speech" ], @[ @"message", @"message" ], @[ @"walk", @"hint" ], @[ @"drive", @"hint" ] ]) {
         [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", what[0], @"-RageSettings", @"text_size 200" ]]];
         XCUIElement* text = _app.staticTexts[what[1]];
         XCTAssertTrue([text waitForExistenceWithTimeout:kPatience]);
         [self screenshot:[@"look-large-" stringByAppendingString:what[0]]];
         [self checkClear:text];
+        if ([what[0] isEqualToString:@"walk"]) [self checkBeside];
     }
+    [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"walk" ]]];
+    XCTAssertTrue([_app.staticTexts[@"hint"] waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-walk"];
+    [self checkBeside];
     // And one in the usual size, which is in the middle.
     [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"talk" ]]];
     XCUIElement* speech = _app.staticTexts[@"speech"];
@@ -498,6 +510,13 @@ static const NSTimeInterval kPatience = 90;
     for (int i = 0; i < 5 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.45) hold:0.2];
     XCTAssertTrue(glass.isHittable);
     [self screenshot:@"look-help-touch"];
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-UIPreferredContentSizeCategoryName", @"UICTContentSizeCategoryAccessibilityL" ]];
+    [self openMenu];
+    for (int i = 0; i < 6 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [self pressAway:help];
+    for (int i = 0; i < 14 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.45) hold:0.2];
+    XCTAssertTrue(glass.isHittable);
+    [self screenshot:@"look-help-touch-large"];
 }
 
 // From the help and back to it. Only what is on the device is touched: nothing is sent.

@@ -359,12 +359,17 @@ struct SavingTo {
         if ([scene isEqualToString:@"drive"]) {
             _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.vehicleHealth = 1340, _preview.vehicleMaxHealth = 2000, _preview.vehicleWeapons = 2, _preview.vehicleAmmo = 640, _preview.vehicleWeapon = "Minigun Ammo", _preview.repairs = 1, _preview.prompt = "Get out";
             _preview.title.clear(), _preview.text.clear();
-            _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press [A] to boost.";
+            _preview.hintTouch = "Push the stick forward to drive. Pull it back to brake. The use button (hand) gets you out.", _preview.hintPad = "[RT] drives, [LT] brakes. Steer with the left stick. [Y] gets you out.";
         } else if ([scene isEqualToString:@"hint"]) {
             // On foot. A message would have the picture to itself.
             _preview.title.clear(), _preview.text.clear();
             _preview.hintTitle = "Name of a hint", _preview.hintTouch = "The longest of the hints takes about as many words as this one: hold the button with the crosshair to aim, and press the trigger to fire what is in the hands.";
             _preview.hintPad = _preview.hintTouch;
+        } else if ([scene isEqualToString:@"walk"]) {
+            // The first of all, while somebody speaks.
+            _preview.title.clear(), _preview.text.clear();
+            _preview.hintTouch = "Your left thumb walks: put it down at the lower left and push. Your right thumb looks around.", _preview.hintPad = "The left stick walks. The right stick looks around.";
+            _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
@@ -837,7 +842,7 @@ static bool regionHasMiles() {
 // dark as usual, or a phone that was put down would be empty in the morning. A controller does not count as a touch.
 - (void)updateSleep {
     const BOOL lacks = _lookedAt || _levels.empty() || !_notHere.empty();
-    const BOOL idle = _menuView && !_menuView.hidden && !_loading && !_copying && !(_panelBlocksPlay && lacks) && ![self gamepad];
+    const BOOL idle = _menuView && !_menuView.hidden && !_loading && !_copying && _checks == 0 && !(_panelBlocksPlay && lacks) && ![self gamepad];
     const BOOL on = !_view.paused && !idle;
     if (UIApplication.sharedApplication.idleTimerDisabled != on) UIApplication.sharedApplication.idleTimerDisabled = on;
 }

@@ -105,5 +105,5 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestHappens call,memory` | what can come between while a level is played, one each time that a thumb was on the stick for a second: `call`, `alarm`, `unplugged`, `plugged`, `memory`, `controller`; see `watchForThumb` |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |
 | `-RagePadKeys down,accept` | press its keys, one after the other; see `playScript` |
-| `-RageHudScene drive`, `hint`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, in a conversation, for a job, or to get up again |
+| `-RageHudScene drive`, `hint`, `walk`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, with one while somebody speaks, in a conversation, for a job, or to get up again |
 | `-RageLeftHanded YES` | with it, the buttons on the left, whatever the settings say |
