@@ -33,6 +33,7 @@ constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walki
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kWedgeWide = 90, kTriesInGap = 8;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
+constexpr float kThrownFor = 5;            // seconds in the air, no longer
 constexpr float kSafeFall = 900;          // units per second
 // Falls hurt in three steps, and the data say how much each does. From what speeds is a guess.
 constexpr float kHardFall = 1200, kFatalFall = 1567;
@@ -1001,6 +1002,22 @@ void Game::movePlayer(const GameInput& in) {
         }
     }
     tendHealth(in);
+}
+
+// The walls that only keep people in do not hold who flies over a guard rail: the goals are behind them. Nobody could
+// walk back through one, so whoever comes down behind it finds himself beside the vehicle again, unhurt. So does whoever
+// comes down too hard: behind one of the goals is a gorge.
+void Game::landThrown() {
+    thrownFor_ += kStep;
+    if (!motion_.grounded && thrownFor_ < kThrownFor) return;
+    thrownFor_ = 0;
+    const Vec3 up{0, 0, 40};
+    TraceHit hit;
+    if (motion_.grounded && fallSpeed_ <= kSafeFall && !assets_.solids.insideClip(Mover::Player, motion_.feet) && !solids_->trace(motion_.feet + up, thrownFrom_ + up, kContentsPlayerClip, hit) && !solids_->trace(thrownFrom_ + up, motion_.feet + up, kContentsPlayerClip, hit)) return;
+    Vec3 feet = thrownFrom_;
+    if (car_) car_->vehicle.findExit(LevelSolids::Query(*solids_, Mover::Player, world_->player()), tuning_.capsule, feet);
+    placePlayer(feet, yaw_);
+    log("back beside the vehicle");
 }
 
 void Game::knock(Vec3 velocity) {

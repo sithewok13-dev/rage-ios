@@ -7,10 +7,10 @@ using namespace rage::game;
 
 namespace {
 
-// A guard rail at x = 1500. The invisible wall on it goes up to `wall`.
+// A guard rail at x = 1500. The invisible wall on it goes up to `wall`, and behind it may be a gorge.
 struct Rail : Rig {
-    explicit Rail(float wall, bool easily = true) {
-        std::vector<Box> level = {{{-20000, -20000, -50}, {20000, 20000, 0}}, {{1500, -4000, 0}, {1510, 4000, 60}}};
+    explicit Rail(float wall, bool easily = true, float behind = 0) {
+        std::vector<Box> level = {{{-20000, -20000, -50}, {1510, 20000, 0}}, {{1510, -20000, behind - 50}, {20000, 20000, behind}}, {{1500, -4000, 0}, {1510, 4000, 60}}};
         if (wall > 0) level.push_back({{1498, -4000, 60}, {1512, 4000, wall}, kContentsPlayerClip | kContentsVehicleClip});
         assets.solids.build(boxes(level));
         assets.car = std::make_shared<GameAssets::Car>();
@@ -62,6 +62,14 @@ TEST(who_is_thrown_past_an_invisible_wall_comes_back) {
     in.forward = 1, in.jump = true;
     r.run(3, in);
     CHECK(r.game->playerFeet().x < 1500);
+}
+
+TEST(who_is_thrown_into_a_gorge_comes_back_unhurt) {
+    Rail r(0, true, -2500);
+    const float health = r.game->hud().health;
+    r.ram(900);
+    r.run(5);
+    CHECK(r.logged("back beside the vehicle") == 1 && r.game->playerFeet().x < 1500 && r.game->playerFeet().z > -10 && r.game->hud().health == health);
 }
 
 TEST(a_bump_or_a_seat_in_a_vehicle_throws_nobody) {

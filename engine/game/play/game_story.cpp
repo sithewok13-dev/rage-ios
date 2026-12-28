@@ -51,7 +51,6 @@ constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kThrownOff = 480;          // so much speed lost at once is a crash that throws one off, 27 mph. Guess
 constexpr float kThrownUp = 0.4f;         // of the speed. Guess: enough to clear the guard rails before the field goals
-constexpr float kThrownFor = 5;            // seconds in the air, no longer
 constexpr float kToCar = 900;               // from there on one is likely to get into it
 constexpr int kPlacesAStep = 3;
 constexpr float kRoadAhead = 1100, kLooksAhead = 1.5f;  // how far along the road the arrow points: at least, and in seconds
@@ -2467,21 +2466,6 @@ bool Game::thrownOff(Vec3 went) {
     thrownFor_ = kStep, thrownFrom_ = top;
     log("thrown off the vehicle at " + std::to_string(int(speed)) + ", still " + std::to_string(int(dot(v.velocity(), way))) + ", at " + std::to_string(int(top.x)) + " " + std::to_string(int(top.y)) + " " + std::to_string(int(top.z)));
     return true;
-}
-
-// The walls that only keep people in do not hold who flies over a guard rail: the goals are behind them. Nobody could
-// walk back through one, so whoever comes down behind it finds himself beside the vehicle again, unhurt.
-void Game::landThrown() {
-    thrownFor_ += kStep;
-    if (!motion_.grounded && thrownFor_ < kThrownFor) return;
-    thrownFor_ = 0;
-    const Vec3 up{0, 0, 40};
-    TraceHit hit;
-    if (motion_.grounded && !assets_.solids.insideClip(Mover::Player, motion_.feet) && !solids_->trace(motion_.feet + up, thrownFrom_ + up, kContentsPlayerClip, hit) && !solids_->trace(thrownFrom_ + up, motion_.feet + up, kContentsPlayerClip, hit)) return;
-    Vec3 feet = thrownFrom_;
-    if (car_) car_->vehicle.findExit(LevelSolids::Query(*solids_, Mover::Player, world_->player()), tuning_.capsule, feet);
-    placePlayer(feet, yaw_);
-    log("back beside the vehicle");
 }
 
 bool Game::drive(const GameInput& in) {
