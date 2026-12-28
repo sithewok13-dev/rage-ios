@@ -13,6 +13,7 @@ constexpr float kOccludedDb = -9, kOccludedHz = 900;
 constexpr float kSpeechFrom = -9;    // dB; quieter speech is far away, and nothing gives way to it
 constexpr float kSpeechOver = 3;     // dB that it is to be over the rest
 constexpr float kMostYield = 9;      // dB
+constexpr float kBesideShouts = 3;   // dB less of all while enemies shout and nobody speaks, or the limiter presses everything down
 constexpr float kSpeakerWall = 0.35f; // how much of a wall there is for a loudspeaker of the level: a hall has more than one
 constexpr float kShoutsYield = 0.5f; // the share of that by which enemies' voices are turned down
 constexpr float kOpenHz = 20000;
@@ -368,14 +369,16 @@ void SoundSystem::makeWayForSpeech(size_t mixed, float seconds) {
     constexpr float kIn = 40, kOut = 9;  // dB per second
     static const float near = decibelsToGain(kSpeechFrom);
     float said = 0, rest = 0;
+    bool shouts = false;
     for (size_t i = 0; i < mixed; ++i) {
         const Instance& s = *order_[i];
         if (s.paused || s.parms.group == SoundGroup::Interface) continue;
         const float power = s.level * s.level * std::pow(10.0f, s.sample->clip()->loudness / 10);
         if (s.parms.group != SoundGroup::Voice || s.shout) rest += power;
         else if (s.level >= near) said += power;
+        shouts |= s.shout && s.level >= near;
     }
-    const float wanted = said > 0 ? -clampf(10 * std::log10(std::max(rest / said, 1e-6f)) + kSpeechOver, 0, kMostYield) : 0;
+    const float wanted = said > 0 ? -clampf(10 * std::log10(std::max(rest / said, 1e-6f)) + kSpeechOver, 0, kMostYield) : shouts ? -kBesideShouts : 0;
     yieldDb_ += clampf(wanted - yieldDb_, -kIn * seconds, kOut * seconds);
 }
 
