@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/formats/game_files.h"
 #include "engine/game/app/app_name.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/guide.h"
@@ -298,6 +299,16 @@ void Menu::build() {
         volume("Voices", &Settings::voices);
         volume("Echo", &Settings::echo);
         add(toggle("Subtitles", settings_.subtitles, [](Settings& s, bool on) { s.subtitles = on; }));
+        // Most copies have only one.
+        std::vector<int> there;
+        std::vector<std::string> names;
+        for (size_t i = 0; i < voiceLanguages().size(); ++i)
+            if (const std::string& l = voiceLanguages()[i]; std::find(facts_.languages.begin(), facts_.languages.end(), l) != facts_.languages.end()) there.push_back(int(i)), names.push_back(languageName(l));
+        if (there.size() > 1) {
+            const auto at = std::find(there.begin(), there.end(), settings_.language);
+            add(choice("Language of the game", names, at == there.end() ? 0 : int(at - there.begin()), [there](Settings& s, int i) { s.language = there[size_t(i)]; },
+                       "Voices and texts. It changes when the next level is loaded. This menu stays in English"));
+        }
         add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Tells you which button to press when you first need it"));
         add(choice("Size of the text", {"Normal", "Large", "Largest"}, settings_.textSize, [](Settings& s, int i) { s.textSize = i; }, "Subtitles, hints and messages while you play"));
         break;

@@ -7,6 +7,7 @@
 #include <set>
 
 #include "engine/core/touch_input.h"
+#include "engine/formats/game_files.h"
 #include "engine/game/app/arms_focus.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
@@ -565,16 +566,40 @@ TEST(the_offer_to_copy_tells_what_it_takes) {
     o = copyOffer(f);
     CHECK(!o.everything && !o.first && o.title == "Not enough free space" && o.body.find("5.5 GB more room") != std::string::npos);
     // After the first part.
-    f.first = 0, f.all = 5'300'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 0, f.voices = false;
+    f.first = 0, f.all = 5'300'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 0, f.languages.clear();
     f.missing.assign(11, "virtualtextures/a.pages");
     o = copyOffer(f);
     CHECK(o.everything && !o.first && !o.firstIsBest && o.body.find("The rest of the game: 5.3 GB.") != std::string::npos);
-    CHECK(o.body.find("depends on") != std::string::npos && o.body.find("English") != std::string::npos && o.body.find("and 3 more") != std::string::npos);
+    CHECK(o.body.find("depends on") != std::string::npos && o.body.find("no voices") != std::string::npos && o.body.find("and 3 more") != std::string::npos);
     f.all = 0;
     o = copyOffer(f);
     CHECK(!o.everything && !o.first && o.title == "This copy of the game is not complete");
     f.missing.clear();
     CHECK(copyOffer(f).title == "Everything is there already");
+    f.languages = {"german", "polish"};
+    CHECK(copyOffer(f).body.find("people speak German") != std::string::npos);
+    f.languages = {"english", "german"};
+    CHECK(copyOffer(f).body.find("speak") == std::string::npos);
+}
+
+TEST(the_language_can_be_chosen_if_there_are_several) {
+    Menu m;
+    MenuFacts f = playing();
+    for (const std::vector<std::string>& one : {std::vector<std::string>{}, {"english"}, {"german"}}) {
+        f.languages = one;
+        m.open(f, {}, MenuPage::Sound);
+        for (const MenuRow& r : m.rows()) CHECK(r.title != "Language of the game");
+    }
+    f.languages = {"english", "german", "polish"};
+    m.open(f, {}, MenuPage::Sound);
+    const auto value = [&] { return m.rows()[size_t(find(m, "Language of the game"))].value; };
+    CHECK(value() == "English");
+    press(m, "Language of the game");
+    CHECK(value() == "German" && voiceLanguages()[size_t(m.settings().language)] == "german" && Settings::parse(m.settings().text()).language == m.settings().language);
+    press(m, "Language of the game");
+    CHECK(value() == "Polish");
+    press(m, "Language of the game");
+    CHECK(value() == "English");
 }
 
 TEST(sizes_and_times_are_said_roughly) {

@@ -780,6 +780,13 @@ TEST(scripts_send_movers_along_splines) {
     CHECK_NEAR(r.bandit("rider").feet().z, 60, 0.5);
 }
 
+TEST(translations_have_quotation_marks_in_the_text) {
+    StringTable t;
+    CHECK(t.load("{\r\n\t\"#str_1\"\t\"say \"no\" to it\"\r\n\"#str_2\" \"the \"end\"\" // said\n\"#str_3\" \"\"\n\"#str_4\" \"a\" \"#str_5\" \"b\"}") == 5);
+    CHECK(t.get("#str_1") == "say \"no\" to it" && t.get("#str_2") == "the \"end\"" && t.get("#str_3", "x").empty() && t.get("#str_4") == "a" && t.get("#str_5") == "b");
+    CHECK(t.load("{ \"#str_1\" \"other\" }") == 5 && t.get("#str_1") == "other" && t.get("#str_5") == "b");
+}
+
 TEST(strings_survive_damage) {
     const std::string text = "{\n\"#str_1\" \"one\"\n\"#str_2\" \"two \\\"2\\\"\"\n}";
     StringTable t;

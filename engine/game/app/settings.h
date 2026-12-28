@@ -29,6 +29,7 @@ struct Settings {
     float music = 1, effects = 1, voices = 1;
     float echo = 1;          // of rooms
     bool subtitles = true;
+    int language = 0;    // of the voices and words of the game, one of voiceLanguages(); if the copy has it
     int textSize = 0;    // of subtitles, hints and messages while playing; each step is larger
     bool hints = true;  // for new players: which button does what
     bool help = true;   // for who falls again and again in the same place

@@ -170,6 +170,7 @@ std::string mapOfLevel(const std::string& level);
 
 // `wishes`: how the player's vehicles are fitted out, and what a race brings; see carWishes.
 // `opening`: with the cast and vehicles of the way from the Ark to Hagar, about 25 MB; see Campaign::opening.
-bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes = {}, bool opening = false, const std::set<std::string>& tripLayers = {});  // of a JobTrip
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes = {}, bool opening = false, const std::set<std::string>& tripLayers = {},  // of a JobTrip
+                    const std::string& language = "english");  // see GameData::preferLanguage
 
 }  // namespace rage::game

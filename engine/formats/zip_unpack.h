@@ -14,7 +14,7 @@ constexpr uint64_t kAskDevice = ~uint64_t(0);
 struct GameZip {
     bool game = false;      // files of it are in there, and can be unpacked
     bool archive = false;   // the main one is among them; without it that is only a part of the game
-    bool voices = false;    // the English ones
+    std::vector<std::string> languages;  // whose voices are
     size_t files = 0;       // that are needed
     size_t others = 0;      // that are not
     uint64_t bytes = 0;     // of them, unpacked

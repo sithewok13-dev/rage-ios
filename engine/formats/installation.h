@@ -31,7 +31,7 @@ struct Installation {
 };
 
 struct InstallationChoice {
-    std::string language = "english";
+    std::string language;  // whose voices: "english"; empty: all that are there
     // The last parts of the names of levels, or the folder of several: "well", "wasteland1/". Empty for all.
     std::vector<std::string> only;
 };

@@ -9,6 +9,7 @@
 
 namespace rage::app {
 
+std::string languageName(const std::string& language);  // "German" for "german"
 std::string sizeText(uint64_t bytes);       // "9.2 GB", "35 MB"
 std::string roughTime(double seconds);      // "about 5 minutes", "about 1½ hours"
 
@@ -18,7 +19,7 @@ struct CopyFacts {
     double bytesPerSecond = 0;              // as fast as the folder was read just now; 0: not known
     bool storyIsFirst = false;              // the story of this version of the app needs no more than the first part
     std::string device = "iPhone";
-    bool voices = true;                     // the English ones are there
+    std::vector<std::string> languages{"english"};  // whose voices are there
     size_t files = 0;                       // that a whole game has
     std::vector<std::string> missing;       // of them, those that the folder does not have
     std::vector<std::string> partly;        // and among these, those that are only there in part

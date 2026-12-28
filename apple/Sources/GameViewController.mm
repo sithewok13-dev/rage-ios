@@ -149,6 +149,7 @@ struct SavingTo {
     app::PadKeys _padKeys;   // in the menu and on the panel
     int _slot;               // of the campaign that is played, or was last
     std::array<std::string, app::Settings::kDifficulties> _difficultyNames;
+    std::vector<std::string> _languages;          // whose voices are there
     std::vector<app::MenuFacts::Place> _notHere;  // what is missing of the game on this device
     std::string _storyProblem;  // why the campaign cannot be played from the start
     std::string _mapOf;      // the level that _areaMap is of, or will be
@@ -854,6 +855,7 @@ static uint64_t ownState(uint64_t* bytes) {
     }
     const std::string saveFile = app::slotFile([self saveFolder], _slot);
     const BOOL withoutZips = _withoutZips;
+    const std::string language = [self language];
     dispatch_async(_loader, ^{
         NSURL* spare = nil;
         // What changes from here on may not be seen below, so it is looked at again.
@@ -890,6 +892,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 campaign = nullptr;
             }
         }
+        if (campaign) campaign->setLanguage(language);
         std::string storyProblem;
         std::vector<app::MenuFacts::Place> notHere;
         rage::Installation here;
@@ -929,6 +932,7 @@ static uint64_t ownState(uint64_t* bytes) {
             self->_campaign = campaign;  // a level that is still there keeps its own
             self->_storyProblem = storyProblem;
             self->_notHere = notHere;
+            self->_languages = here.languages;
             if (spare) self->_spareZip = spare;
             self->_difficultyNames = names;
             if (self->_loading || self->_copying || !self->_panelBlocksPlay) return;
@@ -1009,7 +1013,7 @@ static uint64_t ownState(uint64_t* bytes) {
             }
             runlog::line("Copying the game: %.1f MB for all, %.1f MB for the first part, %.0f MB free", double(copy.all) / 1e6, double(copy.first) / 1e6, double(copy.room) / 1e6);
             app::CopyFacts facts;
-            facts.all = copy.all, facts.first = copy.first, facts.room = copy.room, facts.bytesPerSecond = copy.speed, facts.voices = copy.voices;
+            facts.all = copy.all, facts.first = copy.first, facts.room = copy.room, facts.bytesPerSecond = copy.speed, facts.languages = copy.languages;
             facts.storyIsFirst = [copy firstPartHolds:game::Campaign::openMaps()];
             for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
             for (NSString* f in copy.partly) facts.partly.push_back(f.UTF8String);
@@ -1182,6 +1186,7 @@ static uint64_t ownState(uint64_t* bytes) {
     app::MenuFacts f;
     f.playing = !_panelBlocksPlay && _level;
     f.notHere = _notHere;
+    f.languages = _languages;
     f.place = _level ? _level->name : "";
     if ([self mission]) {
         app::tellOfGame(f, _level->play->game());
@@ -1269,6 +1274,8 @@ static uint64_t ownState(uint64_t* bytes) {
     [NSUserDefaults.standardUserDefaults setObject:str(app::newsKey()) forKey:kNewsRead];
 }
 
+- (std::string)language { return rage::voiceLanguages()[size_t(_settings.language)]; }
+
 - (void)forgetCopy {
     _copied = NO;
     [self refreshMenu];
@@ -1281,6 +1288,8 @@ static uint64_t ownState(uint64_t* bytes) {
         _settings = _menuView.menu.settings();
         saveAppSettings(_settings);
         [self applySettings];
+        // Not that of a level which is played: that has read its own words.
+        if (_campaign) _campaign->setLanguage([self language]);
     }
     switch (c.kind) {
     case Do::None:
@@ -1805,6 +1814,7 @@ static uint64_t ownState(uint64_t* bytes) {
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
     const BOOL effects = _effects, onGlass = _onGlass;
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
+    const std::string language = [self language];
     BOOL builtIn = !entry;
     const bool opening = campaign && campaign->opening();
     const std::set<std::string> tripLayers = campaign ? campaign->tripLayers() : std::set<std::string>{};
@@ -1843,7 +1853,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 if (campaign || game::isPlayable(e.info.id)) {
                     tell(Part::Mission, 0);
                     level->play = std::make_unique<PlaySession>();
-                    ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, error);
+                    ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, language, error);
                     if (ok) level->play->addTo(options);
                     options.collision = false;  // that is for looking around
                 }

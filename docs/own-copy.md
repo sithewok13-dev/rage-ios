@@ -72,13 +72,13 @@ from a computer or a drive.
 | --- | --- |
 | the whole Steam folder, or a folder around it | found up to two folders further in; only what is needed is copied |
 | only `base/`, or the `.pages` in the wrong folder | says which folder is missing, or which one to move |
-| a zip by Windows, a Mac or anything else, under any name | unpacked by the app (stored or deflate, also beyond 4 GB): from a chosen folder, or from the app's own, which then asks whether to delete it. `mp/`, programs, `__MACOSX` and other voices are left out |
+| a zip by Windows, a Mac or anything else, under any name | unpacked by the app (stored or deflate, also beyond 4 GB): from a chosen folder, or from the app's own, which then asks whether to delete it. `mp/`, programs and `__MACOSX` are left out |
 | a zip with a password, or packed in another way; 7z, rar, a disc image, an installer | named, with what to do on the computer |
 | half a file or half a zip | named; copying again goes on from there |
 | files that are only in iCloud or the like | counted, with how to load them in the Files app |
 | RAGE 2, a console version, a version without the story | named |
 | no updates (from a disc) | taken; it loads, but nobody has played it through |
-| other voices only | taken, and says that nobody will be heard |
+| voices in another language | all that are there are taken. People and texts are in that language; with more than one it is English, and the player can choose in the settings. The archive has the texts of nine languages and the lengths of the voices of eight, in the same format; only the English voices were ever heard |
 | large letters in names | do not matter |
 | too little room | says how much is missing, and looks again when the player comes back |
 | copying by hand while the app is open | the app waits until nothing changes any more, and goes on by itself |

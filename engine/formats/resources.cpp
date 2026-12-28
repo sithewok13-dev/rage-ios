@@ -352,7 +352,32 @@ bool GameData::open(const std::string& root, Mode mode, std::string& error) {
         }
         archives_.push_back(std::move(archive));
     }
+    preferLanguage("english");
     return true;
+}
+
+std::vector<std::string> GameData::languages() const {
+    std::vector<std::string> out;
+    for (const auto& [language, file] : streams_)
+        if (!language.empty()) out.push_back(language);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void GameData::preferLanguage(const std::string& language) {
+    const std::vector<std::string> there = languages();
+    const auto has = [&](const std::string& l) { return std::find(there.begin(), there.end(), l) != there.end(); };
+    language_ = has(language) ? language : has("english") || there.empty() ? "english" : there.front();
+}
+
+void GameData::readStrings(const std::function<void(std::string_view text)>& each) const {
+    std::vector<uint8_t> bytes;
+    std::string ignored;
+    const auto read = [&](const std::string& language) {
+        if (readFile("strings/" + language + ".lang", bytes, ignored)) each({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    };
+    read("english");
+    if (language_ != "english") read(language_);
 }
 
 GameData::Hit GameData::findFile(std::string_view file) const {

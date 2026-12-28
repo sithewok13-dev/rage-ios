@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <type_traits>
 
+#include "engine/formats/game_files.h"
+
 namespace rage::app {
 namespace {
 
@@ -28,6 +30,7 @@ void each(S& s, F&& f) {
     f("echo", s.echo, 0, 1);
     f("voices", s.voices, 0, 1);
     f("subtitles", s.subtitles, 0, 1);
+    f("language", s.language, 0, float(voiceLanguages().size() - 1));
     f("hints", s.hints, 0, 1);
     f("help_when_stuck", s.help, 0, 1);
     f("frames_per_second", s.framesPerSecond, 30, 120);

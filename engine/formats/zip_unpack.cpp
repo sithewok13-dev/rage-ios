@@ -317,7 +317,9 @@ GameZip lookIntoZip(const std::string& zipPath, const std::string& outDir) {
         return z;
     }
     z.game = true, z.files = entries.size(), z.others = all - entries.size(), z.left = bytesLeft(entries, outDir);
-    for (const Entry& e : entries) z.bytes += e.size, z.archive |= e.name == "base/gameresources.resources", z.voices |= e.name == "base/english.streamed";
+    for (const Entry& e : entries) z.bytes += e.size, z.archive |= e.name == "base/gameresources.resources";
+    for (const Entry& e : entries)
+        if (const std::string l = voicesIn(e.name); !l.empty()) z.languages.push_back(l);
     return z;
 }
 

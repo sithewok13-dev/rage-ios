@@ -128,7 +128,8 @@ TEST(names_lead_to_where_a_file_belongs) {
     CHECK(placeInGame("base/streamed.resources") == "base/streamed.resources" && placeInGame("Old stuff\\RAGE\\Base\\GameResources.resources") == "base/gameresources.resources");
     CHECK(placeInGame("x/base/gameresources_sp_01.patch") == "base/gameresources_sp_01.patch" && placeInGame("well.pages") == "virtualtextures/well.pages");
     CHECK(placeInGame("RAGE/DLC/dlc2/virtualtextures/a.pages") == "dlc/dlc2/virtualtextures/a.pages" && placeInGame("base/video/rage_intro.mp4") == "base/video/rage_intro.mp4");
-    for (const char* no : {"", "/", "RAGE/mp/base/streamed.resources", "__MACOSX/RAGE/base/streamed.resources", "RAGE/base/._streamed.resources", "Rage.exe", "base/german.streamed", "well.pageLines", ".pages", "a/../base/streamed.resources", "base/"})
+    CHECK(placeInGame("RAGE/base/German.streamed") == "base/german.streamed" && voicesIn("base\\German.streamed") == "german" && voicesIn("streamed.resources").empty() && voicesIn("moon.streamed").empty());
+    for (const char* no : {"", "/", "RAGE/mp/base/streamed.resources", "__MACOSX/RAGE/base/streamed.resources", "RAGE/base/._streamed.resources", "Rage.exe", "base/other.streamed", "well.pageLines", ".pages", "a/../base/streamed.resources", "base/"})
         CHECK(placeInGame(no).empty());
 }
 
@@ -141,12 +142,12 @@ TEST(a_zip_of_the_game_is_unpacked_whoever_made_it) {
         const Folder f;
         const std::string zip = f.put("in/My holiday.zip", makeZip(items, by)), out = (f.path / "out").string();
         GameZip z = lookIntoZip(zip, out);
-        CHECK(z.game && z.archive && z.voices && z.files == 3 && z.others == 5 && z.error.empty() && z.bytes == text.size() + 14 && z.left == z.bytes);
+        CHECK(z.game && z.archive && z.languages == std::vector<std::string>({"english", "german"}) && z.files == 4 && z.others == 4 && z.error.empty() && z.bytes == text.size() + 26 && z.left == z.bytes);
         CHECK(findGameZips(f.path.string()) == std::vector<std::string>{zip});
         std::string error;
         float last = 0;
         CHECK(unpackGameZip(zip, out, error, [&](float done) { CHECK(done >= last); return last = done, true; }) && last == 1);
-        CHECK(f.read("out/base/gameresources.resources") == text && f.read("out/base/english.streamed") == "voices" && f.read("out/virtualtextures/well.pages") == "pictures" && f.count("out") == 3);
+        CHECK(f.read("out/base/gameresources.resources") == text && f.read("out/base/english.streamed") == "voices" && f.read("out/virtualtextures/well.pages") == "pictures" && f.read("out/base/german.streamed") == "other voices" && f.count("out") == 4);
         CHECK(lookIntoZip(zip, out).left == 0);
     }
     // With the other kind of slash.

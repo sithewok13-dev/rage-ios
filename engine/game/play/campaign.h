@@ -38,7 +38,11 @@ public:
     bool keeps() const { return tried_.empty(); }
     const std::string& tried() const { return tried_; }  // the name of it
 
-    // The game's word for a key, "#str_...", in English; empty if there is none.
+    // What the player would like to hear, if the copy has it; for text(), and what loadGameAssets is to be given.
+    void setLanguage(const std::string& language);
+    std::string language() const;
+
+    // The game's word for a key, "#str_...", in that language; empty if there is none.
     std::string text(const std::string& key);
 
     // What the save file holds. False without a file, or with one that is no good; `error` is empty when there
@@ -81,7 +85,7 @@ public:
     // For loadGameAssets: what map() has to be loaded with besides its own things.
     CarWishes carWishes() const { return game::carWishes(*decls_, *story_); }
     // Whether what is loaded will do for map(), so that a saved game needs no loading.
-    bool fits(const GameAssets& loaded) const { return loaded.map == map() && loaded.wishes == carWishes(); }
+    bool fits(const GameAssets& loaded) const;
     // The file without which there is nothing to see of a level, as "virtualtextures/wasteland1.pages", or empty. One that is
     // only partly there counts as missing: it was not copied to its end.
     std::string missingFor(const std::string& map) const;

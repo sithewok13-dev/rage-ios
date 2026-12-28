@@ -99,12 +99,12 @@ static NSString* told(const char* what, NSString* text) {
     if (!rage::hasStory(_everything)) return told("no place of the story", text(rage::app::otherEditionText()));
     _noPictures = !rage::hasPictures(_everything);
     _stray = _noPictures ? rage::strayPictures(_root) : std::string();
-    if (!rage::readFirstPart(_root, "english", _beginning, error)) _beginning = _everything;
+    if (!rage::readFirstPart(_root, {}, _beginning, error)) _beginning = _everything;
     NSURL* target = [GameImport target];
     _all = _everything.bytesLeft(target.fileSystemRepresentation), _first = _beginning.bytesLeft(target.fileSystemRepresentation);
     [self lookForRoom];
     _speed = _all ? rage::readSpeed(_root, _everything, 1) : 0;
-    _voices = std::count(_everything.languages.begin(), _everything.languages.end(), "english") > 0;
+    _languages = _everything.languages;
     NSMutableArray<NSString*>* names = [NSMutableArray array];
     for (const std::string& f : _everything.missing())
         if (f != "base/english.streamed") [names addObject:text(f)];
@@ -129,14 +129,15 @@ static NSString* told(const char* what, NSString* text) {
 
 // Which places are in there is only known once it is unpacked.
 - (void)lookIntoZips {
-    _all = _files = 0, _voices = NO, _noPictures = NO, _missing = _partly = @[];
+    _all = _files = 0, _languages.clear(), _noPictures = NO, _missing = _partly = @[];
     _everything = _beginning = rage::Installation();
     NSURL* const target = [GameImport target];
     bool archive = !rage::findInstallation(target.fileSystemRepresentation).empty();
     rage::Installation packed;
     for (const std::string& path : _zips) {
         const rage::GameZip z = rage::lookIntoZip(path, target.fileSystemRepresentation);
-        _all += z.left, archive |= z.archive, _voices = _voices || z.voices;
+        _all += z.left, archive |= z.archive;
+        _languages.insert(_languages.end(), z.languages.begin(), z.languages.end());
         rage::InstallationFile f;
         f.path = path.substr(path.rfind('/') + 1), f.size = z.bytes, f.there = true;
         packed.files.push_back(f);
@@ -146,8 +147,8 @@ static NSString* told(const char* what, NSString* text) {
     _first = _all;
     if (!archive) _missing = @[ @"base/gameresources.resources" ];
     // Those that are here already count too.
-    std::error_code none;
-    _voices = _voices || std::filesystem::exists(std::string(target.fileSystemRepresentation) + "/base/english.streamed", none);
+    for (const std::string& l : rage::voiceLanguages())
+        if (std::error_code none; std::filesystem::exists(std::string(target.fileSystemRepresentation) + "/base/" + l + ".streamed", none)) _languages.push_back(l);
     [self lookForRoom];
 }
 

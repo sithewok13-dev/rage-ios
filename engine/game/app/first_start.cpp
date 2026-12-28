@@ -18,6 +18,12 @@ const char* const kRepair = "In Steam: right-click RAGE, Properties, Installed F
 bool isAddition(const std::string& file) { return file.find("sewer_") != std::string::npos || file.find("online_") != std::string::npos; }
 }  // namespace
 
+std::string languageName(const std::string& language) {
+    std::string out = language;
+    if (!out.empty() && out[0] >= 'a' && out[0] <= 'z') out[0] = char(out[0] - 'a' + 'A');
+    return out;
+}
+
 std::string sizeText(uint64_t bytes) {
     char s[32];
     if (bytes >= 100'000'000) std::snprintf(s, sizeof s, "%.1f GB", double(bytes) / 1e9);
@@ -84,7 +90,9 @@ CopyOffer copyOffer(const CopyFacts& f) {
         o.body += "Keep the app open, and do not lock the screen. If it stops, you can go on later. Nothing is changed in the folder you chose.";
         if (f.zip && f.room >= f.all + kSpare) o.title = "Unpack your game?";
     }
-    if (!f.voices) o.body += "\n\nThis copy has no English voices, so you will not hear anybody talk. Steam lets you choose the language in the properties of the game.";
+    if (f.languages.empty()) o.body += "\n\nThis copy has no voices, so you will not hear anybody talk. " + std::string(kRepair);
+    else if (std::find(f.languages.begin(), f.languages.end(), "english") == f.languages.end())
+        o.body += "\n\nIn this copy people speak " + languageName(f.languages.front()) + ", and the words of the game are in that language too. The menus of this app are in English. For English voices, set the language of RAGE in Steam to English, then copy again.";
     if (std::any_of(f.missing.begin(), f.missing.end(), isAddition)) o.body += "\n\nThe sewers were an extra part of the game. This copy does not have them. You can play everything else.";
     named();
     return o;
