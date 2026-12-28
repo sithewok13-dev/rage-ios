@@ -34,6 +34,20 @@ TEST(the_player_looks_around_from_a_camera_that_is_carried) {
     CHECK(length(r.game->playerFeet() - stood) > 50);
 }
 
+TEST(a_ride_that_stands_still_ends) {
+    Rig r;
+    CHECK(r.start(entity("ship", "idMover", at(0, 500, 200)) + entity("camera", "idRotatableCamera", at(0, 500, 260) + "bindInfo = { bindParent = \"ship\"; }")));
+    World& w = r.game->world();
+    w.activateByName("camera", w.player());
+    for (int i = 0; i < 40; ++i) w.setTransform(w.find("ship")->id, {float(i), 500, 200}, Axis()), r.run(1);
+    CHECK(r.game->seated());
+    r.run(20);
+    CHECK(!r.game->seated());
+    const Vec3 stood = r.game->playerFeet();
+    r.run(1, forward());
+    CHECK(length(r.game->playerFeet() - stood) > 50);
+}
+
 TEST(what_a_script_wants_to_be_heard_is) {
     Rig r;
     CHECK(r.start(entity("music", "idSound", at(900, 0, 0) + "waitForTrigger = true; parms = { soundShaderFlags = \"SSF_NO_OCCLUSION SSF_GLOBAL\"; }") + entity("box", "idInfo", at(300, 0, 0))));
