@@ -98,6 +98,8 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestDrawing fail`, `late` or `die` | pretend that the first frame drawn in one pass failed, or a later one, or end while it is tried |
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |
+| `-AppleLocale en_US` | the system's own: this region, so miles instead of kilometers unless `units` says otherwise |
+| `-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityL` | the system's own: it writes this large, and what is said and hinted while playing follows |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |
 | `-RageTestFilm PATH` | show this film first |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |
