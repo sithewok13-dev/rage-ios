@@ -7,6 +7,7 @@
 //
 // Order for one pixel: texture * colours * light, exposure, fog, grading.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -47,10 +48,15 @@ struct RenderQuality {
     uint32_t marks = 96;          // bullet holes, blood on walls
     bool calm = false;           // lamps hardly flicker, for people whom flashing harms; the player's choice, not the device's
     static RenderQuality of(EffectLevel level);
-    // The same without what is the first to go when the device gets warm: ExtraEffects in resolution_scaler.h.
-    RenderQuality spared(bool spare) const {
+    // The same without what is the first to go when the device gets warm: ExtraEffects in resolution_scaler.h. `least`:
+    // as little as with low effects, but for the colours: everybody would see those change.
+    RenderQuality spared(bool spare, bool least = false) const {
         RenderQuality q = *this;
-        if (spare) q.glare = q.thrown = q.reflections = q.softSmoke = false;
+        if (spare || least) q.glare = q.thrown = q.reflections = q.softSmoke = false;
+        if (!least) return q;
+        const RenderQuality low = of(EffectLevel::Low);
+        q.shadows = false;
+        q.particles = std::min(particles, low.particles), q.marks = std::min(marks, low.marks), q.particleSize = std::min(particleSize, low.particleSize);
         return q;
     }
     // The same with fewer particles.
