@@ -228,7 +228,7 @@ TEST(what_a_stranger_took_for_the_game_is_known) {
     CHECK(is({"Setup.exe", "autorun.inf"}, K::Installer, "Setup.exe") && is({"SteamSetup.exe"}, K::Installer, "SteamSetup.exe"));
     CHECK(is({"game/default.xex"}, K::Console, "default.xex") && is({"PS3_GAME/USRDIR/EBOOT.BIN"}, K::Console, "PS3_GAME"));
     CHECK(is({"RAGE 2/RAGE2.exe", "RAGE 2/a.dll"}, K::Rage2, "RAGE2.exe") && is({"Quake/Quake.exe"}, K::OtherGame, "Quake.exe"));
-    CHECK(is({"gameresources.resources", "streamed.resources"}, K::BaseFiles, "gameresources.resources") && is({"BASE/gameresources.resources"}, K::BaseName, "BASE"));
+    CHECK(is({"gameresources.resources", "streamed.resources"}, K::BaseFiles, "gameresources.resources"));
     CHECK(is({"Rage64.exe", "Rage.exe", "base/english.streamed"}, K::NoBase, "Rage.exe"));
     CHECK(is({"RAGE.url", "Holiday.lnk"}, K::Shortcut, "RAGE.url") && is({"disc.iso"}, K::Disc, "disc.iso") && is({"rage.part1.rar"}, K::Packed, "rage.part1.rar"));
     CHECK(is({"RAGE.app/Contents/Info.plist"}, K::MacApp, "RAGE.app"));

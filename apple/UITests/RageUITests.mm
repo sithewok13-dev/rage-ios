@@ -775,6 +775,12 @@ static const NSTimeInterval kPatience = 90;
     [NSData.data writeToFile:[chosen stringByAppendingPathComponent:@"Setup.exe"] atomically:YES];
     press(another, @"“Setup.exe” is a program");
     told(@"This folder cannot be used", @"2-installer");
+    // Still in iCloud: as iOS up to 16 shows it. Nothing else can be made up here.
+    put(nil, chosen);
+    XCTAssertTrue([files createDirectoryAtPath:[chosen stringByAppendingPathComponent:@"base"] withIntermediateDirectories:YES attributes:nil error:nil]);
+    [NSData.data writeToFile:[chosen stringByAppendingPathComponent:@"base/.gameresources.resources.icloud"] atomically:YES];
+    press(another, @"1 file of the game is not on this device");
+    told(@"This folder cannot be used", @"2-cloud");
     put([game stringByAppendingPathComponent:@"virtualtextures"], chosen);
     press(another, @"This is one of the folders inside");
     told(@"This folder cannot be used", @"3-inside");
@@ -793,6 +799,11 @@ static const NSTimeInterval kPatience = 90;
     press(choose, @"This copy of the game is not complete");
     told(@"This copy of the game is not complete", @"5-without");
     XCTAssertTrue(_app.buttons[@"Check again"].exists);
+    press(@"Not now", @"Add your game files");
+    // Only one of the two folders.
+    XCTAssertTrue([files removeItemAtPath:[chosen stringByAppendingPathComponent:@"virtualtextures"] error:nil]);
+    press(choose, @"The folder “virtualtextures” is missing");
+    told(@"This copy of the game is not complete", @"5-base-only");
     press(@"Not now", @"Add your game files");
     put(game, chosen);
     press(choose, @"Copy your game?");
@@ -836,6 +847,32 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([_app.staticTexts[@"Wellspring"] waitForExistenceWithTimeout:kPatience] && _app.staticTexts[@"Bash TV"].exists);
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-first-13-not-here"];
+
+    // Somebody copies it by hand while the app is open: nothing has to be pressed.
+    put(nil, present);
+    [self launch:@[ @"-RageTestGame", present, @"-RageTestWatch", @"YES" ]];
+    XCTAssertTrue([_app.staticTexts[@"The game is not here yet"] waitForExistenceWithTimeout:kPatience]);
+    [NSThread sleepForTimeInterval:6];
+    put(playable, deep);
+    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+
+    // A zip, made by the system itself as in the Files app, on what stands for a drive.
+    put(nil, chosen);
+    __block BOOL zipped = NO;
+    NSError* error = nil;
+    [[NSFileCoordinator new] coordinateReadingItemAtURL:[NSURL fileURLWithPath:deep] options:NSFileCoordinatorReadingForUploading error:&error byAccessor:^(NSURL* zip) {
+        zipped = [files copyItemAtPath:zip.path toPath:[chosen stringByAppendingPathComponent:@"My holiday.zip"] error:nil];
+    }];
+    XCTAssertTrue(zipped);
+    [self launch:@[ @"-RageTestFolder", chosen ]];
+    press(choose, @"Unpack your game?");
+    told(@"Unpack your game?", @"14-zip");
+    [self pressAway:_app.buttons[@"Unpack it"]];
+    [self pressAway:[self rowOf:@"Help and log"]];
+    [self pressAway:[self rowOf:@"What works so far"]];
+    XCTAssertTrue([_app.staticTexts[@"The story"] waitForExistenceWithTimeout:kPatience]);
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-first-15-what-works"];
     [files removeItemAtPath:here error:nil];
 }
 

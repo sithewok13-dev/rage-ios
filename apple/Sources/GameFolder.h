@@ -11,8 +11,10 @@
 + (NSURL*)find;
 // What there is instead of the game, for the player; nil if nothing says so. Off the main thread.
 + (NSString*)insteadOfTheGame;
-// Zip files named "rage-..." in Documents, by name. Packs of game files can be put there as they are.
+// Zip files in Documents with files of the game in them that were not unpacked yet, by name. Those named "rage-..." first.
 + (NSArray<NSURL*>*)packs;
-// Unpacks one of them into the game folder and deletes it. Returns what went wrong, or nil.
+// Unpacks one of them into the game folder. Returns what went wrong, or nil.
 + (NSString*)unpack:(NSURL*)pack progress:(void (^)(float))progress;
+// Whether it is made for this app, with nothing in it but what was unpacked. Others belong to the player: they are asked.
++ (BOOL)isOurs:(NSURL*)pack;
 @end

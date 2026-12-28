@@ -1,0 +1,132 @@
+#include "engine/formats/game_files.h"
+
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <functional>
+#include <system_error>
+
+namespace rage {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr size_t kMostEntries = 5000;  // somebody may have chosen all of a drive
+
+std::string lowered(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    return s;
+}
+
+bool endsWith(const std::string& s, const std::string& end) { return s.size() > end.size() && s.compare(s.size() - end.size(), end.size(), end) == 0; }
+
+std::vector<std::string> parts(const std::string& path) {
+    std::vector<std::string> out(1);
+    for (const char c : path) {
+        if (c != '/' && c != '\\') out.back() += c;
+        else if (!out.back().empty()) out.emplace_back();
+    }
+    if (out.back().empty()) out.pop_back();
+    return out;
+}
+
+// Every file down to the fourth folder, without the half of the game for several players.
+void eachFile(const std::string& folder, const std::function<void(const fs::directory_entry&)>& tell) {
+    std::vector<fs::path> here{folder};
+    size_t looked = 0;
+    for (int depth = 0; depth < 5 && !here.empty(); ++depth) {
+        std::vector<fs::path> next;
+        for (const fs::path& p : here) {
+            std::error_code ec;
+            for (fs::directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end && looked < kMostEntries; it.increment(ec), ++looked) {
+                std::error_code none;
+                if (!it->is_directory(none)) tell(*it);
+                else if (lowered(it->path().filename().string()) != "mp") next.push_back(it->path());
+            }
+        }
+        here = std::move(next);
+    }
+}
+
+}  // namespace
+
+std::string realPath(const std::string& folder, const std::string& path) {
+    std::error_code ec;
+    const fs::path asked = fs::path(folder) / path;
+    if (fs::exists(asked, ec)) return asked.string();
+    fs::path at = folder;
+    for (const std::string& part : parts(path)) {
+        fs::path next = at / part;
+        if (!fs::exists(next, ec)) {
+            std::vector<fs::path> like;
+            ec.clear();
+            for (fs::directory_iterator it(at, ec), end; !ec && it != end; it.increment(ec))
+                if (lowered(it->path().filename().string()) == lowered(part)) like.push_back(it->path());
+            if (like.empty()) return asked.string();
+            next = *std::min_element(like.begin(), like.end());
+        }
+        at = std::move(next);
+    }
+    return at.string();
+}
+
+std::string placeInGame(const std::string& path) {
+    const std::vector<std::string> p = parts(lowered(path));
+    if (p.empty() || std::any_of(p.begin(), p.end(), [](const std::string& s) { return s == "mp" || s == "__macosx" || s == ".." || s == "."; })) return {};
+    const std::string& name = p.back();
+    if (name[0] == '.') return {};  // a Mac's notes about a file have its name, with "._" in front
+    if (name == "streamed.resources" || name == "english.streamed" || name == "gameresources.resources" || (name.compare(0, 14, "gameresources_") == 0 && endsWith(name, ".patch"))) return "base/" + name;
+    if (name == "rage_intro.mp4" || name == "rage_outro.mp4") return "base/video/" + name;
+    if (!endsWith(name, ".pages")) return {};
+    if (p.size() >= 4 && p[p.size() - 4] == "dlc" && p[p.size() - 2] == "virtualtextures") return "dlc/" + p[p.size() - 3] + "/virtualtextures/" + name;
+    return "virtualtextures/" + name;
+}
+
+NotLoaded notLoaded(const std::string& folder) {
+    NotLoaded out;
+    eachFile(folder, [&](const fs::directory_entry& e) {
+        const std::string name = e.path().filename().string();
+        // Up to iOS 16 there is a small file in its place: ".well.pages.icloud".
+        if (name[0] == '.' && endsWith(name, ".icloud")) {
+            if (const std::string real = name.substr(1, name.size() - 8); !placeInGame(real).empty() || endsWith(lowered(real), ".zip")) ++out.files;
+            return;
+        }
+#ifdef SF_DATALESS
+        struct stat s;
+        if ((!placeInGame(name).empty() || endsWith(lowered(name), ".zip")) && lstat(e.path().c_str(), &s) == 0 && (s.st_flags & SF_DATALESS)) ++out.files, out.bytes += uint64_t(s.st_size);
+#endif
+    });
+    return out;
+}
+
+std::string strayPictures(const std::string& root) {
+    std::string stray;
+    bool right = false;
+    eachFile(root, [&](const fs::directory_entry& e) {
+        if (!endsWith(lowered(e.path().filename().string()), ".pages")) return;
+        const std::string in = e.path().parent_path().filename().string();
+        if (lowered(in) == "virtualtextures") right = true;
+        else if (stray.empty() || in < stray) stray = in;
+    });
+    return right ? std::string() : stray;
+}
+
+uint64_t folderState(const std::string& folder, uint64_t* bytes) {
+    uint64_t state = 0, sum = 0;
+    eachFile(folder, [&](const fs::directory_entry& e) {
+        std::error_code ec;
+        const std::string name = e.path().filename().string();
+        // Others may change all the time: the app has its log in there.
+        if (placeInGame(name).empty() && !endsWith(lowered(name), ".zip") && !endsWith(name, ".icloud")) return;
+        const uint64_t size = e.file_size(ec);
+        // In whatever order they come.
+        state += std::hash<std::string>()(e.path().string() + " " + std::to_string(ec ? 0 : size));
+        if (!ec) sum += size;
+    });
+    if (bytes) *bytes = sum;
+    return state;
+}
+
+}  // namespace rage
