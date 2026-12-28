@@ -884,6 +884,43 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue(_app.buttons[@"Fire"].exists);
 }
 
+// The same where all goes well, from a fresh install to the first steps: pictures for a guide. On the small phone only.
+- (void)testAStrangerSetsItUp {
+    NSString* const playable = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!playable) return;
+    NSFileManager* const files = NSFileManager.defaultManager;
+    NSString* const here = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSString *const drive = [here stringByAppendingPathComponent:@"RAGE"], *const own = [here stringByAppendingPathComponent:@"own"];
+    XCTAssertTrue([files createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil] && [files copyItemAtPath:playable toPath:drive error:nil]);
+    // An app without any file, and what was chosen on a drive.
+    [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", drive, @"-RageTestSlow", @"YES" ]];
+    XCUIElement* const choose = _app.buttons[@"Choose the game's folder"];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
+    const CGSize size = _app.windows.firstMatch.frame.size;
+    if (MIN(size.width, size.height) > 380) return;
+    [self screenshot:@"look-setup-1-add"];
+    XCUIElement* const all = _app.buttons[@"Copy everything"];
+    [self press:choose for:all];
+    [self screenshot:@"look-setup-2-offer"];
+    [self press:all for:_app.staticTexts[@"Copying your game"]];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-setup-3-copying"];
+    XCUIElement* const fresh = [self rowOf:@"New game"];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-setup-4-ready"];
+    [self pressAway:fresh];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    XCUIElement* const easy = [self rowOf:@"Gentle"];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-setup-5-new-game"];
+    [self pressAway:easy];
+    [self waitFor:@"playing" toBe:@YES];
+    // The first hint of all, in a place where there is nothing.
+    if (![_app.staticTexts[@"hint"] waitForExistenceWithTimeout:20]) [self note:@"no hint in the first 20 seconds"];
+    [self screenshot:@"look-setup-6-first-steps"];
+    [files removeItemAtPath:here error:nil];
+}
+
 // What somebody meets who has never seen this: every way the first start can go wrong, one after the other, each with
 // words that say what to do. On one device after the other, and for looking at. Starting the app takes the longest, so
 // it stays open where it can, and what lies in the chosen folder is exchanged meanwhile.
