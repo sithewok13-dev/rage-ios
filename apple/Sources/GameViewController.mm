@@ -233,6 +233,7 @@ struct SavingTo {
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
     std::string _filesTold;      // to the log
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
+    __weak GCController* _padInUse;  // the one that was used last, as there may be several
     BOOL _awake;  // the screen is kept on, see updateSleep
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
     BOOL _copied;  // the version, a moment ago
@@ -840,10 +841,10 @@ static bool regionHasMiles() {
 }
 
 // The screen stays on while something is played, loaded or copied, and while files may arrive. In front of a menu it goes
-// dark as usual, or a phone that was put down would be empty in the morning. A controller does not count as a touch.
+// dark as usual, or a phone that was put down would be empty in the morning. A controller in use does not count as a touch.
 - (void)updateSleep {
     const BOOL lacks = _lookedAt || _levels.empty() || !_notHere.empty();
-    const BOOL idle = _menuView && !_menuView.hidden && !_loading && !_copying && _checks == 0 && !(_panelBlocksPlay && lacks) && ![self gamepad];
+    const BOOL idle = _menuView && !_menuView.hidden && !_loading && !_copying && _checks == 0 && !(_panelBlocksPlay && lacks) && !_usingPad;
     _awake = !_view.paused && !idle;
     if (UIApplication.sharedApplication.idleTimerDisabled != _awake) UIApplication.sharedApplication.idleTimerDisabled = _awake;
 }
@@ -2395,15 +2396,17 @@ static uint64_t ownState(uint64_t* bytes) {
 // On-screen controls step aside once a controller is used, not merely connected, and come back at
 // the first touch.
 - (void)setUsingPad:(BOOL)pad {
+    if (pad) _padInUse = [self gamepad].controller;
     if (pad == _usingPad) return;
     _usingPad = pad;
     [self updateControlsVisibility];
 }
 // Its batteries may be empty in the middle of a fight.
 - (void)controllerLeft:(NSNotification*)note {
-    // It may still be the current one, with all that was held.
-    for (GCController* c in GCController.controllers)
-        if (c != note.object && c.extendedGamepad) return;
+    // Another one that only lay there: nothing changes. But if it was the one in use, the game waits even if there is
+    // another: that one is in nobody's hands.
+    GCController* const used = _padInUse;
+    if (note.object && used && note.object != used) return;
     if (_usingPad) [self waitForPlayer:"The controller is disconnected"];
     [self setUsingPad:NO];
 }
@@ -2681,7 +2684,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
         // What was asked for, what the system says, and what may be in the way of going dark.
         @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
-        @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @([self gamepad] != nil) ],
+        @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_usingPad) ],
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
         @"more" : @[
