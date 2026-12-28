@@ -188,6 +188,31 @@ TEST(a_wide_road_is_led_round_a_rock_in_its_middle) {
     CHECK(r.bend(free, ground) == 0 && r.roads()[0].points.size() == 3);  // no room
 }
 
+// Three roads meet inside of a rock: they meet beside it, and each leads there.
+TEST(where_roads_meet_inside_of_a_rock_the_place_moves_out_of_it) {
+    const Aabb rock{{700, -600, -100}, {1300, 250, 300}};
+    const auto in = [&](Vec3 p) { return p.x > rock.min.x && p.x < rock.max.x && p.y > rock.min.y && p.y < rock.max.y; };
+    const auto free = [&](Vec3 a, Vec3 b) { return !RoadNetwork::crosses(rock, a, b); };
+    const auto ground = [](Vec3& p) { return p.z = 0, true; };
+    RoadNetwork r;
+    const RoadPoint middle{{1000, 0, 40}, 500};
+    const auto build = [&] { r.build({{"west", {{{-1000, 0, 0}, 500}, middle}}, {"east", {middle, {{3000, 0, 0}, 500}}}, {"north", {middle, {{1000, 2000, 0}, 500}}}, {"path", {{{1000, 0, 40}}, {{1000, 100, 40}}}, true}}); };
+    build();
+    CHECK(r.unbury([](Vec3) { return false; }, free, ground) == 0);
+    CHECK(r.unbury(in, free, ground) == 1);
+    const Vec3 at = r.roads()[0].points[1].position;
+    CHECK(!in(at) && at.y > 250 && length(at - Vec3{1000, 0, 0}) < 600);
+    CHECK(length(r.roads()[1].points[0].position - at) < 1 && length(r.roads()[2].points[0].position - at) < 1);
+    CHECK(r.unbury(in, free, ground) == 0);
+    r.bend(free, ground);
+    for (int i = 0; i < 3; ++i)
+        for (size_t k = 1; k < r.roads()[size_t(i)].points.size(); ++k) CHECK(free(r.roads()[size_t(i)].points[k - 1].position, r.roads()[size_t(i)].points[k].position));
+    CHECK(!r.route({-900, 0, 0}, {2900, 0, 0}).empty());
+    // No place that all of them lead to: it stays.
+    build();
+    CHECK(r.unbury(in, [](Vec3, Vec3) { return false; }, ground) == 0 && r.roads()[0].points[1].position.x == 1000);
+}
+
 TEST(a_point_of_a_road_that_hangs_in_the_air_comes_down) {
     const auto ground = [](Vec3& p) { return p.z = p.x > 7000 ? -300.f : 0.f, true; };
     bool open = true;

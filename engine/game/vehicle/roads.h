@@ -44,6 +44,10 @@ public:
     // short way for people joins the two pieces. `shut` says whether all of the road is, and where. Returns how many.
     int part(const std::function<bool(const RoadPoint& a, const RoadPoint& b, Vec3& at)>& shut);
 
+    // Some places lie inside a large rock, and other roads meet there: they move out of it, to the nearest one from where all
+    // of those go on. `buried` says so of a place, the others are as above. Returns how many; call it before bend().
+    int unbury(const std::function<bool(Vec3 p)>& buried, const std::function<bool(Vec3 a, Vec3 b)>& free, const std::function<bool(Vec3& p)>& ground);
+
     // Between two of its points a road is a straight line, which the ground may well leave by a few metres. Whoever walks
     // goes by the ground, or he would take a road that he stands on for one up a cliff. Call it last; `ground` as above.
     void settle(const std::function<bool(Vec3& p)>& ground);
