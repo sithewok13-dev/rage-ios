@@ -262,6 +262,35 @@ bool Bandit::dive(Game& game) {
     return react(game, {"combat/diveforward"});
 }
 
+bool Bandit::shuns(Game& game) {
+    if (traits_.shuns <= 0 || shunWait_ > 0 || game.flying().empty() || mutant_ || kind_ || turret_ || !model_ || !motion_.grounded || gate_ != kNoEntity) return false;
+    if (state_ != State::Chase && state_ != State::Notice && state_ != State::Shoot && state_ != State::Search && state_ != State::Cover && state_ != State::Idle) return false;
+    const Vec3 middle = motion_.feet + Vec3{0, 0, 40};
+    for (const Projectile& p : game.flying()) {
+        const ProjectileDef& d = p.def();
+        const Vec3 off = motion_.feet - p.position();
+        // Those of his own side do not hurt him.
+        if (d.kind != ProjectileDef::Kind::Grenade || d.blast <= 0 || p.thrower() == entity_ || (d.sparesFriends && p.thrower() != game.world().player())) continue;
+        if (length(off) > d.blastRadius || !game.solids().sees(p.position() + Vec3{0, 0, 8}, middle)) continue;
+        shunWait_ = 0.4f;  // looks again; a guess, as is that nobody sees one before it is within reach
+        if (game.random(0, 1) >= traits_.shuns) return shunWait_ = 3, false;
+        // The way that leads furthest from it, if there is floor.
+        const Vec3 away = flat(off) > 1 ? normalize(Vec3{off.x, off.y, 0}) : Vec3{-std::cos(yaw_), -std::sin(yaw_), 0};
+        const struct { const char* clip; float turn; } ways[] = {{"combat/diveforward", 0}, {"combat/diveleft", kPi / 2}, {"combat/diveback", kPi}, {"combat/diveright", -kPi / 2}};
+        const char* best = nullptr;
+        float most = 0.3f;
+        for (const auto& w : ways) {
+            const Vec3 to{std::cos(yaw_ + w.turn), std::sin(yaw_ + w.turn), 0};
+            if (dot(to, away) <= most || (!nav(game).empty() && !nav(game).walkStraight(motion_.feet, motion_.feet + to * 200.0f).reached)) continue;
+            most = dot(to, away), best = w.clip;
+        }
+        if (!best || !react(game, {best})) return false;
+        say(game, "avoidance.avoidEnemyGrenade");
+        return shunWait_ = 3, true;
+    }
+    return false;
+}
+
 bool Bandit::reels(Game& game, const HitBox* where, Vec3 from) {
     if (mutant_ || kind_ || errand_ || turret_ || !model_ || reactWait_ > 0 || !motion_.grounded || gate_ != kNoEntity) return false;
     if (state_ != State::Chase && state_ != State::Notice && state_ != State::Shoot && !(state_ == State::Strike && !leaps_)) return false;

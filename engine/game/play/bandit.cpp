@@ -1298,7 +1298,7 @@ void Bandit::step(Game& game, float dt) {
     if (held(game, dt)) return;
     inState_ += dt;
     voiceWait_ -= dt;
-    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, diveWait_ -= dt;
+    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, diveWait_ -= dt, shunWait_ -= dt;
     wish_ = {};
     const Entity* self = game.world().get(entity_);
     const bool carried = self && self->bindParent != kNoEntity;
@@ -1322,7 +1322,7 @@ void Bandit::step(Game& game, float dt) {
     }
     if (told_.on) serve(game, dt);
     else if (errand_) follow(game, dt, *errand_, std::min(kRun, maxSpeed_));
-    else think(game, dt);
+    else if (!shuns(game)) think(game, dt);
     // In the open wasteland the floor they know lies below the ground.
     if (!told_.on && !errand_ && !turret_ && !carried && !friendly_ && (fighting() || alertAtOnce_) && game.assets().roads.empty() && !nav(game).empty()) leaveHole(game, dt);
     if (errand_ || state_ == State::Chase || (state_ == State::Cover && act_ == Act::Run) || (state_ == State::Idle && lengthSq(wish_) > 1)) {

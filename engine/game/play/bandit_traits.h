@@ -26,6 +26,7 @@ struct BanditTraits {
     float throwError = 128;                       // units, at the most
     // Chances from 0 to 1: to dive forward when shot at, and to stop for a show of rage or triumph.
     float dives = 0, tauntsHit = 0, tauntsKill = 0, ragesHurt = 0;
+    float shuns = 0;                              // chance to dive away from a grenade
     // Below this share of their health so many run on as wounded men, if the level lets them.
     float woundedBelow = 0.6f, wounded = 1;
     // A hit that takes this share of the full health makes one stagger: standing, walking, running. 1: none does. Most
