@@ -607,7 +607,7 @@ static const NSTimeInterval kPatience = 90;
     [self openMenu];
     [self pressAway:[self rowOf:@"Try something"]];
     [self pressAway:[self rowOf:@"A race against the clock"]];
-    XCUIElement* const again = _app.buttons[@"Once more"];
+    XCUIElement* const again = _app.buttons[@"Play again"];
     XCUIElement* const back = _app.buttons[@"Back to my game"];
     XCTAssertTrue([again waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(again.isHittable && back.isHittable && _app.buttons[@"Try something else"].isHittable);
@@ -876,12 +876,14 @@ static const NSTimeInterval kPatience = 90;
 
     // A zip, made by the system itself as in the Files app, on what stands for a drive.
     put(nil, chosen);
+    NSString* const packed = [here stringByAppendingPathComponent:@"RAGE"];
+    put(playable, packed);
     __block BOOL zipped = NO;
     NSError* error = nil;
-    [[NSFileCoordinator new] coordinateReadingItemAtURL:[NSURL fileURLWithPath:deep] options:NSFileCoordinatorReadingForUploading error:&error byAccessor:^(NSURL* zip) {
+    [[NSFileCoordinator new] coordinateReadingItemAtURL:[NSURL fileURLWithPath:packed] options:NSFileCoordinatorReadingForUploading error:&error byAccessor:^(NSURL* zip) {
         zipped = [files copyItemAtPath:zip.path toPath:[chosen stringByAppendingPathComponent:@"My holiday.zip"] error:nil];
     }];
-    XCTAssertTrue(zipped);
+    XCTAssertTrue(zipped, @"%@", error);
     // The same in the app's own folder. It is asked about, also at the next start if there was no answer, but only once.
     NSString* const own = [here stringByAppendingPathComponent:@"own"];
     NSString* const zip = [own stringByAppendingPathComponent:@"My holiday.zip"];
