@@ -521,13 +521,14 @@ Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, fl
     float gx = 0, gy = 0, foam = 0, white = 1;
     if (place.texture) {
         // Large slow waves and small ones, and foam between them in scale.
-        const float unit = 1 / (4 * m.water);
-        const Vec2 p{at.x * unit, at.y * unit};
-        const Vec4 a = place.texture({p.x * 0.6f - time * 0.03f, p.y * 0.6f + time * 0.01f}, 0.6f * unit), b = place.texture({p.x * 2 + time * 0.012f, p.y * 2 - time * 0.025f}, 2 * unit);
+        const auto seen = [&](const Vec4& w, float dx, float dy) {
+            return place.texture({place.uv.x * w.x + time * w.z + dx, place.uv.y * w.y + time * w.w + dy}, {w.x, w.y});
+        };
+        const Vec4 a = seen(m.waterWaves[0], 0, 0), b = seen(m.waterWaves[1], 0, 0);
         const float steep = 1.2f + 3 * place.churns;
         gx = (a.x + b.x - 1) * steep, gy = (a.y + b.y - 1) * steep;
         if (place.foam > 0) {
-            const Vec4 f = place.texture({p.x + gx * 0.03f, p.y + gy * 0.03f + time * 0.01f}, unit);
+            const Vec4 f = seen(m.waterWaves[2], gx * 0.03f, gy * 0.03f);
             foam = clampf(f.z * 1.6f, 0, 1) * place.foam, white = 0.6f + 1.2f * f.w;
         }
     } else {

@@ -712,10 +712,15 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         continue;
                     }
                     if (mat.water > 0 && shaded) {
-                        WaterPlace place{a[2], a[3], a[5], p.dynamic ? p.dynamic->rings.data() : nullptr, p.dynamic ? std::min(p.dynamic->rings.size(), kMostRings) : 0, {}};
-                        // A pixel covers so many units; more of them the flatter it is looked at, which the hardware's filter does in part.
-                        const float covers = float(w) * 2 * high / float(p.height) / std::sqrt(std::max(0.05f, std::fabs(p.eye.z - a[8]) / std::max(1.0f, float(w))));
-                        if (tex) place.texture = [&](Vec2 uv, float repeats) { return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, covers * repeats * float(tex->levels[0].w)))); };
+                        WaterPlace place{a[2], a[3], a[5], p.dynamic ? p.dynamic->rings.data() : nullptr, p.dynamic ? std::min(p.dynamic->rings.size(), kMostRings) : 0, {a[0], a[1]}, {}};
+                        // What a pixel covers of the mesh. Seen flat that is long and narrow, which the hardware's filter follows in part.
+                        const auto covers = [&](const Plane& u, double value) { return Vec2{float((u.dx - value * t.invW.dx) * w), float((u.dy - value * t.invW.dy) * w)}; };
+                        const Vec2 du = covers(t.attr[0], a[0]), dv = covers(t.attr[1], a[1]);
+                        if (tex) place.texture = [&](Vec2 uv, Vec2 repeats) {
+                            const float wide = std::hypot(du.x * repeats.x, dv.x * repeats.y), tall = std::hypot(du.y * repeats.x, dv.y * repeats.y);
+                            const float texels = std::max(std::sqrt(wide * tall), std::max(wide, tall) / 4) * float(tex->levels[0].w);
+                            return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, texels)));
+                        };
                         const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place, p.quality.reflections);
                         color[at] = lerp(color[at], finish({q.x, q.y, q.z}, float(w), 0, false), q.w);
                         shineAt(at, q.w, {}, 0, Glare::None, float(w), false);

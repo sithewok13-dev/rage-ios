@@ -899,6 +899,7 @@ struct MetalRenderer::Pass {
             } else if (!feedback) {
                 [enc setFragmentTexture:m.albedoTexture == kNone ? r.white_ : g.textures[m.albedoTexture] atIndex:TextureAlbedo];
                 if (m.water > 0) {
+                    for (int i = 0; i < 3; ++i) u.waterWaves[i] = v4(m.waterWaves[i]);
                     id<MTLTexture> all = r.quality_.reflections && m.waterAround < g.around.size() ? g.around[m.waterAround] : nil;
                     u.waterLevel = all ? float(std::clamp(m.waterRough - int(g.environment.around[m.waterAround].first), 0, int(all.mipmapLevelCount) - 1)) : -1;
                     [enc setFragmentTexture:all ? all : r.nothingAround_ atIndex:TextureAround];

@@ -484,6 +484,7 @@ private:
         float rough[4] = {2, 0, 0, 0};  // what the game takes if nothing is said
         decl.constant("waterpowermip", rough);
         m.waterRough = int(clampf(rough[0], 0, 3));
+        readWaterWaves(decl, m.waterWaves);
         // Those are colours of the screen, and half as bright again there. Others are kept linear.
         const auto seen = [&](int k) { return srgbToLinear(clampf(1.5f * c[k], 0, 1)); };
         m.baseColor = {seen(0), seen(1), seen(2), 0.72f};

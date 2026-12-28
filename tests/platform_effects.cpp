@@ -198,7 +198,7 @@ TEST(water_does_not_jump_when_the_time_begins_again) {
     Environment env;
     WaterPlace textured;
     textured.churns = 0.3f, textured.foam = 1;
-    textured.texture = [](Vec2 uv, float) {  // repeats after 1
+    textured.texture = [](Vec2 uv, Vec2) {  // repeats after 1
         const float a = std::sin(uv.x * 2 * kPi), b = std::cos(uv.y * 2 * kPi);
         return Vec4{0.5f + 0.3f * a, 0.5f + 0.3f * b, 0.5f + 0.4f * a * b, 0.5f + 0.3f * b};
     };
@@ -217,11 +217,19 @@ TEST(water_shows_foam_and_rings_where_they_are) {
     Environment env;
     env.sunColor = {0, 0, 0};
     WaterPlace p;
-    p.texture = [](Vec2, float) { return Vec4{0.5f, 0.5f, 1, 0.5f}; };  // flat, and foam everywhere
+    p.texture = [](Vec2, Vec2) { return Vec4{0.5f, 0.5f, 1, 0.5f}; };  // flat, and foam everywhere
     const auto at = [&](float x) { return shadeWater(m, env, {x, 0, 0}, {0, -200, 100}, 0, p); };
     const Vec4 plain = at(50);
     p.foam = 1;
     CHECK(at(50).y > plain.y + 0.1f && at(50).w > plain.w);
+    // Each picture where the material says: over the mesh, and drifting by.
+    std::vector<Vec4> asked;
+    p.uv = {0.5f, 0.25f}, m.waterWaves[0] = {5, 1, -0.05f, 0.01f}, m.waterWaves[2] = {0.5f, 2, 0, 0.25f};
+    p.texture = [&](Vec2 uv, Vec2 repeats) { return asked.push_back({uv.x, uv.y, repeats.x, repeats.y}), Vec4{0.5f, 0.5f, 1, 0.5f}; };
+    shadeWater(m, env, {900, 70, 0}, {0, -200, 100}, 2, p);
+    CHECK(asked.size() == 3);
+    CHECK_NEAR(asked[0].x, 2.4f, 1e-4f); CHECK_NEAR(asked[0].y, 0.27f, 1e-4f); CHECK(asked[0].z == 5 && asked[0].w == 1);
+    CHECK_NEAR(asked[2].x, 0.25f, 1e-4f); CHECK_NEAR(asked[2].y, 1.0f, 1e-4f);
     p.foam = 0, p.covers = 0;
     CHECK(at(50).w == 0);
     p.covers = 1;
@@ -230,7 +238,7 @@ TEST(water_shows_foam_and_rings_where_they_are) {
     float most = 0;
     for (float x = 40; x < 60; x += 1) most = std::max(most, std::fabs(at(x).y - shadeWater(m, env, {x, 0, 0}, {0, -200, 100}, 0).y));
     CHECK(most > 0.01f);
-    CHECK_NEAR(at(200).y, shadeWater(m, env, {200, 0, 0}, {0, -200, 100}, 0, {0, 0, 1, nullptr, 0, p.texture}).y, 1e-5);
+    CHECK_NEAR(at(200).y, shadeWater(m, env, {200, 0, 0}, {0, -200, 100}, 0, {0, 0, 1, nullptr, 0, {}, p.texture}).y, 1e-5);
     CHECK(std::isfinite(at(0).x));
 }
 

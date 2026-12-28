@@ -520,4 +520,20 @@ bool locatePage(float vs, float vt, int pagesWide, int level, PageAddress& out) 
     return true;
 }
 
+// They are counted along the mesh, not over the world: of the pools that are much longer than wide, one is given five times as
+// many along it as across, and so its waves are as long as wide. The third is the foam's: most waters with a picture of it
+// twice as large have half as many there.
+void readWaterWaves(const MaterialDecl& decl, Vec4 waves[3]) {
+    static const char* const kNames[3] = {"wavebumpscalebias1", "wavebumpscalebias2", "wavebumpscalebias3"};
+    for (int i = 0; i < 3; ++i) {
+        Vec4& w = waves[i];
+        float s[4] = {w.x, w.y, w.z, w.w}, only[4] = {};
+        decl.constant(kNames[i], s);
+        if (decl.constant(std::string(kNames[i]) + ".xy", only)) s[0] = only[0], s[1] = only[1];
+        // A whole number of times in the 1000 seconds after which the clock of pictures starts again, so that nothing jumps.
+        const auto drift = [](float v) { return std::round(clampf(v, -10, 10) * 1000) / 1000; };
+        w = {clampf(s[0], -100, 100), clampf(s[1], -100, 100), drift(s[2]), drift(s[3])};
+    }
+}
+
 }  // namespace rage

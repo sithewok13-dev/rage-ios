@@ -741,6 +741,7 @@ struct WaterVaryings {
     float3 world;
     float depth;
     half4 masks;  // red: churns, green: foam, alpha: there is water
+    float2 uv;
 };
 
 vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -754,6 +755,7 @@ vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]
     out.world = at.xyz;
     out.depth = out.position.w;
     out.masks = half4(uchar4(v.color)) / 255.0h;
+    out.uv = float2(v.uv);
     return out;
 }
 
@@ -773,11 +775,11 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
     float2 slope = float2(0.0f);
     float foam = 0, white = 1;
     if (mat.textured > 0) {
-        float2 p = in.world.xy / (4 * ripple);
+        const float4 large = mat.waterWaves[0], small = mat.waterWaves[1], white3 = mat.waterWaves[2];
         float t = frame.eye.w;
-        float2 a = picture.sample(repeating, p * 0.6f + float2(-0.03f, 0.01f) * t).xy, b = picture.sample(repeating, p * 2 + float2(0.012f, -0.025f) * t).xy;
+        float2 a = picture.sample(repeating, in.uv * large.xy + large.zw * t).xy, b = picture.sample(repeating, in.uv * small.xy + small.zw * t).xy;
         slope = (a + b - 1) * (1.2f + 3 * float(in.masks.r));
-        float4 f = picture.sample(repeating, p + slope * 0.03f + float2(0, 0.01f) * t);
+        float4 f = picture.sample(repeating, in.uv * white3.xy + slope * 0.03f + white3.zw * t);
         foam = saturate(f.z * 1.6f) * float(in.masks.g), white = 0.6f + 1.2f * f.w;
     } else {
         for (uint i = 0; i < 4; ++i) {

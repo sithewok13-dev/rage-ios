@@ -369,12 +369,14 @@ struct Material {
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 
     // A water surface when above 0: the length of its longer ripples in world units. Its albedoTexture, if it has one,
-    // repeats over the world: slopes in red and green, foam in blue and how bright that is in alpha. baseColor is what is seen looking straight down, `reflection` what a flat view shows.
+    // is seen three times over the mesh, as waterWaves says: slopes in red and green, foam in blue and how bright that is in alpha. baseColor is what is seen looking straight down, `reflection` what a flat view shows.
     // Its vertex colours are masks: red where it churns, green where there is foam, alpha where there is any.
     float water = 0;
     Vec3 reflection{0.3f, 0.35f, 0.4f};
     std::string waterShows;           // the picture of its surroundings that this water reflects, if it has its own
     uint32_t waterAround = kNone;     // the same in Environment::around; without it `reflection` is all it shows
+    // Large waves, small ones, foam: repeats along the two sides of the mesh, and how many drift by in a second.
+    Vec4 waterWaves[3] = {{0.05f, 0.05f, -0.025f, -0.002f}, {0.07f, 0.07f, 0.03f, -0.009f}, {1, 1, 0.05f, -0.01f}};
     int waterRough = 3;               // how blurred: see lookAround()
 
     bool mirrors() const { return mirror.x > 0 || mirror.y > 0 || mirror.z > 0; }
