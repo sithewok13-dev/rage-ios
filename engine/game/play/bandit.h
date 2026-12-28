@@ -138,7 +138,7 @@ public:
     // The place it is in or on its way to; null if none.
     const Vec3* coverSpot() const { return state_ == State::Cover ? &spot_ : nullptr; }
     void comment(Game& game, const char* event, float chance) { say(game, event, chance); }
-    void lost(const Bandit& other) { felled_ += other.traits_.clan == traits_.clan; }  // he saw a comrade die
+    void lost(const Bandit& other) { felled_ += other.traits_.clan == traits_.clan, bodies_.push_back(other.entity_); }  // he saw a comrade die
     bool searched = false;  // the player took what the body had
 
     // See bandit_kind.cpp.
@@ -215,8 +215,13 @@ private:
         Vec3 at;
         float yaw = 0, sway = 0;     // how it looks about there
         float on = 0, there = 0;     // seconds on the way, and since it is there
+        bool body = false;           // of a comrade, about whom it has not said anything yet
     } corner_;
     std::vector<EntityId> corners_;  // since it lost him
+    float searched_ = 0;             // for how long since then
+    std::vector<EntityId> bodies_;   // that it knows of
+    bool searching(const Game& game) const;  // it may leave its place for that
+    bool mourns(Game& game);         // see bandit_talk.cpp
     bool looked_ = false;            // for the first of them
     float bored_ = 0;              // below 0: has had enough of waiting there
     float falling_ = 0;            // seconds in which it runs to its post first

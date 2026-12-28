@@ -55,3 +55,32 @@ TEST(bandits_call_out_and_answer) {
         if (!two) CHECK(r.logged("individualActions.reloading") == 0);
     }
 }
+
+TEST(a_bandit_finds_a_dead_comrade_and_searches) {
+    for (const bool minds : {true, false}) {
+        Rig r;
+        r.files["aibehaviorvo/gang"] = "{ edit = { misc = { findDeadBody = { shader = \"dead\"; } investigateBody = { shader = \"who was it\"; } } searching = { giveupSearch = { shader = \"nothing\"; } } } }";
+        r.files["aibehavior/gang"] = std::string("{ edit = { searchTimeoutInterval = 30000; investigatesBody = ") + (minds ? "true" : "false") + "; } }";
+        const std::string more = "health = 100; aiEditable = { behaviors = { decl = \"gang\"; declBehaviorVo = \"gang\"; } }";
+        GameOptions o;
+        o.damageToPlayer = 0;
+        // Behind a wall from the player, one with his back to the other.
+        Rig* rig = &r;
+        rig->assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{300, -3000, 0}, {320, 3000, 400}}}));
+        CHECK(r.start(entity("a", "idAI2", at(1000, 0, 0) + facing(1, 0) + more) + entity("b", "idAI2", at(1400, 0, 0) + facing(1, 0) + more), o));
+        r.run(0.5);
+        const EntityId b = r.bandit("b").entity();
+        r.bandit("b").die(*r.game, {});
+        r.run(1);
+        CHECK((r.logged("finds ") == 1) == minds);
+        CHECK((r.logged("misc.findDeadBody") == 1) == minds);
+        float least = 1e9f;
+        for (int i = 0; i < 80; ++i) r.run(0.1), least = std::min(least, length(r.bandit("a").feet() - r.game->banditAt(b)->feet()));
+        CHECK((least < 120) == minds);
+        CHECK((r.logged("misc.investigateBody") == 1) == minds);
+        CHECK(!r.bandit("a").fighting());
+        r.run(60);
+        CHECK(r.logged("finds ") == (minds ? 1 : 0));
+        CHECK((r.logged("searching.giveupSearch") == 1) == minds);
+    }
+}

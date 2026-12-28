@@ -11,6 +11,7 @@ namespace {
 constexpr float kLook = 0.4f;          // seconds between two looks at what there is to say
 constexpr float kEarshot = 900;        // for a comrade
 constexpr float kHeard = 2500;         // from the player on nobody talks: he would not hear it
+constexpr float kFinds = 700;          // sees a body
 constexpr float kOften = 0.35f;        // for what there is to say nearly all the time
 constexpr float kAnswers = 1.7f;       // after what was called
 constexpr float kLine = 1.6f;          // seconds, where the length of a line is not known
@@ -71,6 +72,7 @@ void Bandit::remark(Game& game, float dt) {
         game.talk().ask(to->entity_, answer, game.seconds() + double(kAnswers));
         return true;
     };
+    if (mourns(game)) return;
     if (!fighting()) {
         comes_ = 0;
         // One of several sends the others, whoever is alone tells himself.
@@ -120,6 +122,29 @@ void Bandit::remark(Game& game, float dt) {
         if (say(game, "misc.losingBattle")) return;
     }
     if (state_ == State::Chase && flatLength(wish_) > 100) say(game, sees_ ? "individualActions.advancing" : "individualActions.chasing", 0.15f);
+}
+
+// Somebody who comes upon a dead comrade goes there and searches about him.
+bool Bandit::mourns(Game& game) {
+    if (!traits_.minds || sits_ || told_.on || errand_ || gate_ != kNoEntity || !motion_.grounded || (state_ != State::Idle && state_ != State::Search)) return false;
+    if (corner_.body && corner_.there > 0) corner_.body = false, say(game, "misc.investigateBody");
+    for (const std::unique_ptr<Bandit>& b : game.bandits()) {
+        if (!b->dead() || b->gone_ || b->traits_.clan != traits_.clan || length(b->motion_.feet - motion_.feet) > kFinds) continue;
+        const Vec3 to = b->motion_.feet - motion_.feet;
+        if (std::fabs(std::remainder(yawOf(to) - yaw_, 2 * kPi)) > halfView_ || std::find(bodies_.begin(), bodies_.end(), b->entity_) != bodies_.end()) continue;
+        if (!game.solids().sees(eye(), b->motion_.feet + Vec3{0, 0, 20})) continue;
+        bodies_.push_back(b->entity_);
+        game.log("finds " + std::to_string(entity_) + " " + std::to_string(b->entity_));
+        say(game, "misc.findDeadBody");
+        if (!searching(game)) return true;
+        lastKnown_ = b->motion_.feet;
+        if (state_ == State::Idle) enter(game, State::Search);
+        looked_ = true;
+        corner_ = {b->entity_, b->motion_.feet, yawOf(to), 0.8f, 0, 0, true};
+        path_.points.clear(), repath_ = 0;
+        return true;
+    }
+    return false;
 }
 
 }  // namespace rage::game

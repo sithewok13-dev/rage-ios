@@ -69,6 +69,9 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         t.leapLead = std::clamp(float(b->number("leapAttackTargetExtrapolate")), 0.0f, 1.0f);
         t.dives = chance(*b, "dodging.gunfireForwardDiveChance");
         if (b->boolean("usesAvoid") && b->boolean("usesAvoidDive")) t.shuns = chance(*b, "dodging.avoidDiveChance");
+        t.loseAfter = std::clamp(span(*b, "combatTimeoutInterval", t.loseAfter), 3.0f, 120.0f);
+        if (b->boolean("usesSearch", true)) t.searches = std::clamp(span(*b, "searchTimeoutInterval", 0), 0.0f, 600.0f);
+        t.minds = b->boolean("investigatesBody");
         t.woundedBelow = std::clamp(float(b->number("damageBehaviors.injuredRunThreshold", t.woundedBelow)), 0.0f, 1.0f);
         t.wounded = std::clamp(float(b->number("damageBehaviors.injuredChance", 100)) / 100, 0.0f, 1.0f);
         t.staggers[0] = float(b->number("damageBehaviors.staggerThresholdStanding", t.staggers[0]));

@@ -36,6 +36,8 @@ struct BanditTraits {
     float punch = 0, kick = 0;                    // damage of blows without a weapon; 0: unknown
     float punchPush = 0, kickPush = 0;            // and how they throw whom they meet
 
+    float loseAfter = 9, searches = 0;            // seconds without seeing the enemy until it searches, and that it does so; 0: a few places
+    bool minds = false;                           // goes to look at a dead comrade
     struct Line {
         std::string voiceOver, sound;             // one of the two
         float chance = 1, wait = 0, waitMost = 0;  // seconds until it may be said again, a random time between the two

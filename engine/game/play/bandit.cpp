@@ -234,6 +234,7 @@ const std::string& Bandit::named(const Game& game, const std::string& what) {
 void Bandit::enter(Game& game, State s) {
     if (state_ == State::Dead || (told_.on && !heeds(game, s))) return;
     if (state_ == State::Enter && s != State::Enter) game.silence(uint64_t(entity_));  // the zipline's hum
+    const bool fought = fighting();
     state_ = s;
     inState_ = 0;
     path_.points.clear();
@@ -242,14 +243,14 @@ void Bandit::enter(Game& game, State s) {
     game.world().setInCombat(entity_, fighting());
     if (s == State::Shoot) burst_ = 0, pause_ = game.random(0.1f, 0.5f), strafeWait_ = game.random(1, 2.5f);
     if (s == State::Strike || s == State::Throw) struck_ = thrown_ = strikeMoves_ = false, strikeFor_ = 0;
-    if (s == State::Search) say(game, "awareness.enemyLost");
+    if (s == State::Search && fought) say(game, "awareness.enemyLost");
     if (s == State::Cover || s == State::Throw || s == State::Strike)
         if (const Entity* e = game.world().get(entity_)) game.log(std::string(stateName(s)) + " " + e->name);
     if (s != State::Dead) empty_ = false;
     if (s == State::Chase || s == State::Shoot || s == State::Strike || s == State::Throw || s == State::Cover) stowed_ = false;
     leaned_ = {}, hop_ = 0;
     corner_ = {}, looked_ = false;
-    if (s == State::Idle) corners_.clear();
+    if (s == State::Idle || s == State::Notice) corners_.clear(), searched_ = 0;
 }
 
 // Some are placed a little under the open ground, where they would fall forever.
@@ -339,7 +340,7 @@ void Bandit::findPost(Game& game, const Entity& self) {
 // Levels have marks for where to look for somebody: into this corner, up there, behind that. Those nearest to where the
 // player was last come first, and each is for one of them.
 bool Bandit::lookElsewhere(Game& game) {
-    if (mutant_ || stays_ || guards_ || holds() || turret_ || large_ || corners_.size() >= kCorners) return false;
+    if (!searching(game) || (corners_.size() >= kCorners && searched_ > traits_.searches)) return false;
     const NavMesh& nav = this->nav(game);
     if (nav.empty()) return false;
     std::vector<std::pair<float, const Entity*>> near;
@@ -367,8 +368,21 @@ bool Bandit::lookElsewhere(Game& game) {
         path_.points.clear(), repath_ = 0;
         return true;
     }
+    if (searched_ >= traits_.searches) return false;
+    // The level names no more places, but it is not time to give up: somewhere about there.
+    for (int i = 0; i < 4; ++i) {
+        const float a = game.random(-kPi, kPi), far = kCornerNear * std::sqrt(game.random(0.05f, 0.6f));
+        const NavHit to = nav.nearest(lastKnown_ + Vec3{std::cos(a) * far, std::sin(a) * far, 0}, 100);
+        if (!to || !nav.findPath(motion_.feet, to.position, options, scratch, path) || !path.complete) continue;
+        corner_ = {entity_, to.position, yawTo(motion_.feet, to.position), 1.4f, 0, 0};
+        say(game, "searching.continueSearch");
+        path_.points.clear(), repath_ = 0;
+        return true;
+    }
     return false;
 }
+
+bool Bandit::searching(const Game&) const { return !mutant_ && !stays_ && !guards_ && !holds() && !turret_ && !large_; }
 
 void Bandit::calm(Game& game) {
     if (dead() || sits_ || told_.on) return;
@@ -1101,7 +1115,7 @@ void Bandit::think(Game& game, float dt) {
             break;
         }
         if (stays_ && sinceSeen_ > kLoseAfter) lastKnown_ = player, sinceSeen_ = kLoseAfter * 0.5f;
-        if (sinceSeen_ > (mutant_ ? 2 * kTrail : kLoseAfter) || (sinceSeen_ > 3 && flat(lastKnown_ - motion_.feet) < 60)) return enter(game, State::Search);
+        if (sinceSeen_ > (mutant_ ? 2 * kTrail : traits_.loseAfter) || (sinceSeen_ > 3 && flat(lastKnown_ - motion_.feet) < 60)) return enter(game, State::Search);
         if (!guards_ || flat(home_ - motion_.feet) > 40) follow(game, dt, guards_ ? home_ : lastKnown_, run_);
         if (voiceWait_ <= 0) {
             say(game, sinceSeen_ > 3 ? "squadEnemyTracking.enemyHiding" : "chatter.tauntChatter", 0.5f);
@@ -1121,6 +1135,7 @@ void Bandit::think(Game& game, float dt) {
     case State::Throw: hurl(game, dt); break;
     case State::Cover: cover(game, dt); break;
     case State::Search:
+        searched_ += dt;
         if (corner_.mark != kNoEntity) {
             if (corner_.there <= 0 && flat(corner_.at - motion_.feet) > 45 && (corner_.on += dt) < kCornerOn) {
                 follow(game, dt, corner_.at, std::min(1.5f * kWalk, maxSpeed_));
