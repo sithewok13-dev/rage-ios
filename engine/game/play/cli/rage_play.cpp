@@ -1145,6 +1145,8 @@ int main(int argc, char** argv) {
             GameInput in;
             in.right = thumb.stick().x, in.forward = thumb.stick().y, in.boost = thumb.boosting();
             in.fire = until && s.game->hud().vehicleLock >= 1;
+            // Whoever means to get out soon takes it easy: over a bridge, say.
+            if (arrow && clumsy > 0 && length(v.position() - p) < 3500 && v.speed() > 550) in.forward = v.speed() > 750 ? -1.0f : 0.0f, in.boost = false;
             stuck = v.stuck() ? stuck + 1.0 / kTicksPerSecond : 0;
             // To and fro in the same spot, as in a ditch, is no better.
             if (length(v.position() - here) > (until ? 900 : 350)) here = v.position(), hereSince = s.time();
@@ -3210,6 +3212,9 @@ int main(int argc, char** argv) {
                     s.step(s.bot->reach(s.game->gripOf(*key)));
                 } else if (const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective(); storeOf(o)) {
                     blowUp(*storeOf(o));
+                } else if (const Bandit* b = atGoal() && s.bot->able && s.bot->armed() ? s.bot->nearest(true) : nullptr) {
+                    // Whoever shoots at him there comes first.
+                    s.step(s.bot->toward(b->feet()));
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
                     const Entity* e = s.game->world().get(s.game->wayOpener());
@@ -3303,7 +3308,11 @@ int main(int argc, char** argv) {
                 return e && s.campaign->story().objective(s.game->world()).entity == o.entity ? e : nullptr;
             };
             if (!there() && !s.game->leaving()) fail("fetch: nothing to fetch");
-            while (const Entity* e = before(end) ? there() : nullptr) s.step(s.bot->reach(s.game->gripOf(*e)));
+            // From afar along the paths: straight on there may be a ravine.
+            while (const Entity* e = before(end) ? there() : nullptr) {
+                const Vec3 at = s.game->gripOf(*e), d = at - s.game->playerFeet();
+                s.step(length(Vec3{d.x, d.y, 0}) > 600 && !s.game->driving() ? s.bot->toward(at, false) : s.bot->reach(at));
+            }
             if (there() && !s.game->leaving()) fail("fetch: it is still there"), s.state();
         } else if (c == "arrive") {
             // From some steps before the end of the arrow, as somebody goes who only follows it and does not look about.
