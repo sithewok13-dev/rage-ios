@@ -46,6 +46,12 @@ public:
 
     bool contest() const override { return !job_.empty(); }
 
+    // A show bars the story: whoever has lost it again and again gets on in the end, as in a place where one falls. Guess.
+    float eases(Game& g) override {
+        const int lost = g.story() ? g.story()->gameState(Game::kLostShows) : 0;
+        return lost < Game::kManyLostShows ? 1 : std::max(0.5f, std::pow(0.8f, float(std::min(lost, 100) - Game::kManyLostShows + 1)));
+    }
+
     bool goal(Game& g, Vec3& to) override {
         shows_ = true;
         if (job_.empty()) return false;
@@ -65,6 +71,8 @@ public:
         if (e.type == Event::Type::Died && e.entity == w.player()) {
             shut();
             if (g.story() && g.story()->trip() && !job_.empty()) lost_ = kLieDead;
+        } else if (e.type == Event::Type::JobChanged && !job_.empty() && sameName(e.text, job_) && e.text2 == jobStateName(JobState::ReadyToTurnIn)) {
+            if (Story* s = g.story()) s->setGameState(Game::kLostShows, 0);
         } else if (e.type == Event::Type::Signal && self && e.text == "knock") {
             knock(g, *self, e.text2);
         } else if (e.type == Event::Type::Signal && self && e.text == "show gui") {
@@ -73,6 +81,7 @@ public:
             const Field& f = self->fields;
             if (e.text == "contest start") {
                 contest_.start(f.text("phaseName"), f.boolean("actuallyTime", true) ? float(f.number("parTime")) * 60 : 0, int(clampf(float(f.number("cashPerScore")), 0, 1000)), int(clampf(float(f.number("numPhases")), 0, 99)), f.text("continueTarget"));
+                if (g.mercy() < 1 && contest_.rounds().size() == 1) g.message({}, "Help: they hit less hard", 4);
                 g.log("contest: round " + std::to_string(contest_.rounds().size()) + " " + text_(f.text("phaseName")));
             } else if (e.text == "contest stop") {
                 contest_.stop();
@@ -92,6 +101,7 @@ public:
             lost_ = 0;
             // He keeps what the rounds before brought him. That the job is lost takes him home, see Story::trip.
             g.world().applyJob(job_, JobState::Failed);
+            if (Story* s = g.story()) s->setGameState(Game::kLostShows, std::min(s->gameState(Game::kLostShows) + 1, 1000));
             g.respawn();
             // What he shot is given back, or each new try would be harder than the one before. What he picked up there stays
             // there, or it would pay to lose.
