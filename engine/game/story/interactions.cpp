@@ -70,6 +70,7 @@ Interactions readInteractions(const Field& decl) {
             if (const std::string item = lowerName(o->text("clothing")); !item.empty()) i.outfits.push_back({item, o->text("responseVO")});
         for (const std::string& c : f->names("raceCircuits")) i.circuits.push_back(lowerName(c));
         for (const std::string& j : f->names("stanleyExpressJobs")) i.errands.push_back(lowerName(j));
+        for (const std::string& j : f->names("bashTVJobs")) i.again.push_back(lowerName(j));
         if (!i.errands.empty() && i.byeVo.empty()) i.byeVo = f->text("finishedVO");
         i.outfitJob = lowerName(f->text("oneOffClothesInteraction.jobToSetReady"));
         i.available = readConditions(*f, "isAvailableCondition");

@@ -167,7 +167,8 @@ void JobLog::change(const std::string& job, JobState state, std::string_view map
         out.push_back(std::move(c));
         return;
     }
-    const bool retry = state == JobState::Accepted && (before == JobState::Failed || (before == JobState::Completed && repeats(edit)));
+    const bool retry = state == JobState::Accepted && (before == JobState::Failed || (before == JobState::Completed && (repeats(edit) || job == again_)));
+    if (job == again_) again_.clear();
     if (!retry && (before >= state || before == JobState::Completed)) return;
     states_[job] = state;
     if (edit) {
@@ -180,12 +181,12 @@ void JobLog::change(const std::string& job, JobState state, std::string_view map
     for (const auto& [other, next] : others) change(other, next, map, out, depth + 1);
 }
 
-bool JobLog::available(std::string_view job, const PlayerQuery& player) {
+bool JobLog::available(std::string_view job, const PlayerQuery& player, bool again) {
     if (closed_.count(lowerName(job))) return false;
     const Field* decl = decls_.find("job", job);
     const Field* edit = decl ? decl->child("edit") : nullptr;
     if (!edit || leftOver(edit)) return false;
-    if (const JobState s = state(job); s != JobState::None && s != JobState::Failed && !(s == JobState::Completed && repeats(edit))) return false;
+    if (const JobState s = state(job); s != JobState::None && s != JobState::Failed && !(s == JobState::Completed && (again || repeats(edit)))) return false;
     for (const Field* p : edit->list("preconditions")) {
         const std::string kind = p->text("precondition");
         if (kind == "JOBPRECONDITION_JOB") {
