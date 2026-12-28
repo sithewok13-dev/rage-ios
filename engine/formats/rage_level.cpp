@@ -14,6 +14,7 @@
 #include "engine/formats/bcm.h"
 #include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
+#include "engine/formats/cutout.h"
 #include "engine/formats/environment.h"
 #include "engine/formats/foliage.h"
 #include "engine/formats/particle_decl.h"
@@ -34,8 +35,10 @@ constexpr size_t kMinPageBudget = size_t(48) << 20;
 constexpr size_t kChunkTriangles = 12000;       // static geometry is merged into pieces of about this size
 constexpr size_t kRepeatedTriangles = 20000;    // objects adding more than this by being copied stay instances
 constexpr float kRepeatSlack = 1e-3f;
-// Plants: how far they are drawn, small ones and tall ones, and the squares of ground that they are drawn by.
 constexpr uintmax_t kEmptyPageFile = 4096;     // no page fits into less
+// Plants: how far they are drawn, small ones and tall ones, and the squares of ground that they are drawn by.
+constexpr size_t kPlantPieces = 4;            // that a picture is cut into, see cutout(). More hardly save anything
+constexpr float kPlantPieceSaves = 0.03f;     // of a picture, by one more
 constexpr float kNearPlants = 60, kFarPlants = 170, kPlantSquare = 40;  // metres
 constexpr float kTallPlant = 55;                                        // units
 constexpr uint32_t kPlantPicture = 256;                                 // most pixels along a side
@@ -87,8 +90,9 @@ public:
     std::string screenOf;     // for now: the entity whose screen it is; empty: screens are left out
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
-    // stands for a picture that is missing. Returns the material, or kNone without any picture.
-    uint32_t plantMaterial(const std::vector<std::string>& decls, std::vector<Vec4>& rects) {
+    // stands for a picture that is missing. `pieces`: those parts of each that show something, see cutout().
+    // Returns the material, or kNone without any picture.
+    uint32_t plantMaterial(const std::vector<std::string>& decls, std::vector<Vec4>& rects, std::vector<std::vector<Vec4>>& pieces) {
         struct Picture {
             uint32_t w = 0, h = 0, x = 0, y = 0;
             std::vector<uint8_t> px;
@@ -119,6 +123,7 @@ public:
         for (auto& p : pictures)
             if (p.second.w) order.push_back(&p.second), area += size_t(p.second.w + 31) / 32 * 32 * ((p.second.h + 31) / 32 * 32);
         rects.assign(decls.size(), {0, 0, 0, 0});
+        pieces.assign(decls.size(), {});
         if (order.empty()) return kNone;
         std::stable_sort(order.begin(), order.end(), [](const Picture* a, const Picture* b) { return a->h > b->h; });
         uint32_t wide = 256;
@@ -145,6 +150,7 @@ public:
         for (size_t i = 0; i < decls.size(); ++i) {
             if (images[i].empty()) continue;
             const Picture& p = pictures[images[i]];
+            pieces[i] = cutout(p.px, p.w, p.h, kPlantPieces, kPlantPieceSaves);
             rects[i] = {(float(p.x) + 1) / float(wide), (float(p.y) + 1) / float(high), (float(p.w) - 2) / float(wide), (float(p.h) - 2) / float(high)};
         }
         Texture full = makeTextureRGBA8("", wide, high, std::move(px)), t;
@@ -1103,7 +1109,7 @@ void loadCollision(const GameData& game, const std::string& map, bool wanted, Co
 
 // Turns the level's plants into meshes, one per square of ground. The tall ones come first in each, so that they
 // alone can be drawn further away.
-size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32_t material, Scene& scene) {
+size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const std::vector<std::vector<Vec4>>& pieces, uint32_t material, Scene& scene) {
     std::map<std::pair<int, int>, std::vector<uint32_t>> squares;
     const float square = kPlantSquare * scene.unitsPerMeter;
     for (uint32_t i = 0; i < file.plants.size(); ++i) {
@@ -1133,16 +1139,19 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32
             for (int k = 0; k < (t.crossed ? 1 : 2); ++k) {
                 const float turn = p.turn + (p.second || k ? kPi / 2 : 0);
                 const Vec3 side = normalize(cross(cross(up, Vec3{std::cos(turn), std::sin(turn), 0}), up), {1, 0, 0}) * (width * 0.5f);
-                const uint32_t base = uint32_t(m.vertices.size());
-                for (int c = 0; c < 4; ++c) {
-                    Vertex v;
-                    v.position = at + side * (c & 1 ? 1.0f : -1.0f) + up * (c & 2 ? 0.0f : height);
-                    v.normal = up, v.tangent = {1, 0, 0, 1};
-                    v.uv = {rect.x + rect.z * ((c & 1) != flip ? 1.0f : 0.0f), rect.y + rect.w * (c & 2 ? 1.0f : 0.0f)};
-                    for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
-                    m.vertices.push_back(v);
+                for (const Vec4& part : pieces[t.name]) {
+                    const uint32_t base = uint32_t(m.vertices.size());
+                    for (int c = 0; c < 4; ++c) {
+                        const float right = part.x + (c & 1 ? part.z : 0), down = part.y + (c & 2 ? part.w : 0);  // in the picture
+                        Vertex v;
+                        v.position = at + side * ((flip ? 1 - right : right) * 2 - 1) + up * (height * (1 - down));
+                        v.normal = up, v.tangent = {1, 0, 0, 1};
+                        v.uv = {rect.x + rect.z * right, rect.y + rect.w * down};
+                        for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
+                        m.vertices.push_back(v);
+                    }
+                    for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
                 }
-                for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
                 ++count;
             }
             if (tall(i)) tallIndices = uint32_t(m.indices.size());
@@ -1481,8 +1490,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     FoliageFile plants;
     if (game.readFile(foliagePath(map), plantBytes, why) && parseFoliage(plantBytes.data(), plantBytes.size(), plants, why) && !plants.plants.empty()) {
         std::vector<Vec4> rects;
-        const uint32_t material = materials.plantMaterial(plants.names, rects);
-        if (material != kNone) report.plants = addPlants(plants, rects, material, out);
+        std::vector<std::vector<Vec4>> pieces;
+        const uint32_t material = materials.plantMaterial(plants.names, rects, pieces);
+        if (material != kNone) report.plants = addPlants(plants, rects, pieces, material, out);
     }
     applyMood(game, map, mood, entities, playable, out);
     for (LevelMood::Thrown& t : mood.thrown) {
