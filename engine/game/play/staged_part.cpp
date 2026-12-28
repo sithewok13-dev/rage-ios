@@ -50,15 +50,22 @@ class StagedPart : public GamePart {
     void begin(Game& g) override {
         for (const Entity& e : g.world().entities()) {
             if (e.className == "idInfoLevelFadeIn" && e.present()) g.comesUp(clampf(float(e.fields.number("fadeInMS")) / 1000, 0, 5));
-            for (const std::string& name : e.fields.names("aiEditable.interactions.interactionCameras")) {
-                const Entity* const camera = g.world().find(name);
-                const Entity* const at = !camera || camera->className != "idInteractionCamera" || camera->targets.empty() ? nullptr : g.world().find(camera->targets[0]);
-                if (at) cameras_.push_back({e.id, at->id, at->origin, 0, false});
-            }
+            look(g, e);
+        }
+    }
+
+    void look(Game& g, const Entity& e) {
+        if (std::any_of(cameras_.begin(), cameras_.end(), [&](const Camera& c) { return c.settler == e.id; })) return;
+        for (const std::string& name : e.fields.names("aiEditable.interactions.interactionCameras")) {
+            const Entity* const camera = g.world().find(name);
+            const Entity* const at = !camera || camera->className != "idInteractionCamera" || camera->targets.empty() ? nullptr : g.world().find(camera->targets[0]);
+            if (at) cameras_.push_back({e.id, at->id, at->origin, 0, false});
         }
     }
 
     void event(Game& g, const Event& e) override {
+        // Some settlers come with a layer.
+        if (const Entity* const fresh = e.type == Event::Type::Spawned ? g.world().get(e.entity) : nullptr) look(g, *fresh);
         const Entity* const self = e.type == Event::Type::Signal && e.text == kFires ? g.world().get(e.entity) : nullptr;
         if (!self) return;
         std::vector<Vec3> at;

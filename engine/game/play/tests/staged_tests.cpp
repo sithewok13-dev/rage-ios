@@ -42,7 +42,9 @@ TEST(a_level_may_come_up_slowly) {
 }
 
 TEST(one_turns_to_who_speaks) {
-    for (const float shaking : {1.0f, 0.3f}) {
+    for (int n = 0; n < 4; ++n) {
+        const float shaking = n % 2 ? 0.3f : 1;
+        const bool later = n >= 2;  // she comes with a layer
         Rig r;
         r.files["job/jobs/fetch"] = "{ edit = { jobName = \"fetch\"; } }";
         r.files["aiplayerinteraction/talk/ann"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"fetch\"; interactionJob = \"jobs/fetch\"; interactionJobVO = { jobOfferVO = \"vo/a\"; } } } } }";
@@ -50,9 +52,12 @@ TEST(one_turns_to_who_speaks) {
         story.newGame("game/test", "start");
         GameOptions o;
         o.story = &story;
-        CHECK(r.start(entity("ann", "idAI2", at(90, 0, 0) + "faction = { myFaction = \"faction/settlers\"; } aiEditable = { interactions = { playerInteraction = \"talk/ann\"; interactionCameras = { num = 1; item[0] = \"camera\"; } } }") +
+        std::string ann = entity("ann", "idAI2", at(90, 0, 0) + "faction = { myFaction = \"faction/settlers\"; } aiEditable = { interactions = { playerInteraction = \"talk/ann\"; interactionCameras = { num = 1; item[0] = \"camera\"; } } }");
+        if (later) ann.insert(ann.find('{') + 1, "\nlayers { \"later\" }");
+        CHECK(r.start(ann +
                           entity("camera", "idInteractionCamera", at(20, 0, 60) + "targets = { num = 1; item[0] = \"there\"; }") + entity("there", "idInfo", at(90, 40, 60)), o));
         r.game->senses().setShaking(shaking);
+        if (later) r.run(0.1), r.game->world().changeLayers({}, {"later"});
         r.run(0.5);
         GameInput use;
         use.use = true;
