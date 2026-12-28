@@ -799,6 +799,24 @@ TEST(a_vehicle_that_cannot_be_reached_comes_to_the_road) {
     }
 }
 
+// The nearest place of the road is the middle of a bridge, and a gorge between: to where the bridge begins.
+TEST(the_arrow_does_not_lead_over_an_edge_to_the_road) {
+    for (const bool gorge : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-4000, -2000, -50}, {-500, 2000, 0}}, {{-500, 500, -50}, {400, 2000, 0}}, {{-500, -100, -50}, {4000, 100, 0}}, {{-500, -2000, gorge ? -1500.0f : -50.0f}, {4000, 2000, gorge ? -1450.0f : 0.0f}}}));
+        t.rig.assets.roads.build({{"road", {{{-3500, 0, 0}}, {{0, 0, 0}}, {{3500, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(3500, 0, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-300, 800, 0}, 0);
+        t.rig.run(1.5);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(line.size() > 2 && (line[1].x < -500) == gorge && std::fabs(line[1].y) < 120);
+    }
+}
+
 // Two things on the road, with room between them for who walks but not for a vehicle. It is not brought to where it could
 // never leave again, and who has got stuck before them in it comes out behind. A gate, though, may open yet.
 TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {

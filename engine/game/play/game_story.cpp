@@ -626,6 +626,7 @@ void Game::findWay() {
     if (trap) way_ = wayTo_ = trap->clipBounds.center(), plan();
     if (straightOn()) wayOut_.clear(), guide_.follow({motion_.feet, wayTo_}, ground);
     else if (const std::vector<Vec3> over = overLand(); over.size() > 1) wayOut_.clear(), guide_.follow(over, ground);
+    else if (Vec3 on; ontoRoad(on)) wayOut_.clear(), planPast({}, &on), guide_.begin(motion_.feet, {on}, ground);
     else if (leaveShed()) planPast({}, &wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
     if (assets_.roads.empty() && !driving()) lookForGates(narrow);
     if (assets_.roads.empty() && !driving()) {
@@ -2014,6 +2015,58 @@ void Game::missCar() {
     how.maxDrop = 320;
     const bool leads = !assets_.nav.empty() && assets_.nav.findPath(motion_.feet, v.position(), how, scratch, path) && path.complete && !path.points.empty() && v.canEnter(path.points.back().position);
     if (++missed_ > 1 || !leads) fetchCar(true);
+}
+
+// The nearest place of the road may be the middle of a bridge, and between him and that a gorge. Then to the nearest one that
+// he simply walks to.
+bool Game::ontoRoad(Vec3& on) const {
+    constexpr float kNear = 1500, kBeside = 150, kHole = 72, kApart = 120, kLevel = 60, kDeep = 170;  // the last: too deep to be climbed out of again
+    constexpr int kTries = 24;
+    const std::vector<Vec3>& line = guide_.line();
+    if (driving() || assets_.roads.empty() || !motion_.grounded || line.size() < 3) return false;
+    const Vec3 feet = motion_.feet;
+    const Traces trace = [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); };
+    const auto onRoad = [&](Vec3 p) {
+        for (const RoadNetwork::Road& r : assets_.roads.roads())
+            for (size_t i = 0; i + 1 < r.points.size(); ++i) {
+                const Vec3 a = r.points[i].position, d = r.points[i + 1].position - a;
+                if (const float l = lengthSq(d); l > 0 && lengthSq(a + d * clampf(dot(p - a, d) / l, 0, 1) - p) < kBeside * kBeside) return true;
+            }
+        return false;
+    };
+    // The stretch before the road, and whether there is a hole in it.
+    if (onRoad(feet)) return false;
+    float hole = 0, along = 0, most = 0;
+    TraceHit hit;
+    for (size_t i = 0; i + 1 < line.size(); ++i) {
+        const Vec3 a = line[i], d = line[i + 1] - a;
+        const float far = std::hypot(d.x, d.y);
+        if ((along += far) > kNear) return false;
+        for (float at = 0; at < far; at += 24) {
+            const Vec3 p = a + d * (at / far);
+            hole = trace(p + Vec3{0, 0, 80}, p - Vec3{0, 0, kDeep}, hit) ? 0 : hole + std::min(24.0f, far - at);
+            most = std::max(most, hole);
+        }
+        if (onRoad(line[i + 1])) break;
+    }
+    if (most < kHole || walksAlong(trace, line, along, wayFits())) return false;
+    std::vector<Vec3> places;
+    for (const RoadNetwork::Road& r : assets_.roads.roads())
+        for (size_t i = 0; i + 1 < r.points.size(); ++i) {
+            const Vec3 a = r.points[i].position, d = r.points[i + 1].position - a;
+            const int n = std::max(1, int(length(d) / kApart));
+            for (int k = 0; k <= n; ++k)
+                if (const Vec3 p = a + d * (float(k) / float(n)); lengthSq(p - feet) < kNear * kNear) places.push_back(p);
+        }
+    std::sort(places.begin(), places.end(), [&](Vec3 a, Vec3 b) { return lengthSq(a - feet) < lengthSq(b - feet); });
+    std::vector<Vec3> tried;
+    for (const Vec3& p : places) {
+        if (std::any_of(tried.begin(), tried.end(), [&](Vec3 t) { return lengthSq(t - p) < 0.8f * kApart * kApart; })) continue;
+        if (int(tried.size()) >= kTries) break;
+        tried.push_back(p);
+        if (Vec3 to = p; walksTo(trace, feet, to, wayFits()) && std::fabs(to.z - p.z) < kLevel) return on = to, true;
+    }
+    return false;
 }
 
 bool Game::leaveShed() {
