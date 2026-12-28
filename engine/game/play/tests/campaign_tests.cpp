@@ -1942,3 +1942,24 @@ TEST(what_appears_later_can_be_taken_too) {
     t.press(&GameInput::use);
     CHECK(t.game().inventory().count("inventory/jug") == 1 && t.game().hud().prompt.empty());
 }
+
+// It hangs where it was drawn to, and comes on from there.
+TEST(a_bomb_that_comes_is_still_there_after_loading) {
+    Trip t;
+    t.rig.files["damage/damage/bomb"] = "{ edit = { maxDamage = 50; radius = 600; } }";
+    t.more = entity("bomb", "idSplineFollower", at(1200, 300, 60) + target("line") + "damageDecl = \"damage/bomb\"; moveSpeed = 0.5; drawnToPlayerSpeed = 100; drawnToPlayerDistance = 2222; detonationPlayerDistance = 450; preExplosionTime = 1500; ") +
+             entity("line", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 1200; y = 300; z = 60; } item[1] = { x = 1200; y = 900; z = 60; } }");
+    CHECK(t.enter());
+    t.rig.run(4);
+    const Entity* e = t.game().world().find("bomb");
+    CHECK(e && e->present());
+    if (!e) return;
+    const Vec3 at = e->origin;
+    CHECK(at.x < 900);
+    CHECK(t.reload());
+    t.rig.run(0.1);
+    e = t.game().world().find("bomb");
+    CHECK(e && e->present() && length(e->origin - at) < 40);
+    t.rig.run(10);
+    CHECK(t.rig.logged("bomb goes off") == 1);
+}

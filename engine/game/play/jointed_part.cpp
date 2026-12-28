@@ -35,7 +35,7 @@ class JointedPart : public GamePart {
 
     void add(Game& g, const Entity& e) {
         const std::string model = e.fields.text("renderModelInfo.model");
-        if ((!standsJointed(e.className, model) && !driftsHarmless(e)) || std::any_of(things_.begin(), things_.end(), [&](const Thing& t) { return t.id == e.id; })) return;
+        if ((!standsJointed(e.className, model) && !drifts(e)) || std::any_of(things_.begin(), things_.end(), [&](const Thing& t) { return t.id == e.id; })) return;
         const CharacterModel* const m = g.assets().model(model);
         if (!m || m->mesh == kNone) return;
         Thing t;
