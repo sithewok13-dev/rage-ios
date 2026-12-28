@@ -33,6 +33,8 @@ BOOL wasOnlySuspended(NSDictionary* info) {
     BOOL _wanted;       // between start and stop
     BOOL _interrupted;  // by a call, an alarm, ...
     BOOL _background;
+    BOOL _begun;     // it has been asked to play before
+    BOOL _refused;   // the last time, as a call goes first
     NSUInteger _failures;   // to start, one after the other
     NSUInteger _stalls;     // looks without any sound asked for, one after the other
     CFTimeInterval _nextLook;
@@ -90,7 +92,15 @@ BOOL wasOnlySuspended(NSDictionary* info) {
     // Somebody goes on playing. Not every interruption is said to have ended; if this one has not, the device says so.
     _interrupted = NO;
     _failures = 0;
+    const BOOL first = !_begun;
+    _begun = YES;
     [self update];
+    // A call that began while a level was loading was not told of, as nothing played then. Only once: whoever goes on
+    // from the menu wants to play during the call.
+    if (first && _refused)
+        [self onMain:^(AudioOutput* output) {
+            if (output->_wanted && output->_onLost) output->_onLost();
+        }];
 }
 
 - (void)stop {
@@ -124,7 +134,12 @@ BOOL wasOnlySuspended(NSDictionary* info) {
     if (!ok) rage::runlog::line("Sound: cannot set the category: %s", error.localizedDescription.UTF8String ?: "");
     // About 10 ms; the system may choose something else.
     [session setPreferredIOBufferDuration:0.01 error:nil];
-    if ([session setActive:YES error:&error]) return YES;
+    // For the test in the simulator: somebody is calling as the first level starts.
+    static BOOL rings = [NSUserDefaults.standardUserDefaults boolForKey:@"RageTestRings"];
+    _refused = NO;
+    if (!rings && [session setActive:YES error:&error]) return YES;
+    _refused = rings || error.code == AVAudioSessionErrorCodeInsufficientPriority;
+    rings = NO;
     if (!_failures) rage::runlog::line("Sound: cannot activate the session: %s", error.localizedDescription.UTF8String ?: "");
     return NO;
 }
