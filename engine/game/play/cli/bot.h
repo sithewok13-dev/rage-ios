@@ -108,6 +108,8 @@ private:
     float repath_ = 0, watching_ = 0, trigger_ = 0, stuck_ = 0, strafe_ = 1, strafeFor_ = 0;
     float barred_ = 0;  // how long there has been something in the line of a shot
     float change_ = 0;
+    float better_ = 0;  // until it looks again for a better gun
+    int strongest(float most) const;
     bool hiding_ = false;
     Vec3 hideAt_;
     float hideFor_ = 0, noHide_ = 0;

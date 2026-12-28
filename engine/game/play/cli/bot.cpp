@@ -51,22 +51,39 @@ int Bot::left(const Inventory::Weapon& w) const {
     return w.clip + roundsFor(d, [&](const std::string& a) { return game_.inventory().count(a); });
 }
 
+// Damage a second, with some two for each new clip. Most of a shotgun's pellets miss from where one mostly shoots.
+static float strength(const WeaponDef& d) {
+    const float clip = float(std::max(1, d.clipSize));
+    return d.damage * float(std::min(d.pellets, 3)) * clip / (std::max(0.05f, d.interval) * clip + 2);
+}
+
+// Of those with a good many rounds the one that does the most, and more than so much; -1: none.
+int Bot::strongest(float most) const {
+    const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+    int best = -1;
+    for (size_t i = 0; i < all.size(); ++i) {
+        WeaponDef d;
+        if (left(all[i]) < 25 || !readWeapon(*game_.assets().decls, all[i].name, d) || d.melee || !d.hitscan) continue;
+        if (const float does = strength(d); does > most) most = does, best = int(i);
+    }
+    return best;
+}
+
 bool Bot::rearm(GameInput& in) {
     change_ -= kStep;
     const HudState hud = game_.hud();
-    if (hud.clip + hud.reserve > 0) return true;
+    if (hud.clip + hud.reserve > 0) {
+        // Nobody goes on with a pistol who carries a loaded machine gun. What bursts is taken for its own reasons.
+        if (!person_ || change_ > 0 || (better_ -= kStep) > 0) return true;
+        better_ = 2;
+        if (WeaponDef held; readWeapon(*game_.assets().decls, game_.inventory().heldName(), held) && held.hitscan && !held.melee)
+            if (const int best = strongest(1.2f * strength(held)); best >= 0) in.weapon = best, change_ = 1.5f;
+        return true;
+    }
     // Who knows their guns takes the one that does the most and still has a good many rounds.
     if (able && change_ <= 0) {
         const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
-        float most = 0;
-        int best = -1;
-        for (size_t i = 0; i < all.size(); ++i) {
-            WeaponDef d;
-            const int rounds = left(all[i]);
-            if (rounds < 25 || !readWeapon(*game_.assets().decls, all[i].name, d) || d.melee) continue;
-            // Most of a shotgun's pellets miss from where one mostly shoots.
-            if (const float does = d.damage * float(std::min(d.pellets, 3)) / std::max(0.05f, d.interval); d.hitscan && does > most) most = does, best = int(i);
-        }
+        const int best = strongest(0);
         // The one in hand only wants another kind of round.
         if (best >= 0 && all[size_t(best)].name != game_.inventory().heldName()) return in.weapon = best, change_ = 1.5f, true;
     }
