@@ -314,6 +314,7 @@ struct SavingTo {
     [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidConnectNotification object:nil];
     [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidBecomeCurrentNotification object:nil];
     [nc addObserver:self selector:@selector(applySettings) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+    [nc addObserver:self selector:@selector(applySettings) name:UIContentSizeCategoryDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
@@ -734,13 +735,20 @@ static NSString* onePassVersion() {
     }
 }
 
+// The United States and the United Kingdom, or who chose their units in the settings of the system.
+static bool regionHasMiles() {
+    NSString* const system = [NSLocale.currentLocale objectForKey:NSLocaleMeasurementSystem];
+    return [system isEqualToString:@"U.S."] || [system isEqualToString:@"U.K."];
+}
+
 - (void)applySettings {
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
     const BOOL left = _settings.leftHanded || ([args boolForKey:@"RageHudPreview"] && [args boolForKey:@"RageLeftHanded"]);
     _controls.leftHanded = _gameHud.leftHanded = left;
     [_gameButtons setSize:_settings.buttonSize leftHanded:left];
     _gameButtons.aimHolds = _settings.aimHolds(false), _gameButtons.crouchHolds = _settings.crouchHolds();
-    _gameHud.textScale = CGFloat(_settings.textScale());
+    _gameHud.textScale = CGFloat(_settings.textScale(float([UIFontMetrics.defaultMetrics scaledValueForValue:100] / 100)));
+    _gameHud.miles = _settings.miles(regionHasMiles());
     [NSLayoutConstraint deactivateConstraints:left ? _actionsRight : _actionsLeft];
     [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
@@ -1226,7 +1234,7 @@ static uint64_t ownState(uint64_t* bytes) {
     app::MenuFacts f;
     f.playing = !_panelBlocksPlay && _level;
     f.notHere = _notHere;
-    f.languages = _languages;
+    f.languages = _languages, f.miles = regionHasMiles();
     f.place = _level ? _level->name : "";
     if ([self mission]) {
         app::tellOfGame(f, _level->play->game());

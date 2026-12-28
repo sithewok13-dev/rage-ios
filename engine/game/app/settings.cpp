@@ -22,7 +22,8 @@ void each(S& s, F&& f) {
     f("button_size", s.buttonSize, Settings::kSmallest, Settings::kLargest);
     f("aim_press", s.aim, 0, float(int(Press::Count) - 1));
     f("crouch_press", s.crouch, 0, float(int(Press::Count) - 1));
-    f("text_size", s.textSize, 0, float(Settings::kTextSizes - 1));
+    f("text_size", s.textSize, 0, float(int(TextSize::Count) - 1));
+    f("units", s.units, 0, float(int(Units::Count) - 1));
     f("vibration", s.vibration, 0, 1);
     f("aim_assist", s.assist, 0, float(int(Assist::Count) - 1));
     f("music", s.music, 0, 1);
@@ -94,6 +95,16 @@ float Settings::assistAngle() const {
 float Settings::damageToPlayer() const {
     static constexpr float kPart[] = {0.35f, 0.6f, 1.0f, 1.6f};
     return kPart[std::clamp(difficulty, 0, 3)];
+}
+
+// Never smaller than usual: it is read while playing. And the screen has no room for more than the largest.
+float Settings::textScale(float system) const {
+    switch (textSize) {
+    case TextSize::Large: return 1.2f;
+    case TextSize::Largest: return 1.4f;
+    case TextSize::Automatic: return system > 1 ? std::min(system, 1.4f) : 1;
+    default: return 1;
+    }
 }
 
 float Settings::pictureScale() const {

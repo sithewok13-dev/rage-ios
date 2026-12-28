@@ -20,6 +20,7 @@
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/menu_layout.h"
 #include "engine/game/app/stuck.h"
+#include "engine/game/app/units.h"
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/deeds.h"
@@ -1090,11 +1091,12 @@ TEST(the_map_moves_within_its_edges) {
 
 TEST(only_known_places_have_a_map) {
     MapMarks at;
-    CHECK(inWords(at).empty());
+    CHECK(inWords(at, false).empty());
     at.known = at.goal = at.car = true, at.goalAt = {39.37f * 300, 39.37f * 300, 0}, at.carAt = {0, -39.37f * 52, 0};
-    CHECK(inWords(at) == "The next goal is 420 meters to the northeast. Your vehicle is 50 meters to the south.");
+    CHECK(inWords(at, false) == "The next goal is 420 meters to the northeast. Your vehicle is 50 meters to the south.");
+    CHECK(inWords(at, true) == "The next goal is 0.3 miles to the northeast. Your vehicle is 170 feet to the south.");
     at.carAt = {}, at.goal = false;
-    CHECK(inWords(at) == "Your vehicle is right here.");
+    CHECK(inWords(at, false) == "Your vehicle is right here.");
     CHECK(hasAreaMap("game/wasteland1/wasteland1") && !hasAreaMap("game/wasteland1/wellspring") && !hasAreaMap(""));
     AreaMap m;
     std::string error;
@@ -1446,14 +1448,37 @@ TEST(the_quick_choice_goes_by_keys) {
 
 TEST(settings_for_eyes_and_hands) {
     Settings s;
-    CHECK(!s.aimHolds(false) && s.aimHolds(true) && !s.crouchHolds() && s.textScale() == 1 && s.shakes(false) == 1);
+    CHECK(!s.aimHolds(false) && s.aimHolds(true) && !s.crouchHolds() && s.textScale(1) == 1 && s.textScale(0.8f) == 1 && s.textScale(1.15f) == 1.15f && s.textScale(3) == 1.4f && s.shakes(false) == 1);
     CHECK(s.shakes(true) > 0 && s.shakes(true) < 0.5f);
-    s.aim = Press::Hold, s.crouch = Press::Hold, s.textSize = 2, s.shaking = false;
-    CHECK(s.aimHolds(false) && s.crouchHolds() && s.textScale() > 1.3f && s.shakes(false) == 0 && s.shakes(true) == 0);
+    s.aim = Press::Hold, s.crouch = Press::Hold, s.textSize = TextSize::Largest, s.shaking = false;
+    CHECK(s.aimHolds(false) && s.crouchHolds() && s.textScale(1) == 1.4f && s.shakes(false) == 0 && s.shakes(true) == 0);
     CHECK(Settings::parse(s.text()) == s);
     s.aim = Press::Tap;
     CHECK(!s.aimHolds(true));
-    CHECK(Settings::parse("text_size 900\naim_press 700\n").textSize == 2);
+    CHECK(Settings::parse("text_size 900\naim_press 700\n").textSize == TextSize::Normal);
+    // As it was saved before the text could follow the system: who chose a size keeps it.
+    CHECK(Settings::parse("text_size 0\n").textSize == TextSize::Automatic && Settings::parse("text_size 100\n").textScale(1) == 1.2f && Settings::parse("text_size 200\n").textScale(1) == 1.4f);
+    s.textSize = TextSize::Normal;
+    CHECK(s.textScale(1.4f) == 1);
+}
+
+TEST(speeds_and_distances_as_the_region_has_them) {
+    Settings s;
+    CHECK(s.miles(true) && !s.miles(false));
+    s.units = Units::Miles;
+    CHECK(s.miles(false) && Settings::parse(s.text()).units == Units::Miles);
+    s.units = Units::Kilometers;
+    CHECK(!s.miles(true));
+    CHECK(speedText(64, false) == "64 km/h" && speedText(64, true) == "40 mph" && speedText(-1, true) == "0 mph" && speedText(NAN, false) == "0 km/h");
+    CHECK(distanceText(340.9f, false) == "340 m" && distanceText(1230, false) == "1.2 km" && distanceText(137, true) == "450 ft" && distanceText(303, true) == "990 ft" && distanceText(304, true) == "0.2 mi" && distanceText(1900, true) == "1.2 mi");
+    CHECK(distanceInWords(994, false) == "990 meters" && distanceInWords(996, false) == "1.0 kilometers" && distanceInWords(1e30f, true).find(" miles") != std::string::npos);
+    for (const bool miles : {true, false}) {
+        MenuFacts f;
+        f.miles = miles;
+        Menu m;
+        m.open(f, {}, MenuPage::Sound);
+        CHECK(m.rows()[size_t(find(m, "Speed and distance"))].detail.find(miles ? "miles" : "kilometers") != std::string::npos);
+    }
 }
 
 // Everything that is taken in hand, thrown or used, for who has a button to hold and a way to go through it.

@@ -213,10 +213,10 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     return l;
 }
 
-- (void)image:(UIImage*)image map:(const AreaMap&)map marks:(const MapMarks&)marks {
+- (void)image:(UIImage*)image map:(const AreaMap&)map marks:(const MapMarks&)marks miles:(bool)miles {
     _picture.image = image;
     _map = map, _marks = marks;
-    self.accessibilityValue = str(inWords(marks));
+    self.accessibilityValue = str(inWords(marks, miles));
     _shownFor = CGSizeZero;
     [self setNeedsLayout];
 }
@@ -512,7 +512,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 }
 
 - (void)setMapImage:(UIImage*)image map:(const AreaMap&)map marks:(const MapMarks&)marks {
-    [_pane image:image map:map marks:marks];
+    [_pane image:image map:map marks:marks miles:_menu.settings().miles(_menu.facts().miles)];
 }
 
 @end

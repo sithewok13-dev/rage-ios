@@ -325,11 +325,11 @@ static const NSTimeInterval kPatience = 90;
 }
 
 - (void)testDrivingControls {
-    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive" ]];
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive", @"-AppleLocale", @"en_US" ]];
     XCTAssertTrue([_app.buttons[@"Boost"] waitForExistenceWithTimeout:kPatience]);
     for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
-    XCTAssertTrue(_app.staticTexts[@"64 km/h"].exists && _app.staticTexts[@"340 m"].exists);
+    XCTAssertTrue(_app.staticTexts[@"40 mph"].exists && _app.staticTexts[@"0.2 mi"].exists);
     XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Press the boost button to boost.");
     [self screenshot:@"driving-controls"];
     [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]];
@@ -348,10 +348,12 @@ static const NSTimeInterval kPatience = 90;
     for (NSString* left in @[ @"YES", @"NO" ]) {
         NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageLeftHanded", left ];
         NSString* const look = left.boolValue ? @"look-left-" : @"look-";
-        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"drive" ]]];
+        // Once as chosen, once as the region has it.
+        [self launch:[preview arrayByAddingObjectsFromArray:left.boolValue ? @[ @"-RageHudScene", @"drive", @"-RageSettings", @"units 200" ] : @[ @"-RageHudScene", @"drive", @"-AppleLocale", @"en_US" ]]];
         XCUIElement* hint = _app.staticTexts[@"hint"];
         XCTAssertTrue([hint waitForExistenceWithTimeout:kPatience]);
         [self screenshot:[look stringByAppendingString:@"drive"]];
+        XCTAssertTrue(_app.staticTexts[left.boolValue ? @"64 km/h" : @"40 mph"].exists && _app.staticTexts[left.boolValue ? @"340 m" : @"0.2 mi"].exists);
         for (NSString* name in driving) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
         XCTAssertEqual(CGRectGetMidX(_app.buttons[@"Fire"].frame) < CGRectGetMidX(_app.windows.firstMatch.frame), left.boolValue);
         [self checkApart:driving];
@@ -389,6 +391,11 @@ static const NSTimeInterval kPatience = 90;
     [self press:_app.buttons[@"Controls"] for:_app.sliders[@"Look speed"]];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-controls"];
+    [self pressAway:_app.buttons[@"Back"]];
+    [self press:_app.buttons[@"Sound and text"] for:_app.buttons[@"Text size"]];
+    for (int i = 0; i < 3 && !_app.buttons[@"Speed and distance"].isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-sound"];
     [self pressAway:_app.buttons[@"Back"]];
     XCUIElement* walls = _app.buttons[@"Skip what walls hide"];
     [self press:_app.buttons[@"Graphics"] for:walls];
@@ -450,6 +457,13 @@ static const NSTimeInterval kPatience = 90;
     XCUIElement* speech = _app.staticTexts[@"speech"];
     XCTAssertTrue([speech waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-talk"];
+    [self checkClear:speech];
+    const CGFloat usual = CGRectGetHeight(speech.frame);
+    // As large as the system writes, without a choice in the app.
+    [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"talk", @"-UIPreferredContentSizeCategoryName", @"UICTContentSizeCategoryAccessibilityL" ]]];
+    XCTAssertTrue([speech waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-system-talk"];
+    XCTAssertGreaterThan(CGRectGetHeight(speech.frame), usual);
     [self checkClear:speech];
 }
 

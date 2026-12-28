@@ -310,7 +310,11 @@ void Menu::build() {
                        "Voices and text. It changes when the next place is loaded. This menu stays in English"));
         }
         add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Tells you which button to press when you first need it"));
-        add(choice("Text size", {"Normal", "Large", "Largest"}, settings_.textSize, [](Settings& s, int i) { s.textSize = i; }, "Subtitles, hints and messages while you play"));
+        static constexpr TextSize kSizes[] = {TextSize::Automatic, TextSize::Normal, TextSize::Large, TextSize::Largest};
+        add(choice("Text size", {"Automatic", "Normal", "Large", "Largest"}, int(std::find(std::begin(kSizes), std::end(kSizes), settings_.textSize) - std::begin(kSizes)),
+                   [](Settings& s, int i) { s.textSize = kSizes[std::clamp(i, 0, 3)]; }, "Subtitles, hints and messages while you play. Automatic: as in the settings of your " + facts_.device));
+        add(choice("Speed and distance", {"Automatic", "mph", "km/h"}, int(settings_.units), [](Settings& s, int i) { s.units = Units(i); },
+                   std::string("Automatic: ") + (facts_.miles ? "miles" : "kilometers") + ", as in your region"));
         break;
     }
     case MenuPage::Picture: {

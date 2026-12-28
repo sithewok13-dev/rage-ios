@@ -111,6 +111,7 @@ struct MenuFacts {
     bool race = false;       // one is being run
     bool map = false;        // there is one of this place
     bool measurements = false;
+    bool miles = false;      // are what the region of the device uses
     int displayRate = 60;    // what the display can do
     std::vector<std::string> languages;  // whose voices are there
     bool controller = false; // one is connected
