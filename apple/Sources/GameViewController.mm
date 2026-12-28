@@ -35,6 +35,7 @@
 #include "engine/formats/game_files.h"
 #include "engine/formats/wrong_folder.h"
 #include "engine/formats/rage_level.h"
+#include "engine/game/app/app_name.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
 #include "engine/game/app/first_start.h"
@@ -230,6 +231,8 @@ struct SavingTo {
     NSString* _happened;
     float _happensIn;
     GCVirtualController* _virtualPad;
+    BOOL _unasked;               // the menu is open, and not because the player wanted it
+    app::Pause _pausedBy;        // what the menu says of that
     CFTimeInterval _quietUntil;  // the menu came unasked: a thumb may still be at work where it is now
     CFTimeInterval _checkedAt;   // when the last look at the whole folder began
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
@@ -411,7 +414,7 @@ struct SavingTo {
     _testSound = [[AudioOutput alloc] initWithMixer:_testMixer.get()];
     _testSound.ignoresSilentSwitch = YES;
     __weak GameViewController* weak = self;
-    _testSound.onLost = ^{ [weak waitForPlayer:"The sound was taken away"]; };
+    _testSound.onLost = ^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; };
     _testLosses = -1;
 }
 
@@ -831,7 +834,7 @@ static bool regionHasMiles() {
     if (!active && _level && _level->play) {
         _level->play->setPaused(true);  // drawing goes on with playing
         if (_level->campaign && _level->play->game().canLeave()) [self save], [self finishSaving];
-        if (!_loading && !_hudPreview && [self uncovered]) [self openMenu];  // nobody is ready the moment the app comes back
+        if (!_loading && !_hudPreview && [self uncovered]) [self openMenu], _unasked = !_menuView.hidden;  // nobody is ready the moment the app comes back
     }
     [_gameButtons releaseAll];
     [_controls input].cancelAll();
@@ -1192,7 +1195,7 @@ static uint64_t ownState(uint64_t* bytes) {
             me->_copying = NO;
             if (left == 0) return [me checkFolder];
             [me showPanel:zips.count == 1 ? @"The zip file was not deleted" : [NSString stringWithFormat:@"%lu of %lu zip files were not deleted", (unsigned long)left, (unsigned long)zips.count]
-                     body:@"A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.\n\nYou can delete it yourself in the Files app."];
+                     body:[NSString stringWithFormat:@"A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.\n\nYou can delete it yourself in the Files app: open %s.", app::appFolder(deviceWord()).c_str()]];
             [me->_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         });
     });
@@ -1304,6 +1307,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)closeMenu {
     if (!_menuView || _menuView.hidden) return;
     _menuView.hidden = YES;
+    _unasked = NO, _pausedBy = app::Pause::None;
     _menuView.menu.close();
     [_menuView setNeedsLayout];
 }
@@ -1311,6 +1315,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (app::MenuFacts)facts {
     app::MenuFacts f;
     f.playing = !_panelBlocksPlay && _level;
+    f.paused = _pausedBy;
     f.notHere = _notHere;
     f.languages = _languages, f.miles = regionHasMiles();
     f.place = _level ? _level->name : "";
@@ -2094,6 +2099,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 if (self->_view.paused && level->play && !self->_hudPreview && [self uncovered]) {
                     level->play->setPaused(true);
                     [self openMenu];
+                    self->_unasked = !self->_menuView.hidden;
                 }
                 return;
             }
@@ -2121,7 +2127,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _haptics.reset();
     if (level->play) {
         __weak GameViewController* weak = self;
-        level->play->onSoundLost(^{ [weak waitForPlayer:"The sound was taken away"]; });
+        level->play->onSoundLost(^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; });
     }
     _gameButtons.aiming = NO;
     if (_gameButtons.crouching) [_gameButtons toggleCrouch];
@@ -2417,15 +2423,22 @@ static uint64_t ownState(uint64_t* bytes) {
     // another: that one is in nobody's hands.
     GCController* const used = _padInUse;
     if (note.object && used && note.object != used) return;
-    if (_usingPad) [self waitForPlayer:"The controller is disconnected"];
+    if (_usingPad) [self waitForPlayer:app::Pause::Controller];
     [self setUsingPad:NO];
 }
 
 // Something took the game out of the player's hands: it waits in its menu.
-- (void)waitForPlayer:(const char*)why {
+- (void)waitForPlayer:(app::Pause)why {
+    // With a call that fills the screen, the app has left the front before it is told why.
+    if (_unasked && !_menuView.hidden) {
+        if (_pausedBy == app::Pause::None) _pausedBy = why, [self refreshMenuUnasked];
+        return;
+    }
     if (_loading || _hudPreview || !_level || (!_level->play && !_testSound) || ![self uncovered] || self.presentedViewController) return;
-    runlog::line("%s: the game waits", why);
+    runlog::line("%s", app::pauseText(why));
+    _pausedBy = why;
     [self openMenu];
+    _unasked = YES;
     // Whoever was just shooting would press what is under the thumb now.
     _quietUntil = CACurrentMediaTime() + kQuiet;
     _menuView.userInteractionEnabled = NO;
@@ -2690,7 +2703,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
-        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
+        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting), @"pausedBy" : @(app::pauseText(_pausedBy)),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
         // What was asked for, what the system says, and what may be in the way of going dark.

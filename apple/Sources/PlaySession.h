@@ -26,7 +26,7 @@ public:
     void stop() { game_.reset(); }
     // Volumes, difficulty and help with aiming; at any time.
     void apply(const rage::app::Settings& settings);
-    void onSoundLost(void (^then)(void)) { soundLost_ = then; }  // see AudioOutput.onLost
+    void onSoundLost(void (^then)(BOOL unplugged)) { soundLost_ = then; }  // see AudioOutput.onLost
     bool sounding() const { return output_.running; }
     void pretend(NSString* what) { [output_ pretend:what]; }  // see AudioOutput
     void setPaused(bool paused);  // paused at first; sound comes with the first frame that plays
@@ -46,7 +46,7 @@ private:
     std::unique_ptr<rage::game::Game> game_;
     std::unique_ptr<rage::game::GameSound> sound_;
     AudioOutput* output_ = nil;
-    void (^soundLost_)(void) = nil;
+    void (^soundLost_)(BOOL unplugged) = nil;
     rage::DynamicFrame frame_;
     rage::app::Settings settings_;
     bool paused_ = true, opening_ = false;

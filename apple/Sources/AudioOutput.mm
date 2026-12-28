@@ -24,6 +24,15 @@ BOOL wasOnlySuspended(NSDictionary* info) {
     return NO;
 }
 #pragma clang diagnostic pop
+
+// Since iOS 17 some wireless ones that go are told of like a call.
+BOOL wasUnplugged(NSDictionary* info) {
+    if (@available(iOS 17.0, *)) {
+        NSNumber* reason = info[AVAudioSessionInterruptionReasonKey];
+        return reason && reason.unsignedIntegerValue == AVAudioSessionInterruptionReasonRouteDisconnected;
+    }
+    return NO;
+}
 }  // namespace
 
 @implementation AudioOutput {
@@ -99,7 +108,7 @@ BOOL wasOnlySuspended(NSDictionary* info) {
     // from the menu wants to play during the call.
     if (first && _refused)
         [self onMain:^(AudioOutput* output) {
-            if (output->_wanted && output->_onLost) output->_onLost();
+            if (output->_wanted && output->_onLost) output->_onLost(NO);
         }];
 }
 
@@ -262,12 +271,13 @@ BOOL wasOnlySuspended(NSDictionary* info) {
     const BOOL began = type.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan;
     // Told after coming back, of the time away; no end follows, and nobody calls.
     if (began && wasOnlySuspended(note.userInfo)) return;
+    const BOOL unplugged = wasUnplugged(note.userInfo);
     [self onMain:^(AudioOutput* output) {
         // The "should resume" hint is for music players. A game that is on the screen always resumes.
         output->_interrupted = began;
         output->_failures = 0;
         [output update];
-        if (began && output->_wanted && output->_onLost) output->_onLost();
+        if (began && output->_wanted && output->_onLost) output->_onLost(unplugged);
     }];
 }
 
@@ -276,7 +286,7 @@ BOOL wasOnlySuspended(NSDictionary* info) {
     NSNumber* why = note.userInfo[AVAudioSessionRouteChangeReasonKey];
     if (why.unsignedIntegerValue != AVAudioSessionRouteChangeReasonOldDeviceUnavailable) return;
     [self onMain:^(AudioOutput* output) {
-        if (output->_wanted && output->_onLost) output->_onLost();
+        if (output->_wanted && output->_onLost) output->_onLost(YES);
     }];
 }
 

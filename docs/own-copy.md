@@ -28,8 +28,8 @@ in this repository, and it can be made for a few levels only: the first wastelan
 It only reads the installation. A copy that was interrupted goes on where it stopped, and it checks the free space before it
 starts. The choice takes less than 0.1 seconds and about 40 MB of memory on a PC; copying needs 1 MB.
 
-The folder `Rage` then goes into the app's folder, with Finder or iTunes over a cable or with the Files app from a drive or
-a shared folder. There is no need for zip files on this way, but they work: see below.
+The folder `Rage` then goes into the folder of the app, which is called Serenity Now: with Finder or iTunes over a cable, or with
+the Files app (On My iPhone > Serenity Now) from a drive or a shared folder. There is no need for zip files on this way, but they work: see below.
 
 For Windows it builds with MinGW, without CMake (not tried on a real Windows yet):
 
