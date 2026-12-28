@@ -3,6 +3,7 @@
 
 #include "engine/game/play/campaign.h"
 #include "engine/game/story/save_history.h"
+#include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -795,6 +796,50 @@ TEST(a_vehicle_that_cannot_be_reached_comes_to_the_road) {
         const Vec3 car = v.position(), feet = t.game().playerFeet();
         if (height > 100) CHECK(car.z < 100 && std::fabs(car.y - 1200) < 100 && length(car - feet) < 3000 && v.freeAhead());
         else CHECK(length(car - left) < 100);
+    }
+}
+
+// Two things on the road, with room between them for who walks but not for a vehicle. It is not brought to where it could
+// never leave again, and who has got stuck before them in it comes out behind. A gate, though, may open yet.
+TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
+    for (const char* const kind : {"", "idDynamicEntity", "idMover"}) {
+        Trip t;
+        const bool thing = *kind, stays = std::string(kind) == "idDynamicEntity";
+        t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {14000, 5000, 0}}, {{-4000, -1000, 0}, {-600, 1000, 600}}, {{1000, -180, 0}, {1400, -160, 300}}, {{1000, 160, 0}, {1400, 180, 300}}}));
+        const auto was = t.rig.assets.shapes;
+        t.rig.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/bar" ? makeShape(boxes({{{-15, -65, 0}, {15, 65, 100}}})) : was(name); };
+        t.rig.assets.nav = floorTo(12500);
+        t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{5000, 0, 0}}, {{12000, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(12000, 0, 0));
+        if (thing)
+            for (const int side : {-1, 1}) t.more += entity(side < 0 ? "right" : "left", kind, at(1200, float(side) * 95, 0) + "clipModelInfo = { clipModelName = \"test/bar\"; }");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.campaign.story().give(kKey, 1);
+        Vehicle& v = t.game().car()->vehicle;
+        const auto enter = [&] {
+            t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            t.rig.run(1);
+            CHECK(t.game().driving());
+        };
+        enter();
+        t.press(&GameInput::use);
+        CHECK(!t.game().driving() && v.moveTo({-1200, 0, 600}, 0));
+        t.game().placePlayer({-200, 0, 0}, kPi);
+        t.rig.run(60, forward());
+        CHECK(v.position().z < 100 && (v.position().x > 1200) == stays);
+        // As an earlier save may have it.
+        CHECK(v.moveTo({600, 0, 0}, 0));
+        enter();
+        for (int i = 0; i < 3; ++i) {
+            t.rig.run(5, forward());
+            CHECK(!thing || v.position().x < 1200);
+            t.press(&GameInput::recover);
+        }
+        CHECK((v.position().x > 1200) == (!thing || stays));
     }
 }
 

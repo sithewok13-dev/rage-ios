@@ -609,6 +609,9 @@ private:
     void missCar();                      // watches for the latter
     bool carInPit() const;
     bool foughtHere() const;
+    // Things that the level set down leave the road from there on open for who walks, but too narrow for a vehicle.
+    bool barsCars(const std::vector<RoadPoint>& way, size_t from) const;
+    bool isBarrier(EntityId id) const;
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
@@ -886,6 +889,8 @@ private:
     std::string stepSound_, music_;
     bool rising_ = false;
     bool carWedged_ = false;  // it stands in something
+    int putBack_ = 0;  // times in a row about putBackAt_
+    Vec3 putBackAt_;
     float pace_ = 1;
     float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;
