@@ -4,10 +4,15 @@
 //
 // GameInput while driving: `throwItem` uses the chosen one, `nextThrowable` chooses another. HudState::throwable is the
 // chosen one, as with what is thrown on foot.
+//
+// In a race nobody uses what he owns: the race hands out so many of each, to the others as well where it does not say
+// that they are the player's only.
 #pragma once
 #include <string>
 #include <vector>
 
+#include "engine/game/play/part.h"
+#include "engine/game/race/race_defs.h"
 #include "engine/game/world/decl_library.h"
 
 namespace rage::game {
@@ -24,6 +29,14 @@ struct CarGadgetDef {
     float reach = 0;          // of the shock
     float sees = 12000, loses = 14000;  // of a bomb: how far off it goes after somebody, and lets go of him
 };
+class CarGadgets : public GamePart {
+public:
+    static CarGadgets* of(Game& game) { return dynamic_cast<CarGadgets*>(game.part("vehicle gadgets")); }
+    // A race begins, or begins again, among the racers of CarCombat.
+    virtual void race(Game& game, const std::vector<RaceDef::Item>& items) = 0;
+    virtual int left(size_t racer, const std::string& item) const = 0;  // 0 is the player
+};
+
 // False if there is no such thing, or it does nothing here.
 bool readCarGadget(DeclLibrary& decls, const std::string& item, CarGadgetDef& out);
 // Lower case names of the md6 defs that they need.

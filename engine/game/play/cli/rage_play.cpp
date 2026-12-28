@@ -3502,11 +3502,36 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 race->selfDriving(true, skill);
+                // He uses what the race hands out as anybody would: the shield once he is hit, a mine for whoever is close
+                // behind, bombs for whoever is before him.
+                std::map<std::string, std::string> called;
+                for (const RaceDef::Item& i : race->race().items)
+                    if (CarGadgetDef d; readCarGadget(*s.assets.decls, i.item, d)) called[s.assets.strings.get(d.name)] = i.item;
+                constexpr float tick = 1.0f / kTicksPerSecond;
+                float whole = 0, hit = 0, last = 0;
+                bool pressed = false;
                 while (race->phase() != Race::State::Over && race->phase() != Race::State::Left && s.time() < end) {
                     GameInput in;
                     const HudState hud = s.game->hud();
                     in.fire = race->race().weapons && (hud.vehicleLock >= 1 || (hud.vehicleWeapon != "" && hud.vehicleLock == 0 && s.time() - std::floor(s.time()) < 0.5));
                     in.heal = hud.repairs > 0 && hud.vehicleHealth < 0.4f * hud.vehicleMaxHealth;
+                    hit = hud.vehicleHealth < whole ? 1 : hit - tick, whole = hud.vehicleHealth;
+                    const Vehicle& me = s.game->car()->vehicle;
+                    bool follows = false, before = false;
+                    for (size_t i = 1; i < race->racers().size() && race->racers()[i].vehicle; ++i) {  // none before the first step
+                        const Vec3 to = rotate(conjugate(me.pose().rotation), race->racers()[i].vehicle->position() - me.position());
+                        follows |= to.x < -300 && to.x > -1300 && std::fabs(to.y) < 220, before |= to.x > 600 && to.x < 6000 && std::fabs(to.y) < to.x;
+                    }
+                    const auto now = called.find(hud.throwable);
+                    const auto wants = [&](const std::string& item) {
+                        return item == "vehicle/quickuse/shield" ? hit > 0 && hud.vehicleHealth < 0.7f * hud.vehicleMaxHealth : item == "vehicle/quickuse/roverbomb" ? before : follows;
+                    };
+                    last += tick;
+                    if (!pressed && last > 1.5f && hud.throwables > 0 && now != called.end()) {
+                        if (wants(now->second)) in.throwItem = true, last = 0;
+                        else if (std::any_of(called.begin(), called.end(), [&](const auto& c) { return wants(c.second); })) in.nextThrowable = true, last = 1.4f;
+                    }
+                    pressed = in.throwItem || in.nextThrowable;
                     s.step(in);
                 }
                 race->selfDriving(false);
