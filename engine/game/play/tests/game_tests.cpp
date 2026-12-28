@@ -383,11 +383,22 @@ TEST(effects_end_in_time) {
     r.assets.effects.glow = r.assets.effects.mark = r.assets.effects.streak = 0;
     DynamicFrame frame;
     TraceHit wall;
+    const auto drawn = [&] {
+        frame = {};
+        r.game->draw(frame);
+        return frame.world.size();
+    };
+    const size_t nothing = drawn();
     wall.position = {100, 0, 50}, wall.normal = {-1, 0, 0};
+    r.game->impact(wall);
+    r.run(1);
+    CHECK(drawn() == nothing);  // there is no wall: a mark would hang in the air
+    wall.position = {100, 0, 0}, wall.normal = {0, 0, 1};
     r.game->impact(wall);  // lasts longer than the flash after it
     r.run(0.1);
     r.game->draw(frame);
     const size_t before = frame.world.size();
+    CHECK(before > nothing);
     r.game->flash({100, 0, 50}, 20);
     r.game->draw(frame);
     CHECK(frame.world.size() > before);

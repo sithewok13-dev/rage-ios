@@ -15,6 +15,7 @@ enum class Detail : int { Low, Medium, High, Count };
 enum class Press : int { Usual, Hold, Tap, Count };  // of a button that stays on
 enum class TextSize : int { Automatic, Large, Largest, Normal, Count };  // as saved: before there was the first, 0 was what nobody had touched
 enum class Units : int { Automatic, Miles, Kilometers, Count };
+enum class Calm : int { Automatic, On, Off, Count };
 enum class Walls : int { Automatic, On, Off, Count };
 
 struct Settings {
@@ -43,6 +44,7 @@ struct Settings {
     bool showFrameRate = true;
     float senses = 1;        // 0..1: what a player sees and hears of being hurt and of blasts; 0: only a mark for where a hit came from
     bool shaking = true;     // of the picture, by blasts and blows
+    Calm calm = Calm::Automatic;  // lamps, shots and blasts flash less; automatic: as the system is set
     bool places = true;      // smoke, fire, dust and the like that stand in a level
     bool gore = true;        // bodies come apart
     Walls walls = Walls::Automatic;  // whether what they hide is left out; automatic: render/wall_switch.h
@@ -67,6 +69,7 @@ struct Settings {
     bool crouchHolds() const { return crouch == Press::Hold; }
     // How much the picture shakes, 0..1. `lessMotion`: what the system is set to.
     float shakes(bool lessMotion) const { return !shaking ? 0 : lessMotion ? 0.3f : 1; }
+    bool isCalm(bool systemCalm) const { return calm == Calm::Automatic ? systemCalm : calm == Calm::On; }
     float pitchSign() const { return invertLook ? -1.0f : 1.0f; }
     float assistAngle() const;      // radians, for GameOptions::aimAssist
     float damageToPlayer() const;   // for GameOptions::damageToPlayer

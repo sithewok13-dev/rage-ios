@@ -78,7 +78,7 @@ struct Folder {
 
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.calm = Calm::On, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -1450,6 +1450,11 @@ TEST(settings_for_eyes_and_hands) {
     Settings s;
     CHECK(!s.aimHolds(false) && s.aimHolds(true) && !s.crouchHolds() && s.textScale(1) == 1 && s.textScale(0.8f) == 1 && s.textScale(1.15f) == 1.15f && s.textScale(3) == 1.4f && s.shakes(false) == 1);
     CHECK(s.shakes(true) > 0 && s.shakes(true) < 0.5f);
+    CHECK(s.isCalm(true) && !s.isCalm(false));
+    s.calm = Calm::On;
+    CHECK(s.isCalm(false));
+    s.calm = Calm::Off;
+    CHECK(!s.isCalm(true));
     s.aim = Press::Hold, s.crouch = Press::Hold, s.textSize = TextSize::Largest, s.shaking = false;
     CHECK(s.aimHolds(false) && s.crouchHolds() && s.textScale(1) == 1.4f && s.shakes(false) == 0 && s.shakes(true) == 0);
     CHECK(Settings::parse(s.text()) == s);

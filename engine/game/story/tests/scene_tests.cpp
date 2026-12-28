@@ -475,6 +475,37 @@ TEST(who_goes_ahead_is_followed_and_then_what_comes_next) {
     CHECK(goal() == who.id);
 }
 
+// He waits until those who attack are dead: the way is not on from him, but to them.
+TEST(who_goes_ahead_is_not_left_in_a_fight) {
+    const std::string note = "jobnote/wl1/wspr/prison/3_help", guide = "ai_settlers_wellspring_marshall";
+    Rig r(settler(guide, 800) + settler("one", 1500) + settler("two", 1700) + settler("far", 4000) + entity("next", "idEntity", at(5000, 0)));
+    r.files["jobnotes/" + note] = "{ edit = { jobDeclReference = \"jobs/extra\"; waypointEntOverride = \"next\"; } }";
+    r.files["job/jobs/extra"] = "{ edit = { } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote(note);
+    Entity &who = *r.world->find(guide), &player = *r.world->get(r.world->player()), &one = *r.world->find("one"), &two = *r.world->find("two"), &far = *r.world->find("far");
+    const EntityId next = r.world->find("next")->id;
+    CHECK(who.actor && one.actor && two.actor && far.actor);
+    if (!who.actor || !one.actor || !two.actor || !far.actor) return;
+    const auto goal = [&] { return r.story.objective(*r.world).entity; };
+    r.world->setEnemy(two.id, who.id), r.world->setEnemy(far.id, player.id);
+    CHECK(goal() == who.id);  // first to him
+    player.origin = who.origin + Vec3{80, 0, 0};
+    CHECK(goal() == two.id);
+    r.world->setEnemy(one.id, player.id);
+    CHECK(goal() == two.id);  // not to and fro
+    two.actor->dead = true;
+    CHECK(goal() == one.id);
+    // Perhaps there is no way to him: then on for a while, and once more to him.
+    for (int i = 0; i < 121 * 60; ++i) r.world->step();
+    CHECK(goal() == next);
+    for (int i = 0; i < 60 * 60; ++i) r.world->step();
+    CHECK(goal() == one.id);
+    r.world->setEnemy(one.id, kNoEntity);
+    CHECK(goal() == next);
+}
+
 // What somebody would have gone on to say after a job, had the player stayed.
 TEST(the_objective_leads_back_to_who_had_more_to_say) {
     Rig r(settler("bob", 200) + settler("cat", 300));

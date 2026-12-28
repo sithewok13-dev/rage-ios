@@ -88,8 +88,8 @@ void DynamicDraws::build(const Scene& s) {
                 shape.joints[j].add(m.vertices[v].position);
             }
     }
-    modes_.clear();
-    for (const Material& m : s.materials) modes_.push_back(m.alphaMode);
+    modes_.clear(), virtual_.clear();
+    for (const Material& m : s.materials) modes_.push_back(m.alphaMode), virtual_.push_back(m.virtualTexture != kNone);
 }
 
 bool DynamicDraws::posed(const DynamicFrame& f, const DynamicInstance& i) const {
@@ -118,6 +118,8 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
     for (uint32_t n = 0; n < f.world.size() + f.viewModel.size(); ++n) {
         const DynamicInstance& i = instance(f, n);
         const bool view = n >= f.world.size();
+        const bool hurt = showWounds && i.mesh < shapes_.size() && posed(f, i) && i.woundCount && i.woundCount <= kMostWounds && i.firstWound <= f.wounds.size() && i.woundCount <= f.wounds.size() - i.firstWound;
+        if (i.wounded && !hurt) continue;
         if (!view && i.mesh < shapes_.size())
             for (Glow g : shapes_[i.mesh].glows) {
                 const Vec4 c = screenColor(i.tint);
@@ -134,14 +136,15 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
         for (const Submesh& u : shapes_[i.mesh].submeshes) {
             if (i.hidden >> (u.part & 63) & 1) continue;
             if (!u.indexCount || u.nearDistance > 0) continue;
-            const bool blend = modes_[u.material] == AlphaMode::Blend;
+            const bool blend = modes_[u.material] == AlphaMode::Blend, parted = hurt && !blend && virtual_[u.material];
+            if (i.wounded && !parted) continue;
             std::vector<DynamicDraw>& list = view ? (blend ? viewBlended : viewSolid) : (blend ? blended : solid);
             // Pieces that can come off are drawn along with the rest as long as they are on.
-            if (list.size() > firsts[blend] && list.back().material == u.material && list.back().firstIndex + list.back().indexCount == u.firstIndex) {
+            if (list.size() > firsts[blend] && list.back().material == u.material && list.back().wounds == parted && list.back().firstIndex + list.back().indexCount == u.firstIndex) {
                 list.back().indexCount += u.indexCount;
                 continue;
             }
-            list.push_back({i.mesh, u.material, n, u.firstIndex, u.indexCount, mirrored, skinned, distance});
+            list.push_back({i.mesh, u.material, n, u.firstIndex, u.indexCount, mirrored, skinned, distance, parted});
         }
     }
     std::stable_sort(solid.begin(), solid.end(), [](const DynamicDraw& a, const DynamicDraw& b) { return a.material < b.material; });

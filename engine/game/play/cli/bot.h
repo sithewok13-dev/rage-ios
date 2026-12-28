@@ -23,6 +23,7 @@ public:
     // Walks up to somebody and looks at them.
     GameInput meet(Vec3 head);
     GameInput look(Vec3 at);  // only turns
+    void minds(GameInput& in) const { keepOut(in, dangers()); }  // not into a fire, whatever it was about to do
     // Against HudState::foe: runs about where it stands, and shoots while there is a weak spot.
     GameInput foe(const HudState& hud);
     // A place to walk to from where `thing` can be hit, somewhat away from it. Moves `thing` up to what is seen of it.
@@ -63,13 +64,24 @@ public:
     // Knows what to do about a shield on somebody's arm: throws what bursts, else goes round him. It learns that by falling
     // to one, or from the hint.
     bool knowsShields = false;
+    // Goes for a collector's card as soon as there is a way to it, if that is not longer than this.
+    float collects = 0;
 
 private:
     bool outflanks(GameInput& in, const Bandit& who);  // true if it has its hands full with that
     bool readiesBlast();                               // what bursts is what it throws next; false if it has nothing like that
+    bool mayThrowAt(const Bandit* who);
+    bool stepsDown(GameInput& in, Vec3 goal);
+public:
+    int launcher(int& rounds) const;  // his that bursts, among the weapons; -1: none
+private:
+    float above_ = 0, down_ = 0, downYaw_ = 0, downFrom_ = 0;  // seconds right over it; left of walking off there, and which way
+    bool takesLauncher(GameInput& in, const Bandit& who);  // true if it reaches for one
     void learns();
     NavPath round_;  // beside who has a shield
     size_t roundNext_ = 1;
+    static constexpr float kCircles = 6;  // seconds. Guess
+    float circled_ = 0;                   // so long he has gone round somebody without getting past the shield
     float roundSide_ = 0, roundFor_ = 0, blastWait_ = 0, burning_ = 0;
     bool blast_ = false;
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
@@ -78,6 +90,10 @@ private:
     float gunFor_ = 0;          // shot at one for so long. Those that stand that are left alone for a while
     void feel();  // what the last step did to it
     bool gathers(Vec3& at);
+    bool card(Vec3& at, float& far);  // the nearest one it can walk to
+    std::map<EntityId, int> cards_;   // how often it went for each
+    float cardLook_ = 0;              // so many looks around until the next for one
+    bool forCard_ = false;
     void follow(GameInput& in, Vec3 goal);
     void watchProgress();
     bool breaks(GameInput& in, Vec3 to);  // boards in the way there
@@ -104,6 +120,8 @@ private:
     float repath_ = 0, watching_ = 0, trigger_ = 0, stuck_ = 0, strafe_ = 1, strafeFor_ = 0;
     float barred_ = 0;  // how long there has been something in the line of a shot
     float change_ = 0;
+    float better_ = 0;  // until it looks again for a better gun
+    int strongest(float most) const;
     bool hiding_ = false;
     Vec3 hideAt_;
     float hideFor_ = 0, noHide_ = 0;

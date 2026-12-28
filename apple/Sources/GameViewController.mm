@@ -2,6 +2,7 @@
 #import "FilmView.h"
 
 #import <GameController/GameController.h>
+#import <MediaAccessibility/MediaAccessibility.h>
 #import <MetalKit/MetalKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -68,6 +69,7 @@ struct Level {
     SpawnPoint spawn;
     ScreenEffects glass;  // see RageScreen
     MovingPicture film, console;  // see RageEffects
+    uint32_t hurt = kNone;        // the same
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -184,6 +186,7 @@ struct SavingTo {
     double _time;                  // seconds of drawing, for what moves by itself
     ResolutionScaler _resolution;
     ExtraEffects _extras;
+    BOOL _calm;  // less flashing, see Settings::isCalm
     WallSwitch _walls;
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
@@ -192,7 +195,7 @@ struct SavingTo {
     BOOL _lowPower;
     FrameTimes _cpuTimes;  // without waiting for the GPU and the display
     std::string _gpuErrorTold;
-    BOOL _onePassTrial, _onePassSettled;
+    BOOL _onePassTrial, _onePassSettled, _onePassLate;
     BOOL _copying, _copyLater;  // files of the game
     BOOL _inBackground, _giveUpLater;  // later: a memory warning came in the background
     DynamicFrame _show;  // see RageEffects and RageScreen
@@ -315,6 +318,7 @@ struct SavingTo {
     [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidBecomeCurrentNotification object:nil];
     [nc addObserver:self selector:@selector(applySettings) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(applySettings) name:UIContentSizeCategoryDidChangeNotification object:nil];
+    if (@available(iOS 16.4, *)) [nc addObserver:self selector:@selector(applySettings) name:(__bridge NSString*)kMADimFlashingLightsChangedNotification object:nil];
     [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
@@ -636,7 +640,11 @@ static const char* heatName() {
 
 - (void)updateResolution {
     // Where the phone cannot keep up, less smoke as well.
-    if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on()));
+    if (_renderer) {
+        RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on());
+        q.calm = _calm;
+        _renderer->setQuality(q);
+    }
     // Until the view is on a screen it does not know how fine that is.
     if (UIScreen* screen = self.view.window.windowScene.screen) {
         _view.contentScaleFactor = screen.nativeScale;
@@ -699,6 +707,8 @@ static NSString* onePassVersion() {
     if (test) [kept removeObjectForKey:kOnePassFailed];
     if ([test isEqualToString:@"fail"]) {
         passes = MetalRenderer::Passes::TestFail;
+    } else if ([test isEqualToString:@"late"]) {
+        passes = MetalRenderer::Passes::TestLate;
     } else if (_settings.twoPasses) {
         runlog::line("Drawing: two passes, as set");
         passes = MetalRenderer::Passes::Two;
@@ -722,8 +732,16 @@ static NSString* onePassVersion() {
     else [self onePassTrial:NO];
 }
 
-// Before and after each frame until the first one with a level is known to be good or bad.
+// Before each frame: whether the first one with a level is known to be good or bad, and whether a later one failed.
 - (void)watchOnePass:(BOOL)drawing {
+    if (_onePassSettled && !_onePassLate && !_renderer->twoPasses()) {
+        if (const std::string why = _renderer->onePassLateError(); !why.empty()) {
+            _onePassLate = YES;
+            runlog::line("Drawing: an error in one pass, after it had worked (%s); two passes from the next start on", why.c_str());
+            [NSUserDefaults.standardUserDefaults setObject:onePassVersion() forKey:kOnePassFailed];
+            [NSUserDefaults.standardUserDefaults synchronize];
+        }
+    }
     if (_onePassSettled) return;
     if (!_renderer->onePassFailure().empty()) return [self onePassFailed:_renderer->onePassFailure()];
     if (_renderer->onePassProven()) {
@@ -753,6 +771,7 @@ static bool regionHasMiles() {
     [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
     if (_renderer) _renderer->useTwoPasses(_settings.twoPasses);
+    _calm = _settings.isCalm(systemWantsCalm());
     [self updateFrameRate];
     [self updateResolution];
     [self updateHud];
@@ -1295,7 +1314,7 @@ static uint64_t ownState(uint64_t* bytes) {
     else for (const app::Question& q : app::questions()) f.met.push_back(q.id);  // so that they can be looked at
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
-    f.pad = [self padKind], f.lessMotion = UIAccessibilityIsReduceMotionEnabled();
+    f.pad = [self padKind], f.lessMotion = UIAccessibilityIsReduceMotionEnabled(), f.lessFlashing = systemWantsCalm();
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
     if (_gameFolder) f.help = [NSString stringWithFormat:@"%zu places found in “%@”.", _levels.size(), _gameFolder.lastPathComponent].UTF8String;
     return f;
@@ -1884,7 +1903,7 @@ static uint64_t ownState(uint64_t* bytes) {
             Scene scene;
             if (builtIn) {
                 scene = makeTestLevel();
-                if (effects) showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
+                if (effects) level->hurt = showWounded(scene), showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
                 if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
@@ -1984,6 +2003,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _show.clear();
     if (_onGlass) _show.screen = level->glass;
     if (_effects) {
+        showWounded(_show, level->hurt, {5.5f, 6.4f, 0});
         if (level->film.pixels) _show.pictures.push_back(level->film);
         if (level->console.pixels) _show.pictures.push_back(level->console);
         const Vec3 feet = _camera.feet(), forward{std::cos(_camera.yaw()), std::sin(_camera.yaw()), 0};

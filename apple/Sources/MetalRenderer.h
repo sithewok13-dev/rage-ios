@@ -107,6 +107,7 @@ public:
         Try,       // one, if a small trial and then the first frame go well
         Two,
         TestFail,  // for the simulator check: pretends that the first frame in one pass failed
+        TestLate,  // the same for a later one
     };
 
     // Returns null and sets `error` if the device or shaders are unusable.
@@ -125,6 +126,8 @@ public:
     // Why one pass does not work here; empty as long as it does or nobody has tried.
     const std::string& onePassFailure() const { return onePassFailure_; }
     bool onePassProven() const { return shared_->onePassWorked; }
+    // What went wrong in one pass after that, if anything: this renderer goes on, the next had better use two.
+    std::string onePassLateError() const;
 
     // Safe to call on a background thread while frames are being drawn. The scene must validate().
     std::shared_ptr<GpuScene> upload(const rage::Scene& scene, std::string& error);
@@ -209,9 +212,11 @@ private:
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
     id<MTLRenderPipelineState> reflectPipelines_[2][2];  // Opaque and Mask, skinned; all nil: nothing reflects
+    id<MTLRenderPipelineState> woundPipelines_[2][2];     // Opaque and Mask, reflecting; all nil: no wounds show
     id<MTLTexture> around_, aroundBefore_;            // what is reflected in this frame; nil: nothing
     id<MTLRenderPipelineState> softEdgePipeline_;    // Material::softEdge; nil: cut hard
     id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, tintPipelines_[2];  // the last by skin
+    id<MTLRenderPipelineState> mirrorPipelines_[2];  // Material::mirror, by skin; nil: glass reflects nothing
     id<MTLRenderPipelineState> fadePipelines_[2], glowPipelines_[2];  // for one pass, for two
     id<MTLRenderPipelineState> thrownPipelines_[2];  // the same; without them such lights are not drawn
     std::vector<rage::ThrownDraw> thrown_;  // in this frame
@@ -229,7 +234,7 @@ private:
     id<MTLTexture> aside_;
     uint32_t asideUnused_ = 0;  // frames
     bool screenUsed_ = false;   // in this frame
-    bool twoPasses_ = false, testFail_ = false;
+    bool twoPasses_ = false, testFail_ = false, testLate_ = false;
     std::string onePassFailure_;
     dispatch_semaphore_t inFlight_;
     FrameSlot slots_[kFramesInFlight];
@@ -254,8 +259,8 @@ private:
         rage::FrameTimes gpuTimes;
         std::mutex lock;
         std::string error;
-        std::atomic<bool> onePassWorked{false}, onePassFailed{false};
-        std::string onePassError;
+        std::atomic<bool> onePassWorked{false}, onePassFailed{false}, onePassLate{false};
+        std::string onePassError;  // for either
         std::atomic<bool> screenWorked{false}, screenFailed{false};
     };
     std::shared_ptr<Shared> shared_ = std::make_shared<Shared>();

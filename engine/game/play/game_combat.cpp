@@ -485,7 +485,13 @@ void Game::useWeapons(const GameInput& in) {
                     // In a curve.
                     dir = normalize(look - rightFromYaw(yaw_) * 0.18f + Vec3{0, 0, 0.03f});
                 } else {
-                    dir = forwardFromAngles(yaw_, clampf(pitch_ + radians(10), -1.5f, 1.5f));
+                    // In an arc that comes down on what he looks at: a fixed one goes over the heads of those who are near.
+                    TraceHit seen;
+                    BodyHit body;
+                    const Vec3 most = eye + look * def.range;
+                    const Vec3 end = solids_->trace(eye, most, kShotContents, seen) ? seen.position : most;
+                    const float away = length(end - eye) * (bodyOn(eye, end, body, world_->player()) ? body.fraction : 1);
+                    dir = forwardFromAngles(yaw_, clampf(pitch_ + std::min(radians(10), def.gravity * away / (2 * def.speed * def.speed)), -1.5f, 1.5f));
                 }
                 launch(def, world_->player(), from, dir * def.speed, target);
                 log("threw " + throwing_);
@@ -920,7 +926,7 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     const bool own = by == world_->player(), aside = direction.x * direction.x + direction.y * direction.y > 0.01f;
     damage = who.takes(*this, where, damage * (own ? playerDamage_ : 1), own && (where || !aside) ? playerEye() : at - direction * 100, !where, stopped);
     if (own && where && who.heldOff()) world_->emit(Event::Type::Signal, who.entity(), by, "held off");
-    if (damage > 0 && !stopped) blood(at, direction);
+    if (damage > 0 && !stopped) blood(at, direction), who.wound(where, at, damage), splatter(who, at, direction);
     if ((kinds & kHarmElectric) && !stopped && !who.controlled()) who.shock(*this, kShockFor);
     if (by == world_->player()) {
         hitMark_ = 1;
@@ -930,6 +936,7 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     who.turnOn(*this, by);
     who.hurt(*this, where, by == world_->player() ? playerEye() : at - direction * 100);
     world_->damage(who.entity(), damage, by);
+    if (alive) who.limp(*this, where);
     if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead && !decl.empty())
         who.throwBody(normalize(direction + Vec3{0, 0, (kinds & kHarmExplosion) ? 0.5f : 0.0f}, {0, 0, 1}) * throwOf(*assets_.decls, decl));
     if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead) slain(who, where, by, unaware);

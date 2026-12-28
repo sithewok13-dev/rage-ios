@@ -85,7 +85,7 @@ const char* kindName(CarPart::Kind k) {
 class GarageScreen : public ListScreen {
 public:
     GarageScreen(DeclLibrary& decls, Story& story, TextSource text, std::function<void()> leave) : decls_(decls), story_(story), text_(std::move(text)), leave_(std::move(leave)), garage_(story) {
-        for (const char* key : {"inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch"})
+        for (const char* key : {"inventory/keys/jetter", "inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch"})
             if (story.count(key) > 0) keys_.push_back(key);
         tab_ = garage_.car();
         if (std::find(keys_.begin(), keys_.end(), tab_) == keys_.end()) tab_ = keys_.empty() ? "" : keys_.back();  // the best, as if he had not been here
@@ -110,10 +110,13 @@ protected:
             // Where there is only what came with it there is nothing to do either, but one sees what could be.
             out.push_back({p.item, kindName(p.kind), p.icon, clean(text_(p.name)), p.standard ? "Standard" : "", on ? "Installed" : "", Tone::Good, false});
         }
+        // One drives out in what nothing can be fitted to, too: the field goals want the quad.
+        if (out.empty() && leave_ && !key.empty()) out.push_back({key, "", icon(key), nameOf(key), "Standard", "", Tone::Good, false});
         return out;
     }
     About about(const std::string& key, const std::string& line) override {
         About a;
+        if (line == key) a.picture = icon(key), a.title = nameOf(key), a.text = "Nothing on this vehicle can be changed.";
         for (const CarPart& p : parts_) {
             if (p.item != line) continue;
             a.picture = p.icon, a.title = clean(text_(p.name)), a.text = clean(text_(p.description));
@@ -140,6 +143,15 @@ protected:
     }
 
 private:
+    std::string nameOf(const std::string& key) const {
+        const Field* k = decls_.find("key", key);
+        const std::string name = k ? clean(text_(k->text("edit.displayName"))) : "";
+        return name.empty() ? tabOf(key) : name;
+    }
+    std::string icon(const std::string& key) const {
+        const Field* k = decls_.find("key", key);
+        return k ? lowerName(k->text("edit.icon")) : "";
+    }
     bool fitted(const CarPart& p) const {
         const CarPart* on = garage_.fitted(parts_, read_, p.kind, story_);
         return on && on->item == p.item;

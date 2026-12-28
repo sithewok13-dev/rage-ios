@@ -9,6 +9,7 @@
 #include "engine/render/glare.h"
 #include "engine/render/look.h"
 #include "engine/render/particles.h"
+#include "engine/render/preview/flash_meter.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/thrown.h"
 #include "engine/scene/light_field.h"
@@ -299,7 +300,7 @@ TEST(what_moves_is_never_quite_dark) {
     CHECK_NEAR(mean(held), kLeastLightHeld, 1e-3);
     CHECK(thing.cube[4].x > thing.cube[5].x);
     // Where there is light enough, nothing is added.
-    f.samples[0].fill({0.4f, 0.4f, 0.3f});
+    f.samples[0].fill({0.3f, 0.3f, 0.25f});
     {
         // One bright side does not leave the others black.
         LightField one;
@@ -308,15 +309,34 @@ TEST(what_moves_is_never_quite_dark) {
         one.nodes[0].fill(LightField::kLeaf);
         one.scale = 1;
         const PlaceLight l = lightOnMoving(&one, env, {}, false);
-        CHECK(l.cube[0].x == 3 && l.cube[1].x > 0.2f && l.cube[1].x <= kLeastOfSide + 0.01f && l.cube[5].y > 0.2f);
+        CHECK(l.cube[0].x > 0.9f && l.cube[0].x <= kBrightLight + kBrightRoom + 1e-4f && l.cube[1].x > 0.2f && l.cube[1].x <= kLeastOfSide + 0.01f && l.cube[5].y > 0.2f);
     }
     const PlaceLight bright = lightAt(&f, env, {}), same = lightOnMoving(&f, env, {}, true);
     for (int i = 0; i < 6; ++i) CHECK(near(bright.cube[i], same.cube[i], 1e-6f));
+    // More light is always brighter, but never far more than white, and it keeps its colour.
+    float before = 0;
+    for (const float much : {0.2f, 0.35f, 0.5f, 0.8f, 1.2f}) {
+        f.samples[0].fill({much, much * 0.5f, much * 0.25f});
+        const Vec3 c = lightOnMoving(&f, env, {}, false).cube[4];
+        CHECK(c.x > before);
+        if (much > 0.7f) {
+            CHECK_NEAR(c.y / c.x, 0.5f, 1e-3f);
+            CHECK(c.x * 0.3f + c.y * 0.59f + c.z * 0.11f <= kBrightLight + kBrightRoom + 1e-4f);
+        }
+        before = c.x;
+    }
     f.samples[0].fill({2, 2, 2});
-    CHECK(lightOnMoving(&f, env, {}, true).cube[4].x < 1 && lightOnMoving(&f, env, {}, false).cube[4].x == 4);
+    const float full = lightOnMoving(&f, env, {}, false).cube[4].x;
+    CHECK(lightOnMoving(&f, env, {}, true).cube[4].x <= kMostLightHeld + 1e-4f && full > 0.95f && full <= kBrightLight + kBrightRoom + 1e-4f);
     // As near as the hands: the same, and no jump on the way there.
     const float near = lightOnMoving(&f, env, {}, false, 20).cube[4].x, middle = lightOnMoving(&f, env, {}, false, 60).cube[4].x;
-    CHECK(near == lightOnMoving(&f, env, {}, true).cube[4].x && middle > near + 1 && middle < 3 && lightOnMoving(&f, env, {}, false, 90).cube[4].x == 4);
+    CHECK(near == lightOnMoving(&f, env, {}, true).cube[4].x && middle > near + 0.05f && middle <= full && lightOnMoving(&f, env, {}, false, 90).cube[4].x == full);
+    float last = near;
+    for (float away = 20; away < 90; away += 1) {
+        const float now = lightOnMoving(&f, env, {}, false, away).cube[4].x;
+        CHECK(now >= last && now < last + 0.08f);
+        last = now;
+    }
 }
 
 TEST(surfaces_can_thin_out_up_close) {
@@ -604,10 +624,11 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     CHECK(near(with.pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 1.5f) && with.pixel(16, 16)[1] == without.pixel(16, 16)[1]);
     CHECK(with.pixel(1, 1)[0] == without.pixel(1, 1)[0]);
     s.thrown[0].shades = true;
-    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 0.5f));
+    const float left = 1 - kMostTaken * (1 - std::exp(-0.5f / kMostTaken));
+    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * left));
     // From within the box as well, but not where the box does not reach the wall, nor where it is switched off.
     s.thrown[0].extent = {30, 2, 2};
-    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 0.5f));
+    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * left));
     s.thrown[0].extent = {1, 2, 2}, s.thrown[0].center = {7, 0, 0};
     CHECK(renderSoftware(s, p).rgba == without.rgba);
     s.thrown[0].center = {10, 0, 0}, s.thrown[0].there = false;
@@ -630,6 +651,119 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     none.thrown = false;
     throwLights(s.thrown, nullptr, s.environment.look, none, 0, vp, p.eye, p.fovY, out);
     CHECK(out.empty());
+}
+
+// All of the picture must not flash many times a second.
+TEST(what_flickers_all_around_is_calm) {
+    ThrownLight l;
+    l.name = "tremor", l.fogged = false, l.shades = true;
+    auto table = std::make_shared<MotionTable>();
+    for (int i = 0; i <= 20; ++i) table->points.push_back({float(i) / 20, float(i & 1)});  // ten times a second from dark to bright
+    Motion::Step step;
+    step.kind = Motion::Step::Kind::Table, step.a.kind = Motion::Term::Kind::Time, step.table = table, step.into = -1;
+    CHECK(l.color.add(step));
+    RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    Look look;
+    look.exposure = 1;
+    const auto swing = [&](float extent, float away) {
+        l.center = {away, 0, 0}, l.extent = {extent, extent, extent};
+        float least = 9, most = 0;
+        for (int i = 0; i < 60; ++i) {
+            std::vector<ThrownDraw> out;
+            throwLights({l}, nullptr, look, p.quality, 5 + float(i) / 60, vp, p.eye, p.fovY, out);
+            const float v = out.empty() ? 0 : out[0].color.x;
+            least = std::min(least, v), most = std::max(most, v);
+        }
+        return most - least;
+    };
+    CHECK(swing(30, 10) < 0.2f && swing(30, 10) > 0.05f);  // the eye is within it
+    CHECK(swing(1, 60) > 0.45f);                           // one far away flickers all it may
+    // However strong one that shades is, it leaves something; a stronger one takes more.
+    l.center = {10, 0, 0}, l.extent = {30, 30, 30};
+    float before = 0;
+    for (const float c : {0.05f, 0.4f, 0.9f, 2.0f}) {
+        std::vector<ThrownDraw> out;
+        l.color = Motion(Vec4{c, c, c, 1});
+        throwLights({l}, nullptr, look, p.quality, 5, vp, p.eye, p.fovY, out);
+        CHECK(out.size() == 1 && out[0].color.x > before && out[0].color.x <= kMostTaken && out[0].color.x <= c);
+        before = out[0].color.x;
+    }
+    l.shades = false;
+    // One that stands still is as strong as its colour says, whatever its size; the exposure counts once.
+    l.color = Motion(Vec4{0.4f, 0.4f, 0.4f, 1}), l.center = {10, 0, 0}, l.extent = {30, 30, 30}, look.exposure = 2;
+    std::vector<ThrownDraw> out;
+    throwLights({l}, nullptr, look, p.quality, 5, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == 1);
+    CHECK_NEAR(out[0].color.x, 0.8f, 1e-5f);
+}
+
+TEST(flashes_are_counted) {
+    // A bright patch, `wide` of the picture, `times` a second for two seconds.
+    const auto most = [](float wide, float times, uint8_t dark, uint8_t bright, bool red) {
+        FlashMeter meter;
+        FlashMeter::Now out;
+        for (int i = 0; i < 120; ++i) {
+            Image im;
+            im.width = 96, im.height = 48, im.rgba.assign(size_t(96) * 48 * 4, 255);
+            const bool on = std::fmod(float(i) / 60 * times, 1.0f) >= 0.5f;
+            for (size_t k = 0; k < size_t(96) * 48; ++k) {
+                const uint8_t v = on && float(k % 96) < wide * 96 ? bright : dark;
+                im.rgba[k * 4] = v, im.rgba[k * 4 + 1] = im.rgba[k * 4 + 2] = red ? 0 : v;
+            }
+            const FlashMeter::Now& n = meter.add(im, i / 60.0);
+            out.flashes = std::max(out.flashes, n.flashes), out.red = std::max(out.red, n.red);
+        }
+        return red ? out.red : out.flashes;
+    };
+    CHECK(most(1, 5, 40, 220, false) >= 4.5f && most(1, 5, 40, 220, false) <= 5.5f);
+    CHECK(most(1, 2, 40, 220, false) <= 2.5f);
+    CHECK(most(0.05f, 5, 40, 220, false) == 0);  // small
+    CHECK(most(1, 5, 60, 80, false) == 0);       // hardly to be seen
+    CHECK(most(1, 5, 0, 160, true) >= 4.5f && most(1, 2, 0, 160, true) <= 2.5f);
+}
+
+TEST(looking_around_is_no_flashing) {
+    // Bright and dark posts go by. With what was there before given, seen from the same eye, nothing changed.
+    for (const bool told : {false, true}) {
+        FlashMeter meter;
+        float most = 0;
+        const auto view = [](int i) {
+            Image im;
+            im.width = 96, im.height = 48, im.rgba.assign(size_t(96) * 48 * 4, 255);
+            for (size_t k = 0; k < size_t(96) * 48; ++k) im.rgba[k * 4] = im.rgba[k * 4 + 1] = im.rgba[k * 4 + 2] = (k % 96 + size_t(i) * 8) / 48 % 2 ? 220 : 40;
+            return im;
+        };
+        for (int i = 0; i < 120; ++i) {
+            const Image now = view(i);
+            most = std::max(most, meter.add(now, i / 60.0, told ? &now : nullptr).flashes);
+        }
+        CHECK(told ? most == 0 : most > 3);
+    }
+}
+
+TEST(calm_light_comes_up_slowly) {
+    // How much of its light is left of a large flash ten times a second, and of a fire that goes on.
+    const auto left = [](bool flashes) {
+        CalmGlow calm;
+        float most = 0;
+        for (int i = 0; i < 600; ++i) {
+            DynamicFrame f;
+            Sprite s;
+            s.position = {100, 0, 0}, s.size = 60, s.glow = 1;
+            Sprite smoke = s;
+            smoke.glow = 0;
+            if (!flashes || i % 6 < 3) f.sprites.push_back(s);
+            f.sprites.push_back(smoke);
+            calm.apply(f, kNone, {0, 0, 0}, {1, 0, 0}, radians(60), i / 60.0);
+            CHECK(f.sprites.back().color.w == 1);  // what covers stays
+            if (i == 0) CHECK(f.sprites.size() == 1 || f.sprites[0].color.w == 1);
+            if (f.sprites.size() == 2 && i > 30) most = std::max(most, f.sprites[0].color.w);
+        }
+        return most;
+    };
+    CHECK(left(true) < 0.2f);
+    CHECK(left(false) == 1);
 }
 
 TEST(materials_move_with_the_time) {
@@ -655,6 +789,8 @@ TEST(materials_move_with_the_time) {
     CHECK(c->color.add(step));
     c->colored = true, s.materials[0].motion = c;
     CHECK(colorNow(s.materials[0], 0.5f).x == 0.5f && colorNow(s.materials[0], 0.5f).y == 0 && colorNow(s.materials[0], -3).x == 0);
+    const auto apart = [&](bool calm) { return std::fabs(colorNow(s.materials[0], 0.5f, calm).x - colorNow(s.materials[0], 0.05f, calm).x); };
+    CHECK(apart(true) < 0.3f * apart(false));
     // The sky comes before everything else that is blended.
     Scene sky = cards(true);
     sky.materials[0].alphaMode = AlphaMode::Blend;
@@ -732,4 +868,28 @@ TEST(the_panel_of_the_test_level_reflects) {
     size_t up = 0, down = 0;
     for (size_t i = 0; i < plain.rgba.size(); ++i) up += leaning.rgba[i] > plain.rgba[i] + 4, down += leaning.rgba[i] + 4 < plain.rgba[i];
     CHECK(up > 500 && down > 20);
+}
+
+TEST(glass_shows_what_is_around_it) {
+    Scene s = makeTestLevel();
+    RenderParams p;
+    p.width = 64, p.height = 48, p.supersample = 1;
+    p.eye = {26, 5, 2.8f};
+    p.view = viewFromAngles(p.eye, radians(-90), 0);  // at the pane in the second room
+    const Image with = renderSoftware(s, p);
+    p.quality.reflections = false;
+    const Image without = renderSoftware(s, p);
+    size_t brighter = 0, darker = 0;
+    for (size_t i = 0; i < with.rgba.size(); ++i) brighter += with.rgba[i] > without.rgba[i] + 3, darker += with.rgba[i] < without.rgba[i];
+    CHECK(brighter > with.rgba.size() / 10 && darker == 0);
+    Material m;
+    m.mirror = {1, 1, 1, 0};
+    Environment env;
+    Look look;
+    CHECK(length(reflectionOfGlass(env, look, m, {1, 1, 1}, {1, 0, 0}, {-1, 0, 0})) == 0);  // nothing is known to be there
+    env.around.push_back(s.environment.around[0]), look.around = 0;
+    const Vec3 all = reflectionOfGlass(env, look, m, {0.5f, 0.5f, 0.5f}, {1, 0, 0}, {-1, 0, 0});
+    CHECK(length(all - reflectionOfLit(env, look, {0.5f, 0.5f, 1, 1}, {1, 0, 0}, {-1, 0, 0})) < 1e-4f && length(all) > 0);
+    m.mirror.w = 1;
+    CHECK(length(reflectionOfGlass(env, look, m, {0.5f, 0.5f, 0.5f}, {1, 0, 0}, {-1, 0, 0}) - all * 0.5f) < 1e-4f);
 }

@@ -95,7 +95,7 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestFolder PATH` | "Choose the game's folder" takes this one without asking |
 | `-RageTestGame PATH` | this is the game's folder on the device |
 | `-RageTestSlow YES` | copying takes three seconds for each file or megabyte |
-| `-RageTestDrawing fail` or `die` | pretend that the first frame drawn in one pass failed, or end while it is tried |
+| `-RageTestDrawing fail`, `late` or `die` | pretend that the first frame drawn in one pass failed, or a later one, or end while it is tried |
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |

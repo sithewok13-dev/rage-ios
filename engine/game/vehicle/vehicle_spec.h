@@ -39,6 +39,7 @@ const char* surfaceName(uint32_t type);
 
 struct VehicleSpec {
     std::string entityDef, decl;  // "vehicle/class1/jetter", "car/class1/jetter"
+    bool throwsDriver = false;  // over the handlebars, when it runs into something
     std::string model;            // md6 def
     std::string skin;             // its paint; may be empty
     std::string occupantModel;    // md6 def of the driver as others see him; may be empty

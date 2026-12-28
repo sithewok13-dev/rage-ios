@@ -20,6 +20,12 @@ public:
     }
     // What a blow whose decl is named at `path` takes from the player.
     float blow(const char* path, float fallback) const { return damage(behaviour_ ? behaviour_->text(path) : std::string(), fallback); }
+    // A number of the table by which it turns on the spot; `row` 1 is for standing in a fight.
+    float turning(int row, const char* what, float fallback) const {
+        const std::string table = behaviour_ ? behaviour_->text("turnParms.item[" + std::to_string(row) + "]") : std::string();
+        const Field* d = table.empty() ? nullptr : decls_.find("aiturnparms", table);
+        return d ? float(d->number(std::string("edit.") + what, fallback)) : fallback;
+    }
     float damage(const std::string& name, float fallback) const {
         const Field* d = name.empty() ? nullptr : decls_.find("damage", name);
         const double most = d ? d->number("edit.maxDamage", -1) : -1;

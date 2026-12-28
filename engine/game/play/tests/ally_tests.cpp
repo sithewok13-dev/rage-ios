@@ -168,6 +168,24 @@ TEST(the_way_through_a_contest_goes_on_after_each_round) {
     CHECK(!w.next({40, 0, 0}, 0) && w.done());
 }
 
+TEST(who_loses_a_contest_again_and_again_is_hurt_less) {
+    for (const bool help : {true, false})
+        for (const int before : {1, 2, 4, 50}) {
+            AllyRig r;
+            r.files["job/jobs/test/show"] = "{ edit = { } }";
+            CHECK(r.begin(entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + entity("first", "idTarget_JobTimerStart", "phaseName = \"One\"; parTime = 1; numPhases = 2;")));
+            r.story->setGameState(Game::kLostShows, before);
+            r.game->tune(1, 0, 1, help);
+            CHECK_NEAR(double(r.game->mercy()), !help || before < 3 ? 1 : before == 4 ? 0.64 : 0.5, 0.001);
+            r.activate("first"), r.run(0.2);
+            CHECK((r.game->hud().text.find("less hard") != std::string::npos) == (help && before >= 3));
+            // Won: the next one is as hard as ever.
+            r.game->world().applyJob("jobs/test/show", JobState::Accepted), r.game->world().applyJob("jobs/test/show", JobState::ReadyToTurnIn);
+            r.run(0.2);
+            CHECK(r.story->gameState(Game::kLostShows) == 0 && r.game->mercy() == 1);
+        }
+}
+
 TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {
     AllyRig r;
     r.files["job/jobs/test/show"] = "{ edit = { completion = { num = 1; item[0] = { triggerMessage = \"Win\"; } } } }";
@@ -195,5 +213,37 @@ TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {
     CHECK(won >= 31 + 54 && won <= 31 + 56);  // two hits, the prize, and what was left of a minute
     r.activate("card");  // it is paid
     r.run(0.5);
+    CHECK(!r.game->screen());
+}
+
+// The last one of a round may die while the player lies there and has yet to get up again.
+TEST(the_card_after_a_round_waits_for_who_is_down) {
+    AllyRig r;
+    r.files["job/jobs/test/show"] = "{ edit = { } }";
+    CHECK(r.begin(entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") +
+                  entity("first", "idTarget_JobTimerStart", "phaseName = \"One\"; continueTarget = \"next\"; numPhases = 2;") + entity("over", "idTarget_JobTimerStop", "") +
+                  entity("card", "idTarget_ShowGui", "specialCase = \"SHOWGUI_BASHTV_INPROGRESS\";") + entity("next", "idTarget_Hide", target("lamp")) + entity("lamp", "idStaticEntity", "")));
+    r.activate("first");
+    r.run(1);
+    r.game->world().damage(r.game->world().player(), 100000, kNoEntity);
+    r.run(0.1);
+    CHECK(!r.game->playerAlive());
+    r.activate("over"), r.activate("card");
+    r.run(0.1);
+    CHECK(!r.game->screen() && !r.game->playerAlive());
+    for (int i = 0; i < 100 && !r.game->playerAlive(); ++i) {
+        GameInput up;
+        up.fire = i % 2 == 0;
+        r.run(0.1, up);
+    }
+    r.run(0.1);
+    CHECK(r.game->playerAlive() && r.game->screen());
+    if (!r.game->screen()) return;
+    const Page page = r.game->screen()->page({800, 400});
+    for (const Widget& w : page.widgets)
+        if (w.kind == Widget::Kind::Button) r.game->screen()->press(w.id);
+    r.run(0.5);
+    CHECK(!r.game->screen() && r.game->world().find("lamp")->hidden);
+    r.run(1);
     CHECK(!r.game->screen());
 }

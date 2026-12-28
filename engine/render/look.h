@@ -23,7 +23,8 @@ inline Vec4 screenColor(Vec4 c) {
 }
 
 // A material at this moment: its colour in screen space, and what to add to its texture coordinates.
-Vec4 colorNow(const Material& m, float time);
+// `calm`: what flickers keeps close to its mean, see RenderQuality::calm.
+Vec4 colorNow(const Material& m, float time, bool calm = false);
 Vec2 shiftNow(const Material& m, float time);
 
 // ---- Quality ------------------------------------------------------------------------------------
@@ -31,6 +32,8 @@ Vec2 shiftNow(const Material& m, float time);
 // What a player or the app can turn down when a device is slow or hot. The settings menu keeps the level; the numbers
 // are the renderer's business.
 enum class EffectLevel : uint8_t { Low, Medium, High };
+constexpr float kCalmSwing = 0.15f;  // what is left of a flicker that is made calm (ours, not the game's)
+
 struct RenderQuality {
     bool grading = true;          // colour settings of the level; some twenty instructions for every pixel
     bool fog = true;
@@ -42,6 +45,7 @@ struct RenderQuality {
     uint32_t particles = 500;     // most sprites in a frame
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
+    bool calm = false;           // lamps hardly flicker, for people whom flashing harms; the player's choice, not the device's
     static RenderQuality of(EffectLevel level);
     // The same without what is the first to go when the device gets warm: ExtraEffects in resolution_scaler.h.
     RenderQuality spared(bool spare) const {

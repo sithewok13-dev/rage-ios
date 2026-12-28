@@ -24,7 +24,7 @@ struct Post : Rig {
             "{ edit = { completion = { num = 2; item[0] = { completion = \"JOBCOMPLETE_GAMESTATEINT\"; gameStateIntDecl = \"state/a\"; }"
             " item[1] = { completion = \"JOBCOMPLETE_GAMESTATEINT\"; gameStateIntDecl = \"state/b\"; } }"
             " readyRewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBCOMPLETION\"; jobDecl = \"" + std::string(kJob) + "\"; } }"
-            " jobAutoTransitionInfo = { acceptSpawnInfo = { spawnSpot = \"start\"; mapName = \"game/test\"; layerList = { num = 1; item[0] = \"lay/post\"; } } } } }";
+            " jobAutoTransitionInfo = { acceptSpawnInfo = { spawnSpot = \"depot\"; mapName = \"game/test\"; layerList = { num = 1; item[0] = \"lay/post\"; } } } } }";
         files["entitydef/vehicle/post"] = "{ edit = { health = 1000; startingInventory = { num = 1; item[0] = { inventoryDecl = \"" + std::string(kRounds) + "\"; count = 20; } } } }";
         files[std::string("ammo/") + kRounds] = "{ edit = { maxInventoryCount = 100; } }";
         auto car = std::make_shared<GameAssets::Car>();
@@ -38,7 +38,7 @@ struct Post : Rig {
         const auto box = [](const char* name, int x, const char* state) {
             return layered(name, "idProp_GameStateInt", at(x, 0, 0) + "gameStateInt = \"" + state + "\"; clipModelInfo = { size = { x = 500; y = 500; z = 400; } }");
         };
-        level = layered("post", "idVehicleEncounter_StanleyExpress", at(0, 0, 0) + "stanleyExpressJob = \"" + kJob + "\"; missionVehicle = \"vehicle/post\"; runTime = " + std::to_string(runTime) + ";") +
+        level = entity("depot", "idPlayerStart", at(-600, 0, 10)) + layered("post", "idVehicleEncounter_StanleyExpress", at(-600, 0, 0) + "stanleyExpressJob = \"" + kJob + "\"; missionVehicle = \"vehicle/post\"; runTime = " + std::to_string(runTime) + ";") +
                 box("far", 3000, "state/b") + box("near", 1500, "state/a");
         story = std::make_unique<Story>(*assets.decls);
         story->newGame("game/test", "start");
@@ -110,6 +110,23 @@ TEST(a_delivery_is_driven_against_the_clock) {
     CHECK(r.story->leaving());
     // The rounds stay in the vehicle.
     CHECK(r.game->inventory().count(kRounds) == 3);
+}
+
+// Saved while he is still asked, or while it counts down, it begins where it should.
+TEST(a_delivery_saved_before_it_begins_begins_again) {
+    for (const bool counts : {false, true}) {
+        Post r;
+        const Vec3 from = r.game->playerFeet();
+        if (counts) r.press("yes"), r.run(1);
+        r.reload();
+        CHECK(r.game->driving() && length(r.game->playerFeet() - from) < 20 && r.game->inventory().count(kRounds) == 20);
+        r.press("yes");
+        r.run(3.2);
+        CHECK(!r.game->screen());
+        for (int i = 0; i < 200 && r.job() != JobState::Completed; ++i) r.drive(0.1);
+        r.run(5);
+        CHECK(r.job() == JobState::Completed && r.story->leaving() && r.game->inventory().count(kRounds) == 3);
+    }
 }
 
 // Up on the road over an edge the other mailbox is near, but only for whoever leaps.

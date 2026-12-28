@@ -6,6 +6,7 @@
 #include "engine/game/play/impacts.h"
 #include "engine/game/play/part.h"
 #include "engine/render/effects.h"
+#include "engine/scene/light_field.h"
 
 namespace rage::game {
 namespace {
@@ -35,8 +36,15 @@ constexpr Muzzle kMuzzles[] = {
     {"", "weapons/muzzleflash/pistol_base", 0.4f},
 };
 
+constexpr uint32_t kSeen = kContentsSolid | kContentsOpaque;  // in some levels the ground one sees is not what one stands on
 constexpr size_t kMostShadows = 24;
 constexpr float kShadowsWithin = 2600;
+constexpr size_t kMostSunShadows = 12;
+constexpr float kSunShadowsWithin = 5000, kManShadeWithin = 1500;
+constexpr float kShadeSize = 1 / 0.68f;   // EffectPicture::Shade against what it is the shadow of
+constexpr float kSunMostShade = 0.75f;    // of what is there
+constexpr float kLeastSunHeight = 0.25f;  // of the direction to the sun: from lower down shadows would be endless
+constexpr Vec3 kManHalf{9, 9, 34};
 
 void axesAlong(Vec3 x, Vec3 (&a)[3]) {
     a[0] = normalize(x, {1, 0, 0});
@@ -80,14 +88,16 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark, const std::string&
         effects_.push_back({Effect::Kind::Spark, hit.position + hit.normal, hit.normal, 0, 0.07f, 6});
     }
     if (!mark) return;
-    if (hole != kNone) return void(show_.mark(hole, hit.position, hit.normal, looks(7, 10), 60, looks(0, 6.28f)));
+    const float size = looks(7, 10), room = roomFor(hit.position, hit.normal, size), turn = looks(0, 6.28f);
+    if (room <= 0) return;
+    if (hole != kNone) return void(show_.mark(hole, hit.position, hit.normal, room, 60, turn));
     marks_.push_back({Effect::Kind::Mark, hit.position + hit.normal * 0.3f, hit.normal, 0, 0, 3.2f});
     if (marks_.size() > 48) marks_.pop_front();
 }
 
 void Game::leaveMark(const std::string& material, Vec3 at, float size) {
     TraceHit ground;
-    if (!solids_ || !(size > 0) || !solids_->trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 120}, 1, ground)) return;
+    if (!solids_ || !(size > 0) || !solids_->trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 120}, kSeen, ground)) return;
     if (Sprite* s = show_.mark(assets_.particles.mark(material), ground.position, ground.normal, size, 60, looks(0, 6.28f)); s && size > 80) layOnGround(*s);
 }
 
@@ -111,7 +121,7 @@ void Game::flash(Vec3 at, float size, Vec3 direction) {
     if (!def) return effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size});
     Vec3 axis[3];
     axesAlong(direction, axis);
-    show_.start(def, at, axis, 0.4f);
+    show_.start(def, at, axis, calm_ ? 0.2f : 0.4f);
 }
 
 void Game::particle(const char* name, Vec3 at, Vec3 up, float scale) {
@@ -119,7 +129,25 @@ void Game::particle(const char* name, Vec3 at, Vec3 up, float scale) {
 }
 
 void Game::stain(const std::string& material, const TraceHit& on, float size) {
-    show_.mark(assets_.particles.mark(material), on.position, on.normal, size, 60, looks(0, 6.28f));
+    if (const float room = roomFor(on.position, on.normal, size); room > 0) show_.mark(assets_.particles.mark(material), on.position, on.normal, room, 60, looks(0, 6.28f));
+}
+
+float Game::roomFor(Vec3 at, Vec3 normal, float size) const {
+    if (!solids_) return size;
+    constexpr float kRim = 0.36f, kLeast = 0.4f;  // where there is still something in the pictures, and how much smaller it may get
+    const Vec3 n = normalize(normal, {0, 0, 1}), x = normalize(cross(n, std::fabs(n.z) < 0.9f ? Vec3{0, 0, 1} : Vec3{1, 0, 0}), {1, 0, 0}), y = cross(n, x);
+    const auto lies = [&](float wide) {
+        const float deep = std::max(1.0f, wide * 0.12f);  // uneven it may be
+        for (const Vec3& side : {x, -x, y, -y}) {
+            const Vec3 p = at + side * (wide * kRim);
+            TraceHit hit;
+            if (!solids_->trace(p + n * deep, p - n * deep, kSeen | kShotContents, hit) || dot(hit.normal, n) < 0.7f) return false;
+        }
+        return true;
+    };
+    for (float share = 1; share >= kLeast; share *= 0.75f)
+        if (lies(size * share)) return size * share;
+    return 0;
 }
 
 void Game::splash(const char* particle, Vec3 at) {
@@ -132,6 +160,25 @@ void Game::blood(Vec3 at, Vec3 away) {
         const Vec3 v = away * 40 + Vec3{looks(-30, 30), looks(-30, 30), looks(0, 40)};
         effects_.push_back({Effect::Kind::Blood, at, v, 0, looks(0.25f, 0.4f), looks(7, 12)});
     }
+}
+
+// What comes out behind somebody who is hit lands on the wall or the floor there. The picture and how long it stays are the
+// game's; how far it flies and how large it gets are guesses.
+void Game::splatter(const Bandit& who, Vec3 at, Vec3 away) {
+    constexpr float kReach = 130, kEvery = 0.1f;  // the pellets of one shot leave one
+    const Entity* e = world_->get(who.entity());
+    if (!e || lengthSq(away) < 0.5f || seconds() < nextSplatter_) return;
+    const Field* how = e->fields.find("aiEditable.death.hurtSprayDecalParms");
+    const uint32_t material = how ? assets_.particles.mark(how->text("decalMat")) : kNone;
+    if (material == kNone) return;
+    TraceHit hit;
+    const Vec3 d = normalize(away + Vec3{looks(-0.15f, 0.15f), looks(-0.15f, 0.15f), looks(-0.35f, 0.0f)});
+    // If there is no wall it falls to the ground on its way.
+    const Vec3 falls = at + d * (kReach * 0.5f);
+    if (!solids_->trace(at, at + d * kReach, kContentsSolid, hit) && !solids_->trace(falls, falls - Vec3{0, 0, kReach}, kContentsSolid, hit)) return;
+    nextSplatter_ = seconds() + kEvery;
+    const float room = roomFor(hit.position, hit.normal, looks(22, 38));
+    if (room > 0) show_.mark(material, hit.position, hit.normal, room, clampf(how->number("lifetime", 15000) / 1000, 1, 60), looks(0, 6.28f));
 }
 
 bool Game::burst(const std::string& effect, Vec3 at) {
@@ -151,7 +198,7 @@ void Game::layOnGround(Sprite& s) const {
             Vec3 p = s.position + x * (float(i) * 2 / (kRow - 1) - 1) - y * (float(j) * 2 / (kRow - 1) - 1);
             TraceHit hit;
             // Not up a wall, and over the edge of a roof it goes straight on.
-            if (solids_->trace(p + Vec3{0, 0, reach}, p - Vec3{0, 0, reach}, 1, hit) && hit.normal.z > 0.4f) p = hit.position;
+            if (solids_->trace(p + Vec3{0, 0, reach}, p - Vec3{0, 0, reach}, kSeen, hit) && hit.normal.z > 0.4f) p = hit.position;
             over->push_back(p);
         }
     s.over = std::move(over);
@@ -161,7 +208,7 @@ bool Game::burst(Vec3 at, bool big) {
     const auto def = assets_.particles.find(big ? kBigBlast : kBlast);
     if (!def) return false;
     TraceHit ground;
-    const bool stands = solids_ && solids_->trace(at + Vec3{0, 0, 12}, at - Vec3{0, 0, 60}, 1, ground);
+    const bool stands = solids_ && solids_->trace(at + Vec3{0, 0, 12}, at - Vec3{0, 0, 60}, kSeen, ground);
     show_.start(def, stands ? ground.position + ground.normal : at, stands ? ground.normal : Vec3{0, 0, 1}, big ? 1.5f : 1.0f);
     if (const auto light = assets_.particles.find(kBlastLight)) show_.start(light, at, Vec3{0, 0, 1});
     if (stands)
@@ -201,9 +248,13 @@ bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
     axesAlong(forward, axis);
     // It stays with the gun, so it is started anew for each picture, as old as it is by now.
     ParticleShow one{uint32_t(shots_ * 977)};
-    one.start(def, at, axis, scale * wider * 1.6f);
+    // One that comes many times a second has to stay small, or it is more than people with photosensitive epilepsy can
+    // stand: a quarter of what one sees at a glance, three times a second (measured with rage_play --flashes).
+    one.start(def, at, axis, scale * wider * (calm_ ? 0.7f : gun_.def().automatic ? 1.0f : 1.6f));
     one.update((1 - muzzleFlash_) * 0.05f);
+    const size_t from = frame.sprites.size();
     one.draw(frame);
+    for (size_t i = from; i < frame.sprites.size() && calm_; ++i) frame.sprites[i].color.w *= 0.35f;
     return true;
 }
 
@@ -214,7 +265,7 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
     auto shadow = [&](Vec3 feet, Vec3 along, float wide, float dark, float highest) {
         if (count >= kMostShadows || lengthSq(feet - eye) > kShadowsWithin * kShadowsWithin) return;
         TraceHit ground;
-        if (!solids_->trace(feet + Vec3{0, 0, 24}, feet - Vec3{0, 0, highest}, 1, ground)) return;
+        if (!solids_->trace(feet + Vec3{0, 0, 24}, feet - Vec3{0, 0, highest}, kSeen, ground)) return;
         Sprite s;
         s.position = ground.position, s.normal = ground.normal;
         s.size = wide, s.stretch = along, s.shadow = true, s.encoded = true;
@@ -225,19 +276,59 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
         frame.sprites.push_back(s);
         ++count;
     };
+    // The sun's: where the line from the sun through the middle meets the ground. As dark as the sun's part of the light there.
+    const LightField* light = assets_.light && !assets_.light->sun.empty() ? assets_.light.get() : nullptr;
+    const Vec3 toSun = light ? light->sun.toSun() : Vec3{0, 0, 1};
+    size_t shades = 0;
+    auto shade = [&](Vec3 middle, const Vec3 (&half)[3], Vec3 forward, float within) {
+        const float away = length(middle - eye);
+        if (!light || toSun.z < kLeastSunHeight || shades >= kMostSunShadows || away > within) return;
+        TraceHit ground;
+        if (!solids_->trace(middle, middle - toSun * (600 / toSun.z), kSeen, ground) || ground.normal.z < 0.5f || dot(ground.normal, toSun) < 0.1f) return;
+        const PlaceLight there = light->at(ground.position + ground.normal * 12);
+        const auto gray = [](Vec3 c) { return c.x * 0.3f + c.y * 0.59f + c.z * 0.11f; };
+        const float sun = gray(there.sun) * std::max(0.0f, dot(ground.normal, toSun)), rest = gray(there.cube[4]);
+        const float dark = std::min(kSunMostShade, sun / std::max(sun + rest, 1e-3f)) * clampf((within - away) / (within * 0.25f), 0, 1);
+        if (dark < 0.03f) return;
+        const Vec3 n = ground.normal, f = normalize(forward - n * dot(forward, n), {1, 0, 0}), r = cross(n, f);
+        float lengthwise = 0, across = 0;
+        for (const Vec3& h : half) {
+            const Vec3 on = h - toSun * (dot(h, n) / dot(toSun, n));
+            lengthwise += std::fabs(dot(on, f)), across += std::fabs(dot(on, r));
+        }
+        Sprite s;
+        s.position = ground.position, s.normal = n;
+        s.size = across * 2 * kShadeSize, s.stretch = f * std::max(1.0f, lengthwise * 2 * kShadeSize - s.size);
+        s.shadow = true, s.encoded = true, s.color = {0, 0, 0, dark};
+        s.rect = effectRect(EffectPicture::Shade);
+        layOnGround(s);
+        frame.sprites.push_back(s);
+        ++shades;
+    };
     for (size_t i = firstPerson; i < lastPerson && i < frame.world.size(); ++i) {
         const DynamicInstance& d = frame.world[i];
-        if (d.jointCount >= 40) shadow({d.transform.m[12], d.transform.m[13], d.transform.m[14]}, {}, 48, 0.85f, 60);
+        if (d.jointCount >= 40 && !d.wounded) {
+            const Vec3 half[3] = {{kManHalf.x, 0, 0}, {0, kManHalf.y, 0}, {0, 0, kManHalf.z}};
+            shade(Vec3{d.transform.m[12], d.transform.m[13], d.transform.m[14] + kManHalf.z}, half, {-toSun.x, -toSun.y, 0}, kManShadeWithin);
+        }
+        if (d.jointCount >= 40 && !d.wounded) shadow({d.transform.m[12], d.transform.m[13], d.transform.m[14]}, {}, 48, 0.85f, 60);
     }
     std::vector<Car*> cars;
     if (car_) cars.push_back(car_.get());
     for (const auto& p : parts_) p->vehicles(cars);
+    for (const Parked& p : parked_)
+        if (p.there && (!car_ || p.entity != car_->entity)) cars.push_back(p.car.get());
+    shades = 0;
     for (Car* c : cars) {
         const Aabb& box = c->vehicle.spec().box;
         const RigidTransform at = c->vehicle.pose(ahead_);  // as it is drawn
         const Vec3 forward = rotate(at.rotation, {1, 0, 0}), middle = at.translation + rotate(at.rotation, (box.min + box.max) * 0.5f);
         const float wide = (box.max.y - box.min.y) * 1.8f;
         shadow(middle - Vec3{0, 0, (box.min.z + box.max.z) * 0.5f}, forward * std::max(1.0f, (box.max.x - box.min.x) * 1.6f - wide), wide, 0.95f, 230);
+        Vec3 size = (box.max - box.min) * 0.5f;
+        size.z *= 0.8f;  // only guns and bars reach higher
+        const Vec3 half[3] = {forward * size.x, rotate(at.rotation, {0, size.y, 0}), rotate(at.rotation, {0, 0, size.z})};
+        shade(middle, half, forward, kSunShadowsWithin);
     }
 }
 

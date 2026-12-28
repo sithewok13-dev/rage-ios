@@ -127,7 +127,7 @@ public:
     bool appeared() const { return appeared_; }
     // The nearest place around where somebody fits who is stuck in something, best on the same thing as before. False if
     // he is not stuck, or if there is none.
-    bool freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const;
+    bool freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, bool* stuck = nullptr) const;
 
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
     // What is part of the level as much as its own ground, though a script may take it away: rubble, stairs, walls.

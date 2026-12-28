@@ -334,6 +334,8 @@ void Menu::build() {
                    "It looks the same. Automatic chooses what is faster on this device"));
         add(slider("Damage effects", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "When you are hurt: red edges, blood, blur and a heartbeat. 0 is fastest"));
         add(toggle("Camera shake", settings_.shaking, [](Settings& s, bool on) { s.shaking = on; }, facts_.lessMotion ? "Only a little, as Reduce Motion is on in the Settings app" : "The picture shakes when something explodes or hits you"));
+        add(choice("Reduce flashing", {"Automatic", "On", "Off"}, int(settings_.calm), [](Settings& s, int i) { s.calm = Calm(i); },
+                   std::string("Lamps, shots and explosions flash less. Automatic follows Reduce Motion and Dim Flashing Lights in the Settings app: now ") + (facts_.lessFlashing ? "on" : "off")));
         add(toggle("Gore", settings_.gore, [](Settings& s, bool on) { s.gore = on; }, "Explosions and heavy hits tear bodies apart, as in the original. Off: they only fall"));
         add(toggle("Show the frame rate", settings_.showFrameRate, [](Settings& s, bool on) { s.showFrameRate = on; }));
         add(toggle("Fix glass and smoke", settings_.twoPasses, [](Settings& s, bool on) { s.twoPasses = on; },

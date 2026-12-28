@@ -88,15 +88,30 @@ TEST(a_charge_is_laid_and_a_chain_of_explosions_follows) {
         if (e.type == Type::JobReward) CHECK(e.text2 == "pack" && e.value == 3);
 }
 
+TEST(a_hidden_emitter_is_lit_first_whatever_it_starts_as) {
+    Rig r;
+    CHECK(r.load(entity("a", "idParticleEmitter", "startOff = true; flags = { hide = true; } particleSystem = \"fire\";") + entity("b", "idParticleEmitter", "startOff = false; flags = { hide = true; } particleSystem = \"fire\";")));
+    r.world.spawnPlayer();
+    for (const bool on : {true, false}) {
+        set(r, "a"), set(r, "b");
+        r.steps(2);
+        r.take();
+        CHECK(r.count(Type::Signal, on ? "effect on" : "effect off") == 2);
+        CHECK(r.world.find("a")->present() && r.world.find("b")->present());
+    }
+}
+
 TEST(emitters_switch_repeat_and_pass_on) {
-    const std::string level = entity("fire", "idParticleEmitter", "startOff = true; cycleTrigger = false; particleSystem = \"fire\"; " + targets({"n"})) +
+    const std::string level = entity("fire", "idParticleEmitter", "startOff = true; flags = { hide = true; } cycleTrigger = false; particleSystem = \"fire\"; " + targets({"n"})) +
                               entity("smoke", "idParticleEmitter", "startOff = false; cycleTrigger = false; particleSystem = \"smoke\";") +
                               entity("spark", "idEntityFx", "startOff = true; cycleTrigger = true; actionDelay = 1; fxEffect = \"fx/spark\";") + entity("n", "idTarget_Count", "repeat = true; call = \"n\";");
     Rig r;
     CHECK(r.load(level));
     r.world.spawnPlayer();
+    CHECK(!r.world.find("fire")->present());
     for (const char* n : {"fire", "smoke", "spark", "spark"}) set(r, n);
     r.steps(2);
+    CHECK(r.world.find("fire")->present());
     r.take();
     CHECK(r.count(Type::Signal, "effect on") == 1 && r.count(Type::Signal, "effect off") == 1 && r.count(Type::Signal, "effect") == 0 && r.count(Type::ScriptCall, "n") == 1);
     set(r, "fire");

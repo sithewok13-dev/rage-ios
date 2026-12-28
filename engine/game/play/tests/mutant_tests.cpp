@@ -140,6 +140,7 @@ struct MutantRig : Rig {
         body->model.def.name = body->def;
         body->model.skeleton = person();
         assets.models[body->def] = body;
+        assets.models["bandits/test.md6"] = body;
         assets.anims = [this](const Md6Def&, const std::string& alias, size_t) {
             const auto it = clips.find(alias);
             return it == clips.end() ? nullptr : it->second;
@@ -153,6 +154,10 @@ struct MutantRig : Rig {
     }
     void clip(const std::string& alias, int frames, const std::function<Vec3(float)>& path) { clips[alias] = clipOf("test/" + alias, frames, path); }
     void events(const std::string& alias, std::vector<AnimEvent> list) { body->model.def.events.push_back({"test/" + alias, std::move(list)}); }
+    std::string clubman(int x, const std::string& more) const {
+        return entity("man", "idAI2", at(x, 0, 0) + facing(-1, 0) + carries("weapon/club") + "maxHealth = 100; health = 100; renderModelInfo = { model = \"bandits/test.md6\"; }\n" +
+                                          "aiEditable = { behaviors = { decl = \"bandit\"; } " + more + " }\n");
+    }
     // As if the mission sent them.
     void send(const std::string& name) {
         const EntityId id = game->world().find(name)->id;
@@ -331,6 +336,31 @@ TEST(entrances_lead_through_walls_and_onto_the_floor) {
     CHECK_NEAR(m.feet().z, 0, 2);
 }
 
+// He falls while they are on their way in. Put back to where they were sent from they could never get in again.
+TEST(who_is_coming_in_as_the_player_falls_gets_in) {
+    for (const bool gate : {false, true}) {
+        MutantRig r({{{-600, -900, 0}, {-560, 900, 400}}});
+        r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+        r.clip("over/up", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+        CHECK(r.start(entity("way", "idInfoTraversal", at(-700, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classB = true;\n") +
+                      r.mutant("m", {-710, 0, 0}, gate ? "movement = { useTraversalClassB = true; } spawnSettings = { initialState = \"AIOVERRIDE_FORCE_MOVE_TO_TRAVERSAL\"; }"
+                                                       : "spawnSettings = { initialState = \"AIOVERRIDE_PLAY_ENTRANCE_ANIMATION\"; entranceAnim = \"ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64\"; }", 1)));
+        r.send("m");
+        const Bandit& m = r.bandit("m");
+        r.run(0.4);
+        CHECK(m.state() == (gate ? Bandit::State::Traverse : Bandit::State::Enter));
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        r.run(2);
+        CHECK(m.feet().x > -560);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        CHECK(m.feet().x > -560);
+    }
+}
+
 TEST(an_entrance_ends_on_the_floor_of_the_paths_and_not_below_it) {
     MutantRig r({{{0, -600, 120}, {1200, 600, 128}}});  // a walkway above the ground
     twoFloors(r, "none");
@@ -497,6 +527,53 @@ TEST(a_mutant_has_a_show_of_its_own) {
     const float x = s.bandit("far").feet().x;
     s.run(0.5);
     CHECK(s.bandit("far").feet().x < x - 60);
+}
+
+// Hurt from afar some stop and roar at the player, before they would stagger; none does near by.
+TEST(a_mutant_that_is_hurt_may_rage) {
+    for (const int from : {900, 250}) {
+        MutantRig r;
+        std::string& d = r.files["aibehavior/mutant"];
+        d.replace(d.find("tauntRageAfterHitEnemyChance = 100;"), 35, "angryRageAfterHurtChance = 100;    ");
+        r.clip("club/combat/rageangry", 40, [](float) { return Vec3{}; });
+        r.clip("club/pain/stagger/front/chest", 20, [](float) { return Vec3{}; });
+        CHECK(r.start(r.mutant("m", {float(from), 0, 0}, kAware)));
+        r.send("m");
+        r.run(0.2);
+        for (int i = 0; i < 3; ++i) r.shoot(r.bandit("m").chest()), r.run(0.2);
+        CHECK(r.logged("react m club/combat/rageangry") == (from > 350 ? 1 : 0));
+    }
+}
+
+// Hit in the leg most, he limps on it: slower, and only where the level lets him.
+TEST(a_wounded_man_limps) {
+    for (const bool may : {true, false}) {
+        MutantRig r;
+        r.files["aibehavior/bandit"] = "{ edit = { damageBehaviors = { injuredRunMode = \"AIINJUREDRUNMODE_MOSTDAMAGED\"; } } }";
+        r.clip("club/combat/runforward", 20, [](float t) { return Vec3{160 * t, 0, 0}; });
+        r.clip("club/combat/runforward_injured_leftleg", 30, [](float t) { return Vec3{140 * t, 0, 0}; });
+        r.clip("club/combat/runforward_injured_chest", 24, [](float t) { return Vec3{160 * t, 0, 0}; });
+        CHECK(r.start(r.clubman(1500, may ? "death = { canBecomeInjured = true; }" : "death = { canBecomeInjured = false; }")));
+        Bandit& b = r.bandit("man");
+        b.turnOn(*r.game, r.game->world().player());
+        r.run(3);
+        const auto pace = [&] {
+            const float x = b.feet().x;
+            r.run(1);
+            return x - b.feet().x;
+        };
+        const float whole = pace();
+        HitBox leg, chest;
+        leg.painGroup = "pain_left_leg", chest.painGroup = "pain_chest";
+        const auto hit = [&](const HitBox& where, float damage) { r.game->strikeBody(b, &where, damage, b.chest(), {1, 0, 0}, r.game->world().player(), kHarmHealth); };
+        hit(chest, 10), r.run(0.1);
+        CHECK(r.logged("wounded man") == 0);
+        hit(leg, 35);
+        r.run(0.6);
+        CHECK(r.logged("wounded man club/combat/runforward_injured_leftleg") == (may ? 1 : 0));
+        const float after = pace();
+        CHECK(whole > 150 && (may ? after < 0.75f * whole && after > 80 : after > 0.9f * whole));
+    }
 }
 
 namespace {

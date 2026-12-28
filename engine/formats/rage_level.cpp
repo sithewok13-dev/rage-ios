@@ -177,7 +177,9 @@ public:
         const auto picture = [&](const char* slot, const char* common) {
             const std::string* image = decl.image(slot);
             const std::string wanted = image ? *image : common;
-            if (wanted.empty() || startsWith(wanted, "_")) return kNone;
+            const bool built = wanted.empty() || startsWith(wanted, "_");  // the game's own, white
+            if (std::string(slot) == "lightfalloffmap" && (built || endsWith(wanted, "nofalloff"))) return softEnds();
+            if (built) return kNone;
             const auto [it, fresh] = textures_.try_emplace({"thrown/" + wanted, 0}, kNone);
             if (fresh) it->second = loadImage(wanted, SurfaceBlend::Alpha, false, false, 0, false);
             if (it->second == kNone) ++report_.missingTextures;
@@ -199,6 +201,20 @@ public:
     }
 
 private:
+    // For lights that say they do not fade towards the ends of their box: they do, a little, or a line would cross the walls
+    // where the box ends (ours, not the game's).
+    uint32_t softEnds() {
+        const auto [it, fresh] = textures_.try_emplace({"thrown/soft ends", 0}, kNone);
+        if (!fresh) return it->second;
+        constexpr uint32_t kLong = 64;
+        std::vector<uint8_t> px(size_t(kLong) * 4 * 4, 255);
+        for (uint32_t i = 0; i < kLong * 4; ++i) {
+            const float x = (float(i % kLong) + 0.5f) / kLong, t = clampf(std::min(x, 1 - x) / 0.25f, 0, 1);
+            px[i * 4 + 3] = uint8_t(t * t * (3 - 2 * t) * 255 + 0.5f);
+        }
+        return it->second = addTexture(makeTextureRGBA8("", kLong, 4, std::move(px)), "soft ends");
+    }
+
     std::shared_ptr<const MotionTable> motionTable(const std::string& name) {
         const auto [it, fresh] = tables_.try_emplace(name);
         std::vector<uint8_t> bytes;
@@ -303,7 +319,7 @@ private:
                 const std::string* blend = decl.program("blendprogram");
                 RenderProg prog;
                 if (stage && blend && startsWith(*stage, "environment") && programs_.resolve(*blend, prog))
-                    state.blend = classifyBlend(prog.state);  // reflections are not drawn, only the tint
+                    state.blend = classifyBlend(prog.state);  // of the tint; what it reflects comes with mirrorOf()
                 const bool sky = stage && startsWith(*stage, "sky");
                 if (stage && startsWith(*stage, "skybox") && decl.image("envmap")) {
                     look.kind = SurfaceLook::Kind::SkyBox;
@@ -317,6 +333,10 @@ private:
                 }
                 const std::string* image = sky && decl.image("spare1map") ? decl.image("spare1map") : decl.mainImage();
                 if (!image && forSprites) image = decl.image("transsortmap");
+                const Vec4 mirror = stage && startsWith(*stage, "environment") && !forSprites ? mirrorOf(decl, image) : Vec4{0, 0, 0, 0};
+                // Some are nothing but a reflection.
+                const bool clear = !image && mirror.x + mirror.y + mirror.z > 0;
+                if (clear) image = decl.image("sparespecularmap");
                 if (!image || state.blend == SurfaceBlend::Other) break;
                 // A light without a picture, meant for the glow around bright things: here it would be a white board.
                 if (forSprites && stage && *stage == "softparticleaddemissive") break;
@@ -326,12 +346,14 @@ private:
                 Material& made = scene_.materials[look.material];
                 if (stage && startsWith(*stage, "eyehighquality")) made.unlit = false;  // they do not shine by themselves
                 if (made.alphaMode == AlphaMode::Blend && !made.filter && !sky) made.glare = glareOf(decl);
+                if (made.alphaMode == AlphaMode::Blend) made.mirror = mirror;
                 made.nearFade = state.nearFade, made.softDepth = state.softDepth, made.edgeFade = state.edgeFade;
                 // One that changes with time is an expression, and stays as it is.
                 if (float c[4]; decl.constant("color", c)) {
                     const bool counts = state.blend == SurfaceBlend::Alpha || state.blend == SurfaceBlend::AddAlpha;
                     made.baseColor = {srgbToLinear(std::max(c[0], 0.0f)), srgbToLinear(std::max(c[1], 0.0f)), srgbToLinear(std::max(c[2], 0.0f)), counts ? clampf(c[3], 0, 1) : 1};
                 }
+                if (clear) made.baseColor = {0, 0, 0, 1};
                 if (!sky) setMotion(look.material, decl);
                 if (stage && *stage == "skydrawandscroll") look.glow = cloudMaterial(name, decl.image("transmap"), decl, "cloudscale", "");
                 look.kind = SurfaceLook::Kind::Plain;
@@ -342,6 +364,28 @@ private:
             }
         }
         return look;
+    }
+
+    // Material::mirror. Which way its relief leans is left out. If only one picture is there for both the tint and how much is
+    // reflected, that is looked at; of another only the mean counts.
+    Vec4 mirrorOf(const MaterialDecl& decl, const std::string* picture) const {
+        const std::string* how = decl.image("sparespecularmap");
+        if (!how) return {0, 0, 0, 0};
+        float scale[4] = {1, 1, 1, 1};
+        decl.constant("envscale", scale);
+        Vec3 c{1, 1, 1};
+        const bool same = !picture || normalizeImageName(*picture) == normalizeImageName(*how);
+        if (const std::vector<float> v = constantColor(*how); startsWith(normalizeImageName(*how), "constantcolor")) {
+            if (v.size() < 3) return {0, 0, 0, 0};
+            c = {v[0], v[1], v[2]};
+        } else if (!same) {
+            Vec3 mean;
+            averageColor(*how, mean);
+            const Vec4 q = screenColor(Vec4{mean.x, mean.y, mean.z, 1});
+            c = {q.x, q.y, q.z};
+        }
+        const auto part = [&](float x) { return srgbToLinear(clampf(x * scale[0], 0, 1)); };  // a few ask for several times all of it
+        return {part(c.x), part(c.y), part(c.z), same && !startsWith(normalizeImageName(*how), "constantcolor") ? 1.0f : 0.0f};
     }
 
     // Some programs draw what shines both into the picture and into the glare around it, others only into the latter:

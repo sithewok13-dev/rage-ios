@@ -183,7 +183,7 @@ namespace {
 class ShopScreen : public ListScreen {
 public:
     ShopScreen(DeclLibrary& decls, const JobLog& jobs, const Merchant& m, const Purse& purse, TextSource text, std::string name)
-        : decls_(decls), shop_(decls, jobs, m, purse), text_(std::move(text)), name_(std::move(name)), upgrades_(m.vehicles) {}
+        : decls_(decls), shop_(decls, jobs, m, purse), text_(std::move(text)), name_(std::move(name)), upgrades_(m.vehicles), jobs_(jobs) {}
 
 protected:
     std::string title() const override { return name_.empty() ? "Shop" : name_; }
@@ -265,8 +265,19 @@ protected:
         } else {
             a.actions.push_back({"sell", "Sell " + for_, "A", true});
             if (o->have > o->count) a.actions.push_back({"all", "Sell all", "X", true});
+            if (const int n = askedLater(line); n > 0) a.note = "Someone may ask you for " + std::to_string(n) + " of these later";
         }
         return a;
+    }
+    // There are few of those in the whole game, and nothing else says that they are for more than money.
+    int askedLater(const std::string& item) const {
+        constexpr const char* kJob = "jobs/wasteland1/wellspring/findingfeltrite";
+        const JobState is = jobs_.state(kJob);
+        const Field* job = is == JobState::Completed || is == JobState::Failed ? nullptr : decls_.find("job", kJob);
+        if (job)
+            for (const Field* f : job->list("edit.completion"))
+                if (sameName(f->text("inventoryDecl"), item)) return int(clampf(float(f->number("count", 1)), 0, 9999));
+        return 0;
     }
     void act(const std::string&, const std::string& line, const std::string& action) override {
         const bool done = action == "buy" ? shop_.buy(line) : shop_.sell(line, action == "all");
@@ -279,6 +290,7 @@ private:
     TextSource text_;
     std::string name_;
     bool upgrades_;
+    const JobLog& jobs_;
     std::vector<Offer> offers_;
 };
 

@@ -230,19 +230,25 @@ float ParticleDef::reach() const {
     return std::min(most, 6000.0f);
 }
 
+namespace {
+
+// How much of the picture it covers, 0 to 1.
+float shareOf(const Sprite& s, Vec3 eye, Vec3 forward, float fovY) {
+    const float high = 2 * std::tan(fovY * 0.5f), wide = high * 16 / 9;
+    const Vec3 right = normalize(cross(forward, {0, 0, 1}), {0, 1, 0}), up = cross(right, forward), d = s.position - eye;
+    const float away = dot(d, forward);
+    if (away < 1) return 0;
+    const auto inside = [](float at, float half, float edge) { return std::max(0.0f, std::min(at + half, edge) - std::max(at - half, -edge)); };
+    const float w = high * away, h = s.size * s.aspect;
+    if (std::max(s.size, h) > w) return 0.0f;  // buildSprites() leaves it out; made smaller it would come back
+    return inside(dot(d, right) / w, s.size / w / 2, wide / high / 2) * inside(dot(d, up) / w, h / w / 2, 0.5f) * high / wide;
+}
+
+}  // namespace
+
 float limitCover(std::vector<Sprite>& sprites, size_t from, Vec3 eye, Vec3 forward, float fovY, float most) {
     constexpr float kLarge = 0.02f;  // of the picture; smaller ones stay as they are
-    const float high = 2 * std::tan(fovY * 0.5f), wide = high * 16 / 9;
-    const Vec3 right = normalize(cross(forward, {0, 0, 1}), {0, 1, 0}), up = cross(right, forward);
-    const auto covers = [&](const Sprite& s) {
-        const Vec3 d = s.position - eye;
-        const float away = dot(d, forward);
-        if (away < 1 || lengthSq(s.normal) > 0 || s.onLens) return 0.0f;
-        const auto inside = [](float at, float half, float edge) { return std::max(0.0f, std::min(at + half, edge) - std::max(at - half, -edge)); };
-        const float w = high * away, h = s.size * s.aspect;
-        if (std::max(s.size, h) > w) return 0.0f;  // buildSprites() leaves it out; made smaller it would come back
-        return inside(dot(d, right) / w, s.size / w / 2, wide / high / 2) * inside(dot(d, up) / w, h / w / 2, 0.5f) * high / wide;
-    };
+    const auto covers = [&](const Sprite& s) { return lengthSq(s.normal) > 0 || s.onLens ? 0.0f : shareOf(s, eye, forward, fovY); };
     float all = 0, large = 0;
     for (size_t i = from; i < sprites.size(); ++i) {
         const float c = covers(sprites[i]);
@@ -264,6 +270,34 @@ float limitCover(std::vector<Sprite>& sprites, size_t from, Vec3 eye, Vec3 forwa
         if (!(large > 0)) break;
     }
     return now;
+}
+
+void CalmGlow::apply(DynamicFrame& frame, uint32_t glowMesh, Vec3 eye, Vec3 forward, float fovY, double now) {
+    constexpr float kFree = 0.12f, kGrows = 1.0f;  // a second: of a white picture, and of what is there
+    constexpr float kFilled = 0.3f;                // of its square is bright (guess)
+    const auto bright = [](Vec4 c) { return clampf(0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z, 0, 1) * clampf(c.w, 0, 1) * kFilled; };
+    float all = 0;
+    for (const Sprite& s : frame.sprites)
+        if (s.glow > 0) all += (s.onLens ? 0.25f : shareOf(s, eye, forward, fovY)) * bright(s.color) * s.glow;
+    const auto each = [&](const auto& use) {
+        for (std::vector<DynamicInstance>* list : {&frame.world, &frame.viewModel})
+            for (DynamicInstance& i : *list)
+                if (glowMesh != kNone && i.mesh == glowMesh) use(i);
+    };
+    each([&](const DynamicInstance& i) {
+        Sprite s;
+        s.position = transformPoint(i.transform, {0, 0, 0}), s.size = 2 * length(transformPoint(i.transform, {0, 1, 0}) - s.position);
+        all += shareOf(s, eye, forward, fovY) * bright(i.tint);
+    });
+    // At the beginning, and after a pause, it starts with what is there.
+    const bool goesOn = now >= last_ && now - last_ < 0.5;
+    allowed_ = goesOn ? std::min(all, allowed_ + float(now - last_) * (kFree + kGrows * allowed_)) : all;
+    last_ = now;
+    if (!(all > allowed_)) return;
+    const float share = allowed_ / all;
+    for (Sprite& s : frame.sprites)
+        if (s.glow > 0) s.color.w *= 1 - s.glow * (1 - share);
+    each([&](DynamicInstance& i) { i.tint.w *= share; });
 }
 
 }  // namespace rage

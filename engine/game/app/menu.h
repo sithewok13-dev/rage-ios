@@ -129,6 +129,7 @@ struct MenuFacts {
     bool copied = false;     // that was just copied
     bool news = false;       // the newest of news.h was not read yet
     PadKind pad = PadKind::Xbox;  // of the controller, for the names of its buttons
+    bool lessFlashing = false;    // the same, or that alone
     bool lessMotion = false;      // asked for in the settings of the system
     std::vector<std::string> met;  // questions that can be asked, see questionsFor
     Answers answers;

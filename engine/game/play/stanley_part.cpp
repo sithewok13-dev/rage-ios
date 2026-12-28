@@ -91,10 +91,12 @@ public:
             boxes_.push_back({b.id, counts, b.origin + off, std::max(50.0f, size.x / 2), std::max(50.0f, size.z)});
         }
         vehicle_ = lowerName(e->fields.text("missionVehicle"));
-        if (known_) {
+        // Who leaves while he is asked, or before the start, is asked again: he has not been anywhere yet.
+        if (known_ && (state_ == State::Ask || state_ == State::Count)) state_ = State::Ask;
+        else if (known_) {
             known_ = g.lend(vehicle_, at_, yaw_);
             if (state_ == State::Run) music(g);
-            if (state_ == State::Ask || state_ == State::Count || state_ == State::Lost) ask(g);
+            if (state_ == State::Lost) ask(g);
         }
     }
 

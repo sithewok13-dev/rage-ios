@@ -146,6 +146,7 @@ void Story::forget(const std::string& map) {
 }
 
 bool Story::entered(World& world, std::string* problem) {
+    here_ = 0;
     if (problem) *problem = world.stateProblem();
     places_.clear(), placeAsked_.clear();  // other layers may be on this time
     barred_.clear(), wayOut_ = kNoEntity;
@@ -215,8 +216,10 @@ void Story::stepTrip(World& world) {
         return world.emit(Event::Type::LevelTransition, world.player(), kNoEntity, to.map, to.spot);
     }
     // It cannot be. The job can be taken again.
+    const JobState state = a.state;
     ahead_.reset();
-    if (a.state == JobState::Accepted && !to.layers.empty()) world.applyJob(job, JobState::Failed);
+    const Field* const d = decls_.find("job", job);
+    if (state == JobState::Accepted && (!to.layers.empty() || (d && d->text("edit.jobType") == "JOBTYPE_JUSTGUI"))) world.applyJob(job, JobState::Failed);
 }
 
 void Story::beginTrip(JobTrip trip) {
@@ -458,6 +461,7 @@ void Story::handle(const std::vector<Event>& events) {
 void Story::step(World& world) {
     playSeconds_ += 1.0 / kTicksPerSecond;
     stepTrip(world);
+    if (here_ < 2 * kTicksPerSecond && ++here_ == 2 * kTicksPerSecond) setOutAgain(world);
     if (world.tick() % (kTicksPerSecond / 4) != 0) return;
     if (world.tick() == 2 * kTicksPerSecond) giveLocalJob(world);
     std::vector<std::string> ready;
@@ -485,6 +489,17 @@ void Story::step(World& world) {
         if (any && all) ready.push_back(job);
     }
     for (const std::string& job : ready) world.applyJob(job, JobState::ReadyToTurnIn);
+}
+
+// Some jobs take the player to another level as soon as he takes them. When the files of that one were missing he is still
+// here, with the job, and nothing would ever ask for it again.
+void Story::setOutAgain(World& world) {
+    if (leaving()) return;
+    for (const Entity& e : world.entities()) {
+        if (e.className != "idTarget_JobTriggered" || !e.present() || e.fields.text("jobStatus") != "JOBSTATUS_ACCEPTED" || jobs_.state(e.fields.text("jobDecl")) != JobState::Accepted) continue;
+        for (const std::string& t : e.targets)
+            if (const Entity* to = world.find(t); to && to->active && to->className == "idTarget_LevelTransition") return world.activate(to->id, world.player());
+    }
 }
 
 // A place that a job for its own sake is all about gives that job at its entrance. In one of them nothing sets that off,
@@ -1207,6 +1222,28 @@ const std::vector<std::pair<const char*, const char*>> kWhere = {
     // The stairs that one came by have fallen in: out over the streets.
     {"jobnote/wl1/wspr/rdata/r_return", "volume_showgui_leveltransition_dc_streets"},
 };
+// Who has to fall before the guide goes on. The same one until he does, or until that has taken so long that there may be
+// no way to him: then for a while on as if nobody were there.
+const Entity* Story::foeAt(World& world, const Entity& guide) {
+    constexpr float kFight = 2000, kFightHigh = 600;
+    constexpr uint64_t kAfterHim = 120 * kTicksPerSecond, kLeaveHim = 60 * kTicksPerSecond;
+    const auto fights = [&](const Entity* e) {
+        if (!e || !e->present() || !e->actor || e->actor->kind != ActorKind::Ai || e->actor->dead || e->actor->enemy == kNoEntity) return false;
+        const Vec3 d = e->origin - guide.origin;
+        return (e->actor->enemy == guide.id || e->actor->enemy == world.player()) && std::hypot(d.x, d.y) < kFight && std::fabs(d.z) < kFightHigh;
+    };
+    const uint64_t now = world.tick();
+    if (const Entity* e = world.get(foeAt_); fights(e)) {
+        if (now - foeSince_ < kAfterHim) return e;
+        if (now - foeSince_ < kAfterHim + kLeaveHim) return nullptr;
+    }
+    const Entity *best = nullptr, *player = world.get(world.player());
+    for (const Entity& e : world.entities())
+        if (player && fights(&e) && (!best || length(e.origin - player->origin) < length(best->origin - player->origin))) best = &e;
+    foeAt_ = best ? best->id : kNoEntity, foeSince_ = now;
+    return best;
+}
+
 constexpr float kWithGuide = 110, kGuideWent = 150, kLeftGuide = 1000;
 constexpr float kBesideMark = 600, kChargesBeside = 500;
 
@@ -1265,6 +1302,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         if (far < kWithGuide) metGuide_ = e->origin;
         else if (metGuide_ && far > kLeftGuide * float(1 << std::min(leftGuide_, 4))) metGuide_.reset(), ++leftGuide_;
         if (!metGuide_ && there(e)) return o;
+        // As long as somebody fights him or the player there he does not go on: then to them.
+        if (there(foeAt(world, *e))) return o;
     }
     if (there(world.find(note->text("edit.waypointEntOverride")))) return beside(), o;
     const Field* job = decls_.find("job", o.job);

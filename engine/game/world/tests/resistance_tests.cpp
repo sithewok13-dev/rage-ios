@@ -245,4 +245,10 @@ TEST(a_camera_on_board_is_turned_on_and_off_and_kept) {
     r.world.activateByName("camera", r.world.player());
     r.steps(1);
     CHECK(told() == 0);
+    // The ride may end with leaving the level. Whoever comes back later is not on board.
+    o.resume = false;
+    CHECK(r.load(level, o));
+    r.world.spawnPlayer();
+    r.steps(1);
+    CHECK(told() != 1);
 }

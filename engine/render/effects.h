@@ -20,7 +20,7 @@ namespace rage {
 
 // The pictures that every renderer has, in one texture. They are made by effectPictures().
 enum class EffectPicture : uint8_t {
-    Smoke0, Smoke1, Smoke2, Soft, Splash0, Splash1, Drop, Mist, Flame0, Flame1, Flame2, Flash, Hole, Scorch, Spark, Ring
+    Smoke0, Smoke1, Smoke2, Soft, Splash0, Splash1, Drop, Mist, Flame0, Flame1, Flame2, Flash, Hole, Scorch, Spark, Shade
 };
 Vec4 effectRect(EffectPicture p);  // for Sprite::rect
 Texture effectPictures();          // RGBA8; takes a few milliseconds
@@ -143,5 +143,8 @@ void showEffects(DynamicFrame& frame, Vec3 at, float unitsPerMeter);
 MovingPicture showFilm(Scene& scene, const char* name = "orientation chart", bool copies = false);
 // Adds a pond of 3 x 2 metres to a scene.
 void showWater(Scene& scene, Vec3 middle);
+// Something with wounds, before the scene goes to the renderer, and then in every frame. Nothing if the scene has no such box.
+uint32_t showWounded(Scene& scene);
+void showWounded(DynamicFrame& frame, uint32_t mesh, Vec3 at);
 
 }  // namespace rage

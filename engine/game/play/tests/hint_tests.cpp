@@ -172,6 +172,42 @@ TEST(who_lost_the_show_and_has_few_rounds_hears_where_to_get_some) {
     }
 }
 
+TEST(who_loses_show_after_show_hears_that_it_can_be_easier) {
+    for (const int lost : {2, 3}) {
+        School r;
+        r.assets.map = "game/wasteland1/bash_tv_entrance";
+        Story story(*r.assets.decls);
+        story.newGame("game/wasteland1/bash_tv_entrance", "start");
+        story.setGameState(Game::kLostShows, lost);
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        r.run(2);
+        CHECK((r.shown().find("difficulty") != std::string::npos) == (lost == 3));
+        r.run(20);
+        CHECK(r.shown().empty() && r.logged("hint own/easier") == (lost == 3 ? 1 : 0));  // once
+    }
+}
+
+TEST(who_falls_ten_times_in_one_place_hears_that_it_can_be_easier) {
+    for (const int skill : {1, 2}) {
+        School r;
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story, o.skill = skill;
+        CHECK(r.start("", o));
+        for (int fall = 1; fall <= 11; ++fall) {
+            // Who has just got up is left alone for a while.
+            for (int i = 0; i < 200 && r.game->playerAlive(); ++i) r.game->hurtPlayer(10000, {100, 0, 40}, kNoEntity), r.run(0.1);
+            for (int i = 0; i < 200 && !r.game->playerAlive(); ++i) r.run(0.1);
+            r.run(2);
+            CHECK(r.game->fallsHere() == fall);
+            CHECK(r.logged("hint own/easier") == (skill == 2 && fall >= 10 ? 1 : 0));
+        }
+    }
+}
+
 TEST(somebody_hurt_hears_of_bandages) {
     School r;
     CHECK(r.start(""));

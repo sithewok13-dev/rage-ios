@@ -5,6 +5,31 @@ namespace rage::app {
 const std::vector<News>& news() {
     static const std::vector<News> kNews = {
         {0,
+         "December 28, 2026",
+         {
+             "Copy your game in as you have it: the whole Steam folder or a zip. The app finds what it needs.",
+             "Less flashing: big fires no longer blink, and Settings has a switch to reduce flashing.",
+             "Captain Marshall's escape: the arrow leads you to whoever attacks him, and he is no longer nearly dead when you load.",
+             "Hit something hard on the quad and it throws you off. That is how you score the field goals.",
+             "Cars and people have shadows in the sun.",
+         }},
+        {1046,
+         "December 28, 2026",
+         {
+             "Mutant Bash TV goes on if you are down as a round ends.",
+             "You can leave Subway Town on foot after the airship ride.",
+             "Smaller flashes when you hold the trigger of a machine gun.",
+         }},
+        {1041,
+         "December 28, 2026",
+         {
+             "The opening and closing movies play, if you add their files.",
+             "Grenades land where you look, and no longer fly through people.",
+             "Lights no longer flash the whole screen, and dark sewer rooms can be seen.",
+             "Enemies show their wounds, glass reflects, and guards with shields turn more slowly on Easy and Normal.",
+             "Three more places where you could get stuck are fixed.",
+         }},
+        {981,
          "December 27, 2026",
          {
              "Sharper ground while you drive. Lamps glow, floors shine, and clouds drift.",
