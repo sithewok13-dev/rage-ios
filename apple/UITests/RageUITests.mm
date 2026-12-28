@@ -468,7 +468,7 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-pad-weapons"];
 
     // The dialog is opened by hand, and answered by the controller.
-    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKeys", @"dialog,accept,back" ]];
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKeys", @"dialog,accept,sheet,back" ]];
     [self openMenu];
     XCUIElement* help = _app.buttons[@"Help and log"];
     for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];

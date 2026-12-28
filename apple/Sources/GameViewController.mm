@@ -1297,12 +1297,17 @@ static NSString* onePassVersion() {
 // The controller while the menu or the panel is up.
 // For the tests: no simulator has a controller, so its keys come from "-RagePadKeys down,accept", one after the other as
 // soon as there is something in front that takes them. "weapons" holds the button for the quick choice,
-// "dialog" waits for one of the system.
+// "dialog" waits for one of the system, "sheet" for what comes after it to share something with.
 - (void)playScript:(float)dt {
     if (_script.empty() || _loading) return;
     const std::string name = _script.front();
     if (name == "dialog") {
         if ([self.presentedViewController isKindOfClass:UIAlertController.class] && !self.presentedViewController.isBeingPresented) _script.erase(_script.begin()), _scriptWait = 1.5f;
+        return;
+    }
+    if (name == "sheet") {
+        UIViewController* const other = self.presentedViewController;
+        if (other && ![other isKindOfClass:UIAlertController.class] && !other.isBeingPresented) _script.erase(_script.begin()), _scriptWait = 1.5f;
         return;
     }
     const BOOL opens = name == "weapons", takes = self.presentedViewController || !_menuView.hidden || !_panel.hidden || !_arms.hidden || !_film.hidden;
