@@ -31,6 +31,7 @@
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/cli/courier.h"
 #include "engine/game/play/cli/monkey.h"
+#include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -57,6 +58,7 @@ const char* kUsage =
     "  --size WxH     of pictures (default 960x540)\n"
     "  --seed N       of everything random\n"
     "  --damage F     factor on what the player takes\n"
+    "  --skill N      0 easy, 1 normal, 2 hard, 3 nightmare: only what the data gives by it, so with --damage\n"
     "  --assist DEG   aim assist\n"
     "  --clock SECONDS  as if each level had gone on for that long already\n"
     "  --no-help      none for who falls again and again in the same place\n"
@@ -86,6 +88,7 @@ const char* kUsage =
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
+    "  --collects     with --thrifty: it goes for every collector's card as soon as there is a way to it\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -143,14 +146,18 @@ const char* kUsage =
     "  agree                       yes, if there is an offer\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
+    "  foot ENTITY|X,Y,Z [N [1]]   looks for a way with the player's own movement, jumps included, in N thousand places,\n"
+    "                              walks it and takes what is there; 1: through narrow gaps as well\n"
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
     "  fetch S                     the bot walks up to what the arrow leads to, opens what is over it and takes it\n"
     "  walk ENTITY|X,Y,Z [SECONDS] on foot along the roads and paths of an open level\n"
     "  board | leave               the vehicle\n"
     "  tip                         turn the vehicle on its back\n"
     "  park X Y Z YAW              put the vehicle somewhere\n"
+    "  floor ENTITY|X,Y,Z          the floor nearest to it, and whether the level knows a way there from here\n"
+    "  ladders                     where they are\n"
     "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
-    "  leap DRONE                  drive at a drone in the air, from all sides, until one works\n"
+    "  leap DRONE [RUNS [YAW]]     drive at a drone in the air, from all sides, until one works\n"
     "  foes [DISTANCE]             the other vehicles, and how the own one is\n"
     "  send VEHICLE                it comes now\n"
     "  wreck VEHICLE               blows it up, as he would\n"
@@ -198,6 +205,7 @@ const char* kUsage =
     "  monkey [SECONDS] [wild]     random thumbs on everything, the menu, saving and loading in between, as the app does it; then sees\n"
     "                              whether the player can still get on. wild: also beside anything in the level. Needs --save, a copy\n"
     "  commute                     by every way out of the level and back in, the same way: can he move each time?\n"
+    "  play [TIMES [MS]]           at the cards, dice, knife or banjo that is open, with a thumb that is off by so much\n"
     "  goon [fresh]                on from the last save, as from the menu; fresh: with a new game and not the same once more\n"
     "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
@@ -468,7 +476,7 @@ public:
         }
         if (Race* race = first.empty() ? nullptr : Race::of(*game)) first == "again" ? race->restart(*game) : race->leave(*game), askAll();
         bot = std::make_unique<Bot>(*game);
-        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields;
+        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->flanks = flanks, bot->collects = collects;
         if (person) bot->beLike(PhonePlayer(), options.seed + uint32_t(steps));
         if (!sound && (!wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
@@ -477,6 +485,27 @@ public:
         }
         flush();
         return true;
+    }
+
+    // How near one could walk to each card of the level by now, whenever that is nearer than ever before.
+    std::map<std::string, float> cardNear;
+    void cardWays() {
+        NavOptions o;
+        o.maxDrop = 420, o.snapDistance = 110;
+        o.obstacles = game->solids().obstacles(Mover::Player).data(), o.obstacleCount = game->solids().obstacles(Mover::Player).size();
+        NavScratch scratch;
+        NavPath way;
+        for (const Entity& e : game->world().entities()) {
+            if (!e.present() || e.fields.text("inventoryDecl").find("collectorcard") == std::string::npos) continue;
+            const NavHit floor = assets.nav.nearest(e.origin, 200);
+            const bool all = assets.nav.findPath(game->playerFeet(), e.origin, o, scratch, way) && way.complete;
+            const float off = way.points.empty() ? 99999 : length(way.points.back().position - e.origin);
+            if (const auto [was, first] = cardNear.try_emplace(assets.map + e.name, 1e9f); off < was->second - 20) {
+                was->second = off;
+                const Vec3 end = way.points.empty() ? Vec3() : way.points.back().position;
+                std::printf("%8.2f  card %s: %s, up to %.0f from it at (%.0f %.0f %.0f), %.0f to walk; floor %.0f off\n", time(), e.name.c_str(), all ? "A WAY" : "no way", double(off), double(end.x), double(end.y), double(end.z), double(way.length()), floor ? double(floor.distance) : -1.0);
+            }
+        }
     }
 
     // All that the app asks for in a picture, whether there was a step before it or not, and what its menu asks for besides.
@@ -678,6 +707,7 @@ public:
         const bool alive = game->playerAlive();
         const double before = time();
         game->step(in);
+        if (!bot->flanks) flanks = false;  // also for the next level
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = time() > before ? 0 : still + 1;
         credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
@@ -689,6 +719,7 @@ public:
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), ms, atWork() - worked);
         flush();
         if (asks && steps % 7 == 0) askAll();
+        if (collects > 0 && log && steps % 150 == 0) cardWays();
         if (ledger && steps % 6 == 0) account();
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (fallsBehind && steps % 30 == 0) fallBehind();
@@ -832,7 +863,8 @@ public:
     bool asks = false;  // see askAll
     size_t asked = 0;
     std::string first;  // what the menu does in a race before the first step
-    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false, flanks = true;
+    float collects = 0;
     bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
@@ -963,6 +995,7 @@ int main(int argc, char** argv) {
             s.width = w, s.height = h;
         } else if (o == "--seed") s.options.seed = uint32_t(std::atoi(next()));
         else if (o == "--damage") s.options.damageToPlayer = float(std::atof(next()));
+        else if (o == "--skill") s.options.skill = std::clamp(std::atoi(next()), 0, 3);
         else if (o == "--no-help") s.options.help = false;
         else if (o == "--clock") s.options.clock = uint32_t(std::max(0, std::atoi(next())));
         else if (o == "--assist") s.options.aimAssist = radians(float(std::atof(next())));
@@ -972,6 +1005,7 @@ int main(int argc, char** argv) {
         else if (o == "--log") s.log = true;
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
+        else if (o == "--collects") s.collects = 4000;
         else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
         else if (o == "--knows-shields") s.knowsShields = true;
         else if (o == "--ledger") s.ledger = true;
@@ -1488,6 +1522,92 @@ int main(int argc, char** argv) {
         } else if (c == "close") {
             if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press("close");
             run(0.3f, {});
+        } else if (c == "play") {
+            // At the table that is open, by what is to be seen and by its buttons: "play [ROUNDS [THUMB]]", the thumb being off
+            // by so many milliseconds. It goes on for all there is to win, with the least bet.
+            const int games = int(number(1));
+            const float off = number(40) / 1000;
+            std::normal_distribution<float> shaky(0, off);
+            int began = 0, moves = 0;
+            const double end = s.time() + 3000;
+            const int had = s.game->inventory().count("inventory/currency/currency_unit");
+            std::string title, last;
+            std::vector<int> tune;
+            int seen = -1;
+            size_t played = 0;
+            double due = -1, before2 = -1, ready = 0;
+            float knifeWas = 0;
+            std::map<std::string, int> ends;
+            while (before(end) && s.game->playerAlive() && s.game->screen()) {
+                Screen& table = *s.game->screen();
+                const Page p = table.page({874, 402});
+                const auto find = [&](const std::string& id) {
+                    for (const Widget& w : p.widgets)
+                        if (w.id == id) return &w;
+                    return static_cast<const Widget*>(nullptr);
+                };
+                const auto on = [&](const std::string& id) { return find(id) && find(id)->enabled; };
+                const Widget* say = find("say");
+                if (say && say->text != last && !on("roll") && !on("stab")) last = say->text, ++ends[last];
+                std::string push;
+                // The cards.
+                if (on("choose")) push = "choose";
+                else if (on("deal")) {
+                    const Widget* n = find("cards");
+                    if (began >= games) break;
+                    if (last != "filled") last = "filled", push = "fill";
+                    else last = n ? n->text : "", push = "deal", ++began, std::printf("%8.2f  %s, %s\n", s.time(), find("odds") ? find("odds")->text.c_str() : "", last.c_str());
+                } else if (find("deal")) {
+                    break;  // no money left, or no cards
+                } else if (on("again")) {
+                    push = "again";
+                    for (const Widget& w : p.widgets)
+                        if (w.kind == Widget::Kind::Text && w.text.find("ou ") == 1) ++ends[w.text];
+                } else if (find("mine 0 place") || find("mine 0") || find("mine 1") || find("mine 2") || find("mine 3")) {
+                    // Whoever does the most harm for each blow that he still takes; whoever cannot attack heals the best of his
+                    // own; else he takes cover.
+                    int most = 0, blow = 1;
+                    const auto figure = [&](const std::string& id, const char* what) { return find(id + what) ? std::atoi(find(id + what)->text.c_str()) : 0; };
+                    for (int i = 0; i < 10; ++i)
+                        if (const std::string id = "mine " + std::to_string(i); find(id) && find(id)->chosen) blow = std::max(1, figure(id, " damage"));
+                    for (const char* side : {"theirs ", "mine "})
+                        for (int i = 0; i < 10 && (side[0] == 't' || most == 0); ++i)
+                            if (const std::string id = side + std::to_string(i); on(id) && find(id)->tone == Widget::Tone::Accent)
+                                if (const int w = (1 + figure(id, " damage")) * 100 / std::max(1, (figure(id, " health") + blow - 1) / blow) + 1; w > most) most = w, push = id;
+                    if (push.empty() && on("cover")) push = "cover";
+                    if (push.empty() && on("hurry")) push = "hurry";
+                } else if (on("roll")) push = "roll";
+                else if (on("ride")) push = "ride", tune.clear(), played = 0;
+                else if (const Widget* knife = find("knife")) {
+                    const float x = knife->at.x + knife->at.w / 2, speed = (x - knifeWas) / (1.0f / kTicksPerSecond);
+                    float to = 0;
+                    for (int i = 0; i < 6; ++i)
+                        if (const Widget* w = find("space " + std::to_string(i)); w && w->tone == Widget::Tone::Accent) to = w->at.x + w->at.w / 2;
+                    knifeWas = x;
+                    if (on("stab")) {
+                        const float in = speed != 0 ? (to - x) / speed : -1;
+                        if (due < 0 && in > 0 && in < 0.15f && s.time() > ready) due = s.time() + double(in + shaky(strolls));
+                        if (due >= 0 && s.time() >= due) push = "stab", due = -1, ready = s.time() + 0.25;
+                    }
+                } else if (find("note 0")) {
+                    int lit = -1;
+                    for (int i = 0; i < 4; ++i)
+                        if (const Widget* w = find("note " + std::to_string(i)); w && w->tone == Widget::Tone::Accent) lit = i;
+                    const bool mine = on("note 0") && on("note 1");
+                    if (!mine && !on("begin")) {
+                        if (lit >= 0 && lit != seen) tune.push_back(lit);
+                    } else if (mine && played < tune.size() && s.time() > before2 + 0.35) push = "note " + std::to_string(tune[played++]), before2 = s.time();
+                    seen = mine ? -1 : lit;
+                }
+                if (push.empty() && on("begin")) {
+                    if (began >= games) break;
+                    push = "begin", ++began, tune.clear(), played = 0;
+                } else if (push.empty() && find("begin")) break;  // no money left
+                if (!push.empty()) table.press(push), ++moves;
+                s.step({});
+            }
+            std::printf("%8.2f  played %d times with %d moves, money %d to %d\n", s.time(), began, moves, had, s.game->inventory().count("inventory/currency/currency_unit"));
+            for (const auto& [what, n] : ends) std::printf("          %3d x %s\n", n, what.c_str());
         } else if (c == "trade") {
             // By the buttons, as a person: one of everything, and then all that can be sold.
             Screen* const shop = s.game->screen();
@@ -2079,6 +2199,59 @@ int main(int argc, char** argv) {
             // He may have been in view only while walking past.
             for (int n = 0; n < 60 && who != kNoEntity && people && people->find(who); ++n) s.step(s.bot->look(people->find(who)->head()));
             if (who == kNoEntity || !people || people->usable() != who) fail("visit " + talks), s.state();
+        } else if (c == "foot") {
+            // Finds a way with the player's own movement, walks it, and takes what lies there.
+            const std::string name = word();
+            const size_t most = size_t(number(100)) * 1000;
+            const bool fine = number(0) > 0;
+            Vec3 p;
+            if (!place(name, p)) {
+                fail("foot " + name + ": no such place");
+                continue;
+            }
+            const LevelSolids::Query solid(s.game->solids(), Mover::Player, s.game->world().player());
+            OnFoot::Rules r;
+            r.tuning.capsule.radius = 16, r.tuning.capsule.height = r.standHeight = 88, r.crouchHeight = 50;
+            r.tuning.stepHeight = 20, r.tuning.gravity = 1066, r.tuning.walkSpeed = 200;
+            if (fine) r.ways = 24, r.ticks = 5, r.cell = 8;
+            OnFoot search(r, solid);
+            // The game may differ from the plan, by somebody in the way for one: then a new one from where he is.
+            bool found = false, there = false;
+            for (int plans = 0; plans < 12 && !there; ++plans) {
+                found = search.find(s.game->playerFeet(), p, [&](Vec3 feet) { return std::hypot(feet.x - p.x, feet.y - p.y) < 60 && p.z > feet.z - 40 && p.z < feet.z + 150; }, most);
+                const Vec3 end = search.nearest();
+                std::printf("%8.2f  foot %s: %s after %zu places, nearest (%.0f %.0f %.0f), %.0f from it\n", s.time(), name.c_str(), found ? "A WAY" : "none", search.places(), double(end.x), double(end.y), double(end.z), double(length(end - p)));
+                std::fflush(stdout);
+                if (!found) break;
+                there = true;
+                for (const OnFoot::Step& step : search.way()) {
+                    for (int n = 0; n < step.ticks; ++n) {
+                        GameInput in;
+                        in.yaw = std::remainder(step.yaw - s.game->yaw(), 2 * kPi), in.forward = 1;
+                        in.jump = step.jump && n == 0, in.sprint = step.sprint, in.crouch = step.crouch;
+                        s.step(in);
+                    }
+                    if (length(s.game->playerFeet() - step.end) > 24) {
+                        there = false, run(0.6f, {});
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                fail("foot " + name);
+                continue;
+            }
+            const auto lies = [&] {
+                const Entity* e = s.game->world().find(name);
+                return e && e->present();
+            };
+            for (int n = 0; n < 90 && lies(); ++n) {
+                GameInput in = s.bot->look(p);
+                in.use = n > 50 && n % 10 < 3;
+                s.step(in);
+            }
+            const Vec3 feet = s.game->playerFeet();
+            std::printf("%8.2f  foot %s: at (%.0f %.0f %.0f), %s\n", s.time(), name.c_str(), double(feet.x), double(feet.y), double(feet.z), lies() ? "it is still there" : "taken");
         } else if (c == "take") {
             const std::string name = word();
             const auto there = [&] {
@@ -2145,6 +2318,20 @@ int main(int argc, char** argv) {
             const float yaw = radians(number(0));
             Vehicle& v = s.game->car()->vehicle;
             if (!v.place(p, yaw)) v.put({axisAngle({0, 0, 1}, yaw), p + Vec3{0, 0, 40}});
+        } else if (c == "ladders") {
+            for (const Ladder& l : s.game->solids().ladders()) std::printf("          ladder from (%.0f %.0f %.0f) up to %.0f, off at (%.0f %.0f %.0f)%s\n", double(l.foot.x), double(l.foot.y), double(l.foot.z), double(l.box.max.z), double(l.landing.x), double(l.landing.y), double(l.landing.z), l.floorAbove ? "" : ", no floor above");
+        } else if (c == "floor") {
+            // The floor nearest to a place that the level knows ways on, and whether there is one from here.
+            Vec3 p;
+            const std::string name = word();
+            place(name, p);
+            const NavHit hit = s.assets.nav.nearest(p, 400);
+            NavOptions o;
+            NavScratch scratch;
+            NavPath way;
+            o.snapDistance = 110;
+            const bool all = hit && s.assets.nav.findPath(s.game->playerFeet(), hit.position, o, scratch, way) && way.complete;
+            std::printf("          floor near %s: %s(%.0f %.0f %.0f), %.0f away, %s, %.0f long\n", name.c_str(), hit ? "" : "none ", double(hit.position.x), double(hit.position.y), double(hit.position.z), double(hit.distance), all ? "a way" : "no way", double(way.length()));
         } else if (c == "relief") {
             // The ground around a place, relative to it, in tens of units; north is up.
             const std::string name = word();
@@ -2200,6 +2387,74 @@ int main(int argc, char** argv) {
                     if (hit) std::printf("          reached %s from %.0f away, heading %.0f\n", name.c_str(), double(far), double(yaw * 180 / kPi));
                 }
             };
+            // With a number behind the name: so many runs from anywhere around, on whatever is above or below, then ever closer
+            // to the best of them.
+            const int many = int(number(0));
+            const float along = number(-1);
+            if (many > 0 && e) {
+                struct Run {
+                    float yaw = 0, far = 0, height = 0, aside = 0, speed = 0, aim = 0, near = 1e9f, above = 0, fastest = 0;
+                    Vec3 at;
+                };
+                std::mt19937 dice(many);
+                const auto any = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(dice); };
+                const float most = s.game->car()->vehicle.spec().maxSpeed;
+                // Of a gate to drive through: how often that was counted.
+                const auto passed = [&] {
+                    int n = 0;
+                    if (s.game->deeds()) for (const std::string& target : e->targets) n += s.game->deeds()->count("at/" + s.assets.map + "/" + target);
+                    return n;
+                };
+                const int before = passed();
+                const auto drive = [&](Run& r) {
+                    const Vec3 way = forwardFromAngles(r.yaw, 0);
+                    const Vec3 from = goal - way * r.far + Vec3{-way.y, way.x, 0} * r.aside + Vec3{0, 0, r.height};
+                    TraceHit ground;
+                    Vehicle& v = s.game->car()->vehicle;
+                    if (!s.game->solids().trace(from, from - Vec3{0, 0, 2500}, kContentsSolid, ground) || !v.place(ground.position, r.yaw + r.aim)) return;
+                    v.setBoost(1);
+                    r.at = v.position();
+                    for (int n = 0; n < 60 * 10 && s.game->driving() && !hit; ++n) {
+                        const Vec3 to = goal - v.position();
+                        r.fastest = std::max(r.fastest, v.speed());
+                        Vec3 miss = to;
+                        if (e->className == "idTrigger" && e->clipBounds.valid()) {
+                            const Vec3 p = v.position() + Vec3{0, 0, 30};
+                            miss = {clampf(p.x, e->clipBounds.min.x, e->clipBounds.max.x) - p.x, clampf(p.y, e->clipBounds.min.y, e->clipBounds.max.y) - p.y, clampf(p.z, e->clipBounds.min.z, e->clipBounds.max.z) - p.z};
+                        }
+                        if (length(miss) < r.near) r.near = length(miss), r.above = -to.z;
+                        if (n > 60 && (dot(to, v.forward()) < -200 || v.speed() < 40)) break;
+                        GameInput in;
+                        in.throttle = v.speed() < r.speed ? 1 : v.speed() > r.speed * 1.08f ? -0.5f : 0, in.boost = v.speed() < r.speed * 0.97f && length(to) < 5000;
+                        in.right = clampf(-2.5f * std::remainder(std::atan2(to.y, to.x) - v.yaw(), 2 * kPi), -1, 1);
+                        run(1 / 60.0f, in);
+                        const Entity& now = *s.game->world().get(e->id);
+                        hit = !now.present() || passed() > before;
+                    }
+                };
+                std::vector<Run> runs;
+                const auto better = [](const Run& a, const Run& b) { return a.near < b.near; };
+                for (int n = 0; n < many && !hit; ++n) {
+                    Run r;
+                    if (runs.size() < 8 || n < many / 2) {
+                        r.yaw = along < 0 ? any(-kPi, kPi) : along * kPi / 180 + any(-0.35f, 0.35f), r.far = any(300, 5000), r.height = any(-900, 1500), r.aside = 0, r.speed = most * any(0.3f, 1.4f), r.aim = any(-0.3f, 0.3f);
+                    } else {
+                        const float wide = std::max(0.08f, 1.5f * (1 - float(n) / float(many)));
+                        r = runs[size_t(dice() % 5)], r.near = 1e9f, r.fastest = 0;
+                        r.yaw += wide * any(-0.15f, 0.15f), r.far += wide * any(-300, 300), r.height += any(-60, 60), r.aside += wide * any(-150, 150), r.speed *= 1 + wide * any(-0.15f, 0.15f), r.aim += wide * any(-0.1f, 0.1f);
+                    }
+                    drive(r);
+                    runs.push_back(r);
+                    if (n >= many / 2 - 1) std::sort(runs.begin(), runs.end(), better), runs.resize(std::min<size_t>(runs.size(), 40));
+                    if (hit || n + 1 == many) {
+                        std::sort(runs.begin(), runs.end(), better);
+                        for (size_t k = 0; k < runs.size() && k < (hit ? 1u : 4u); ++k)
+                            std::printf("          %s %s: from (%.0f %.0f %.0f), heading %.0f, %.0f fast of %.0f, passed %.0f away, %.0f above\n", hit ? "REACHED" : "missed", name.c_str(), double(runs[k].at.x), double(runs[k].at.y), double(runs[k].at.z), double(runs[k].yaw * 180 / kPi), double(runs[k].fastest), double(most), double(runs[k].near), double(runs[k].above));
+                    }
+                }
+                if (!hit) fail("leap " + name);
+                continue;
+            }
             for (const float far : {2600.0f, 4200.0f, 1400.0f})
                 for (int side = 0; side < 24 && e && !hit; ++side) attempt(float(side) * kPi / 12, far);
             // Then where the ground makes a ramp that points at it: where a throw from there would pass how closely.
@@ -2916,7 +3171,7 @@ int main(int argc, char** argv) {
                     if (b && n % 240 == 60 && s.game->hud().clip == 0 && s.game->hud().reserve == 0) s.game->selectWeapon("weapon/fists");
                     GameInput in;
                     if (b) in = s.bot->toward(b->feet());
-                    else if (!s.game->driving() && n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0;  // off what one has climbed
+                    else if (!s.game->driving() && n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0, s.bot->minds(in);  // off what one has climbed
                     s.bot->rearm(in);  // it may have found rounds since
                     s.step(in);
                 }

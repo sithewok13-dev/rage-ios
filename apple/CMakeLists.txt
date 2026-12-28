@@ -24,7 +24,7 @@ set_source_files_properties(${APP_ASSETS} ${METALLIB} PROPERTIES MACOSX_PACKAGE_
 
 target_link_libraries(RageApp PRIVATE rage_levels rage_formats rage_audio rage_game rage_app
   "-framework UIKit" "-framework Foundation" "-framework QuartzCore" "-framework CoreGraphics"
-  "-framework Metal" "-framework MetalKit" "-framework AVFoundation" "-framework GameController" "-framework CoreHaptics"
+  "-framework Metal" "-framework MetalKit" "-framework AVFoundation" "-framework CoreMedia" "-framework GameController" "-framework CoreHaptics"
   "-framework UniformTypeIdentifiers")
 target_compile_options(RageApp PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 rage_warnings(RageApp)

@@ -109,6 +109,7 @@ struct HudState {
     float spread = 0;            // radians; for the crosshair
     float aim = 0;               // 0 hip .. 1 down the sights
     bool reloading = false, crouching = false;
+    bool theEnd = false;         // the game is over, and the names of its makers begin
     float hitMark = 0;           // 1 just hit someone, fading to 0
     bool killMark = false;       // that hit killed
     float hurt = 0;              // 1 just got hurt, fading
@@ -657,7 +658,7 @@ private:
     void checkpoint();
     EntityId carrierOf(EntityId part) const;
     bool wakeOn(EntityId lift);
-    void leaveDeadlyPlace();
+    void leaveDeadlyPlace(bool astray = true);  // no: he could stand there, and went to his death himself
     void addPassages();
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least, const Vec3* car = nullptr) const;  // `car`: from where it can be driven to

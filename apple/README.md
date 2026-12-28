@@ -99,6 +99,7 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |
+| `-RageTestFilm PATH` | show this film first |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |
 | `-RagePadKeys down,accept` | press its keys, one after the other; see `playScript` |
 | `-RageHudScene drive`, `hint`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, in a conversation, for a job, or to get up again |
