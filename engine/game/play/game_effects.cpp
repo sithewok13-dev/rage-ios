@@ -119,7 +119,7 @@ void Game::flash(Vec3 at, float size, Vec3 direction) {
     if (!def) return effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size});
     Vec3 axis[3];
     axesAlong(direction, axis);
-    show_.start(def, at, axis, 0.4f);
+    show_.start(def, at, axis, calm_ ? 0.2f : 0.4f);
 }
 
 void Game::particle(const char* name, Vec3 at, Vec3 up, float scale) {
@@ -227,9 +227,13 @@ bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
     axesAlong(forward, axis);
     // It stays with the gun, so it is started anew for each picture, as old as it is by now.
     ParticleShow one{uint32_t(shots_ * 977)};
-    one.start(def, at, axis, scale * wider * 1.6f);
+    // One that comes many times a second has to stay small, or it is more than people with photosensitive epilepsy can
+    // stand: a quarter of what one sees at a glance, three times a second (measured with rage_play --flashes).
+    one.start(def, at, axis, scale * wider * (calm_ ? 0.7f : gun_.def().automatic ? 1.0f : 1.6f));
     one.update((1 - muzzleFlash_) * 0.05f);
+    const size_t from = frame.sprites.size();
     one.draw(frame);
+    for (size_t i = from; i < frame.sprites.size() && calm_; ++i) frame.sprites[i].color.w *= 0.35f;
     return true;
 }
 

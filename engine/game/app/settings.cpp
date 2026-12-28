@@ -36,6 +36,7 @@ void each(S& s, F&& f) {
     f("show_frame_rate", s.showFrameRate, 0, 1);
     f("senses", s.senses, 0, 1);
     f("shaking", s.shaking, 0, 1);
+    f("reduce_flashing", s.calm, 0, float(int(Calm::Count) - 1));
     f("gore", s.gore, 0, 1);
     f("places", s.places, 0, 1);
     f("walls", s.walls, 0, float(int(Walls::Count) - 1));

@@ -85,6 +85,18 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& play, DynamicFr
 // goes smoothly, where leaving some out would flicker. Marks on surfaces do not count.
 float limitCover(std::vector<Sprite>& sprites, size_t from, Vec3 eye, Vec3 forward, float fovY, float most);
 
+// For people whom flashing harms: all that only adds light, taken together, comes up slowly. A shot or a blast is over
+// before there is much of it, a fire is there in full after a few moments.
+class CalmGlow {
+public:
+    // `glowMesh`: what else adds light, drawn as a mesh; or kNone. `now` in seconds.
+    void apply(DynamicFrame& frame, uint32_t glowMesh, Vec3 eye, Vec3 forward, float fovY, double now);
+
+private:
+    float allowed_ = 0;
+    double last_ = -1e9;
+};
+
 class ParticleShow {
 public:
     explicit ParticleShow(uint32_t seed = 1) : seed_(seed) {}

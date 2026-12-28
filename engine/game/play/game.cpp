@@ -2071,6 +2071,13 @@ void Game::markMan(DynamicFrame& frame) const {
 }
 
 void Game::draw(DynamicFrame& frame) {
+    drawAll(frame);
+    if (!calm_ || !world_) return;
+    const GameView v = picture();
+    calmGlow_.apply(frame, assets_.effects.glow, v.eye, forwardFromAngles(v.yaw, v.pitch), v.fovY, seconds());
+}
+
+void Game::drawAll(DynamicFrame& frame) {
     frame.clear();
     if (!world_) return;
     for (const std::vector<std::string>& layers : assets_.lookLayers)

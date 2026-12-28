@@ -505,6 +505,7 @@ public:
     void stain(const std::string& material, const TraceHit& on, float size);
     void setPlaces(bool on) { places_ = on; }  // whether the smoke and fire of the level are drawn, see level_effects.cpp
     bool places() const { return places_; }
+    void setCalm(bool on) { calm_ = on; }    // shots and blasts hardly flash, see CalmGlow
     void setTears(bool on) { tears_ = on; }  // whether bodies come apart, see gore_part.cpp
     void splash(const char* particle, Vec3 at);  // one of addParticles() in game_effects.cpp, upwards
     void shotWent(Vec3 from, Vec3 to);           // tells the parts
@@ -710,7 +711,9 @@ private:
     std::vector<Target*> targets_;
     std::vector<Hum> hums_;
     uint32_t harmKinds_ = kHarmHealth;
-    bool places_ = true;
+    bool places_ = true, calm_ = false;
+    CalmGlow calmGlow_;
+    void drawAll(DynamicFrame& frame);
     double nextSplatter_ = 0;
     bool tears_ = true, tore_ = false;  // tore_: the last hit took a body apart
     std::unique_ptr<Allegiance> sides_;

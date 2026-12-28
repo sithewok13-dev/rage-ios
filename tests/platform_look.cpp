@@ -9,6 +9,7 @@
 #include "engine/render/glare.h"
 #include "engine/render/look.h"
 #include "engine/render/particles.h"
+#include "engine/render/preview/flash_meter.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/thrown.h"
 #include "engine/scene/light_field.h"
@@ -697,6 +698,74 @@ TEST(what_flickers_all_around_is_calm) {
     CHECK_NEAR(out[0].color.x, 0.8f, 1e-5f);
 }
 
+TEST(flashes_are_counted) {
+    // A bright patch, `wide` of the picture, `times` a second for two seconds.
+    const auto most = [](float wide, float times, uint8_t dark, uint8_t bright, bool red) {
+        FlashMeter meter;
+        FlashMeter::Now out;
+        for (int i = 0; i < 120; ++i) {
+            Image im;
+            im.width = 96, im.height = 48, im.rgba.assign(size_t(96) * 48 * 4, 255);
+            const bool on = std::fmod(float(i) / 60 * times, 1.0f) >= 0.5f;
+            for (size_t k = 0; k < size_t(96) * 48; ++k) {
+                const uint8_t v = on && float(k % 96) < wide * 96 ? bright : dark;
+                im.rgba[k * 4] = v, im.rgba[k * 4 + 1] = im.rgba[k * 4 + 2] = red ? 0 : v;
+            }
+            const FlashMeter::Now& n = meter.add(im, i / 60.0);
+            out.flashes = std::max(out.flashes, n.flashes), out.red = std::max(out.red, n.red);
+        }
+        return red ? out.red : out.flashes;
+    };
+    CHECK(most(1, 5, 40, 220, false) >= 4.5f && most(1, 5, 40, 220, false) <= 5.5f);
+    CHECK(most(1, 2, 40, 220, false) <= 2.5f);
+    CHECK(most(0.05f, 5, 40, 220, false) == 0);  // small
+    CHECK(most(1, 5, 60, 80, false) == 0);       // hardly to be seen
+    CHECK(most(1, 5, 0, 160, true) >= 4.5f && most(1, 2, 0, 160, true) <= 2.5f);
+}
+
+TEST(looking_around_is_no_flashing) {
+    // Bright and dark posts go by. With what was there before given, seen from the same eye, nothing changed.
+    for (const bool told : {false, true}) {
+        FlashMeter meter;
+        float most = 0;
+        const auto view = [](int i) {
+            Image im;
+            im.width = 96, im.height = 48, im.rgba.assign(size_t(96) * 48 * 4, 255);
+            for (size_t k = 0; k < size_t(96) * 48; ++k) im.rgba[k * 4] = im.rgba[k * 4 + 1] = im.rgba[k * 4 + 2] = (k % 96 + size_t(i) * 8) / 48 % 2 ? 220 : 40;
+            return im;
+        };
+        for (int i = 0; i < 120; ++i) {
+            const Image now = view(i);
+            most = std::max(most, meter.add(now, i / 60.0, told ? &now : nullptr).flashes);
+        }
+        CHECK(told ? most == 0 : most > 3);
+    }
+}
+
+TEST(calm_light_comes_up_slowly) {
+    // How much of its light is left of a large flash ten times a second, and of a fire that goes on.
+    const auto left = [](bool flashes) {
+        CalmGlow calm;
+        float most = 0;
+        for (int i = 0; i < 600; ++i) {
+            DynamicFrame f;
+            Sprite s;
+            s.position = {100, 0, 0}, s.size = 60, s.glow = 1;
+            Sprite smoke = s;
+            smoke.glow = 0;
+            if (!flashes || i % 6 < 3) f.sprites.push_back(s);
+            f.sprites.push_back(smoke);
+            calm.apply(f, kNone, {0, 0, 0}, {1, 0, 0}, radians(60), i / 60.0);
+            CHECK(f.sprites.back().color.w == 1);  // what covers stays
+            if (i == 0) CHECK(f.sprites.size() == 1 || f.sprites[0].color.w == 1);
+            if (f.sprites.size() == 2 && i > 30) most = std::max(most, f.sprites[0].color.w);
+        }
+        return most;
+    };
+    CHECK(left(true) < 0.2f);
+    CHECK(left(false) == 1);
+}
+
 TEST(materials_move_with_the_time) {
     Scene s = cards(true);
     Texture t = makeTextureRGBA8("halves", 2, 1, {255, 255, 255, 255, 0, 0, 0, 255});
@@ -720,6 +789,8 @@ TEST(materials_move_with_the_time) {
     CHECK(c->color.add(step));
     c->colored = true, s.materials[0].motion = c;
     CHECK(colorNow(s.materials[0], 0.5f).x == 0.5f && colorNow(s.materials[0], 0.5f).y == 0 && colorNow(s.materials[0], -3).x == 0);
+    const auto apart = [&](bool calm) { return std::fabs(colorNow(s.materials[0], 0.5f, calm).x - colorNow(s.materials[0], 0.05f, calm).x); };
+    CHECK(apart(true) < 0.3f * apart(false));
     // The sky comes before everything else that is blended.
     Scene sky = cards(true);
     sky.materials[0].alphaMode = AlphaMode::Blend;

@@ -1,6 +1,7 @@
 #import "GameViewController.h"
 
 #import <GameController/GameController.h>
+#import <MediaAccessibility/MediaAccessibility.h>
 #import <MetalKit/MetalKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -181,6 +182,7 @@ struct SavingTo {
     double _time;                  // seconds of drawing, for what moves by itself
     ResolutionScaler _resolution;
     ExtraEffects _extras;
+    BOOL _calm;  // less flashing, see Settings::isCalm
     WallSwitch _walls;
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
@@ -296,6 +298,7 @@ struct SavingTo {
     [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidConnectNotification object:nil];
     [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidBecomeCurrentNotification object:nil];
     [nc addObserver:self selector:@selector(applySettings) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+    if (@available(iOS 16.4, *)) [nc addObserver:self selector:@selector(applySettings) name:(__bridge NSString*)kMADimFlashingLightsChangedNotification object:nil];
     [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
@@ -606,7 +609,11 @@ static const char* heatName() {
 
 - (void)updateResolution {
     // Where the phone cannot keep up, less smoke as well.
-    if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on()));
+    if (_renderer) {
+        RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on());
+        q.calm = _calm;
+        _renderer->setQuality(q);
+    }
     // Until the view is on a screen it does not know how fine that is.
     if (UIScreen* screen = self.view.window.windowScene.screen) {
         _view.contentScaleFactor = screen.nativeScale;
@@ -726,6 +733,7 @@ static NSString* onePassVersion() {
     [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
     if (_renderer) _renderer->useTwoPasses(_settings.twoPasses);
+    _calm = _settings.isCalm(systemWantsCalm());
     [self updateFrameRate];
     [self updateResolution];
     [self updateHud];
@@ -1161,7 +1169,7 @@ static NSString* onePassVersion() {
     else for (const app::Question& q : app::questions()) f.met.push_back(q.id);  // so that they can be looked at
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
-    f.pad = [self padKind], f.lessMotion = UIAccessibilityIsReduceMotionEnabled();
+    f.pad = [self padKind], f.lessMotion = UIAccessibilityIsReduceMotionEnabled(), f.lessFlashing = systemWantsCalm();
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
     if (_gameFolder) f.help = [NSString stringWithFormat:@"%zu places found in “%@”.", _levels.size(), _gameFolder.lastPathComponent].UTF8String;
     return f;
