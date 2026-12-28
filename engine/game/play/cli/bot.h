@@ -23,6 +23,7 @@ public:
     // Walks up to somebody and looks at them.
     GameInput meet(Vec3 head);
     GameInput look(Vec3 at);  // only turns
+    void minds(GameInput& in) const { keepOut(in, dangers()); }  // not into a fire, whatever it was about to do
     // Against HudState::foe: runs about where it stands, and shoots while there is a weak spot.
     GameInput foe(const HudState& hud);
     // A place to walk to from where `thing` can be hit, somewhat away from it. Moves `thing` up to what is seen of it.

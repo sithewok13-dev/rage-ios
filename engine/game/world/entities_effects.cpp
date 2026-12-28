@@ -47,6 +47,8 @@ private:
     }
     void go(World& world, Entity& self, EntityId activator) {
         if (!cycles_) on_ = !on_;
+        // The levels hide some of those that wait to be set off, and nothing else ever shows them.
+        if (self.hidden && (cycles_ || on_)) world.setHidden(self.id, false);
         signal(world, self, cycles_ ? "effect" : on_ ? "effect on" : "effect off", self.fields.text(effect_));
         world.activateTargets(self, activator);
     }
