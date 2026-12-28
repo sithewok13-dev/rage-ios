@@ -812,6 +812,40 @@ public:
         }
         return true;
     }
+    // Rockets, or else the rifle, at somebody who comes down on a jet pack, before he has landed.
+    bool downs() {
+        if (!game->deeds() || game->deeds()->count("RAGE_STAT_JETPACKER_SHOT") > 0) return false;
+        // The highest one, for he takes the longest, and nobody with a shield.
+        const Bandit* aim = nullptr;
+        float best = -1e9f;
+        for (const auto& b : game->bandits())
+            if (const Vec3 d = b->feet() - game->playerFeet(); !b->dead() && b->packed() && b->quarry() && !b->behindShield() && length(d) < 4000 && d.z > best && game->solids().sees(game->playerEye(), b->chest())) aim = b.get(), best = d.z;
+        // With the gun ready before the first one comes, as whoever has seen it once does.
+        if (!aim) return std::any_of(game->bandits().begin(), game->bandits().end(), [&](const auto& b) { return b->packed() && !b->dead(); }) && game->choose("weapon/rifle", "") && false;
+        const EntityId who = aim->entity();
+        const Vec3 gap = aim->feet() - game->playerFeet();
+        const bool rifle = own("weapon/rifle") > 0 && game->choose("weapon/rifle", "") && game->hud().clip + game->hud().reserve > 0;
+        const bool rocket = !rifle && length(gap) > 350 && own("weapon/regimerocketlauncher") > 0 && game->choose("weapon/regimerocketlauncher", "");
+        const char* const with = rifle ? "rifle" : rocket ? "rocket launcher" : "what is in hand";
+        std::printf("%8.2f  one on a jet pack, %.0f away and %.0f up: %s\n", time(), double(length(gap)), double(gap.z), with);
+        Vec3 was = aim->feet(), falls{0, 0, -900};
+        for (const double end = time() + 8; time() < end && game->playerAlive();) {
+            Bandit* b = game->banditAt(who);
+            if (!b || b->dead() || !b->packed()) break;
+            if (const Vec3 v = (b->feet() - was) * float(kTicksPerSecond); length(v) > 1) falls = v;
+            was = b->feet();
+            // Where he is by the time that it gets there, and not below the floor.
+            Vec3 at = b->eye();
+            TraceHit floor;
+            const float up = at.z - was.z, low = game->solids().trace(at, at - Vec3{0, 0, 3000}, kShotContents, floor) ? floor.position.z + up : at.z - 3000;
+            if (rocket) at = at + falls * (length(at - game->playerEye()) / 1800), at.z = std::max(at.z, low);
+            GameInput in = bot->look(at);
+            in.aim = !rocket;
+            in.fire = std::fabs(in.yaw) + std::fabs(in.pitch) < (rocket ? 0.015f : 0.008f) && steps % 12 < 6;
+            step(in);
+        }
+        return true;
+    }
     // A bolt for somebody who has not noticed him.
     bool stalks() {
         if (!game->deeds() || game->deeds()->count("RAGE_STAT_STEALTH_KILLS_CROSSBOW") >= 10 || own("weapon/crossbow") <= 0 || own("ammo/crossbow/steeltip") <= 0) return false;
@@ -868,6 +902,7 @@ public:
     void puts() {
         if (!campaign || !game->playerAlive() || game->driving() || game->screen() || game->hud().remote || game->phase() != Game::Phase::Playing) return;
         constexpr std::array<std::pair<const char*, const char*>, 4> kKinds = {{{"deployable/sentrybotupgrade", "inventory/recipes/sentrybot_upgrade"}, {"deployable/turretfull", "inventory/recipes/turretfull"}, {"deployable/sentrybot", "inventory/recipes/sentrybot"}, {"deployable/turret", "inventory/recipes/turret"}}};
+        if (downs()) return;
         if (const Bandit* const by = bot->nearest(true)) {
             quietSince = time();
             // Not while one that he put out shoots at the same ones.
@@ -877,6 +912,22 @@ public:
             for (const auto& [item, plan] : kKinds)
                 if (own(item) > 0 && game->useItem(item)) return void((putOut = time(), turretOut = item[11] == 't' ? putOut : -1e9, std::printf("%8.2f  puts out %s\n", time(), item)));
             return;
+        }
+        // The rifle is loaded before the next ones come down on jet packs.
+        if (game->deeds() && game->deeds()->count("RAGE_STAT_JETPACKER_SHOT") < 1 && own("weapon/rifle") > 0 && std::fabs(time() - loaded) > 20) {
+            loaded = time();
+            const std::string before = game->inventory().heldName();
+            for (const Inventory::Weapon& w : game->inventory().weapons())
+                if (w.name == "weapon/rifle" && w.clip < 3 && game->choose("weapon/rifle", "")) {
+                    for (int n = 0; n < 60; ++n) step({});
+                    GameInput in;
+                    in.reload = true;
+                    step(in);
+                    for (int n = 0; n < 200 && !bot->nearest(true); ++n) step({});
+                    std::printf("%8.2f  the rifle holds %d\n", time(), game->hud().clip);
+                    game->choose(before, "");
+                    break;
+                }
         }
         if (time() - quietSince < 4 || time() - made < 20) return;
         made = time();
@@ -1144,7 +1195,7 @@ public:
     bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false, gadgets = false;
     bool within = false;
     std::vector<EntityId> led;
-    double tried = -1e9, putOut = -1e9, turretOut = -1e9, made = -1e9, quietSince = 0;
+    double tried = -1e9, putOut = -1e9, turretOut = -1e9, made = -1e9, loaded = -1e9, quietSince = 0;
     bool wary = false;  // and that person takes care, see waryPlayer()
     float collects = 0;
     bool piles = false;  // print what is in use before each level is left
