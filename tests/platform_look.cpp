@@ -960,6 +960,25 @@ TEST(plants_sway_in_the_wind) {
     CHECK(!RenderQuality::of(EffectLevel::Low).sways && !RenderQuality().spared(true, true).sways && RenderQuality::of(EffectLevel::Medium).sways);
 }
 
+TEST(what_is_far_is_graded_less) {
+    Look look;
+    look.grading.desaturate = 0.5f, look.grading.multiply = {0.5f, 1, 0.5f};
+    look.depthOfField = {0, 100, 300, 0.5f};
+    const Vec3 c{0.4f, 0.2f, 0.6f};
+    const Vec3 whole = finishColor(c, 200, 0, false, finishTerms(look, {}));
+    look.gradedLess = 1;
+    const FinishTerms f = finishTerms(look, {});
+    const float gray = 0.4f * 0.33f + 0.2f * 0.59f + 0.6f * 0.11f;
+    const Vec3 plain = lerp(c, {gray, gray, gray}, 0.5f);
+    CHECK(length(finishColor(c, 100, 0, false, f) - whole) < 1e-5f);
+    CHECK(length(finishColor(c, 200, 0, false, f) - lerp(whole, plain, 0.25f)) < 1e-5f);
+    CHECK(length(finishColor(c, 9000, 0, false, f) - lerp(whole, plain, 0.5f)) < 1e-5f && length(finishColor(c, 0, 0, false, f) - lerp(whole, plain, 0.5f)) < 1e-5f);
+    look.gradedLess = 8;
+    CHECK(length(finishColor(c, 9000, 0, false, finishTerms(look, {})) - plain) < 1e-5f);
+    CHECK(length(finishColor({}, 9000, 1, false, f)) < 0.05f);  // light that is only added does not become grey
+    CHECK(mix(Look(), look, 0.5f).gradedLess == 4);
+}
+
 TEST(surfaces_reflect_what_is_around) {
     // Six faces of one colour each, and a second level that is black.
     Surroundings all;

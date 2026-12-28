@@ -46,6 +46,7 @@ static half3 finishColor(half3 c, float depth, half glow, float sky, constant Fr
     if (frame.fog.w > 0.5f) {
         c = saturate(c + half(frame.under.w) * glow);
         c = mix(c, half3(dot(c, half3(0.33h, 0.59h, 0.11h))), half(frame.shadow.w));
+        const half3 plain = c - half(frame.under.w) * glow;
         half3 u = 1 - c;
         c += c * u * (half3(frame.shadow.xyz) * u + half3(frame.midtone.xyz) + half3(frame.highlight.xyz) * c);
         c = bent(c * half3(frame.dodge.xyz), half3(frame.bend.xyz), frame);
@@ -53,7 +54,11 @@ static half3 finishColor(half3 c, float depth, half glow, float sky, constant Fr
         const half3 below = max(half(frame.toe.w) - c, half3(0.0h));
         c = max(c + below - below / (1 + below * half3(frame.toe.xyz)), half3(0.0h));
         c = max(bent(c * half3(frame.gain.xyz), half3(frame.bendGain.xyz), frame), half3(0.0h));
-        c = saturate(c - half3(frame.under.xyz) * glow);
+        c -= half3(frame.under.xyz) * glow;
+        if (frame.less.w > 0) {
+            const float away = depth - frame.less.x;
+            c = mix(c, plain, half(min(saturate(away < 0 ? -away * frame.less.y : away * frame.less.z) * frame.less.w, 1.0f)));
+        }
     }
     return saturate(c);
 }

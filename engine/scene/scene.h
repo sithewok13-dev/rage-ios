@@ -163,6 +163,7 @@ struct Look {
     // How far it is sharp, for engine/render/screen.h: up to x all is as blurred as can be, at y nothing is, from z on
     // again all of it. w: how much that is, in halvings of a picture of 720 lines; 0: none.
     Vec4 depthOfField{0, 0, 0, 0};
+    float gradedLess = 0;             // what depthOfField blurs is graded less, by this times how much it is blurred
     Grading grading;
 };
 

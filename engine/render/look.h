@@ -112,6 +112,7 @@ struct FinishTerms {
     Vec3 under;  // what the grading makes of kUnderGlow
     bool fog = true, graded = true;
     float bend = 0;  // after exposure
+    Vec4 less{0, 0, 0, 0};  // Look::gradedLess: the distance where the grading is whole, how fast it gets less before and behind that, and by how much at most
 };
 // How much steeper the edge of a leaf gets, by how often its texture is made smaller, as a power of two: below 0 it is
 // made larger. Right before the eye one pixel of it is wide, and its soft edge would show as four steps, which is as many
