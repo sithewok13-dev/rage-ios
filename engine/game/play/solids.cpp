@@ -636,7 +636,8 @@ bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId s
     const bool in = q.deepest(c, feet, 0.25f * c.radius, k);
     if (stuck) *stuck = in;
     if (!in) return false;
-    const EntityId on = under(c, feet);
+    // What is below the middle of him: with the edge of a foot he may stand on the rim of a gate, and that goes on behind it.
+    const EntityId on = under(thin, feet);
     bool found = false;
     for (float away = 0.25f * c.radius; away <= 3 * c.radius; away += 0.25f * c.radius)
         for (int i = 0; i < kTurns; ++i) {
@@ -647,7 +648,7 @@ bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId s
             TraceHit hit;
             const auto wall = [&](float h) { return traceSegment(world_.model(), feet + Vec3{0, 0, h}, at + Vec3{0, 0, h}, uint32_t(kContentsSolid) | (mover == Mover::Player ? uint32_t(kContentsPlayerClip) : 0u), hit); };
             if (wall(0.5f * c.height) || wall(0.85f * c.height)) continue;
-            const bool same = under(c, at) == on;
+            const bool same = under(thin, at) == on;
             if (!same && found) continue;
             to = at, found = true;
             if (same) return true;

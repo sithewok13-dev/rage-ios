@@ -859,6 +859,24 @@ TEST(a_barrier_leaves_one_on_the_lift) {
     CHECK(std::fabs(r.game->playerFeet().z - 400) < 3 && r.game->playerFeet().x < 640);
 }
 
+// A gate with a rim at its foot takes him along who stands on that with the edge of a boot, into the frame. He is still on his side then.
+TEST(a_gate_leaves_one_on_his_side) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        if (name == "test/gate") return makeShape(boxes({{{0, -100, 0}, {4, 100, 107}, 0x1}, {{-2, 34, 0}, {0, 100, 2.5f}, 0x1}, {{4, -100, 0}, {14, 100, 2}, 0x1}}));
+        return name == "test/frame" ? makeShape(boxes({{{-30, 0, 0}, {-3, 20, 107}, 0x1}})) : was(name);
+    };
+    CHECK(r.start(entity("gate", "idMover", at(600, 0, 0) + "clipModelInfo = { clipModelName = \"test/gate\"; }") +
+                  entity("frame", "idStaticEntity", at(600, 60, 0) + "clipModelInfo = { clipModelName = \"test/frame\"; }")));
+    r.game->placePlayer({584, 30, 1}, 0), r.run(0.5);
+    Entity* gate = r.game->world().find("gate");
+    MoverLogic* m = moverOf(gate);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *gate, {600, 40, 0});
+    r.run(2.5);
+    CHECK(r.game->playerFeet().x < 600);
+}
+
 // Nor does he end in the wall of the shaft who stands over the edge of the lift as it goes down.
 TEST(a_shaft_leaves_one_on_the_lift) {
     Rig r;
