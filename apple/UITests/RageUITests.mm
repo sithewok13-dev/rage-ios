@@ -696,6 +696,7 @@ static const NSTimeInterval kPatience = 90;
     NSDictionary* const first = [self status];
     XCTAssertFalse([first[@"panel"] boolValue], @"%@: %@", when, first);
     XCTAssertFalse([first[@"thumb"] boolValue], @"%@", when);
+    XCTAssertGreaterThan([first[@"feet"][2] doubleValue], -5, @"%@: he walked over the edge of the floor, which is the test's own fault", when);
     [NSThread sleepForTimeInterval:1];
     NSDictionary* const then = [self status];
     for (int i = 0; i < 2; ++i) XCTAssertEqualWithAccuracy([then[@"feet"][i] doubleValue], [first[@"feet"][i] doubleValue], 0.5, @"%@", when);
@@ -764,9 +765,9 @@ static const NSTimeInterval kPatience = 90;
     // Control center, where the simulator has it: a first swipe only brings the handle, as in every game. It may not come.
     for (int i = 0; i < 2; ++i) [self dragFrom:CGVectorMake(0.96, 0.002) to:CGVectorMake(0.96, 0.7) hold:0.2];
     [NSThread sleepForTimeInterval:2];
-    NSDictionary* const s = [self statusNow];
-    [self note:[NSString stringWithFormat:@"interruptions: after a swipe from the upper corner %@", !s ? @"the app says nothing" : [(NSString*)s[@"menu"] length] ? @"the game waits" : @"it goes on: no control center came"]];
     [self screenshot:@"look-control-center"];
+    NSDictionary* const s = [self statusNow];  // after the picture, as it can take its time to come
+    [self note:[NSString stringWithFormat:@"interruptions: after a swipe from the upper corner %@", !s ? @"the app says nothing" : [(NSString*)s[@"menu"] length] ? @"the game waits" : @"it goes on: no control center came"]];
 
     // A call that began while the level was loading: the game waits, once.
     [self launch:@[ @"-RageTestGame", game, @"-RageTestRings", @"YES", @"-RageTestHappens", @"controller" ]];
@@ -778,7 +779,8 @@ static const NSTimeInterval kPatience = 90;
     [self checkStanding:@"after a call while loading"];
 
     // The controller in use goes. The simulator has another one all the time, which is in nobody's hands.
-    [self dragFrom:CGVectorMake(0.25, 0.7) to:CGVectorMake(0.25, 0.5) hold:5];
+    // The thumb walks back, as the controller pushes forward, and the floor ends there.
+    [self dragFrom:CGVectorMake(0.25, 0.5) to:CGVectorMake(0.25, 0.7) hold:5];
     __block NSDictionary* t = nil;
     XCTAssertTrue([self within:kPatience comes:^BOOL { return [(t = [self statusNow] ?: t)[@"happened"] hasPrefix:@"controller"]; }], @"%@", t);
     [self note:[NSString stringWithFormat:@"interruptions: %@", t[@"happened"]]];
