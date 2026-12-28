@@ -97,8 +97,13 @@ check 's["twoPasses"]'
 grep "Drawing: two passes, as one did not work before" "$log"
 
 echo "== the app ends while one pass is tried"
+# On a slow machine it takes a while to get that far, and the next start would end it before.
+tries() { grep -c "Drawing: trying one pass" "$log" || true; }
+before=$(tries)
 launch -RageTestDrawing die || true
-sleep 5
+for _ in $(seq 60); do [ "$(tries)" -gt "$before" ] && break; sleep 1; done
+[ "$(tries)" -gt "$before" ] || { echo "it was never tried"; exit 1; }
+sleep 2
 launch
 wait_for "$docs/status.json" 60
 check 's["twoPasses"]'
