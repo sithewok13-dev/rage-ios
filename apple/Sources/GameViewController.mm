@@ -651,6 +651,9 @@ static const char* heatName() {
     if (_renderer) {
         RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on(), _extras.least());
         q.calm = _calm;
+        // What is far out of focus: only with this launch argument, not for players yet.
+        static const bool focus = [NSUserDefaults.standardUserDefaults boolForKey:@"RageFocus"];
+        q.focus = focus && _extras.on() && _renderer->prepareFocus();
         _renderer->setQuality(q);
     }
     // Until the view is on a screen it does not know how fine that is.

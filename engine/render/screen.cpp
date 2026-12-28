@@ -17,12 +17,29 @@ Vec2 mirrored(Vec2 at) { return {1 - std::fabs(1 - 2 * at.x), 1 - std::fabs(1 - 
 
 }  // namespace
 
-Vec3 shadeScreen(const ScreenEffects& e, const ScreenSource& from, Vec2 at) {
+float FocusTerms::level(float distance) const {
+    if (!(most > 0)) return 0;
+    const float d = distance - focus, share = std::min(1.0f, d < 0 ? -d * byNear : d * byFar);
+    // As wide on the screen in a picture of any size, and nothing where it is sharp.
+    return std::log2(1 + (std::exp2(share * most) - 1) * tall);
+}
+
+FocusTerms focusTerms(const Look& look, bool wanted, uint32_t height) {
+    FocusTerms t;
+    const Vec4& d = look.depthOfField;
+    if (!wanted || !(d.w > 0)) return t;
+    t.focus = d.y, t.byNear = d.y > d.x ? 1 / (d.y - d.x) : 0, t.byFar = d.z > d.y ? 1 / (d.z - d.y) : 0;
+    t.most = t.byNear > 0 || t.byFar > 0 ? d.w : 0, t.tall = float(height) / 720;
+    return t;
+}
+
+Vec3 shadeScreen(const ScreenEffects& e, const ScreenSource& from, Vec2 at, float further) {
+    const float blur = e.blur + further;
     // Seeing double fades out before the edges, where nothing is to be shifted in.
     const Vec2 off{at.x * 2 - 1, at.y * 2 - 1};
     const Vec2 apart{e.doubleVision.x * clampf(0.8f - off.x * off.x, 0, 1), e.doubleVision.y * clampf(0.8f - off.y * off.y, 0, 1)};
     const Vec2 one{at.x + apart.x, at.y + apart.y};
-    Vec3 c = from.scene(one, e.blur);
+    Vec3 c = from.scene(one, blur);
     if (e.radialReach > 0 && e.radialShare > 0) {
         Vec3 sum;
         float all = 0;
@@ -34,7 +51,7 @@ Vec3 shadeScreen(const ScreenEffects& e, const ScreenSource& from, Vec2 at) {
         sum = vmin(sum * (4.0f / 3 / all), {1, 1, 1});
         c = lerp(c, sum, std::sqrt(clampf(clampf(sum.x * 0.33f + sum.y * 0.59f + sum.z * 0.11f, 0, 1) * e.radialShare, 0, 1)));
     }
-    if (e.doubleVision.x != 0 || e.doubleVision.y != 0) c = lerp(c, from.scene({at.x - apart.x, at.y - apart.y}, e.blur), 0.5f);
+    if (e.doubleVision.x != 0 || e.doubleVision.y != 0) c = lerp(c, from.scene({at.x - apart.x, at.y - apart.y}, blur), 0.5f);
     const float gray = c.x * 0.33f + c.y * 0.59f + c.z * 0.11f;
     return lerp(c, {gray, gray, gray}, clampf(e.drained, 0, 1));
 }

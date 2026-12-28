@@ -151,6 +151,8 @@ public:
     // Main thread. iOS refuses GPU work of apps in the background, so uploads wait until this is over.
     void setInBackground(bool background);
 
+    // RenderQuality::focus counts from then on. False if it cannot be done here, which changes nothing.
+    bool prepareFocus();
     void setQuality(const rage::RenderQuality& q) { quality_ = q; }  // main thread; from the next frame on
 
     const FrameStats& stats() const { return stats_; }
@@ -230,6 +232,10 @@ private:
     // For the glare around what shines, which needs the two above. Without them there is none.
     id<MTLRenderPipelineState> shinePipelines_[2][2], shineSpritePipeline_, glarePipeline_, glareBlurPipeline_;  // the first by virtual texture, skin
     id<MTLTexture> glare_[2];
+    id<MTLRenderPipelineState> focusPipeline_;  // nil but after prepareFocus()
+    id<MTLTexture> depthAside_;                 // while there is a focus: the depth of aside_
+    rage::FocusTerms focus_;                    // in this frame
+    float nearPlane_ = 1;                       // the same
     float time_ = 0;
     float glareStrength_ = 0, particlesShine_ = 1;  // in this frame; 0: nothing that shines is in view
     id<MTLTexture> aside_;

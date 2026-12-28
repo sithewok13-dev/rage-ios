@@ -160,6 +160,9 @@ struct Look {
     // What surfaces reflect: of Environment::around. While one look goes over to another there are two of them.
     uint32_t around = kNone, aroundBefore = kNone;
     float aroundShare = 1;            // of the first one
+    // How far it is sharp, for engine/render/screen.h: up to x all is as blurred as can be, at y nothing is, from z on
+    // again all of it. w: how much that is, in halvings of a picture of 720 lines; 0: none.
+    Vec4 depthOfField{0, 0, 0, 0};
     Grading grading;
 };
 

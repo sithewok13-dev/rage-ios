@@ -82,6 +82,7 @@ const char* kUsage =
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
     "  --haze         hot air and blasts bend what is behind them, which the app does not do yet\n"
+    "  --focus        what is far is blurred as the level says; the same\n"
     "  --effects L    low, medium or high: the switch in the settings\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
@@ -1010,7 +1011,7 @@ public:
     double flashSecond = -1;
     float turned = 0, lightLow = 0, lightHigh = 0, flashMost = 0, faintMost = 0;
     int flashSeconds = 0, faintSeconds = 0;
-    bool flashes = false, calm = false, haze = false;
+    bool flashes = false, calm = false, haze = false, focus = false;
 
     Image paint(const GameView& v, const DynamicFrame& frame, double time, uint32_t w, uint32_t h, RenderStats& r) {
         RenderParams p;
@@ -1022,7 +1023,7 @@ public:
         p.nearPlane = 0.05f * assets.unitsPerMeter;
         p.time = time;
         p.dynamic = &frame;
-        p.quality = quality, p.quality.calm = calm;
+        p.quality = quality, p.quality.calm = calm, p.quality.focus = focus;
         if (flashes) p.decoded = &decoded;
         const PageStreamer::View view = streamingView(p);
         DynamicDraws draws;
@@ -1057,7 +1058,7 @@ public:
         draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(width) / float(height), p.nearPlane) * p.view, p.eye);
         const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
-        p.quality = quality, p.quality.calm = calm;
+        p.quality = quality, p.quality.calm = calm, p.quality.focus = focus;
         RenderStats r;
         if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
@@ -1309,6 +1310,7 @@ int main(int argc, char** argv) {
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--calm") s.calm = true;
         else if (o == "--haze") s.haze = true;
+        else if (o == "--focus") s.focus = true;
         else if (o == "--effects") {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);

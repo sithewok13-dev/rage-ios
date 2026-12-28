@@ -90,6 +90,10 @@ Look mix(const Look& a, const Look& b, float t) {
     r.fogDensity = lerpf(a.fogDensity, b.fogDensity, t);
     r.fogStart = lerpf(a.fogStart, b.fogStart, t), r.fogEnd = lerpf(a.fogEnd, b.fogEnd, t);
     r.glare = lerpf(a.glare, b.glare, t), r.glareOfParticles = lerpf(a.glareOfParticles, b.glareOfParticles, t);
+    // The distances of one that blurs nothing say nothing.
+    const Vec4 &p = a.depthOfField, &q = b.depthOfField;
+    r.depthOfField = p.w <= 0 ? q : q.w <= 0 ? p : p * (1 - t) + q * t;
+    r.depthOfField.w = lerpf(p.w, q.w, t);
     r.around = b.around, r.aroundBefore = a.around, r.aroundShare = t;
     Grading& g = r.grading;
     const Grading &x = a.grading, &y = b.grading;

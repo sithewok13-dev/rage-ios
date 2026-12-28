@@ -18,8 +18,18 @@ struct ScreenSource {
 
 constexpr int kRadialSteps = 16;
 
-// The scene itself, blurred and doubled, at a place of the screen.
-Vec3 shadeScreen(const ScreenEffects& e, const ScreenSource& from, Vec2 at);
+// How blurred a place is for its distance: Look::depthOfField. That it grows evenly from where it is sharp to the two
+// ends is a guess.
+struct FocusTerms {
+    float focus = 0, byNear = 0, byFar = 0;  // share of all blur for each unit before and behind that distance
+    float most = 0;                          // 0: nothing is blurred
+    float tall = 1;                          // the picture, in heights of 720 lines
+    float level(float distance) const;       // of the picture's smaller sizes, for ScreenSource::scene
+};
+FocusTerms focusTerms(const Look& look, bool wanted, uint32_t height);
+
+// The scene itself, blurred and doubled, at a place of the screen. `further`: FocusTerms::level there.
+Vec3 shadeScreen(const ScreenEffects& e, const ScreenSource& from, Vec2 at, float further = 0);
 // One picture on it: `uv` within the picture. The colour is not multiplied with alpha yet.
 Vec4 shadeScreenPicture(const ScreenPicture& p, const ScreenSource& from, Vec2 uv, Vec2 at, float blur);
 // Where the corners of a picture are on the screen: upper left, upper right, lower left, lower right.
