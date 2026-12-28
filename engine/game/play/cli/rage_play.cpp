@@ -168,6 +168,7 @@ const char* kUsage =
     "  floor ENTITY|X,Y,Z          the floor nearest to it, and whether the level knows a way there from here\n"
     "  ladders                     where they are\n"
     "  lifts                      stands on many points of every lift and tells where there is no arrow\n"
+    "  around                      what stands around him, as far as 150 units\n"
     "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
     "  trek ENTITY|X,Y,Z           drives as near to it as a vehicle gets, over open ground too\n"
     "  leap DRONE [RUNS]           put the vehicle down all round a drone in the air and drive at it, until that works; with\n"
@@ -2905,6 +2906,19 @@ int main(int argc, char** argv) {
                             if (!s.game->hud().way) ++none, where += " (" + std::to_string(int(free.x)) + " " + std::to_string(int(free.y)) + " " + std::to_string(int(free.z)) + ")";
                         }
                     std::printf("lift %s of %s: %d points, %d without an arrow%s\n", lift.c_str(), s.game->world().map().c_str(), points, none, where.c_str());
+                }
+        } else if (c == "around") {
+            // What stands around him, at four heights and to sixteen sides, as far as 150 units.
+            const Vec3 feet = s.game->playerFeet();
+            for (const float up : {10.0f, 32.0f, 60.0f, 72.0f})
+                for (int i = 0; i < 16; ++i) {
+                    const float a = float(i) * kPi / 8;
+                    const Vec3 from = feet + Vec3{0, 0, up};
+                    TraceHit hit;
+                    EntityId what = kNoEntity;
+                    if (!s.game->solids().trace(from, from + Vec3{std::cos(a), std::sin(a), 0} * 150, kContentsSolid | kContentsPlayerClip, hit, &what)) continue;
+                    const Entity* const e = s.game->world().get(what);
+                    std::printf("          %3.0f up, %4.0f degrees: %3.0f to %s, faces (%.1f %.1f %.1f)\n", double(up), double(i) * 22.5, double(length(hit.position - from)), e ? e->name.c_str() : "the level", double(hit.normal.x), double(hit.normal.y), double(hit.normal.z));
                 }
         } else if (c == "relief") {
             // The ground around a place, relative to it, in tens of units; north is up.
