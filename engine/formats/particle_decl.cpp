@@ -97,6 +97,8 @@ void readStage(const Words& w, const ParticleTables& tables, const std::vector<P
     else if (key == "rndfliptext") s.flipT = true;
     else if (key == "fadein") s.fadeIn = clampf(number(w, 1), 0, 1);
     else if (key == "softparticlealphascale") s.soft = clampf(number(w, 1), 0, 1000);
+    else if (key == "minshadowval") s.inShade = clampf(number(w, 1), 0, 1);
+    else if (key == "useglobalshadows") s.shaded = number(w, 1) != 0;
     else if (key == "fadeout") s.fadeOut = clampf(number(w, 1), 0, 1);
     else if (key == "fadecolor") s.hasFadeColor = true, s.fadeColor = {number(w, 1), number(w, 2), number(w, 3), number(w, 4)};
     else if (key == "colorr") parm(s.color[0]);

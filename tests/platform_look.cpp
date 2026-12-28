@@ -541,6 +541,31 @@ TEST(particles_fly_fade_and_end) {
     CHECK(show.running() == 0 && show.marks() == 0);
 }
 
+TEST(smoke_is_darker_in_the_shade) {
+    // A roof over one half of a yard, with the sun right above.
+    SunMap sun({0, 0, 1}, {{-500, -500, 0}, {500, 500, 200}}, 256);
+    sun.add({0, -500, 200}, {500, -500, 200}, {500, 500, 200}), sun.add({0, -500, 200}, {500, 500, 200}, {0, 500, 200});
+    ParticleDef def;
+    ParticleStage s;
+    s.sceneMaterial = 0, s.count = 1, s.bunching = 0, s.fadeIn = s.fadeOut = 0;
+    s.shaded = true, s.inShade = 0.4f;
+    def.stages.push_back(s);
+    s.shaded = false;  // the value alone says nothing
+    def.stages.push_back(s);
+    const auto bright = [&](float x, const SunMap* from) {
+        ParticlePlay p;
+        p.at = {x, 0, 20}, p.age = 0.1, p.sun = from;
+        DynamicFrame frame;
+        CHECK(drawParticles(def, p, frame) == 2);
+        return frame.sprites.size() == 2 ? Vec2{frame.sprites[0].color.x, frame.sprites[1].color.x} : Vec2{};
+    };
+    const Vec2 roof = bright(250, &sun), open = bright(-250, &sun), none = bright(250, nullptr);
+    CHECK_NEAR(roof.x, 0.4f, 1e-3f);
+    CHECK_NEAR(open.x, 1, 1e-3f);
+    CHECK_NEAR(none.x, 1, 1e-3f);
+    CHECK(roof.y == 1 && open.y == 1);
+}
+
 TEST(particle_numbers) {
     const auto table = std::make_shared<std::vector<Vec2>>(std::vector<Vec2>{{0, 0}, {0.5f, 1}, {1, 0}});
     ParticleParm p{ParticleParm::Kind::Table, 4, 1, 0, table};

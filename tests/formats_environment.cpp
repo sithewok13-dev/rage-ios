@@ -19,7 +19,7 @@ const char* const kParticle =
     "{\n bounds \"-1.0\" \"-1.0\" \"-1.0\" \"1.0\" \"1.0\" \"1.0\"\n \"first\" {\n\n count 12\n material toy/smoke\n cycles 1\n bunching 0.000\n"
     " time minmax \"0.250\" \"0.850\"\n timeOffset 0.1\n distributionType sphere\n distribSizeX constant \"3.0\"\n direction cone \"40.0\" \"0.0\" \"0.0\" \"0.0\"\n"
     " speedZ parametricIntegrate \"500.0\"  to \"100.0\"  variance \"0.2\"\n gravity world constant \"20.0\"\n sizeX curve_scale_bias grow  \"8.0\" \"2.0\"\n"
-    " aspect parametricEval \"0.75\"\n animationType single_cycle_rate\n animationFrames 16\n animationRate constant \"16.0\"\n rndFlipTexS random\n"
+    " aspect parametricEval \"0.75\"\n animationType single_cycle_rate\n animationFrames 16\n useGlobalShadows 1\n minShadowVal \"0.600\"\n animationRate constant \"16.0\"\n rndFlipTexS random\n"
     " fadeColor 0.9 0.8 0.7 0.0\n colorA constant \"0.5\"\n orientation trail 1 0.050\n bounds \"-1.0\" \"-1.0\" \"-1.0\" \"1.0\" \"1.0\" \"1.0\"\n\n }\n"
     " \"second\" {\n\n inherit \"first\"\n count 3\n direction speed\n }\n}\n";
 
@@ -87,6 +87,7 @@ TEST(particle_declarations) {
     CHECK(a.frames == 16 && a.rate == 16 && a.play == ParticleStage::Frames::Once && a.flipS && !a.flipT);
     CHECK(a.hasFadeColor && a.fadeColor.x == 0.9f && a.color[3].a == 0.5f);
     CHECK(a.facing == ParticleStage::Facing::Trail && a.trail == 0.05f);
+    CHECK(a.shaded && a.inShade == 0.6f);
     CHECK(b.name == "second" && b.count == 3 && b.aim == ParticleStage::Aim::Speed && b.frames == 16);
 }
 

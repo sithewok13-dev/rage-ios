@@ -17,6 +17,8 @@ float lookUp(const std::vector<Vec2>& t, float x) {
     return t.back().y;
 }
 
+constexpr float kSunSoftness = 20;  // units, as for what moves
+
 // The same numbers for the same particle in every frame.
 struct Chance {
     uint32_t s;
@@ -93,14 +95,14 @@ void ParticleShow::update(float dt) {
     marks_.erase(std::remove_if(marks_.begin(), marks_.end(), [](const Mark& m) { return m.age > m.seconds; }), marks_.end());
 }
 
-void ParticleShow::draw(DynamicFrame& frame) const {
+void ParticleShow::draw(DynamicFrame& frame, const SunMap* sun) const {
     for (const Mark& m : marks_) {
         frame.sprites.push_back(m.sprite);
         frame.sprites.back().color.w *= clampf((1 - m.age / m.seconds) * 5, 0, 1);
     }
     for (const Running& r : running_) {
         ParticlePlay p;
-        p.at = r.at, p.scale = r.scale, p.age = r.age, p.seed = r.seed;
+        p.at = r.at, p.scale = r.scale, p.age = r.age, p.seed = r.seed, p.sun = sun;
         for (int i = 0; i < 3; ++i) p.axis[i] = r.axis[i];
         drawParticles(*r.def, p, frame);
     }
@@ -111,11 +113,15 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
     const Vec3* axis = r.axis;
     auto world = [&](Vec3 v) { return axis[0] * v.x + axis[1] * v.y + axis[2] * v.z; };
     uint32_t number = 0;
+    float sunny = -1;  // looked up only if it matters
     for (const ParticleStage& s : def.stages) {
         ++number;
         if (s.sceneMaterial == kNone) continue;
         const float longest = std::max(0.02f, std::max(s.life.at(0, 0), s.life.at(0, 1)));
         if (2 * std::max(s.size.at(0, 0.5f), s.size.at(1, 0.5f)) * r.scale > r.largest) continue;
+        const bool shaded = s.shaded && s.inShade < 1 && r.sun;
+        if (shaded && sunny < 0) sunny = r.sun->visible(r.at, kSunSoftness);
+        const float lit = shaded ? s.inShade + (1 - s.inShade) * sunny : 1;
         for (uint32_t i = 0; i < s.count; ++i) {
             uint32_t round = 0;
             double begun = r.age - double(s.delay);
@@ -202,7 +208,7 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
             if (s.fadeIn > 0) shown = std::min(shown, u / s.fadeIn);
             if (s.fadeOut > 0) shown = std::min(shown, (1 - u) / s.fadeOut);
             shown = clampf(shown, 0, 1);
-            const float bright = std::max(0.0f, s.brightness.at(u, chance.next()));
+            const float bright = std::max(0.0f, s.brightness.at(u, chance.next())) * lit;
             Vec4 c{s.color[0].at(u, chance.next()), s.color[1].at(u, chance.next()), s.color[2].at(u, chance.next()), s.color[3].at(u, chance.next())};
             if (s.hasFadeColor) c = s.fadeColor * (1 - shown) + c * shown;
             else c.w *= shown;
