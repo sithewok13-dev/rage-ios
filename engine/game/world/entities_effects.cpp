@@ -64,6 +64,7 @@ class DynamicLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId) override { world.setHidden(self.id, !self.hidden); }
 };
 
+// Of idLensFlare and idLight: activating switches it.
 class FlareLogic : public DynamicLogic {
     void spawn(World& world, Entity& self) override {
         if (self.fields.boolean("startOff")) world.setHidden(self.id, true);
@@ -233,6 +234,7 @@ void registerEffectClasses(World& w) {
     w.registerClass("idVolume_PlayerViewEffect", make<ViewVolumeLogic>());
     w.registerClass("idFuncSwing", make<SwingLogic>());
     w.registerClass("idLensFlare", make<FlareLogic>());
+    w.registerClass("idLight", make<FlareLogic>());
     w.registerClass("idDynamicEntity", make<DynamicLogic>());
     w.registerClass("idFuncRotate", make<RotateLogic>());
     w.registerClass("idTarget_EnableTarget", make<ActivatableLogic>("enableFlag"));

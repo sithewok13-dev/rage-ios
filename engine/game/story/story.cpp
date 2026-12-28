@@ -369,7 +369,7 @@ void Story::receive(const std::string& item, int n, bool tell) {
 bool Story::canTake(const World& world, EntityId id) const {
     if (id < 0 || size_t(id) >= world.entities().size()) return false;
     const Entity& e = world.entities()[size_t(id)];
-    if (!e.present() || e.fields.text("inventoryDecl").empty()) return false;
+    if (!e.present() || (e.fields.text("inventoryDecl").empty() && e.className != "idProp_Loot")) return false;  // that one has a pool to draw from
     if (e.script && e.script->idle()) return false;
     const std::string job = e.fields.text("requiredJobDecl");
     const JobState s = jobs_.state(job);
@@ -380,6 +380,7 @@ bool Story::take(World& world, EntityId id) {
     if (!canTake(world, id)) return false;
     const Entity& e = *world.get(id);
     const std::string item = e.fields.text("inventoryDecl");
+    if (item.empty()) return false;
     const int n = std::max(1, int(clampf(float(e.fields.number("inventoryCount", 1)), 1, 1e6f)));
     reward("JOBREWARD_ITEM", item, n, true);
     world.itemTaken(id);

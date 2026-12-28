@@ -11,9 +11,9 @@
 #include <functional>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
-#include <filesystem>
 #include <memory>
 #include <random>
 #include <set>
@@ -156,6 +156,7 @@ const char* kUsage =
     "  leap DRONE [RUNS [YAW]]     drive at a drone in the air, from all sides, until one works\n"
     "  foes [DISTANCE]             the other vehicles, and how the own one is\n"
     "  send VEHICLE                it comes now\n"
+    "  wreck VEHICLE               blows it up, as he would\n"
     "  gang SECONDS                after every vehicle that comes, the nearest first\n"
     "  chase VEHICLE SECONDS       drive after it and shoot, until it is a wreck\n"
     "  ram VEHICLE SECONDS         the same without shooting\n"
@@ -2203,7 +2204,13 @@ int main(int argc, char** argv) {
                 continue;
             }
             const double end = s.time() + 15;
-            while (offers() && before(end)) s.step(length(Vec3{p.x - s.game->playerFeet().x, p.y - s.game->playerFeet().y, 0}) > 80 ? s.bot->straight(p) : s.bot->reach(p));
+            GameInput press;
+            while (offers() && before(end)) {
+                // Where the button does it already he need not go nearer, and something may stand there.
+                press.use = int(s.time() * 5) % 2 == 0;
+                if (s.game->useTarget() == s.game->world().find(name)->id) s.step(press);
+                else s.step(length(Vec3{p.x - s.game->playerFeet().x, p.y - s.game->playerFeet().y, 0}) > 80 ? s.bot->straight(p) : s.bot->reach(p));
+            }
             if (offers()) fail("pull " + name), s.state();
         } else if (c == "board" || c == "leave") {
             const bool in = c == "board";
@@ -2439,7 +2446,7 @@ int main(int argc, char** argv) {
             if (s.game->inventory().count(item) != had - 1) fail(c + " " + item);
         } else if (c == "gunnext" || c == "repair") {
             press(c == "repair" ? &GameInput::heal : &GameInput::nextWeapon);
-        } else if (c == "foes" || c == "gang" || c == "send" || c == "chase" || c == "ram" || c == "shotcar") {
+        } else if (c == "foes" || c == "gang" || c == "send" || c == "chase" || c == "ram" || c == "shotcar" || c == "wreck") {
             CarCombat* cars = CarCombat::of(*s.game);
             if (!cars) {
                 fail(c);
@@ -2464,6 +2471,11 @@ int main(int argc, char** argv) {
                                     double(o.at.y), double(o.at.z), double(d));
             } else if (c == "send") {
                 if (const std::string name = word(); !cars->start(*s.game, name)) fail("send " + name);
+            } else if (c == "wreck") {
+                ProjectileDef bang;
+                bang.name = "wreck", bang.blast = 1e6f, bang.blastRadius = 300;
+                if (const std::string name = word(); !foe(name, f) || f.state != CarCombat::Foe::State::Driving) fail("wreck " + name);
+                else s.game->explode(bang, f.at + Vec3{0, 0, 60}, s.game->world().player());
             } else if (c == "gang") {
                 // Whoever comes, one after the other, the nearest first; waits for them in between.
                 const double begun = s.time(), end = begun + double(number(120));
@@ -2704,15 +2716,21 @@ int main(int argc, char** argv) {
                 if (!s.game->playerAlive()) {
                     // Shot before the door: that leads back a bit, and the arrow here again.
                     std::printf("%8.2f  died at the door\n", s.time());
-                    while (!s.game->playerAlive()) s.step({});
+                    while (!s.game->playerAlive() && !s.game->leaving()) s.step({});
                     run(0.6f, {});
-                    for (const double tired = s.time() + 120; !atGoal() && s.game->playerAlive() && s.time() < tired;) along(true);
+                    for (const double tired = s.time() + 120; !atGoal() && s.game->playerAlive() && before(tired);) along(true);
                     end = s.time() + 10;
                     continue;
                 }
                 if (s.campaign->story().leaving()) run(0.1f, {});
-                else if (Screen* garage = s.game->screen()) garage->page({874, 402}), garage->press("do leave"), run(0.2f, {});  // drive out
-                else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
+                else if (Screen* garage = s.game->screen()) {
+                    // Drive out; and what has come up meanwhile, such as the end of a round, is only closed.
+                    bool leads = false;
+                    for (const Widget& w : garage->page({874, 402}).widgets) leads |= w.id == "do leave" && w.enabled;
+                    if (leads) garage->press("do leave");
+                    else garage->press("close");
+                    run(0.2f, {});
+                } else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
                 else if (s.time() > end - 7 && s.time() < end - 3 && s.game->hud().way && !s.game->driving()) along(false);  // to the very end of the marks, and looks about again there
                 else {
                     GameInput in;

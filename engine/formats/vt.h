@@ -50,6 +50,10 @@ bool decodeVtDiffuse(const VtPage& page, uint8_t* rgba);   // alpha is the cover
 bool decodeVtNormal(const VtPage& page, uint8_t* xy);      // tangent space x, y; 128 = zero
 bool decodeVtSpecular(const VtPage& page, uint8_t* rgba);  // specular colour, alpha 255
 bool decodeVtGloss(const VtPage& page, uint8_t* value);    // kVtGlossSize squared bytes
+// How the surface reflects, in a small picture for less than half the time: slope x and y (128 = zero), gloss, and in
+// alpha the brightness of the specular colour. kVtShineSize squared pixels; where there is an error, some that do not reflect.
+constexpr int kVtShineSize = 32;
+bool decodeVtShine(const VtPage& page, uint8_t* rgba);
 
 class VtFile {
 public:
@@ -93,6 +97,6 @@ struct JxrPlane {
     bool yuv444 = false;
     std::vector<int32_t> samples;  // channels * width * height
 };
-bool decodeJxrPlane(const uint8_t* data, size_t size, int width, int height, int overlap, JxrPlane& out);
+bool decodeJxrPlane(const uint8_t* data, size_t size, int width, int height, int overlap, JxrPlane& out, bool small = false);
 
 }  // namespace rage

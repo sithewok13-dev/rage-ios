@@ -12,6 +12,8 @@
 
 #include "engine/game/app/journal.h"
 #include "engine/game/app/pad_keys.h"
+#include "engine/game/app/pad_names.h"
+#include "engine/game/app/questions.h"
 #include "engine/game/app/save_slots.h"
 #include "engine/game/app/settings.h"
 
@@ -20,7 +22,9 @@ namespace rage::app {
 enum class MenuPage : uint8_t {
     Game, Jobs, Map, Things, Settings,           // these have a tab
     Controls, Sound, Picture, Difficulty,        // of the settings
-    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, News, Credits, Achievements, NotHere, Confirm,
+    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, News, Credits, Achievements, NotHere,
+    Questions, Question, Answered,               // what we ask players: all of it, one, and what was answered to it
+    Confirm,
 };
 
 // What is asked of the app. The menu stays open unless it says so.
@@ -48,6 +52,8 @@ struct MenuCommand {
         CopyVersion,
         NewsRead,     // the page of them was opened
         CopyMore,     // from the game's folder: `notHere`
+        Answer,       // facts().answers has changed, and is to be kept
+        AnswerWords,  // a line of the player's own is to be added to that of the question `item`
     };
     Kind kind = Kind::None;
     int slot = 0, number = 0;
@@ -120,6 +126,10 @@ struct MenuFacts {
     std::string version;     // of the app
     bool copied = false;     // that was just copied
     bool news = false;       // the newest of news.h was not read yet
+    PadKind pad = PadKind::Xbox;  // of the controller, for the names of its buttons
+    bool lessMotion = false;      // asked for in the settings of the system
+    std::vector<std::string> met;  // questions that can be asked, see questionsFor
+    Answers answers;
 };
 
 struct MenuRow {
@@ -181,6 +191,8 @@ private:
     MenuCommand resume();
     void moveFocus(int by);
     MenuRow entranceRow(int slot, size_t which) const;
+    bool asks(size_t question) const;       // it can be asked, and was not answered
+    MenuRow nextQuestion(size_t after) const;
 
     bool open_ = false;
     MenuFacts facts_;

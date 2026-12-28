@@ -160,6 +160,10 @@ struct FakeSource : SoundSource {
         return true;
     }
     bool hasSample(std::string_view name) const override { return clips.count(std::string(name)) != 0; }
+    double seconds(std::string_view name) const override {
+        const auto it = clips.find(std::string(name));
+        return it == clips.end() ? 0 : it->second.seconds();
+    }
     bool readSample(std::string_view name, AudioClip& clip, std::string& error) const override {
         ++reads;
         const auto it = clips.find(std::string(name));
@@ -709,6 +713,13 @@ TEST(library_cache_and_missing_recordings) {
     CHECK(far && far->parms.maxDistance == 4096 && far->parms.group == SoundGroup::Voice && far->samples == std::vector<std::string>{"s4"});
     CHECK(plain && plain->parms.maxDistance == 1024 && !library.find("sound/vo/english/none.wav"));
     CHECK(library.voiceOverSamples("far").size() == 1);
+    // How long: the longest that it may be, and nothing is loaded for that.
+    source->clips["long"] = sine(200, 10, 0.1);
+    source->decls["sound two"] = "{ edit = { soundFiles = { num = 3; item[0] = \"s3\"; item[1] = \"long\"; item[2] = \"gone\"; } } }";
+    const double s4 = source->clips["s4"].seconds(), longest = source->clips["long"].seconds();
+    CHECK(s4 > 0 && longest > s4);
+    for (int i = 0; i < 2; ++i) CHECK(library.seconds("Two", false) == longest && library.seconds("far", true) == s4 && library.seconds("two", true) == 0 && library.seconds("none", false) == 0);
+    CHECK(source->reads == 0);
     const auto held = library.request("s0");
     for (int i = 1; i < 20; ++i) library.request("s" + std::to_string(i));
     library.waitForLoads();

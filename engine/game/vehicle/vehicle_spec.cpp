@@ -111,6 +111,7 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
     // The decls leave out what is as in the program. Those without a top speed, the Monarch among them, have gears up to
     // 110 and 120, and the others none that ends below it, so that must be 100.
     s.maxSpeed = positive(*v, "maxSpeed", 100) * kMilesPerHour;
+    s.reverseSpeed = clampf(positive(*v, "maxReverseSpeed", s.reverseSpeed * s.maxSpeed / kMilesPerHour) * kMilesPerHour / s.maxSpeed, 0.05f, 1);
     s.brake = positive(*v, "brakeForce", s.brake);
     s.handbrake = positive(*v, "handBrakeForce", s.handbrake);
     s.handbrakeGrip = clampf(positive(*v, "handbrakeFrictionScale", s.handbrakeGrip), 0.05f, 1);
@@ -162,7 +163,9 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
         o.boostFade = float(f->number("boostParms.boostFadeOutTime", 1));
         o.wind = f->text("windParms.wind");
         curve(*f, "windParms.windVolumeTable", o.windVolume), curve(*f, "windParms.windPitchTable", o.windPitch);
-        o.crash = f->text("crash.generic"), o.landing = f->text("landing.medium");
+        o.crash = f->text("crash.generic");
+        o.landing[1] = f->text("landing.medium"), o.landing[0] = f->text("landing.easy", o.landing[1]), o.landing[2] = f->text("landing.hard", o.landing[1]);
+        o.explode = f->text("explode"), o.lockedOn = f->text("lockOnWarningSound");
         o.crashCar = f->text("crash.vehicle", o.crash), o.impact[0] = f->text("impact.easy"), o.impact[1] = f->text("impact.medium"), o.impact[2] = f->text("impact.hard");
         for (size_t i = 0; i < kSurfaceTypes; ++i) {
             const Field* surface = f->find(std::string("surfaceList.") + kSurfaceNames[i]);

@@ -3,6 +3,7 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
+#include "engine/game/app/questions.h"
 #include "engine/game/app/settings.h"
 #include "engine/game/play/deeds.h"
 
@@ -12,3 +13,7 @@ void saveAppSettings(const rage::app::Settings& settings);
 // What was done over all games, for the achievements; only from the main thread. Writing does nothing if nothing is new.
 rage::game::Deeds& appDeeds();
 void saveAppDeeds();
+
+// What the player answered to our questions. It stays here until he sends it by hand; see questions.h.
+rage::app::Answers& appAnswers();
+void saveAppAnswers(const rage::app::Answers& answers);

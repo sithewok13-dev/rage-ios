@@ -5,7 +5,16 @@ namespace rage::app {
 const std::vector<News>& news() {
     static const std::vector<News> kNews = {
         {0,
-         "27 December 2026",
+         "December 27, 2026",
+         {
+             "Sharper ground while you drive. Lamps glow, floors shine, and clouds drift.",
+             "Play with a controller only, with the names of its buttons.",
+             "Larger text, and hold or tap for aiming and crouching.",
+             "Lost Mutant Bash TV? You get back the ammo you came with.",
+             "Played the original? Answer a few questions under Help and log.",
+         }},
+        {886,
+         "December 27, 2026",
          {
              "The missions in the vault, the prison and the canyon can no longer get stuck where they did.",
              "Stanley's mail: the arrow knows the jump, and looks further ahead when you drive fast.",
@@ -14,7 +23,7 @@ const std::vector<News>& news() {
              "This page is new.",
          }},
         {841,
-         "27 December 2026",
+         "December 27, 2026",
          {
              "Stuck? The menu can take you back to the start of the place you are in, or to the place before.",
              "Armor, spikes and tires for your car now do something, and you can see them.",

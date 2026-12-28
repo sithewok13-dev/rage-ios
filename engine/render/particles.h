@@ -51,6 +51,7 @@ struct ParticleStage {
     float rate = 0;                  // frames per second
     int firstFrame = 0;              // -1: any
     float fadeIn = 0.1f, fadeOut = 0.25f;  // shares of its life
+    float soft = 0;  // softParticleAlphaScale, for Sprite::soft (its meaning is a guess: it grows with the size of the smoke)
     bool hasFadeColor = false;
     Vec4 fadeColor{0, 0, 0, 0};
     ParticleParm color[4] = {{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}};

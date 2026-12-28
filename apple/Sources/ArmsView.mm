@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "engine/game/app/arms_focus.h"
+
 using rage::game::Game;
 
 namespace {
@@ -16,6 +18,7 @@ NSString* str(const std::string& s) {
     UIScrollView* _scroll;
     CGFloat _tall;  // of the longest column
     NSInteger _held;
+    rage::app::ArmsFocus _focus;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -45,6 +48,7 @@ NSString* str(const std::string& s) {
     b.accessibilityLabel = title;
     b.accessibilityValue = on ? @"on" : detail;
     b.tag = tag;
+    b.layer.borderColor = UIColor.whiteColor.CGColor;
     [b addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
     [_scroll addSubview:b];
     return b;
@@ -61,22 +65,65 @@ NSString* str(const std::string& s) {
         CGFloat y = 0;
         if (c.held) _held = NSInteger(i);
         // Tags: the weapon times 100, and the kind of rounds from 1 on.
-        [self button:str(c.name) detail:@"" on:c.held tag:NSInteger(i) * 100 bold:YES].frame = CGRectMake(x, y, kColumn, kHead);
+        UIButton* head = [self button:str(c.name) detail:@"" on:c.held tag:NSInteger(i) * 100 bold:YES];
+        head.frame = CGRectMake(x, y, kColumn, kHead);
+        if (c.weapon.empty()) head.userInteractionEnabled = NO, head.backgroundColor = nil;
         y += kHead + 5;
         for (size_t k = 0; k < c.rounds.size() && k < 99; ++k) {
             const Game::Choice::Rounds& r = c.rounds[k];
-            [self button:str(r.name) detail:[NSString stringWithFormat:@"%d", r.count] on:c.held && r.loaded tag:NSInteger(i * 100 + k + 1) bold:NO].frame =
+            [self button:str(r.name) detail:[NSString stringWithFormat:@"%d", r.count] on:(c.held || c.weapon.empty()) && r.loaded tag:NSInteger(i * 100 + k + 1) bold:NO].frame =
                 CGRectMake(x, y, kColumn, kRow);
             y += kRow + 4;
         }
         _tall = std::max(_tall, y);
     }
     _scroll.contentSize = CGSizeMake(CGFloat(_choices.size()) * (kColumn + kGap) - kGap, _tall);
+    _focus = {int(_held), 0};
+    _focus.keep([self columns]);
     self.hidden = NO;
     [self setNeedsLayout];
     [self layoutIfNeeded];
     const CGFloat most = std::max<CGFloat>(0, _scroll.contentSize.width - _scroll.bounds.size.width);
     _scroll.contentOffset = CGPointMake(std::clamp<CGFloat>(CGFloat(_held) * (kColumn + kGap) + kColumn / 2 - _scroll.bounds.size.width / 2, 0, most), 0);
+    [self paintFocus];
+}
+
+- (std::vector<rage::app::ArmsColumn>)columns {
+    std::vector<rage::app::ArmsColumn> all;
+    for (const Game::Choice& c : _choices) all.push_back({!c.weapon.empty(), int(std::min<size_t>(c.rounds.size(), 98))});
+    return all;
+}
+
+- (void)setShowsFocus:(BOOL)on {
+    if (on == _showsFocus) return;
+    _showsFocus = on;
+    [self paintFocus];
+}
+
+- (UIButton*)focused {
+    const NSInteger tag = _focus.column * 100 + _focus.row;
+    for (UIView* v in _scroll.subviews)
+        if ([v isKindOfClass:UIButton.class] && v.tag == tag) return (UIButton*)v;
+    return nil;
+}
+
+- (void)paintFocus {
+    UIButton* const at = _showsFocus ? [self focused] : nil;
+    for (UIView* v in _scroll.subviews)
+        if ([v isKindOfClass:UIButton.class]) v.layer.borderWidth = v == at ? 3 : 0;
+}
+
+- (void)key:(rage::app::MenuKey)key {
+    using rage::app::MenuKey;
+    if (self.hidden) return;
+    if (key == MenuKey::Back || key == MenuKey::Close) return [self close];
+    if (key == MenuKey::Accept) {
+        if (UIButton* b = [self focused]) [self tapped:b];
+        return;
+    }
+    _focus.key(key, [self columns]);
+    [self paintFocus];
+    if (UIButton* b = [self focused]) [_scroll scrollRectToVisible:CGRectInset(b.frame, -kColumn / 2, -kGap) animated:NO];
 }
 
 - (void)layoutSubviews {
@@ -90,7 +137,7 @@ NSString* str(const std::string& s) {
     const size_t i = size_t(b.tag / 100), k = size_t(b.tag % 100);
     const std::vector<Game::Choice> all = std::move(_choices);
     [self close];
-    if (i >= all.size() || k > all[i].rounds.size()) return;
+    if (i >= all.size() || k > all[i].rounds.size() || (!k && all[i].weapon.empty())) return;
     if (_onChoose) _onChoose(all[i].weapon, k ? all[i].rounds[k - 1].ammo : std::string());
 }
 

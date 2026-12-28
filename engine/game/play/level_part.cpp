@@ -114,10 +114,15 @@ class LevelPart : public GamePart {
             const Entity& e = *w.get(id);
             const BoltLogic* b = e.present() ? boltOf(w.get(id)) : nullptr;
             if (!b || !b->powered() || length(e.origin - eye) > kSeen) continue;
-            // Another way every few moments; the same one for all the pictures in between.
-            const uint64_t every = std::max<uint64_t>(3, ticksFor(e.fields.number("maxResetTime", 250) / 1000) / 2);
+            // Another way every few moments, but not at even ones; the same one for all the pictures in between.
+            Flash& now = flashes_[id];
+            if (w.tick() >= now.until || w.tick() < now.since) {
+                const double most = clampf(float(e.fields.number("maxResetTime", 250)), 1, 60000), least = clampf(float(e.fields.number("minResetTime", most / 2)), 1, float(most));
+                now.seed = uint32_t(chance_()), now.since = w.tick();
+                now.until = now.since + std::max<uint64_t>(1, ticksFor((least + (most - least) * double(now.seed % 1001) / 1000) / 1000));
+            }
             for (size_t i = 0; i < e.targets.size() && i < 12; ++i)
-                if (const Entity* t = w.find(e.targets[i])) bolt(frame, m.streak, e.origin, t->origin, uint32_t(w.tick() / every) * 131 + uint32_t(id) * 7919 + uint32_t(i) * 31);
+                if (const Entity* t = w.find(e.targets[i])) bolt(frame, m.streak, e.origin, t->origin, now.seed + uint32_t(i) * 31);
         }
     }
 
@@ -135,7 +140,13 @@ class LevelPart : public GamePart {
         }
     }
 
+    struct Flash {
+        uint64_t since = 0, until = 0;
+        uint32_t seed = 0;
+    };
     std::vector<EntityId> gates_, bolts_, tells_;
+    std::map<EntityId, Flash> flashes_;
+    std::minstd_rand chance_;  // for the picture only
     Vec3 feet_;
     std::string health_;
     bool failing_ = false, restarts_ = false;

@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/game/play/impacts.h"
 #include "engine/game/play/part.h"
 #include "engine/render/effects.h"
 
 namespace rage::game {
 namespace {
 
+constexpr const char* kImpacts = "default";  // the table for shots that name none
 constexpr const char* kBulletHole = "textures/sfx/bullethole_stone";
 constexpr const char* kScorch = "textures/particles/decals/explosion_scorch_stone";
 constexpr const char* kWallHit = "weapons/impacts/concrete_impact_base";
@@ -19,7 +21,7 @@ constexpr const char* kBlastLight = "weapons/grenades/default_flash";
 constexpr const char* kWaterHit = "weapons/impacts/water_impact_base";  // see water_part.cpp
 constexpr const char* kBigBlast = "weapons/rocket/explode_base";
 
-// The player's own shots, by words in the name of the weapon. `scale` is the size its effects give.
+// The player's own shots where nothing says what is seen, by words in the name of the weapon. `scale` is the size its effects give.
 struct Muzzle {
     const char* weapon;
     const char* flash;
@@ -44,17 +46,32 @@ void axesAlong(Vec3 x, Vec3 (&a)[3]) {
 
 }  // namespace
 
-void addParticles(const GameData& game, ParticleLibrary& out) {
+void addParticles(const GameData& game, DeclLibrary& decls, ParticleLibrary& out) {
+    for (const char* table : {kImpacts, "settlermachinegun_default", "player_shotgun", "regimeadvanced", "plasmarifle", "default_ai_soundwork"})
+        for (const ImpactLook& look : impactLooks(decls, table)) {
+            if (!look.particle.empty()) out.add(game, look.particle);
+            if (!look.mark.empty()) out.addMark(look.mark);
+        }
     for (const char* name : {kWallHit, kBodyHit, kForeignShot, kBlast, kBlastLight, kBigBlast, kWaterHit, "regime/scout/explode"}) out.add(game, name);
     for (const Muzzle& m : kMuzzles) out.add(game, m.flash);
+    for (const char* name : {"pistol_fatboy", "pistol_killburst", "pistol_fatmamma", "machinegun_base", "machinegun_auth_advanced", "machinegun_settler_feltrite", "pulse_cannon", "rocketlauncher_base"})
+        out.add(game, std::string("weapons/muzzleflash/") + name);
     for (const char* name : {"gore/body_explode", "gore/headshot01", "gore/neck_spray", "gore/neck_spray_trickle", "gore/gib_trail", "gore/gib_splash"}) out.add(game, name);  // see gore_part.cpp
     out.addMark(kBulletHole), out.addMark(kScorch);
 }
 
-void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
-    if (!quiet) sound("projectile/impacts/bullet/stone_01", hit.position);
-    const auto def = assets_.particles.find(kWallHit);
-    const uint32_t hole = assets_.particles.mark(kBulletHole);
+void Game::impact(const TraceHit& hit, bool quiet, bool mark, const std::string& table) {
+    std::vector<ImpactLook>& all = impacts_[table.empty() ? kImpacts : table];
+    if (all.empty() && assets_.decls) all = impactLooks(*assets_.decls, table.empty() ? kImpacts : table);
+    static const ImpactLook none;
+    const ImpactLook& look = all.empty() ? none : all[hit.surfaceType < all.size() ? hit.surfaceType : 0];
+    if (!quiet) sound(look.sound.empty() ? "projectile/impacts/bullet/stone_01" : look.sound, hit.position);
+    auto def = assets_.particles.find(look.particle);
+    if (!def) def = assets_.particles.find(kWallHit);
+    // Water keeps no holes.
+    if (look.mark.empty() && !look.sound.empty()) mark = false;
+    uint32_t hole = assets_.particles.mark(look.mark);
+    if (hole == kNone) hole = assets_.particles.mark(kBulletHole);
     if (def) {
         // Of a load of shot only some raise dust: one cloud hides the next.
         if (!quiet || looks(0, 1) < 0.25f) show_.start(def, hit.position + hit.normal, hit.normal, 0.6f);
@@ -152,12 +169,25 @@ bool Game::burst(Vec3 at, bool big) {
     return true;
 }
 
+void Game::findOwnFlash() {
+    ownFlash_.reset();
+    const WeaponDef& w = gun_.def();
+    const auto fx = w.fx.empty() ? nullptr : assets_.effectDecls.fx(w.fx);
+    if (!fx) return;
+    for (const FxPart& p : fx->parts)
+        if (p.startsWith("FX_WEAPON_START_FIRE") && (p.ammo < 0 || p.ammo == w.ammoKind) && p.particle.find("muzzleflash/") != std::string::npos && p.particle.find("smoke") == std::string::npos) {
+            ownFlash_ = p;
+            return;
+        }
+}
+
 bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
     const std::string name = lowerName(gun_.def().name);
     std::shared_ptr<const ParticleDef> def;
     float scale = 1;
+    if (const FxPart* p = ownFlash_ ? &*ownFlash_ : nullptr; p && (def = assets_.particles.find(p->particle))) scale = p->size > 0 ? p->size : 0.5f;
     for (const Muzzle& m : kMuzzles)
-        if (name.find(m.weapon) != std::string::npos && (def = assets_.particles.find(m.flash))) {
+        if (!def && name.find(m.weapon) != std::string::npos && (def = assets_.particles.find(m.flash))) {
             scale = m.scale;
             break;
         }

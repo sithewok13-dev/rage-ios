@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "engine/core/math.h"
+#include "engine/scene/motion.h"
 
 namespace rage {
 
@@ -106,6 +107,7 @@ struct DynamicInstance {
     Mat4 transform;           // mesh to world; affine
     Vec4 tint{1, 1, 1, 1};    // linear, multiplies the colour; alpha fades only Blend materials
     uint32_t firstJoint = 0, jointCount = 0;  // in DynamicFrame::joints; 0 joints: bind pose
+    bool portrait = false;    // has lamps of its own in the level, if any are near: LightField::portrait
     uint64_t hidden = 0;      // bit n: submeshes of part n are not drawn, armour that came off
 };
 
@@ -124,6 +126,7 @@ struct Sprite {
     Vec4 rect{0, 0, 1, 1};    // the part of the picture: x, y, width, height
     bool shadow = false;      // a soft shadow under something; with a normal
     bool encoded = false;     // the colour is meant for the screen as it is, like those of the game's particles
+    float soft = 0;           // if its material fades in front of what is solid: over so many units, 0 for the usual
     bool onLens = false;      // right before the eyes: never too large or too near to be drawn
     // For a large one with a normal: a square of points, row by row from its top left, where it lies on uneven ground.
     std::shared_ptr<const std::vector<Vec3>> over;
@@ -144,7 +147,12 @@ struct Look {
     Vec3 fogColor{0.5f, 0.5f, 0.5f};  // screen space
     float fogDensity = 0;             // what is behind it halves every 1 / fogDensity units
     float fogStart = 0, fogEnd = 1e6f;
+    float glare = 0.3f;               // around what shines: engine/render/glare.h
+    float glareOfParticles = 1;       // how much of the light of particles goes into it
     float blendTime = 2.2f;           // seconds, when coming in from another one
+    // What surfaces reflect: of Environment::around. While one look goes over to another there are two of them.
+    uint32_t around = kNone, aroundBefore = kNone;
+    float aroundShare = 1;            // of the first one
     Grading grading;
 };
 
@@ -207,12 +215,13 @@ struct DynamicFrame {
     std::vector<Vec4> rings;      // on water, that run outwards: x, y, radius, how steep. At most kMostRings
     std::vector<PaletteMatrix> joints;
     std::vector<uint8_t> areasThere;  // for each of Environment::areas; empty: as when the level begins
+    std::vector<uint8_t> lightsThere; // the same for each of Scene::thrown
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
     ScreenEffects screen;
     std::vector<MovingPicture> pictures;  // of each texture one at most; all of them each time
 
-    void clear() { pictures.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), areasThere.clear(), screen.clear(); }
+    void clear() { pictures.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), areasThere.clear(), lightsThere.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -293,7 +302,12 @@ struct VirtualTextureInfo {
     uint32_t mips = 1;        // levels in the texture that readPage returns; 2 give smooth transitions
     TextureFormat format = TextureFormat::RGBA8;
     bool srgb = true;
+    // With every page comes a second picture, kShinePart times narrower, its border too, with as many levels: how the surface
+    // reflects. Red and green: where it leans along u and v, blue: how sharp it reflects, alpha: how much.
+    bool shines = false;
+    TextureFormat shineFormat = TextureFormat::RGBA8;
 };
+constexpr uint32_t kShinePart = 4;
 
 class VirtualTextureSource {
 public:
@@ -302,11 +316,22 @@ public:
     // Fills `out` with a pageSize x pageSize texture as info() describes it. Returns false for a page
     // that does not exist; the coarser one is shown there. Called from worker threads, several at once.
     virtual bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out) = 0;
+    // With the second picture, for sources that have one.
+    virtual bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out, Texture&) { return readPage(level, x, y, out); }
 };
 
 // ---- Materials ------------------------------------------------------------------------------
 
 enum class AlphaMode : uint8_t { Opaque, Mask, Blend };
+// Whether a surface shines, so that there is glare around it (engine/render/glare.h). Blend only.
+enum class Glare : uint8_t { None, Light, Particle };
+
+// What of a material changes with the time: signs that scroll, lamps that blink, clouds.
+struct MaterialMotion {
+    Motion across, down;  // the fourth number of each is added to the texture coordinate
+    Motion color;         // screen space, instead of Material::baseColor
+    bool colored = false;
+};
 
 struct Material {
     std::string name;
@@ -323,9 +348,12 @@ struct Material {
     float softDepth = 0;             // Blend only: fades out on the last units in front of what is solid; 0: never
     bool edgeFade = false;           // Blend only: thinner the more it is seen from the side, and nothing from behind
     bool filter = false;             // Blend only: multiplies what is behind with its colour, as far as its alpha says
-    bool sky = false;                // neither fog nor the light around it changes it
+    Glare glare = Glare::None;
+    bool sky = false;                // neither fog nor the light around it changes it; behind all other Blend surfaces
+    std::shared_ptr<const MaterialMotion> motion;  // of albedoTexture and baseColor; may be null
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
+    bool reflects = false;            // what is around it, as the second picture of the pages says: engine/render/shine.h
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 
     // A water surface when above 0: the length of its longer ripples in world units. Its albedoTexture, if it has one,
@@ -353,6 +381,16 @@ struct LookArea {
     }
 };
 
+// What can be seen all around a place, for reflections: a cube of six pictures, +x -x +y -y +z -z, as graphics hardware
+// has them. Screen space, four bytes per texel. Each level is half as wide as the one before and more blurred.
+struct Surroundings {
+    std::string name;
+    uint32_t size = 0, mips = 0;
+    uint32_t first = 0;         // the level that the game would call this one
+    std::vector<uint8_t> rgba;  // level by level, six faces in each
+    size_t offset(uint32_t level, uint32_t face) const;
+};
+
 struct Environment {
     Vec3 skyColor{0.35f, 0.50f, 0.70f};      // linear, background
     // Light on what is not `unlit`, unless Scene::light says more. Factors on screen colours.
@@ -362,6 +400,21 @@ struct Environment {
     Vec3 ambientDown{0.46f, 0.44f, 0.41f};   // light on surfaces facing down
     Look look;                               // outside of all areas
     std::vector<LookArea> areas;             // the smallest one around the eye counts
+    std::vector<Surroundings> around;        // see Look::around
+};
+
+// Throws a picture on what stands in its box, on top of the baked light: engine/render/thrown.h.
+struct ThrownLight {
+    std::string name;                         // of the level's entity
+    Vec3 center;
+    Vec3 axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // unit length, at right angles; across and up in the picture, and through it
+    Vec3 extent{1, 1, 1};                     // half of each side
+    uint32_t picture = kNone, falloff = kNone;  // of Scene::textures; the second one along the third axis. kNone: white
+    Motion color{Vec4{1, 1, 1, 1}};           // screen space
+    Motion turn;                              // of the picture, degrees
+    bool shades = false;                      // takes light away
+    bool fogged = true;
+    bool there = true;                        // when the level begins
 };
 
 class LightField;  // engine/scene/light_field.h
@@ -390,6 +443,7 @@ struct Scene {
     std::string loadTimes;  // for the log: what of the loading took how long
     std::vector<Instance> instances;    // never move
     std::vector<SceneObject> objects;   // may move; not drawn by themselves
+    std::vector<ThrownLight> thrown;
     Environment environment;
     std::shared_ptr<const LightField> light;  // the light at any place, for what moves; may be null
     SpawnPoint spawn;

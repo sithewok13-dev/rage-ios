@@ -60,7 +60,7 @@ constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull"
 bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_Loot", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
     return kinds.count(className) != 0;
 }
 
@@ -253,6 +253,8 @@ void GameAssets::bind(Scene& scene) {
     particles.bind(scene);
     senses.images.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
+    thrownLights.clear();
+    for (const ThrownLight& t : scene.thrown) thrownLights.push_back(t.name);
     lookLayers.clear();
     for (const LookArea& a : scene.environment.areas) lookLayers.push_back(a.layers);
 }
@@ -321,7 +323,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     });
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
-    addParticles(*game, out.particles);
+    addParticles(*game, *out.decls, out.particles);
     loadSenses(*game, *out.decls, out.senses);
     out.volumes = clipsFromGame(*game);
     out.shapes = shapesFromGame(*game);
@@ -575,6 +577,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             continue;
         }
         addBombCar(g.entity);
+        if (const Field* left = g.scraps.empty() ? nullptr : out.decls->entityDef(g.scraps)) out.props[lowerName(left->text("edit.renderModelInfo.model"))] = kNone;
     }
     if (large && !loadNavMesh(*game, map, kLargeNav, out.largeNav, ignored)) out.largeNav = NavMesh();
     // Only a small part of each web is wanted, so that the decls go away again at once.
@@ -669,7 +672,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     for (const std::string& fx : flights) addFlightEffect(*game, *out.decls, fx, out.effectDecls, out.particles);
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;
-        if (readProjectile(*out.decls, projectile, def) && !def.model.empty()) out.props[lowerName(def.model)] = kNone;
+        if (!readProjectile(*out.decls, projectile, def)) return;
+        if (!def.model.empty()) out.props[lowerName(def.model)] = kNone;
+        if (def.trail == ProjectileDef::Trail::Smoke) addFlightEffect(*game, *out.decls, def.fxDecl, out.effectDecls, out.particles);
     };
     for (const std::string& i : items) {
         WeaponDef def;

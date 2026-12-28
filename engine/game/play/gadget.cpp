@@ -37,6 +37,24 @@ bool isGadget(const std::string& item) {
     return false;
 }
 
+// The same attacks as those of the hostile ones, whose behaviour they share; see sentrybot.cpp.
+static std::vector<BotBlow> readBlows(DeclLibrary& decls, const Field& f) {
+    const Field* b = edit(decls, "aibehavior", f.text("aiEditable.behaviors.decl"));
+    if (!b || b->text("closeMeleePunchDamage").empty()) return {};
+    const auto harm = [&](const std::string& name, float otherwise) {
+        const Field* d = edit(decls, "damage", name);
+        return d ? within(*d, "maxDamage", otherwise, 0, 1000) : otherwise;
+    };
+    const float close = within(*b, "closeMeleeDist", 110, 60, 160), strike = harm(b->text("closeMeleePunchDamage"), 50);
+    std::vector<BotBlow> out = {{"combat/meleeforward", 0, close, -0.7f, 0.7f, strike}, {"combat/meleekick", 0, close, -0.6f, 0.6f, strike},
+                                {"combat/meleeleft", 0, close, 0.7f, 2.3f, strike},     {"combat/meleeright", 0, close, -2.3f, -0.7f, strike},
+                                {"combat/meleeback", 0, close, 2.3f, kPi, strike},      {"combat/meleeback", 0, close, -kPi, -2.3f, strike}};
+    // Its clip names the damage of the leap.
+    if (const float far = within(*b, "maxLeapAttackDistance", 0, 0, 1000); far > 180)
+        out.push_back({"combat/leapattack", 180, far, -0.5f, 0.5f, harm("damage/ai/melee/sentrybot_heavy_strike", 150), true});
+    return out;
+}
+
 bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out) {
     using Kind = GadgetDef::Kind;
     out = GadgetDef();
@@ -90,12 +108,14 @@ bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out) {
             g.kind = Kind::Bot;
             g.speed = within(f, "aiConstants.movement.moveSpeed.maxRange", 260, 20, 2000);
             g.deathSound = f.text("aiEditable.sounds.sndDeath");
+            g.blows = readBlows(decls, f);
             for (const Field* i : f.list("startingInventory"))
                 if (weapon.empty() && isWeapon(i->text("inventoryDecl"))) weapon = i->text("inventoryDecl");
         } else if (type.rfind("idVehicle", 0) == 0) {
             g.kind = Kind::BombCar;
             g.range = within(f, "remoteRange", 1650, 100, 100000);
             g.noise = within(f, "remoteStaticRange", g.range / 3, 0, g.range);
+            g.scraps = f.text("rcBombDropItem");
             // It carries a weapon whose ammunition is the bomb.
             const std::vector<std::string> weapons = f.names("startingWeapons");
             const Field* w = weapons.empty() ? nullptr : edit(decls, "vehicleweapon", weapons[0]);
@@ -136,6 +156,9 @@ SentryTuning sentryTuning(DeclLibrary& decls, const GadgetDef& g) {
         t.turnRate = radians(within(f, "aiConstants.movement.bodyTurnRate.maxRange", 360, 10, 3600));
         t.pitchRate = t.turnRate;
         t.view = kPi;
+        // The hostile ones have the same weapon, and the same pauses.
+        t.burstMost = clampf(g.weapon.burstMax, 0.1f, 60), t.burstLeast = clampf(g.weapon.burstMin, 0.1f, t.burstMost);
+        t.restMost = clampf(g.weapon.pauseMax, 0, 60), t.restLeast = clampf(g.weapon.pauseMin, 0, t.restMost);
         return t;
     }
     const Field f = entityFields(decls, g.entity);
@@ -146,6 +169,7 @@ SentryTuning sentryTuning(DeclLibrary& decls, const GadgetDef& g) {
     t.fireWithin = radians(within(f, "maxFireAngle", 5, 0.5f, 90));
     t.ready = within(f, "initTime", 2000, 0, 60000) / 1000;
     t.windup = within(f, "windupTime", 30, 0, 600) / kFrames;
+    t.suppress = within(f, "suppresingFireTime", 0, 0, 60);
     return t;
 }
 
@@ -155,7 +179,7 @@ Sentry::Did Sentry::step(float dt, Vec3 eye, float feetYaw, const std::vector<Fo
     age_ += dt;
     if (!awake()) return did;
     did.woke = slept;
-    wait_ = std::max(wait_ - dt, -dt);
+    wait_ = std::max(wait_ - dt, -dt), rest_ = std::max(rest_ - dt, 0.0f);
 
     const auto turnTo = [&](Vec3 at) { return std::remainder(std::atan2(at.y - eye.y, at.x - eye.x) - feetYaw, 2 * kPi); };
     const auto reachable = [&](const Foe& f) { return f.clear && length(f.at - eye) <= tuning_.range && std::fabs(turnTo(f.at)) <= tuning_.maxTurn; };
@@ -172,8 +196,10 @@ Sentry::Did Sentry::step(float dt, Vec3 eye, float feetYaw, const std::vector<Fo
         }
         if (foe) did.found = foe->id != target_, target_ = foe->id, aimed_ = 0;
     }
+    // Only who hides is fired at, not who is dead.
+    const bool hides = !foe && target_ != kNoEntity && unseen_ < tuning_.suppress && std::any_of(foes.begin(), foes.end(), [&](const Foe& f) { return f.id == target_; });
     if (foe) last_ = foe->at, unseen_ = 0;
-    else if (target_ != kNoEntity && (unseen_ += dt) > tuning_.forget) target_ = kNoEntity, did.lost = true, sweep_ = 0;
+    else if (target_ != kNoEntity && (unseen_ += dt) > (hides ? std::max(tuning_.suppress, tuning_.forget) : tuning_.forget)) target_ = kNoEntity, did.lost = true, sweep_ = 0;
 
     const bool around = tuning_.maxTurn >= kPi - 0.01f;
     float yaw = yaw_, pitch = 0;
@@ -190,11 +216,17 @@ Sentry::Did Sentry::step(float dt, Vec3 eye, float feetYaw, const std::vector<Fo
     }
     yaw_ = toward(yaw_, yaw, tuning_.turnRate * dt);
     pitch_ = toward(pitch_, pitch, tuning_.pitchRate * dt);
-    const bool on = foe && std::fabs(yaw_ - yaw) <= tuning_.fireWithin && std::fabs(pitch_ - pitch) <= tuning_.fireWithin;
+    const bool on = (foe || hides) && std::fabs(yaw_ - yaw) <= tuning_.fireWithin && std::fabs(pitch_ - pitch) <= tuning_.fireWithin;
     if (around) yaw_ = std::remainder(yaw_, 2 * kPi);
     if (!on) return did;
     aimed_ += dt;
     if (aimed_ < tuning_.windup) return did;
+    if (tuning_.burstMost > 0) {
+        const auto between = [&](float a, float b) { return std::uniform_real_distribution<float>(a, std::max(a, b))(rng_); };
+        if (rest_ > 0) return did;
+        if (burst_ <= 0) burst_ = between(tuning_.burstLeast, tuning_.burstMost);
+        if ((burst_ -= dt) <= 0) return burst_ = 0, rest_ = between(tuning_.restLeast, tuning_.restMost), did;
+    }
     for (; wait_ <= 0 && did.shots < 8; wait_ += tuning_.interval) ++did.shots;
     return did;
 }

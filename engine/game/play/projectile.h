@@ -3,6 +3,7 @@
 #pragma once
 #include <string>
 
+#include "engine/game/play/flight_trail.h"
 #include "engine/game/play/target.h"
 
 namespace rage {
@@ -33,6 +34,8 @@ struct ProjectileDef {
     uint32_t harm = 1, blastHarm = 1;  // HarmKinds of each; see target.h
     bool sparesFriends = false;        // bandits' own do not hurt bandits
     float fuse = 3, bounce = 0.3f;
+    float fuseLeast = 3, speedLeast = 1000;  // parts of another do not all go off, or fly, alike
+    std::string impactTable;           // what it leaves on a wall, see impacts.h
     std::string model;                 // a static model of the game
     std::string flySound, breakSound, bounceSound, catchSound, fleshSound;
     std::string item;                  // what one gets for catching it
@@ -75,6 +78,8 @@ public:
     // One step. False once it is gone.
     bool step(Game& game, float dt);
     void draw(DynamicFrame& frame, const GameAssets& assets, float ahead) const;
+    void drawTrail(const FlightTrail& trails, DynamicFrame& frame, float ahead) const { trails.draw(def_.fxDecl, way_, drawnAt(ahead), velocity_, ahead / 60, frame); }
+    bool smokes() const { return def_.trail == ProjectileDef::Trail::Smoke; }
 
     const ProjectileDef& def() const { return def_; }
     Vec3 position() const { return at_; }
@@ -105,6 +110,7 @@ private:
     Vec3 inAt_, inWay_;        // in the space of that
     float closest_ = 1e9f;
     int steps_ = 0;
+    FlightTrail::Way way_;
     std::vector<EntityId> victims_;
     uint64_t sound_ = 0;
 };

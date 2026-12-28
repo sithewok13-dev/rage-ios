@@ -89,6 +89,8 @@ Look mix(const Look& a, const Look& b, float t) {
     r.fogColor = a.fogDensity <= 0 ? b.fogColor : b.fogDensity <= 0 ? a.fogColor : lerp(a.fogColor, b.fogColor, t);
     r.fogDensity = lerpf(a.fogDensity, b.fogDensity, t);
     r.fogStart = lerpf(a.fogStart, b.fogStart, t), r.fogEnd = lerpf(a.fogEnd, b.fogEnd, t);
+    r.glare = lerpf(a.glare, b.glare, t), r.glareOfParticles = lerpf(a.glareOfParticles, b.glareOfParticles, t);
+    r.around = b.around, r.aroundBefore = a.around, r.aroundShare = t;
     Grading& g = r.grading;
     const Grading &x = a.grading, &y = b.grading;
     g.desaturate = lerpf(x.desaturate, y.desaturate, t), g.brightness = lerpf(x.brightness, y.brightness, t);
@@ -130,13 +132,25 @@ const Look& LookBlend::update(const Environment& env, Vec3 eye, float time, cons
     return now_;
 }
 
+Vec4 colorNow(const Material& m, float time) {
+    if (!m.motion || !m.motion->colored) return screenColor(m.baseColor);
+    const Vec4 c = m.motion->color.at(time);
+    return {std::max(c.x, 0.0f), std::max(c.y, 0.0f), std::max(c.z, 0.0f), clampf(c.w, 0, 1)};
+}
+
+Vec2 shiftNow(const Material& m, float time) {
+    if (!m.motion) return {};
+    const auto part = [](float v) { return std::isfinite(v) ? v - std::floor(v) : 0.0f; };  // textures repeat
+    return {part(m.motion->across.at(time).w), part(m.motion->down.at(time).w)};
+}
+
 RenderQuality RenderQuality::of(EffectLevel level) {
     RenderQuality q;
     if (level == EffectLevel::High) return q;
     q.particles = level == EffectLevel::Medium ? 250 : 100;
     q.particleSize = level == EffectLevel::Medium ? 0.8f : 0.5f;
     q.marks = level == EffectLevel::Medium ? 48 : 24;
-    if (level == EffectLevel::Low) q.shadows = false, q.grading = false;
+    if (level == EffectLevel::Low) q.shadows = false, q.grading = false, q.glare = false, q.thrown = false, q.reflections = false, q.softSmoke = false;
     return q;
 }
 

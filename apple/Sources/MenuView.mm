@@ -481,7 +481,13 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         }
     }
     const MenuPage page = _menu.page();
+    const int before = _menu.focus();
     [self done:_menu.key(key)];
+    // Nothing more to stand on that way, but perhaps to read.
+    if ((key == MenuKey::Up || key == MenuKey::Down) && _menu.focus() == before) {
+        const CGFloat most = std::max(0.0f, _layout.listHeight - _layout.list.h);
+        return [_list setContentOffset:CGPointMake(0, std::clamp<CGFloat>(_list.contentOffset.y + (key == MenuKey::Up ? -80 : 80), 0, most)) animated:NO];
+    }
     if (_menu.isOpen() && _menu.page() == page) {
         const CGFloat now = _list.contentOffset.y, to = _layout.scrollTo(_menu.focus(), float(now));
         if (std::fabs(to - now) > 0.5) [_list setContentOffset:CGPointMake(0, to) animated:NO];

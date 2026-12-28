@@ -304,11 +304,13 @@ void VehicleTrail::draw(const VehicleModel& model, const Vehicle& v, float alpha
         frame.add(glow, spriteAt(p.at, eye, p.size * (0.5f + 1.3f * t))).tint = {p.colour.x * lit.x, p.colour.y * lit.y, p.colour.z * lit.z, 0.34f * (1 - t) * close};
     }
     if (!v.boosting()) return;
-    RigidTransform tip;
-    if (!model.tag(v, alpha, "exhaustflame_left", tip)) return;
     const Vec3 back = v.forward() * -1.0f;
     const float flicker = 1 + 0.25f * std::sin(v.boostLeft() * 900);
-    for (int i = 0; i < 4; ++i) frame.add(glow, spriteAt(tip.translation + back * (float(i) * 9 * flicker), eye, (22 - 4 * float(i)) * flicker)).tint = {1, 0.75f - 0.12f * float(i), 0.35f - 0.07f * float(i), 0.9f};
+    for (const char* side : {"exhaustflame_left", "exhaustflame_right"}) {
+        RigidTransform tip;
+        if (!model.tag(v, alpha, side, tip)) continue;
+        for (int i = 0; i < 4; ++i) frame.add(glow, spriteAt(tip.translation + back * (float(i) * 9 * flicker), eye, (22 - 4 * float(i)) * flicker)).tint = {1, 0.75f - 0.12f * float(i), 0.35f - 0.07f * float(i), 0.9f};
+    }
 }
 
 }  // namespace rage::game
