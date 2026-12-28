@@ -672,6 +672,7 @@ public:
         p.view = viewMatrix(v);
         p.fovY = v.fovY;
         p.nearPlane = 0.05f * assets.unitsPerMeter;
+        p.time = time();  // of what flickers and flows
         p.dynamic = &frame;
         const PageStreamer::View view = streamingView(p);
         DynamicDraws draws;
@@ -692,7 +693,7 @@ public:
             std::printf("%8.2f  %s behind walls: draws %zu to %zu, triangles %zu to %zu, %zu pixels differ; %.2f ms\n", time(), name.c_str(), all.drawCalls, r.drawCalls, all.trianglesSubmitted, r.trianglesSubmitted, differ, r.wallsMs);
             if (differ) writePng(out + "/" + name + "_whole.png", whole);
         }
-        if (log) std::printf("%8.2f  %s: %zu draws, %zu triangles, %zu sprites, shaded %.2f pictures full and %.2f blended\n", time(), name.c_str(), r.drawCalls, r.trianglesSubmitted, r.sprites, double(r.covered), double(r.blended));
+        if (log) std::printf("%8.2f  %s: %zu draws, %zu triangles, %zu sprites, shaded %.2f pictures full and %.2f blended, from %.0f,%.0f,%.0f yaw %.1f pitch %.1f\n", time(), name.c_str(), r.drawCalls, r.trianglesSubmitted, r.sprites, double(r.covered), double(r.blended), double(game->playerFeet().x), double(game->playerFeet().y), double(game->playerFeet().z), double(game->yaw() * 180 / kPi), double(game->pitch() * 180 / kPi));
         const float fade = game->hud().fade;
         if (fade > 0)
             for (size_t i = 0; i < image.rgba.size(); ++i)
