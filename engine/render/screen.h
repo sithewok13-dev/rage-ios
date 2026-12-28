@@ -42,6 +42,11 @@ bool drawable(const ScreenPicture& p, size_t textures);
 constexpr size_t kMostBends = 12;
 void showBends(const std::vector<AirBend>& bends, const Mat4& view, Vec3 eye, float fovY, const std::function<bool(Vec3)>& seen, ScreenEffects& out);
 
+// Something far away in the test level that air bends, and a look in which what is far is out of focus, for tests and for
+// comparing renderers. The first makes the scene ready and gives a texture for the second.
+uint32_t showAir(Scene& scene);
+void showAir(uint32_t texture, const Mat4& view, Vec3 eye, float fovY, ScreenEffects& out);
+
 // One of each with textures of its own, for tests and for comparing renderers.
 void showScreen(Scene& scene, ScreenEffects& out);
 

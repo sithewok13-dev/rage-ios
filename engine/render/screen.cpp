@@ -157,6 +157,29 @@ void showBends(const std::vector<AirBend>& bends, const Mat4& view, Vec3 eye, fl
         if (!seen || seen(place)) out.pictures.insert(out.pictures.begin() + long(at++), picture);
 }
 
+uint32_t showAir(Scene& scene) {
+    constexpr uint32_t n = 64;
+    std::vector<uint8_t> px;
+    for (uint32_t y = 0; y < n; ++y)
+        for (uint32_t x = 0; x < n; ++x) {
+            // A lens: the more to the side, the more it bends.
+            const float u = (float(x) + 0.5f) / n, v = (float(y) + 0.5f) / n, r = std::sqrt((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f)) * 2;
+            for (float k : {u, v, 1.0f, clampf((1 - r) * 3, 0, 1)}) px.push_back(uint8_t(clampf(k, 0, 1) * 255 + 0.5f));
+        }
+    scene.textures.push_back(makeTextureRGBA8("test air", n, n, std::move(px), false));
+    scene.environment.look.depthOfField = {0, scene.unitsPerMeter, 4 * scene.unitsPerMeter, 5};
+    for (LookArea& a : scene.environment.areas) a.look.depthOfField = scene.environment.look.depthOfField;
+    return uint32_t(scene.textures.size() - 1);
+}
+
+void showAir(uint32_t texture, const Mat4& view, Vec3 eye, float fovY, ScreenEffects& out) {
+    const Vec3 right{view.at(0, 0), view.at(0, 1), view.at(0, 2)}, up{view.at(1, 0), view.at(1, 1), view.at(1, 2)}, ahead{-view.at(2, 0), -view.at(2, 1), -view.at(2, 2)};
+    AirBend facing, flat;
+    facing.position = eye + ahead * 5 - right * 1.5f + up * 0.3f, facing.size = 5, facing.turn = 0.5f, facing.texture = texture, facing.bend = 1;
+    flat.position = eye + ahead * 5 + right * 2 - up, flat.normal = {0, 0, 1}, flat.size = 5, flat.texture = texture, flat.bend = 1;
+    showBends({facing, flat}, view, eye, fovY, {}, out);
+}
+
 void showScreen(Scene& scene, ScreenEffects& out) {
     const auto add = [&](const char* name, uint32_t w, uint32_t h, const std::function<Vec4(float, float)>& shade) {
         std::vector<uint8_t> px;
