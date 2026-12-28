@@ -590,6 +590,7 @@ private:
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
     static bool burns(const Entity& e);  // a fire or a field that hurts now
+    bool inFire(Vec3 feet) const;         // whether one stands in such a one there
     bool mayBurn(const Entity& e) const;  // or soon again
     void watchFires();
     Locks locksOnTheWay();
@@ -683,7 +684,7 @@ private:
     void addPassages();
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least, const Vec3* car = nullptr) const;  // `car`: from where it can be driven to
-    float roadEffort(Vec3 from, Vec3 goal, bool driving) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutPieces()); }
+    float roadEffort(Vec3 from, Vec3 goal, bool driving, bool fetches = false) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutPieces(), false, fetches); }
     // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);

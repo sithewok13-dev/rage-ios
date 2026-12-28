@@ -155,6 +155,7 @@ public:
     // Comes down on a jet pack from there, and fights when it is on the ground. False if it cannot, or that is too low.
     // For drop ships: show the soldier first (World::setHidden), then call this. `land`: where, near to below it.
     bool dropFrom(Game& game, Vec3 from, const Vec3* land = nullptr);
+    void fallOn(Game& game, Vec3 land);  // what he was about to come down on is no longer there
     bool packed() const { return pack_; }  // with the jet pack on the back
     void shortOut(Game& game);  // an electric pulse
     void turnOn(Game& game, EntityId who);

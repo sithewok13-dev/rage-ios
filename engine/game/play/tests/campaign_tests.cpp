@@ -1421,6 +1421,19 @@ TEST(round_what_stands_on_the_road_for_good_the_arrow_takes_another_road) {
     }
 }
 
+// Near in a straight line, but beyond a gorge: walking on there is no shorter than from a bit further away.
+TEST(a_road_that_goes_round_a_gorge_is_no_detour) {
+    RoadNetwork roads;
+    roads.build({{"round", {{{0, 0, 0}}, {{0, 30000, 0}}, {{6000, 30000, 0}}, {{6000, 0, 0}}}}});
+    const auto walk = [&](float x, bool fetches) { return WayGuide::effort(roads, {x, 0, 0}, {6000, 0, 0}, false, {}, false, fetches); };
+    CHECK(walk(900, false) > 60000 && walk(1100, false) > 60000);
+    // Where it only winds, one goes straight there; but who is on the way to his vehicle does not turn round at once.
+    RoadNetwork bent;
+    bent.build({{"bent", {{{0, 0, 0}}, {{0, 3000, 0}}, {{6000, 3000, 0}}, {{6000, 0, 0}}}}});
+    const auto across = [&](float x, bool fetches) { return WayGuide::effort(bent, {x, 0, 0}, {6000, 0, 0}, false, {}, false, fetches); };
+    CHECK(across(900, false) > 11000 && across(1100, false) < 7000 && across(1100, true) > 11000 && across(3000, true) < 5000);
+}
+
 // Over a ravine, and the road runs within the box of the bridge.
 TEST(the_arrow_leads_along_the_bridge_that_one_stands_on) {
     Trip t;

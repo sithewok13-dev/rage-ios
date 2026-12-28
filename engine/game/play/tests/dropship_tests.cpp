@@ -132,6 +132,21 @@ TEST(a_ship_brings_its_men_and_leaves) {
     CHECK(r.game->hums().empty());
 }
 
+// As a glass roof does while they are under way.
+TEST(whoever_comes_down_on_a_roof_that_bursts_falls_through) {
+    for (const bool bursts : {false, true}) {
+        ShipRig r;
+        CHECK(r.start(ShipRig::level(kShip, "") + entity("roof", "idDynamicEntity", at(900, 600, 288) + "solid = true; clipModelInfo = { clipModelName = \"test/hall\"; }")));
+        for (int i = 0; i < 160 && !r.logged("Spawned raider"); ++i) r.run(0.1);
+        r.run(0.4);
+        const Bandit& first = r.bandit("raider");
+        CHECK(first.feet().z > 310 && !r.logged("has landed"));
+        if (bursts) r.game->world().setHidden(r.game->world().find("roof")->id, true);
+        for (int i = 0; i < 60 && !r.logged("has landed"); ++i) r.run(0.1);
+        CHECK(r.logged("has landed") > 0 && std::fabs(first.feet().z - (bursts ? 0 : 300)) < 5);
+    }
+}
+
 TEST(somebody_shot_in_the_air_falls_down) {
     ShipRig r;
     CHECK(r.start(ShipRig::level(kShip, "")));

@@ -439,7 +439,11 @@ void Game::stepStory(const GameInput& in) {
     sinceSave_ += kStep;
     Listener who;
     who.feet = motion_.feet, who.eye = playerEye(), who.yaw = yaw_;
-    who.sees = [this](Vec3 a, Vec3 b) { return solids_->sees(a, b); };
+    // Some stand in what only keeps the enemies from seeing them; that is no wall.
+    who.sees = [this](Vec3 a, Vec3 b) {
+        TraceHit hit;
+        return solids_->sees(a, b) || !solids_->trace(a, b, kContentsSolid | kShotContents, hit);
+    };
     if (people_) {
         people_->step(*world_, who);
         const bool answered = in.accept || in.decline;
@@ -536,7 +540,7 @@ void Game::findWay() {
         else if (!driving() && (far > kLongWalk || (far > kNoDrive && !assets_.roads.empty())) && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0)) {
             // By time, as a road may end far below the goal, or lead a long way round to it. Not to and fro when both take
             // about as long.
-            float walk = roadEffort(motion_.feet, o.place, false), ride = roadEffort(car, o.place, true);
+            float walk = roadEffort(motion_.feet, o.place, false, wantedCar), ride = roadEffort(car, o.place, true);
             if (!assets_.roads.empty()) liftTo(o.place, walk), liftTo(o.place, ride, &car);
             ride += WayGuide::effort(assets_.roads, motion_.feet, car, false);
             if (std::max(far, walk) > kLongWalk && ride < walk * (wantedCar ? 1.1f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
@@ -744,7 +748,7 @@ void Game::findWay() {
             }
         }
         if (opener && Openers::isShot(*world_, *opener)) {
-            if (const std::optional<Vec3> at = coreInView(*opener, playerEye()); at && !driving()) {
+            if (const std::optional<Vec3> at = coreInView(*opener, playerEye()); at && !driving() && !inFire(motion_.feet)) {
                 guide_.follow({motion_.feet, opener->origin}, ground);
                 wayOnto_.reset(), wayLever_ = kNoEntity, way_ = wayTo_ = *at;
                 return;
@@ -1199,7 +1203,11 @@ std::optional<Vec3> Game::coreInView(const Entity& core, Vec3 eye) const {
             const Vec3 at = middle + across * (target ? 0 : off), d = at - eye;
             // Its own glow is no obstacle, and not just past an edge.
             const Vec3 on = normalize(d, {1, 0, 0}), aside = Vec3{-on.y, on.x, 0} * 6.0f;
-            if (length(d) < kCoreSeen && solids_->sees(eye + aside, at - on * kCoreWide) && solids_->sees(eye - aside, at - on * kCoreWide)) return at;
+            if (length(d) >= kCoreSeen || !solids_->sees(eye + aside, at - on * kCoreWide) || !solids_->sees(eye - aside, at - on * kCoreWide)) continue;
+            // Some rubble hides nothing from the enemies and stops shots all the same.
+            TraceHit hit;
+            EntityId what = kNoEntity;
+            if (!solids_->trace(eye, at - on * kCoreWide, kShotContents, hit, &what) || what != kNoEntity) return at;
         }
     return std::nullopt;
 }
@@ -1209,7 +1217,12 @@ std::optional<Vec3> Game::viewOf(const Entity& core) {
     const float eye = playerEye().z - motion_.feet.z;
     const bool same = viewFor_ == core.id;
     viewFor_ = core.id, viewSince_ = ticks_;
-    if (same && viewFrom_ && coreInView(core, *viewFrom_ + Vec3{0, 0, eye})) return viewFrom_;  // no going to and fro
+    // Nobody aims at it from inside the beams that it feeds, or goes there through them.
+    std::vector<Aabb> closed = solids_->obstacles(Mover::Player);
+    const size_t solid = closed.size();
+    for (const Entity& e : world_->entities())
+        if (burns(e)) closed.push_back(e.clipBounds);
+    if (same && viewFrom_ && !inFire(*viewFrom_) && coreInView(core, *viewFrom_ + Vec3{0, 0, eye})) return viewFrom_;  // no going to and fro
     viewFrom_.reset();
     std::vector<Vec3> from;
     for (float away = 150; away < kCoreSeen; away += 100)
@@ -1217,12 +1230,13 @@ std::optional<Vec3> Game::viewOf(const Entity& core) {
             for (const float up : {0.0f, 150.0f}) {
                 const float a = float(i) * kPi / 12;
                 Vec3 p = core.origin + Vec3{std::cos(a) * away, std::sin(a) * away, up};
-                if (floorAt(p, p.z) && coreInView(core, p + Vec3{0, 0, eye})) from.push_back(p);
+                if (floorAt(p, p.z) && coreInView(core, p + Vec3{0, 0, eye}) && !inFire(p)) from.push_back(p);
             }
     std::sort(from.begin(), from.end(), [&](Vec3 a, Vec3 b) { return lengthSq(a - motion_.feet) < lengthSq(b - motion_.feet); });
     NavOptions o;
     o.maxDrop = 250, o.snapDistance = 40;
-    const std::vector<Aabb>& closed = solids_->obstacles(Mover::Player);
+    // Who stands in them gets out first.
+    if (inFire(motion_.feet)) closed.resize(solid);
     o.obstacles = closed.data(), o.obstacleCount = closed.size();
     float best = 1e30f;
     int tries = 0;
@@ -1859,6 +1873,11 @@ EntityId Game::lockOn(const Entity& door) const {
 
 bool Game::burns(const Entity& e) {
     return e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && e.fields.boolean("playerCanActivate", true) && !(e.logic && e.logic->idle());
+}
+
+bool Game::inFire(Vec3 feet) const {
+    const Aabb who{feet - Vec3{kBody, kBody, 0}, feet + Vec3{kBody, kBody, kStandHeight}};
+    return std::any_of(world_->entities().begin(), world_->entities().end(), [&](const Entity& e) { return burns(e) && e.clipBounds.overlaps(who); });
 }
 
 // What somebody has turned off is no longer in the way. But where it comes and goes by itself, the way does not.

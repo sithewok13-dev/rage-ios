@@ -12,6 +12,7 @@ constexpr float kWalkTo = 5000;    // up to here the floor is asked first, for o
 constexpr float kDriven = 0.4f;    // effort of a unit by car
 constexpr float kDirect = 700;     // so close, a detour over the road makes no sense
 constexpr float kLevel = 110;
+constexpr float kGoesRound = 4;    // times as long as straight there, a road goes round something. Guess
 constexpr float kKnownWay = 300;  // so much further away the first free place of a road may be than the nearest one
 constexpr float kOffRoad = 6000;   // from the road to the goal, or to the road
 constexpr float kSnap = 200;       // the goal may be a thing on a table
@@ -246,11 +247,11 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     return true;
 }
 
-float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed, bool leaps) {
+float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed, bool leaps, bool fetches) {
     constexpr float kNoWayOn = 60000;  // worth any way round
     const auto use = driving ? leaps ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk;
     const std::vector<RoadPoint> road = roads.route(from, to, use, 200, closed);
-    if (road.empty() && !closed.empty()) return effort(roads, from, to, driving, {}, leaps) + (roads.empty() ? 0 : kNoWayOn);
+    if (road.empty() && !closed.empty()) return effort(roads, from, to, driving, {}, leaps, fetches) + (roads.empty() ? 0 : kNoWayOn);
     const float straight = rage::length(to - from);
     if (road.empty()) return driving ? straight * kDriven : straight;
     float sum = rage::length(to - road.back().position);
@@ -262,7 +263,9 @@ float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool drivin
         last = p.position;
     }
     // Close to the goal the road may only be a detour.
-    return !driving && straight < kWalkTo && std::fabs(to.z - from.z) < 0.3f * straight ? std::min(sum, straight * 1.3f) : sum;
+    // But where it is many times as long, there is a gorge between, or a ridge.
+    const float direct = straight * 1.3f;
+    return !driving && straight < (fetches ? 0.7f : 1) * kWalkTo && std::fabs(to.z - from.z) < 0.3f * straight && sum < kGoesRound * direct ? std::min(sum, direct) : sum;
 }
 
 // From a ladder it is always the same, and there may be many of them.
