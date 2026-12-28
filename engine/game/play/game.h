@@ -840,6 +840,15 @@ private:
     } fall_;
     bool begins_ = false;
     void stepFall(float wish);
+    // The same for a large hall far below, such as the bottom of a level, that one may walk about in for long.
+    struct Hall {
+        SafePlace from;
+        Vec3 at;
+        float tried = 0;
+        bool known = false, asks = false;
+        PitSearch pit;
+    } hall_;
+    void stepHall(float wish);
     bool caught() const;
     bool onwards(Aabb pit);
     bool treadAt(Vec3 at, float& height) const;

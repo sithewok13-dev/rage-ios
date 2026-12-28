@@ -853,6 +853,26 @@ TEST(a_shaft_leaves_one_on_the_lift) {
     CHECK(std::fabs(r.game->playerFeet().z - 200) < 5 && r.game->playerFeet().x < 652);
 }
 
+// Down over a rail to the bottom of the level: whoever walks about there for a while is put back up, unless a door leads on.
+TEST(nobody_stays_at_the_bottom_of_a_shaft) {
+    for (const bool door : {false, true}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-5000, -5000, -720}, {5000, 5000, -700}}, {{-300, -300, -20}, {0, 300, 0}}, {{-820, -820, -700}, {-800, 820, 300}}, {{800, -820, -700}, {820, 820, 300}}, {{-820, -820, -700}, {820, -800, 300}}, {{door ? -700.f : -820, 800, -700}, {820, 820, 300}}}));
+        CHECK(r.start(entity("start", "idPlayerStart", at(-150, 0, 1))));
+        r.game->placePlayer({-150, 0, 1}, 0);
+        r.run(6);
+        r.run(2.5, forward());
+        CHECK(r.game->playerFeet().z < -600);
+        for (int n = 0; n < 16; ++n) {
+            GameInput in = forward();
+            in.yaw = 2;
+            r.run(1.2, in);
+        }
+        r.run(12);
+        CHECK(r.logged("nothing leads out of that hall") == int(!door) && (r.game->playerFeet().z > -50) == !door);
+    }
+}
+
 // The lift that brought him up has crashed since: whoever falls before he was safe up there does not wake up on it below.
 TEST(who_falls_after_a_ride_does_not_go_down_with_the_lift) {
     for (const bool goes : {true, false}) {

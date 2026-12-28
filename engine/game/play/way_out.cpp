@@ -109,12 +109,13 @@ bool walksTo(const Traces& trace, Vec3 from, Vec3& to, const Fits& fits) {
     return true;
 }
 
-void PitSearch::begin(Vec3 from) {
+void PitSearch::begin(Vec3 from, bool hall) {
+    hall_ = hall, square_ = hall ? 2 * kSquare : kSquare;
     from_ = from, cells_.assign(1, from), known_.clear(), known_.insert(key(from));
     reached_ = {from, from}, next_ = 0, way_ = traces_ = 0, state_ = State::Searching;
 }
 
-PitSearch::Key PitSearch::key(Vec3 p) const { return {int(std::lround((p.x - from_.x) / kSquare)), int(std::lround((p.y - from_.y) / kSquare)), int(std::floor(p.z / 40))}; }
+PitSearch::Key PitSearch::key(Vec3 p) const { return {int(std::lround((p.x - from_.x) / square_)), int(std::lround((p.y - from_.y) / square_)), int(std::floor(p.z / 40))}; }
 
 PitSearch::State PitSearch::step(const Traces& trace, int most) {
     const int upTo = traces_ + most;
@@ -128,14 +129,15 @@ PitSearch::State PitSearch::step(const Traces& trace, int most) {
 
 // From one place as far as a jump goes, one way. False if that leads out.
 bool PitSearch::leap(const Traces& trace, Vec3 at, int way) {
-    constexpr float kUpTo = 80, kAbyss = 4000, kFar = 600, kHalf = 12;
-    constexpr int kLeap = 5;
-    constexpr size_t kMost = 260;
+    constexpr float kUpTo = 80, kAbyss = 4000, kHalf = 12;
+    const float far = hall_ ? 3000 : 600;
+    const int leap = hall_ ? 3 : 5;
+    const size_t most = hall_ ? 3000 : 260;
     const Vec3 d{std::cos(float(way) * kPi / 8), std::sin(float(way) * kPi / 8), 0}, side = Vec3{-d.y, d.x, 0} * kHalf;
     TraceHit hit;
     const auto runsInto = [&](Vec3 a, Vec3 b) { return ++traces_, trace(a, b, hit); };
-    for (int n = 1; n <= kLeap; ++n) {
-        const Vec3 to = at + d * (kSquare * float(n));
+    for (int n = 1; n <= leap; ++n) {
+        const Vec3 to = at + d * (square_ * float(n));
         bool open = false;
         for (const float h : {30.0f, 60.0f, kUpTo + 20}) {
             bool free = true;
@@ -146,7 +148,7 @@ bool PitSearch::leap(const Traces& trace, Vec3 at, int way) {
             if (hit.position.z > at.z + kUpTo || (hit.normal.z < 0.5f && hit.position.z > at.z - kSquare)) continue;  // down a steep slope one slides
             const Vec3 p = hit.position;
             if (!known_.insert(key(p)).second) continue;
-            if (length(p - from_) > kFar || cells_.size() >= kMost) return false;
+            if (length(p - from_) > far || cells_.size() >= most) return false;
             cells_.push_back(p);
             for (int c = 0; c < 3; ++c) reached_.min[c] = std::min(reached_.min[c], p[c]), reached_.max[c] = std::max(reached_.max[c], p[c]);
         }

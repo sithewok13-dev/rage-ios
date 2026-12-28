@@ -30,6 +30,7 @@ constexpr float kTakeRadius = 58;         // walking over things picks them up
 constexpr float kFastestRide = 3000, kRideEnds = 250, kSlowestRide = 150;         // on a zipline; its braking is in the data, where that begins is not
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walking about in one place, and how far on from there
+constexpr float kDeepHall = 400, kHallWide = 3000, kTriesInHall = 15, kTriesInHallAtAll = 60;  // the same for a hall. Guess
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kWedgeWide = 90, kTriesInGap = 8, kNiche = 250, kTriesInNiche = 40;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
@@ -384,7 +385,7 @@ bool Game::onwards(Aabb pit) {
 
 void Game::stepFall(float wish) {
     // A game may have been saved down there.
-    if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
+    if (std::exchange(begins_, false)) hall_ = {}, hall_.at = motion_.feet, hall_.asks = true, fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
     // Nor is every way down a fall: he may slide.
     if (!fall_.asks) {
         if (length(motion_.feet - fall_.at) > kPitWide) return void((fall_.at = motion_.feet, fall_.stays = 0));
@@ -414,6 +415,34 @@ void Game::stepFall(float wish) {
     placePlayer(safePlace_, safeYaw_);
     fade_ = 1;
     log("nothing leads out of there: back up");
+}
+
+void Game::stepHall(float wish) {
+    Hall& h = hall_;
+    if (!h.asks) return;
+    if (!assets_.roads.empty() || length(motion_.feet - h.at) > kHallWide || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
+    if (h.pit.state() != PitSearch::State::Searching) {
+        if (wish < 0.5f || !motion_.grounded || (h.tried += kStep) < (h.known ? kTriesInHall : kTriesInHallAtAll)) return;
+        if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return void(h.asks = false);
+        // Where the level knows a way on, there is one.
+        NavScratch scratch;
+        NavPath path;
+        if (guide_.known() && !assets_.nav.empty() && assets_.nav.findPath(motion_.feet, wayForPlace_, NavOptions(), scratch, path) && path.complete) return void(h.asks = false);
+        h.pit.begin(motion_.feet, true);
+    }
+    if (h.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
+    h.asks = false;
+    if (h.pit.state() != PitSearch::State::Pit || !nothingHelps(h.pit.reached(), 90)) return;
+    const Vec3 here = motion_.feet;
+    const auto below = [&](Vec3 p) { return length(p - here) < kHallWide && p.z < h.at.z + kDeepFall; };
+    earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return below(p.at); }), earlier_.end());
+    if (h.known && !below(h.from.at)) safePlace_ = h.from.at, safeYaw_ = h.from.yaw, safeOn_ = h.from.on, safeLocal_ = h.from.local;
+    else safePlace_ = here, leaveDeadlyPlace(true);
+    if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+    lately_.clear(), staysShut_.forget();
+    placePlayer(safePlace_, safeYaw_);
+    fade_ = 1;
+    log("nothing leads out of that hall: back up");
 }
 
 void Game::stepWedged(float wish) {
@@ -885,7 +914,7 @@ void Game::step(const GameInput& input) {
     if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
-    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_));
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
@@ -1045,6 +1074,7 @@ void Game::movePlayer(const GameInput& in) {
         if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
             if (!fall_.asks || !fall_.known) fall_.from = {safePlace_, safeLocal_, safeOn_, safeYaw_};
             fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet, fall_.pit.drop();
+            if (fall_.top - motion_.feet.z > kDeepHall && !(hall_.asks && hall_.known)) hall_ = {}, hall_.from = fall_.from, hall_.at = motion_.feet, hall_.known = hall_.asks = true;
         }
         const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
         walked_ += length(v) * kStep;

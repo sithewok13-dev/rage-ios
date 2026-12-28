@@ -133,6 +133,9 @@ const char* kUsage =
     "  touch ENTITY [SECONDS]      the bot walks into a trigger\n"
     "  run ENTITY|X,Y,Z [SECONDS]  the same without fighting\n"
     "  stroll [SECONDS]            anywhere but where the arrow leads: to things nearby, or off in some direction, leaps too\n"
+    "  wander [PLACES [SECONDS]]   to places that one can walk to, or drive in the open country, one after the other, waits there, at times\n"
+    "                              goes back to where it began. From then on the program ends as soon as a job or the level\n"
+    "                              changes, or fails if that takes longer than SECONDS\n"
     "  afoot [SECONDS]             towards the goal without a vehicle, for as long as that gets it nearer\n"
     "  entrances                   once in each level for each thing to do there: \"stuck 0\", on for a while, and \"stuck 1\"\n"
     "  hunt [SECONDS]              the bot goes after everyone who is there\n"
@@ -862,6 +865,7 @@ public:
         if (still > 60000 && ledger) printLedger();
         if (still > 60000 && credits) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
         if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
+        if (wandered && double(steps - *wandered) / kTicksPerSecond > wanderedLimit) state(), std::printf("DOES NOT GET ON\n"), std::fflush(stdout), std::exit(5);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), ms, atWork() - worked);
@@ -1079,6 +1083,8 @@ public:
     float collects = 0;
     bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
+    std::optional<size_t> wandered;  // the step it was over at, see "wander"
+    double wanderedLimit = 0;
     double total = 0, worst = 0;
     size_t steps = 0;
 
@@ -1086,6 +1092,9 @@ private:
     void flush() {
         for (const std::string& l : game->takeLog()) {
             if (log) std::printf("%s\n", l.c_str());
+            // Whoever wandered about is on his way again as soon as the story is.
+            if (wandered && (l.find(" JobChanged ") != std::string::npos || l.find(" LevelTransition ") != std::string::npos))
+                std::printf("GOT ON after %.0f s: %s\n", double(steps - *wandered) / kTicksPerSecond, l.c_str()), std::fflush(stdout), std::exit(0);
             if (!waitingFor.empty() && l.find(waitingFor) != std::string::npos) waitingFor.clear();
         }
     }
@@ -2256,6 +2265,80 @@ int main(int argc, char** argv) {
             }
             const Vec3 p = s.game->playerFeet();
             std::printf("%8.2f  strolled to (%.0f %.0f %.0f)\n", s.time(), double(p.x), double(p.y), double(p.z));
+        } else if (c == "wander") {
+            const int count = int(number(1));
+            const double limit = double(number(300));
+            const auto dice = [&](int n) { return int(strolls() % uint32_t(n)); };
+            const auto playing = [&] { return s.game->playerAlive() && !s.game->leaving() && !s.game->screen(); };
+            const Vec3 begin = s.game->playerFeet();
+            float walked = 0;
+            const bool open = !s.assets.roads.empty() || s.assets.nav.empty();
+            // On foot by the ways of the level; false if there is none.
+            const auto walks = [&](Vec3 to, double seconds) {
+                for (const double till = s.time() + seconds; before(till) && playing() && !s.bot->arrived(to, 60);) {
+                    const Vec3 was = s.game->playerFeet();
+                    s.step(open ? s.bot->straight(to) : s.bot->toward(to));
+                    walked += length(s.game->playerFeet() - was);
+                }
+                return s.bot->arrived(to, 60);
+            };
+            for (int n = 0; n < count && playing(); ++n) {
+                const Vec3 from = s.game->playerFeet();
+                Vec3 to = from;
+                bool there = false;
+                if (open) {
+                    // Mostly the vehicle is near, and he goes for a drive.
+                    if (!s.game->driving() && s.game->car() && dice(3) && length(s.game->car()->vehicle.position() - from) < 1200) {
+                        const Vec3 car = s.game->car()->vehicle.position();
+                        for (const double till = s.time() + 15; before(till) && playing() && !s.bot->arrived(car, 130);) s.step(s.bot->straight(car));
+                        press(&GameInput::use), run(1.5f, {});
+                    }
+                    if (s.game->driving())
+                        if (const std::vector<Vec3> spots = roadsNear(from, 1500, 12000); !spots.empty()) {
+                            const Vec3 by = spots[size_t(dice(int(spots.size())))];
+                            driveTo(by, s.time() + 90, 15);
+                            std::printf("%8.2f  drove towards (%.0f %.0f %.0f)\n", s.time(), double(by.x), double(by.y), double(by.z));
+                            if (dice(2) && playing()) press(&GameInput::use), run(1.5f, {});
+                        }
+                    if (!s.game->driving() && playing()) {
+                        const auto trace = [&](Vec3 a, Vec3 b, TraceHit& hit) { return s.game->solids().trace(a, b, kContentsSolid | kContentsPlayerClip, hit); };
+                        for (int tries = 0; tries < 60 && !there; ++tries) {
+                            const float turn = radians(float(dice(360))), far = float(300 + dice(1500));
+                            to = s.game->playerFeet() + Vec3{std::cos(turn), std::sin(turn), 0} * far;
+                            there = walksTo(trace, s.game->playerFeet(), to);
+                        }
+                        there = there && walks(to, 40);
+                    }
+                } else {
+                    // Any place of the floor to which there is a way now, with every door as it is.
+                    const std::vector<Aabb> boxes = s.game->solids().obstacles(Mover::Player);
+                    NavOptions now;
+                    now.maxDrop = 200, now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
+                    NavScratch scratch;
+                    NavPath path;
+                    const NavHit floor = s.assets.nav.nearest(from, 120);
+                    const std::vector<bool> reach = floor ? s.assets.nav.reach(floor.area, now) : std::vector<bool>();
+                    bool found = false;
+                    for (int tries = 0; tries < 200 && !found && !reach.empty(); ++tries) {
+                        const uint32_t area = uint32_t(dice(int(reach.size())));
+                        if (!area || !reach[area] || !s.assets.nav.cornerCount(area)) continue;
+                        to = {};
+                        for (size_t i = 0; i < s.assets.nav.cornerCount(area); ++i) to = to + s.assets.nav.corner(area, i) * (1 / float(s.assets.nav.cornerCount(area)));
+                        found = length(to - from) > 250 && s.assets.nav.findPath(from, to, now, scratch, path) && path.complete && path.length() < 8000;
+                    }
+                    if (!found) std::printf("%8.2f  nowhere to wander to\n", s.time());
+                    else there = walks(to, 20 + double(path.length()) / 100);
+                }
+                const Vec3 p = s.game->playerFeet();
+                std::printf("%8.2f  wandered to (%.0f %.0f %.0f)%s, stands at (%.0f %.0f %.0f)\n", s.time(), double(to.x), double(to.y), double(to.z), there ? "" : ", not there", double(p.x), double(p.y), double(p.z));
+                run(float(2 + dice(9)), {});
+            }
+            if (dice(3) == 0 && playing()) {
+                const bool back = s.game->driving() ? (driveTo(begin, s.time() + 90, 15), true) : walks(begin, 60);
+                std::printf("%8.2f  %s where it began\n", s.time(), back ? "back" : "not back");
+            }
+            std::printf("%8.2f  WANDERED %.0f m\n", s.time(), double(walked) / 39.37), s.state();
+            s.wandered = s.steps, s.wanderedLimit = limit;
         } else if (c == "afoot") {
             const float limit = number(300);
             const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();

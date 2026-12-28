@@ -132,7 +132,7 @@ private:
 class PitSearch {
 public:
     enum class State : uint8_t { Idle, Searching, Pit, Free };
-    void begin(Vec3 from);
+    void begin(Vec3 from, bool hall = false);  // a hall: up to 3000 units each way, and looked at more coarsely
     void drop() { state_ = State::Idle; }
     State step(const Traces& trace, int most = kTracesPerStep);
     State state() const { return state_; }
@@ -150,6 +150,8 @@ private:
     Aabb reached_;
     size_t next_ = 0;
     int way_ = 0, traces_ = 0;
+    float square_ = 0;
+    bool hall_ = false;
 };
 
 // The same for a gap that is hardly larger than himself: how he moves there is what tells, for a line gets through where
