@@ -794,6 +794,7 @@ static bool regionHasMiles() {
 }
 
 - (void)setActive:(BOOL)active {
+    [PressLog.shared note:active ? @"(app to the front)" : @"(app leaves the front)"];
     _view.paused = !active;
     [self updateResolution];
     _lastFrame = 0;
