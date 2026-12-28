@@ -8,6 +8,7 @@
 
 #include "engine/core/touch_input.h"
 #include "engine/formats/game_files.h"
+#include "engine/game/app/app_name.h"
 #include "engine/game/app/arms_focus.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
