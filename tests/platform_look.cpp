@@ -632,6 +632,40 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     CHECK(out.empty());
 }
 
+// All of the picture must not flash many times a second.
+TEST(what_flickers_all_around_is_calm) {
+    ThrownLight l;
+    l.name = "tremor", l.fogged = false, l.shades = true;
+    auto table = std::make_shared<MotionTable>();
+    for (int i = 0; i <= 20; ++i) table->points.push_back({float(i) / 20, float(i & 1)});  // ten times a second from dark to bright
+    Motion::Step step;
+    step.kind = Motion::Step::Kind::Table, step.a.kind = Motion::Term::Kind::Time, step.table = table, step.into = -1;
+    CHECK(l.color.add(step));
+    RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    Look look;
+    look.exposure = 1;
+    const auto swing = [&](float extent, float away) {
+        l.center = {away, 0, 0}, l.extent = {extent, extent, extent};
+        float least = 9, most = 0;
+        for (int i = 0; i < 60; ++i) {
+            std::vector<ThrownDraw> out;
+            throwLights({l}, nullptr, look, p.quality, 5 + float(i) / 60, vp, p.eye, p.fovY, out);
+            const float v = out.empty() ? 0 : out[0].color.x;
+            least = std::min(least, v), most = std::max(most, v);
+        }
+        return most - least;
+    };
+    CHECK(swing(30, 10) < 0.2f && swing(30, 10) > 0.05f);  // the eye is within it
+    CHECK(swing(1, 60) > 0.8f);                            // a lamp far away flickers as it did
+    // One that stands still is as strong as its colour says, whatever its size; the exposure counts once.
+    l.color = Motion(Vec4{0.4f, 0.4f, 0.4f, 1}), l.center = {10, 0, 0}, l.extent = {30, 30, 30}, look.exposure = 2;
+    std::vector<ThrownDraw> out;
+    throwLights({l}, nullptr, look, p.quality, 5, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == 1);
+    CHECK_NEAR(out[0].color.x, 0.8f, 1e-5f);
+}
+
 TEST(materials_move_with_the_time) {
     Scene s = cards(true);
     Texture t = makeTextureRGBA8("halves", 2, 1, {255, 255, 255, 255, 0, 0, 0, 255});
