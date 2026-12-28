@@ -88,6 +88,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     out.range = float(w->number("maxRange", out.range));
     out.recoilPitch = radians(float(-w->number("recoilAngles.pitch")));
     out.zoomFov = radians(float(w->number("ironSightZoom.zoomedFOV")));
+    out.handsFov = clampf(float(w->number("handsFovScale", out.handsFov)), 0.3f, 1);
     out.zoomSeconds = std::max(0.02f, seconds(*w, "ironSightZoom.zoomTime", out.zoomSeconds));
     out.zoomTurn = float(w->number("ironSightZoom.sensitivity_scale", 1));
     out.zoomMove = float(w->number("ironSightZoom.movement_scale", 1));

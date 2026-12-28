@@ -2121,6 +2121,7 @@ void Game::markMan(DynamicFrame& frame) const {
 void Game::draw(DynamicFrame& frame) {
     frame.clear();
     if (!world_) return;
+    frame.viewModelFovY = verticalFov(radians(kHipFov) * gun_.def().handsFov);
     for (const std::vector<std::string>& layers : assets_.lookLayers)
         frame.areasThere.push_back(layers.empty() || std::any_of(layers.begin(), layers.end(), [&](const std::string& l) { return world_->layerOn(l); }));
     for (const std::string& name : assets_.thrownLights) {
