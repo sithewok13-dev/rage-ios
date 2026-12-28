@@ -623,10 +623,11 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     CHECK(near(with.pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 1.5f) && with.pixel(16, 16)[1] == without.pixel(16, 16)[1]);
     CHECK(with.pixel(1, 1)[0] == without.pixel(1, 1)[0]);
     s.thrown[0].shades = true;
-    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 0.5f));
+    const float left = 1 - kMostTaken * (1 - std::exp(-0.5f / kMostTaken));
+    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * left));
     // From within the box as well, but not where the box does not reach the wall, nor where it is switched off.
     s.thrown[0].extent = {30, 2, 2};
-    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 0.5f));
+    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * left));
     s.thrown[0].extent = {1, 2, 2}, s.thrown[0].center = {7, 0, 0};
     CHECK(renderSoftware(s, p).rgba == without.rgba);
     s.thrown[0].center = {10, 0, 0}, s.thrown[0].there = false;
@@ -676,7 +677,18 @@ TEST(what_flickers_all_around_is_calm) {
         return most - least;
     };
     CHECK(swing(30, 10) < 0.2f && swing(30, 10) > 0.05f);  // the eye is within it
-    CHECK(swing(1, 60) > 0.8f);                            // a lamp far away flickers as it did
+    CHECK(swing(1, 60) > 0.45f);                           // one far away flickers all it may
+    // However strong one that shades is, it leaves something; a stronger one takes more.
+    l.center = {10, 0, 0}, l.extent = {30, 30, 30};
+    float before = 0;
+    for (const float c : {0.05f, 0.4f, 0.9f, 2.0f}) {
+        std::vector<ThrownDraw> out;
+        l.color = Motion(Vec4{c, c, c, 1});
+        throwLights({l}, nullptr, look, p.quality, 5, vp, p.eye, p.fovY, out);
+        CHECK(out.size() == 1 && out[0].color.x > before && out[0].color.x <= kMostTaken && out[0].color.x <= c);
+        before = out[0].color.x;
+    }
+    l.shades = false;
     // One that stands still is as strong as its colour says, whatever its size; the exposure counts once.
     l.color = Motion(Vec4{0.4f, 0.4f, 0.4f, 1}), l.center = {10, 0, 0}, l.extent = {30, 30, 30}, look.exposure = 2;
     std::vector<ThrownDraw> out;
