@@ -589,6 +589,21 @@ bool Game::shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const {
     return false;
 }
 
+// The same if the trigger calls a function of the script that shows it.
+bool Game::shownBeyond(EntityId bar, Vec3 at, Vec3 onward) const {
+    constexpr float kBehind = 600;
+    const Entity* const e = world_->get(bar);
+    if (!e) return false;
+    const std::vector<EntityId> by = openers_.showers(*world_, *e);
+    return std::any_of(by.begin(), by.end(), [&](EntityId id) {
+        const Entity* const from = world_->get(id);
+        const auto* const t = from ? dynamic_cast<const TriggerLogic*>(from->logic.get()) : nullptr;
+        if (!t || !t->passed()) return false;
+        const Vec3 d = from->origin - at;
+        return length(d) < kBehind && dot(d, onward) > 0;
+    });
+}
+
 // Doors are often shut by a script, and nothing tells by what. But if it opens for nobody now, and close behind it is a
 // trigger that he has set off, he has been over there, too.
 bool Game::shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward) {
@@ -682,7 +697,7 @@ void Game::stepShutOut(float wish) {
                 EntityId bar = kNoEntity;
                 const Vec3 a = way[i] + d * (float(k - 1) / float(n)) + Vec3{0, 0, 50};
                 if (!solids_->trace(a, p + Vec3{0, 0, 50}, kContentsSolid | kContentsPlayerClip, hit, &bar)) continue;
-                if (!world_->get(bar) || !(shutFromBeyond(bar, hit.position, d) || shutsAfterHim(bar, hit.position, d))) return;
+                if (!world_->get(bar) || !(shutFromBeyond(bar, hit.position, d) || shownBeyond(bar, hit.position, d) || shutsAfterHim(bar, hit.position, d))) return;
                 since = 0;
                 continue;
             }
@@ -1522,14 +1537,26 @@ void Game::unlockSafePlace() {
     const Locks locks = locksOnTheWay();
     for (const FloorWay::Shut& door : locks.shut) solid.push_back(door.box);
     for (const auto& door : locks.keys) solid.push_back(door.first);
-    for (const Aabb& b : solid)
-        if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
+    std::vector<Aabb> leaned;
+    for (const Aabb& b : solid) {
+        const bool off = last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r;
+        (off ? boxes : leaned).push_back(b);
+    }
     boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
     const Capsule body{kRadius, kStandHeight};
     const auto leads = [&](Vec3 from) {
         if (inFire(from)) return false;
         if (!assets_.nav.findPath(from, last, now, scratch, path) || !path.complete) return false;
+        // One that stands askew has a wide box, and he may have fallen in that and yet beyond it.
+        for (size_t i = 1; i < path.points.size() && !leaned.empty(); ++i) {
+            const Vec3 a = path.points[i - 1].position + Vec3{0, 0, 40}, b = path.points[i].position + Vec3{0, 0, 40};
+            TraceHit hit;
+            EntityId what = kNoEntity;
+            if (!solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit, &what) || what == kNoEntity) continue;
+            const Aabb box = solids_->boxOf(what);
+            if (std::any_of(leaned.begin(), leaned.end(), [&](const Aabb& l) { return box.valid() && l.overlaps(box) && l.overlaps({hit.position, hit.position}); }) && box.max.z > hit.position.z + 20) return false;
+        }
         // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
         for (size_t i = 0; i < now.obstacleCount; ++i) {
             const Aabb& b = now.obstacles[i];

@@ -890,6 +890,7 @@ private:
     void stepLedge(float wish);
     std::vector<Vec3> roadNear(Vec3 feet, float far, float apart) const;  // the nearest first
     bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
+    bool shownBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     bool shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward);
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {

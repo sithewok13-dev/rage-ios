@@ -605,6 +605,31 @@ TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
     }
 }
 
+// The same if the trigger calls a function that shows what bars the way.
+TEST(whoever_is_shut_out_by_what_a_script_shows_gets_back_there) {
+    for (const int how : {0, 1, 2}) {  // the trigger lies beyond it; on this side; beyond it, but shows something else
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+        t.rig.assets.script = std::string("void drop( entity a, entity b ) { ") + (how == 2 ? "$other.show(); }\nvoid never() { $bar.show(); }\n" : "$bar.show(); }\n");
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        const std::string wide = "flags = { hide = true; } solid = true; clipModelInfo = { clipModelName = \"test/wide\"; }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(800, 0, 0)) + entity("bar", "idDynamicEntity", at(0, 0, 0) + wide) + entity("other", "idDynamicEntity", at(0, 5000, 0) + wide) +
+                 entity("plate", "idTrigger", at(how == 1 ? -300 : 300, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } call = \"drop\";");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        w.applyJob("m", JobState::Accepted);
+        t.game().placePlayer({how == 1 ? -300.0f : 300.0f, 0, 1}, 0);
+        t.rig.run(1);
+        w.setHidden(w.find("bar")->id, false);
+        t.game().placePlayer({-100, 0, 1}, 0);
+        t.rig.run(130, forward());
+        CHECK((t.game().playerFeet().x > 0) == (how == 0));
+        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 ? 1 : 0));
+    }
+}
+
 // The same with a door that a script has shut, so that nothing on the map says why.
 TEST(whoever_is_shut_out_by_a_door_gets_back_there) {
     for (const int how : {0, 1, 2}) {  // he has been behind it; he has not; it opens by hand
