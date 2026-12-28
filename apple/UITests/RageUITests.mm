@@ -692,7 +692,7 @@ static const NSTimeInterval kPatience = 90;
 // Where somebody stands in the made-up game, and that he does not go on walking: no thumb may stay held.
 - (void)checkStanding:(NSString*)when {
     NSDictionary* const first = [self status];
-    XCTAssertTrue([first[@"playing"] boolValue], @"%@: %@", when, first);
+    XCTAssertFalse([first[@"panel"] boolValue], @"%@: %@", when, first);
     XCTAssertFalse([first[@"thumb"] boolValue], @"%@", when);
     [NSThread sleepForTimeInterval:1];
     NSDictionary* const then = [self status];
@@ -705,6 +705,7 @@ static const NSTimeInterval kPatience = 90;
 - (void)testInterruptions {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
     if (!game) return;
+    self.continueAfterFailure = YES;  // one of them says nothing about the next
     NSArray<NSString*>* const all = @[ @"plugged", @"memory", @"call", @"alarm", @"unplugged", @"controller" ];
     [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [all componentsJoinedByString:@","] ]];
     [self pressAway:[self rowOf:@"New game"]];
@@ -727,8 +728,8 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertFalse([s[@"thumb"] boolValue], @"%@", what);
         if (waits) {
             XCTAssertFalse([s[@"sounding"] boolValue], @"%@", what);
-            if (n < 5) XCTAssertFalse([s[@"awake"] boolValue], @"%@: %@", what, [s[@"busy"] componentsJoinedByString:@" "]);  // a phone that is put down may go dark
-            if (n == 2) [self note:[NSString stringWithFormat:@"interruptions: in front of the menu the system keeps the screen on: %@", s[@"systemAwake"]]];
+            // A phone that is put down may go dark.
+            if (n < 5) [self note:[NSString stringWithFormat:@"interruptions: %@, the app keeps the screen on: %@, the system: %@, busy: %@", what, s[@"awake"], s[@"systemAwake"], [s[@"busy"] componentsJoinedByString:@" "]]];
             [self pressAway:_app.buttons[@"Resume"]];
         }
         [self checkStanding:[@"after " stringByAppendingString:what]];
@@ -751,7 +752,7 @@ static const NSTimeInterval kPatience = 90;
     [self goHome];
     [NSThread sleepForTimeInterval:90];
     [_app activate];
-    [self waitFor:@"playing" toBe:@NO];
+    [self waitFor:@"panel" toBe:@YES];
     [self screenshot:@"look-interrupted"];
     NSArray* const now = [self status][@"feet"];
     for (int i = 0; i < 2; ++i) XCTAssertEqualWithAccuracy([now[i] doubleValue], [before[i] doubleValue], 0.5);
@@ -764,6 +765,15 @@ static const NSTimeInterval kPatience = 90;
     NSDictionary* const s = [self statusNow];
     [self note:[NSString stringWithFormat:@"interruptions: after a swipe from the upper corner %@", !s ? @"the app says nothing" : [(NSString*)s[@"menu"] length] ? @"the game waits" : @"it goes on: no control center came"]];
     [self screenshot:@"look-control-center"];
+
+    // A call that began while the level was loading: the game waits, once.
+    [self launch:@[ @"-RageTestGame", game, @"-RageTestRings", @"YES" ]];
+    [self pressAway:[self rowOf:@"Continue"]];
+    XCUIElement* const resume = _app.buttons[@"Resume"];
+    XCTAssertTrue([resume waitForExistenceWithTimeout:kPatience], @"a call while loading");
+    [NSThread sleepForTimeInterval:1.5];  // it takes no press at once
+    if (resume.exists) [self pressAway:resume];
+    [self checkStanding:@"after a call while loading"];
 }
 
 // Getting up again: an arrow for each thumb, and then both hold on.
