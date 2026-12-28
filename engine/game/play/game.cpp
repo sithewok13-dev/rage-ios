@@ -1383,9 +1383,35 @@ void Game::unlockSafePlace() {
         }
         return true;
     };
-    if (leads(from)) return;
+    // Paths that do not go on to where he fell say nothing about the rest of the way. His own steps do: what stands across
+    // them now has shut behind him.
+    size_t past = 0;
+    for (size_t i = end + 1; i < count; ++i) {
+        const Vec3 up{0, 0, 40}, a = lately_[i - 1].feet + up, b = lately_[i].feet + up;
+        for (const Aabb& box : solid) {
+            // What he may have climbed over or onto has shut nothing.
+            if (box.max.z < std::max(a.z, b.z) + 60 || box.min.z > std::min(a.z, b.z)) continue;
+            const Aabb wide{box.min - Vec3{2, 2, 2}, box.max + Vec3{2, 2, 2}};
+            float in = 0, out = 1;
+            for (int k = 0; k < 3; ++k) {
+                const float from1 = (&a.x)[k], way = (&b.x)[k] - from1, low = (&wide.min.x)[k], high = (&wide.max.x)[k];
+                if (std::fabs(way) < 0.01f) {
+                    if (from1 < low || from1 > high) out = -1;
+                    continue;
+                }
+                const float t = (low - from1) / way, u = (high - from1) / way;
+                in = std::max(in, std::min(t, u)), out = std::min(out, std::max(t, u));
+            }
+            TraceHit hit;
+            EntityId what = kNoEntity;
+            // From side to side of it, not only into it.
+            if (in < out && in > 0 && out < 1 && solids_->trace(a + (b - a) * in, a + (b - a) * out, kContentsSolid | kContentsPlayerClip, hit, &what) && what != kNoEntity) past = i;
+        }
+    }
+    if (past == 0 && leads(from)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0;
+    if (past > 0) shut = end = past;
     while (shut < end) {
         const size_t middle = (shut + end) / 2;
         if (leads(lately_[middle].feet)) end = middle;
