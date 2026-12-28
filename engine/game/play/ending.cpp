@@ -1,7 +1,7 @@
 // The end of the game. The last level says "game complete" when the last switch is pushed and, once its films are over,
 // "leave": then the picture stays black and the names of its makers roll by, or there are a few words if the game's files
-// have no names, until the player goes back to the menu. The game's own closing
-// film is not shown, because nothing here can read its format; it would go where `over_` begins.
+// have no names, until the player goes back to the menu. The app shows the
+// game's own closing film before them, if the player has converted it: see HudState::theEnd.
 #include "engine/game/play/credits.h"
 #include "engine/game/play/part.h"
 
@@ -52,7 +52,7 @@ class EndingPart : public GamePart {
 
     void hud(const Game&, HudState& h) override {
         if (!over_) return;
-        h.subtitle.clear(), h.speaker.clear();
+        h.subtitle.clear(), h.speaker.clear(), h.theEnd = true;
         if (!credits_) h.title = "The End", h.text = "You have finished the game.";
     }
 

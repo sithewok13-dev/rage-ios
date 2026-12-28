@@ -177,7 +177,9 @@ public:
         const auto picture = [&](const char* slot, const char* common) {
             const std::string* image = decl.image(slot);
             const std::string wanted = image ? *image : common;
-            if (wanted.empty() || startsWith(wanted, "_")) return kNone;
+            const bool built = wanted.empty() || startsWith(wanted, "_");  // the game's own, white
+            if (std::string(slot) == "lightfalloffmap" && (built || endsWith(wanted, "nofalloff"))) return softEnds();
+            if (built) return kNone;
             const auto [it, fresh] = textures_.try_emplace({"thrown/" + wanted, 0}, kNone);
             if (fresh) it->second = loadImage(wanted, SurfaceBlend::Alpha, false, false, 0, false);
             if (it->second == kNone) ++report_.missingTextures;
@@ -199,6 +201,20 @@ public:
     }
 
 private:
+    // For lights that say they do not fade towards the ends of their box: they do, a little, or a line would cross the walls
+    // where the box ends (ours, not the game's).
+    uint32_t softEnds() {
+        const auto [it, fresh] = textures_.try_emplace({"thrown/soft ends", 0}, kNone);
+        if (!fresh) return it->second;
+        constexpr uint32_t kLong = 64;
+        std::vector<uint8_t> px(size_t(kLong) * 4 * 4, 255);
+        for (uint32_t i = 0; i < kLong * 4; ++i) {
+            const float x = (float(i % kLong) + 0.5f) / kLong, t = clampf(std::min(x, 1 - x) / 0.25f, 0, 1);
+            px[i * 4 + 3] = uint8_t(t * t * (3 - 2 * t) * 255 + 0.5f);
+        }
+        return it->second = addTexture(makeTextureRGBA8("", kLong, 4, std::move(px)), "soft ends");
+    }
+
     std::shared_ptr<const MotionTable> motionTable(const std::string& name) {
         const auto [it, fresh] = tables_.try_emplace(name);
         std::vector<uint8_t> bytes;

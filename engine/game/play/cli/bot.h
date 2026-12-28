@@ -58,12 +58,17 @@ public:
     // looks for a view of those it cannot get to.
     bool able = false;
     bool thrifty = false;  // changes weapon by itself, and keeps out of what would hurt it
-    // Plays as a person does on a phone; see person.h. Then lookAround() has to be called before every step of the game.
+    void lookAround();  // to be called before every step of the game
+    // Plays as a person does on a phone; see person.h.
     void beLike(const PhonePlayer& p, uint32_t seed) { person_ = p, rng_.seed(seed); }
-    void lookAround();
     // Knows what to do about a shield on somebody's arm: throws what bursts, else goes round him. It learns that by falling
     // to one, or from the hint.
     bool knowsShields = false;
+    // Goes round them until it fell at it once. From then on it fights them like anybody else, which went better wherever
+    // it was measured with several of them.
+    bool flanks = true;
+    // Goes for a collector's card as soon as there is a way to it, if that is not longer than this.
+    float collects = 0;
 
 private:
     bool outflanks(GameInput& in, const Bandit& who);  // true if it has its hands full with that
@@ -76,12 +81,17 @@ private:
     float circled_ = 0;                   // so long he has gone round somebody without getting past the shield
     float roundSide_ = 0, roundFor_ = 0, blastWait_ = 0, burning_ = 0;
     bool blast_ = false;
+    float flanked_ = 0;  // for so long after it went round one, a fall counts as from that
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
     bool hides(GameInput& in);
     int seenFrom(Vec3 feet, int enough = 1) const;  // by how many; counts no further than `enough`
     float gunFor_ = 0;          // shot at one for so long. Those that stand that are left alone for a while
     void feel();  // what the last step did to it
     bool gathers(Vec3& at);
+    bool card(Vec3& at, float& far);  // the nearest one it can walk to
+    std::map<EntityId, int> cards_;   // how often it went for each
+    float cardLook_ = 0;              // so many looks around until the next for one
+    bool forCard_ = false;
     void follow(GameInput& in, Vec3 goal);
     void watchProgress();
     bool breaks(GameInput& in, Vec3 to);  // boards in the way there
