@@ -345,6 +345,27 @@ TEST(a_time_trial_from_the_lights_to_the_prize) {
     CHECK(t.story->spot() == "gate" && t.story->count(kMoney) == 15);
 }
 
+// How long that takes says the level for each, and where it says nothing it is always the same.
+TEST(fuel_for_the_boost_comes_back_in_its_time) {
+    struct {
+        const char* fields;
+        float least, most;
+    } const all[] = {{"", 17, 19}, {"minRespawnDelay = 6; maxRespawnDelay = 9;", 5.5f, 9.5f}, {"minRespawnDelay = 25; maxRespawnDelay = 25;", 24, 26}, {"minRespawnDelay = 30;", 29, 31}};
+    for (const auto& one : all) {
+        Track t;
+        t.more = track() + entity("can", "idProp_Boost", at(int(onRing(120).x), int(onRing(120).y), 10) + one.fields);
+        CHECK(t.go("races/ring/trial"));
+        t.run(6);
+        t.game->car()->vehicle.place(onRing(120), 0);
+        t.run(0.5);
+        CHECK(t.logged("boost crate") == 1);
+        t.run(double(one.least) - 0.5);
+        CHECK(t.logged("boost crate") == 1);
+        t.run(double(one.most - one.least) + 0.2);
+        CHECK(t.logged("boost crate") == 2);
+    }
+}
+
 // A job begins a race that no list has, up a road to a flag and back again, once.
 TEST(a_job_sends_the_player_to_a_race_there_and_back) {
     const auto prepare = [](Track& t) {

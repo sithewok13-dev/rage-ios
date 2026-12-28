@@ -16,7 +16,7 @@ namespace {
 constexpr float kDt = 1.0f / kTicksPerSecond;
 constexpr float kWait = 2.2f;          // before the first light
 constexpr float kResultAfter = 2.2f;   // seconds, after the finish
-constexpr float kCrateReach = 95, kCrateBack = 18;  // of a boost crate; seconds until there is another
+constexpr float kCrateReach = 95, kCrateBack = 18;  // of a boost crate; seconds until there is another where the level does not say
 constexpr float kPitDepth = 420;       // below the road
 constexpr float kFarOff = 2600;        // from the road
 constexpr float kResetSpeed = 700;
@@ -91,10 +91,13 @@ public:
             ++seed;
         }
         for (const Entity& e : g.world().entities())
-            if (e.className == "idProp_Boost" && e.active) crates_.push_back({e.id, e.origin, 0});
-            else if (e.className == "idProp_VehicleAmmo" && e.active && race_.weapons)
-                crates_.push_back({e.id, e.origin, 0, lowerName(e.fields.text("inventoryDecl")), int(clampf(float(e.fields.number("inventoryCount", 1)), 0, 10000)),
-                                   clampf(float(e.fields.number("minRespawnDelay", 60)), 5, 600), clampf(float(e.fields.number("maxRespawnDelay", 90)), 5, 600)});
+            if (const bool fuel = e.className == "idProp_Boost"; e.active && (fuel || (e.className == "idProp_VehicleAmmo" && race_.weapons))) {
+                Crate c{e.id, e.origin};
+                c.least = clampf(float(e.fields.number("minRespawnDelay", fuel ? kCrateBack : 60)), 5, 600);
+                c.most = clampf(float(e.fields.number("maxRespawnDelay", fuel ? c.least : 90)), 5, 600);
+                if (!fuel) c.ammo = lowerName(e.fields.text("inventoryDecl")), c.rounds = int(clampf(float(e.fields.number("inventoryCount", 1)), 0, 10000));
+                crates_.push_back(std::move(c));
+            }
         pilot_ = RaceDriver(course_.line, 0, 1);
         text_ = [&a = g.assets()](const std::string& key) { return key.empty() ? std::string() : a.strings.get(key); };
         line_ = "race " + race_.name + ": a lap of " + std::to_string(int(course_.line.length() / 39.37f)) + " m, " + std::to_string(course_.gates.size()) + (race_.type == RaceDef::Type::Rally ? " points, " : " gates, ") + std::to_string(rivals_.size()) + " rivals";
