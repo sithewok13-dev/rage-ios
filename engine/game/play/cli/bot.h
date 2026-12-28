@@ -73,6 +73,7 @@ public:
 private:
     bool outflanks(GameInput& in, const Bandit& who);  // true if it has its hands full with that
     bool readiesBlast();                               // what bursts is what it throws next; false if it has nothing like that
+    bool mayThrowAt(const Bandit* who);
     bool takesLauncher(GameInput& in, const Bandit& who);  // true if it reaches for one
     void learns();
     NavPath round_;  // beside who has a shield

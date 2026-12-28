@@ -1714,6 +1714,7 @@ int main(int argc, char** argv) {
             for (bool more = true; more || times == 1;) {
                 if (!more) keep = 300, times = 3;  // rich enough for more of the same
                 more = fill(kBandages, 10);
+                for (const char* w : {"throwable/wingstick", "throwable/grenade/highexplosive"}) more |= fill(w, times * 5);
                 for (const Inventory::Weapon& w : s.game->inventory().weapons())
                     if (WeaponDef d; readWeapon(*s.assets.decls, w.name, d) && !d.melee && !d.loads.empty()) more |= fill(d.loads.front().ammo, times * (d.interval < 0.2f ? 240 : d.hitscan && d.pellets == 1 && d.damage > 60 ? 20 : 60));
             }

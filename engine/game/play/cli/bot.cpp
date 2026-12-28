@@ -707,6 +707,19 @@ bool Bot::takesLauncher(GameInput& in, const Bandit& who) {
     return false;
 }
 
+// Nothing that goes off later at somebody who will be here by then.
+bool Bot::mayThrowAt(const Bandit* who) {
+    if (!person_ || !who || !who->weapon().melee) return true;
+    const auto bursts = [&](const std::string& item) {
+        ProjectileDef p;
+        return readProjectile(*game_.assets().decls, projectileOf(*game_.assets().decls, item), p) && p.blast > 0;
+    };
+    if (!bursts(game_.inventory().throwable())) return true;
+    for (const auto& [item, n] : game_.inventory().state().items)
+        if (n > 0 && isThrowable(item) && !bursts(item)) return game_.selectThrowable(item);
+    return false;
+}
+
 bool Bot::readiesBlast() {
     DeclLibrary& decls = *game_.assets().decls;
     for (const auto& [item, n] : game_.inventory().state().items) {
@@ -850,7 +863,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         const float off = std::fabs(std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi));
         in.aim = length(d) > 300;
         throw_ -= kStep;
-        if (able && hud.throwables > 0 && throw_ <= 0 && watching_ > 0.3f && off < 0.05f && length(d) > 180 && length(d) < 900) return in.aim = false, in.throwItem = true, throw_ = person_ ? person_->throwsEvery : 2.5f, in;
+        if (able && hud.throwables > 0 && throw_ <= 0 && watching_ > 0.3f && off < 0.05f && length(d) > 180 && length(d) < 900 && mayThrowAt(enemy)) return in.aim = false, in.throwItem = true, throw_ = person_ ? person_->throwsEvery : 2.5f, in;
         if (able && game_.gun().def().automatic) {
             // Half a second at a time, so that the kick does not carry it away.
             const float wide = std::max(person_ ? person_->fires : 0.04f, 14 / std::max(60.0f, length(d)));
