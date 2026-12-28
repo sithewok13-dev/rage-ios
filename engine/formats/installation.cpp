@@ -261,7 +261,7 @@ bool readFirstPart(const std::string& root, const std::string& language, Install
 }
 
 bool hasPictures(const Installation& what) {
-    return std::any_of(what.files.begin(), what.files.end(), [](const InstallationFile& f) { return (f.there || f.partly) && !f.levels.empty(); });
+    return std::any_of(what.files.begin(), what.files.end(), [](const InstallationFile& f) { return (f.there || f.partly) && !f.levels.empty() && f.path.rfind("virtualtextures/", 0) == 0; });
 }
 
 bool hasStory(const Installation& what) {

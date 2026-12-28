@@ -104,10 +104,12 @@ NotLoaded notLoaded(const std::string& folder) {
 std::string strayPictures(const std::string& root) {
     std::string stray;
     bool right = false;
+    const fs::path top = (fs::path(root) / "x").parent_path();
     eachFile(root, [&](const fs::directory_entry& e) {
         if (!endsWith(lowered(e.path().filename().string()), ".pages")) return;
         const std::string in = e.path().parent_path().filename().string();
-        if (lowered(in) == "virtualtextures") right = true;
+        // Additions have such a folder too, further in.
+        if (lowered(in) == "virtualtextures") right |= e.path().parent_path().parent_path() == top;
         else if (stray.empty() || in < stray) stray = in;
     });
     return right ? std::string() : stray;

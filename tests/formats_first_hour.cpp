@@ -239,6 +239,9 @@ TEST(what_is_there_is_summed_up_without_names_of_anybody) {
     };
     add("base/gameresources.resources", true, false, {}), add("base/gameresources_sp_01.patch", true, false, {}), add("virtualtextures/well.pages", false, false, {"game/wasteland1/well"});
     CHECK(!hasPictures(all) && !hasStory(all));
+    add("dlc/more/virtualtextures/hills.pages", true, false, {"game/wasteland1/town"});
+    CHECK(!hasPictures(all));
+    all.files.pop_back();
     all.levels = {"game/wasteland1/well"}, all.languages = {"german"};
     add("virtualtextures/town.pages", true, true, {"game/wasteland1/town"});
     CHECK(hasPictures(all) && hasStory(all));
@@ -252,6 +255,8 @@ TEST(letters_places_and_promises_are_noticed) {
     CHECK(realPath(root, "base/gameresources.resources") == root + "/Base/GameResources.Resources" && realPath(root, "base/none") == root + "/base/none" && realPath(root, "Base") == root + "/Base");
     CHECK(strayPictures(root).empty());
     f.put("RAGE/Base/well.pages", "x");
+    CHECK(strayPictures(root) == "Base" && strayPictures(root + "/") == "Base");
+    f.put("RAGE/dlc/more/virtualtextures/hills.pages", "");
     CHECK(strayPictures(root) == "Base");
     uint64_t bytes = 0;
     const uint64_t before = folderState(root, &bytes);
@@ -268,6 +273,9 @@ TEST(letters_places_and_promises_are_noticed) {
 }
 
 TEST(a_copy_by_hand_is_waited_for) {
+    // What came while the folder was read is noticed too.
+    FolderWatch read(1);
+    CHECK(!read.settled(2) && read.moving() && read.settled(2) && !read.settled(2));
     FolderWatch w;
     CHECK(!w.settled(5) && !w.moving() && !w.settled(5) && !w.settled(5));
     CHECK(!w.settled(6) && w.moving() && !w.settled(7) && w.moving());  // it is still growing

@@ -47,7 +47,8 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
 // no such part.
 bool readFirstPart(const std::string& root, const std::string& language, Installation& out, std::string& error);
 
-// Whether any file with pictures of a place is there; without them all is gray.
+// Whether any file with pictures of a place is there; without them all is gray. Those of additions are elsewhere, and do
+// not count.
 bool hasPictures(const Installation& what);
 
 // Whether the first part of the world is among the levels: a demo or the like may do without.

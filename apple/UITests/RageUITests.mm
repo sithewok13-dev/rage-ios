@@ -852,7 +852,7 @@ static const NSTimeInterval kPatience = 90;
     put(nil, present);
     [self launch:@[ @"-RageTestGame", present, @"-RageTestWatch", @"YES" ]];
     XCTAssertTrue([_app.staticTexts[@"The game is not here yet"] waitForExistenceWithTimeout:kPatience]);
-    [NSThread sleepForTimeInterval:6];
+    [NSThread sleepForTimeInterval:2];
     put(playable, deep);
     XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
 
@@ -864,7 +864,8 @@ static const NSTimeInterval kPatience = 90;
         zipped = [files copyItemAtPath:zip.path toPath:[chosen stringByAppendingPathComponent:@"My holiday.zip"] error:nil];
     }];
     XCTAssertTrue(zipped);
-    [self launch:@[ @"-RageTestFolder", chosen ]];
+    put(nil, present);  // where it is unpacked to
+    [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present ]];
     press(choose, @"Unpack your game?");
     told(@"Unpack your game?", @"14-zip");
     [self pressAway:_app.buttons[@"Unpack it"]];

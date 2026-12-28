@@ -776,6 +776,12 @@ static NSString* onePassVersion() {
     if (active && _panelBlocksPlay && !_loading && !_copying && _renderer && !self.presentedViewController) _lookedAt ? [self offerCopy:_lookedAt] : [self checkFolder];
 }
 
+// The app's own folder, as it is now.
+static uint64_t ownState(uint64_t* bytes) {
+    NSString* const test = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestGame"];
+    return rage::folderState((test ? [NSURL fileURLWithPath:test] : GameFolder.documents).fileSystemRepresentation, bytes);
+}
+
 // While the game is not here, or not all of it: somebody may be copying it, by cable or in the Files app, or be mending what
 // the panel told about. Once nothing changes any more, the app looks again by itself.
 - (void)watchFolder {
@@ -786,11 +792,10 @@ static NSString* onePassVersion() {
     if (([args stringForKey:@"RageTestFolder"] || [args stringForKey:@"RageTestGame"]) && ![args boolForKey:@"RageTestWatch"]) return;
     _watching = YES;
     GameImport* const about = _lookedAt;
-    NSURL* const test = [args stringForKey:@"RageTestGame"] ? [NSURL fileURLWithPath:[args stringForKey:@"RageTestGame"]] : nil;
     __weak GameViewController* weak = self;
     dispatch_async(_watcher, ^{
         uint64_t bytes = 0;
-        const uint64_t state = about ? about.state : rage::folderState((test ?: GameFolder.documents).fileSystemRepresentation, &bytes);
+        const uint64_t state = about ? about.state : ownState(&bytes);
         dispatch_async(dispatch_get_main_queue(), ^{
             GameViewController* me = weak;
             if (!me) return;
@@ -851,9 +856,12 @@ static NSString* onePassVersion() {
     const BOOL withoutZips = _withoutZips;
     dispatch_async(_loader, ^{
         NSURL* spare = nil;
+        // What changes from here on may not be seen below, so it is looked at again.
+        const uint64_t before = ownState(nullptr);
         if (NSString* problem = withoutZips ? nil : [self unpackPacks:&spare]) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 --self->_checks;
+                self->_watch = FolderWatch(before);
                 __weak GameViewController* weak = self;
                 [self showPanel:@"Could not unpack a zip" body:problem];
                 [self->_panel addButton:@"Try again" primary:YES action:^{ [weak checkFolder]; }];
@@ -868,6 +876,7 @@ static NSString* onePassVersion() {
             });
             return;
         }
+        const uint64_t state = ownState(nullptr);
         NSURL* folder = [GameFolder find];
         std::string note;
         std::vector<LevelRegistry::Entry> levels;
@@ -913,6 +922,7 @@ static NSString* onePassVersion() {
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             --self->_checks;
+            self->_watch = FolderWatch(state);
             self->_gameFolder = folder;
             [self->_townView setGameFolder:folder ? @(folder.fileSystemRepresentation) : nil];
             self->_levels = levels;
@@ -983,11 +993,13 @@ static NSString* onePassVersion() {
     __weak GameViewController* weak = self;
     [self showPanel:@"Looking at the folder" body:@"One moment."];
     dispatch_async(_loader, ^{
+        const uint64_t state = copy.state;
         NSString* problem = [copy look];
         dispatch_async(dispatch_get_main_queue(), ^{
             GameViewController* me = weak;
             if (!me) return;
             me->_copying = NO;
+            me->_watch = FolderWatch(state);
             if (problem) {
                 [me showPanel:@"This folder cannot be used" body:problem];
                 [me->_panel addButton:@"Choose another folder" primary:YES action:^{ [weak chooseGameFolder]; }];

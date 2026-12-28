@@ -30,6 +30,8 @@ uint64_t folderState(const std::string& folder, uint64_t* bytes = nullptr);
 // For a folder that somebody is still copying to: looked at now and then, it tells when that is over.
 class FolderWatch {
 public:
+    FolderWatch() = default;
+    explicit FolderWatch(uint64_t state) : before_(state), last_(state), begun_(true) {}  // as it was when it was read
     // Something has changed since the first look, and nothing any more since the last one.
     bool settled(uint64_t state) {
         const bool first = !begun_, same = state == last_;

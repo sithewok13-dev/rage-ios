@@ -145,7 +145,7 @@ std::string wrongFolderText(const WrongFolder& what, bool ours) {
 
 std::string notLoadedText(size_t files, uint64_t bytes) {
     return std::to_string(files) + (files == 1 ? " file of the game is" : " files of the game are") + " not on this device yet" + (bytes ? ", " + sizeText(bytes) + " in all" : "") +
-           ". They are still in iCloud or another online storage.\n\nIn the Files app, hold your finger on the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there, then check again.\n\n"
+           std::string(files == 1 ? ". It is" : ". They are") + " still in iCloud or another online storage.\n\nIn the Files app, hold your finger on the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there, then check again.\n\n"
            "This needs room for the game twice until it is copied. With a drive it needs that only once.";
 }
 
