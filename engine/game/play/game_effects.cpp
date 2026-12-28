@@ -204,6 +204,24 @@ void Game::layOnGround(Sprite& s) const {
     s.over = std::move(over);
 }
 
+bool Game::burst(const ProjectileDef& def, Vec3 at) {
+    const auto fx = def.fxDecl.empty() ? nullptr : assets_.effectDecls.fx(def.fxDecl);
+    if (!fx) return false;
+    TraceHit ground;
+    const bool stands = solids_ && solids_->trace(at + Vec3{0, 0, 12}, at - Vec3{0, 0, 60}, kSeen, ground);
+    std::string surface = impactSurface(stands ? ground.surfaceType : 0);
+    for (char& c : surface) c = char(std::toupper(static_cast<unsigned char>(c)));
+    const Vec3 up = stands ? ground.normal : Vec3{0, 0, 1}, from = stands ? ground.position + up : at;
+    bool shown = false;
+    for (const FxPart& p : fx->parts) {
+        if (p.onScreen || !explodesWith(*fx, p, surface)) continue;
+        if (const auto particle = p.particle.empty() ? nullptr : assets_.particles.find(p.particle)) show_.start(particle, from + up * std::max(p.offset.z, 0.0f), up, calm_ ? 0.6f : 1.0f), shown = true;
+        if (stands && !p.mark.empty())
+            if (Sprite* s = show_.mark(assets_.particles.mark(p.mark), ground.position, ground.normal, clampf(p.size > 0 ? p.size : p.markSize * 2, 20, 340), 60, looks(0, 6.28f))) layOnGround(*s);
+    }
+    return shown;
+}
+
 bool Game::burst(Vec3 at, bool big) {
     const auto def = assets_.particles.find(big ? kBigBlast : kBlast);
     if (!def) return false;

@@ -118,7 +118,8 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
         ++number;
         if (s.sceneMaterial == kNone) continue;
         const float longest = std::max(0.02f, std::max(s.life.at(0, 0), s.life.at(0, 1)));
-        if (2 * std::max(s.size.at(0, 0.5f), s.size.at(1, 0.5f)) * r.scale > r.largest) continue;
+        const bool plate = s.plate[0] > 0 && s.plate[1] > 0;
+        if (2 * std::max(s.size.at(0, 0.5f), s.size.at(1, 0.5f)) * (plate ? s.plate[0] : 1) * r.scale > r.largest) continue;
         const bool shaded = s.shaded && s.inShade < 1 && r.sun;
         if (shaded && sunny < 0) sunny = r.sun->visible(r.at, kSunSoftness);
         const float lit = shaded ? s.inShade + (1 - s.inShade) * sunny : 1;
@@ -195,8 +196,24 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
                 o.stretch = along * (o.size * 0.001f), o.position += along * (s.pivot * o.size * 0.5f * o.aspect);
             }
 
-            if (s.facing == ParticleStage::Facing::AcrossX || s.facing == ParticleStage::Facing::AcrossY) o.inAir = true, o.normal = axis[s.facing == ParticleStage::Facing::AcrossX ? 0 : 1];
-            if (s.facing == ParticleStage::Facing::Tumbling && !s.angled && !s.mesh) {
+            if (plate) {
+                const float high = std::fabs(s.high.at(u, chance.next())) * s.plate[1] * 2 * r.scale;
+                o.size = std::fabs(o.size) * s.plate[0], o.aspect = high / std::max(1e-6f, o.size);
+                // What says no angles begins anyhow if it turns, as all that does so flies about in pieces. The others lean by
+                // almost nothing or by quarter turns, for which the order hardly matters: which one the game takes is not in its data.
+                const bool turns = s.turning.at(0, 0.5f) != 0 || s.rolling[0].at(0, 0.5f) != 0 || s.rolling[1].at(0, 0.5f) != 0, anyhow = turns && !s.angled;
+                float by[3];
+                const ParticleParm* const angles[3] = {&s.angle, &s.tilt[0], &s.tilt[1]};
+                const ParticleParm* const speeds[3] = {&s.turning, &s.rolling[0], &s.rolling[1]};
+                for (int k = 0; k < 3; ++k) by[k] = radians((anyhow ? chance.next() * 360 : angles[k]->at(0, chance.next())) + speeds[k]->sum(u, chance.next()) * life);
+                const auto turned = [&](Vec3 v) {
+                    v = {v.x, v.y * std::cos(by[0]) - v.z * std::sin(by[0]), v.y * std::sin(by[0]) + v.z * std::cos(by[0])};
+                    v = {v.x * std::cos(by[1]) + v.z * std::sin(by[1]), v.y, v.z * std::cos(by[1]) - v.x * std::sin(by[1])};
+                    return world({v.x * std::cos(by[2]) - v.y * std::sin(by[2]), v.x * std::sin(by[2]) + v.y * std::cos(by[2]), v.z});
+                };
+                o.inAir = true, o.normal = normalize(turned({0, 0, 1}), {0, 0, 1}), o.stretch = turned({0, 1, 0}) * (std::max(o.size, high) * 0.001f);
+            } else if (s.facing == ParticleStage::Facing::AcrossX || s.facing == ParticleStage::Facing::AcrossY) o.inAir = true, o.normal = axis[s.facing == ParticleStage::Facing::AcrossX ? 0 : 1];
+            if (s.facing == ParticleStage::Facing::Tumbling && !s.angled && s.model.empty()) {
                 // Begins anyhow, and goes on turning about all three axes.
                 const float a = radians(chance.next() * 360 + s.rolling[0].sum(u, chance.next()) * life), b = radians(chance.next() * 360 + s.rolling[1].sum(u, chance.next()) * life);
                 const Vec3 n = world({std::cos(a) * std::cos(b), std::cos(a) * std::sin(b), std::sin(a)}), up = world({-std::sin(a) * std::cos(b), -std::sin(a) * std::sin(b), std::cos(a)});
@@ -236,7 +253,9 @@ float ParticleDef::reach() const {
     float most = 0;
     for (const ParticleStage& s : stages) {
         const float life = std::max(s.life.at(0, 0), s.life.at(0, 1));
-        float r = std::max(s.size.at(0, 0.5f), s.size.at(1, 0.5f)) * std::max(1.0f, s.aspect.at(0, 0.5f)), moved = 0, off = 0;
+        float r = std::max(s.size.at(0, 0.5f), s.size.at(1, 0.5f)) * std::max(1.0f, s.aspect.at(0, 0.5f));
+        if (s.plate[0] > 0) r = std::max(r * s.plate[0], std::max(s.high.at(0, 0.5f), s.high.at(1, 0.5f)) * s.plate[1]);
+        float moved = 0, off = 0;
         for (int k = 0; k < 3; ++k) {
             moved += std::fabs(s.speed[k].sum(1, 0.5f)) * life + 0.5f * std::fabs(s.push[k].at(0, 0.5f)) * life * life;
             off += std::fabs(s.offset[k].at(0, 0.5f)) + std::fabs(s.spread[k].at(0, 0.5f));

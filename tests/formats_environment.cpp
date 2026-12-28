@@ -101,8 +101,8 @@ TEST(which_way_particles_face) {
     using Facing = ParticleStage::Facing;
     CHECK(facing("orientation x").facing == Facing::AcrossX && facing("orientation y").facing == Facing::AcrossY && facing("orientation z").facing == Facing::Flat);
     const ParticleStage t = facing("orientation xyz\n rotationSpeedY constant 90\n rotationSpeedZ constant 45");
-    CHECK(t.facing == Facing::Tumbling && !t.angled && !t.mesh && t.rolling[0].a == 90 && t.rolling[1].a == 45);
-    CHECK(facing("angleY constant 90").angled && facing("staticMesh toy/plate").mesh && facing("").facing == Facing::Viewer);
+    CHECK(t.facing == Facing::Tumbling && !t.angled && t.model.empty() && t.rolling[0].a == 90 && t.rolling[1].a == 45);
+    CHECK(facing("angleY constant 90").angled && facing("staticMesh toy/plate").model == "toy/plate" && facing("").facing == Facing::Viewer);
 }
 
 TEST(damaged_particle_declarations) {

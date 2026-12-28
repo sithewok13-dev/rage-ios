@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
+#include <sstream>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 
@@ -343,6 +345,8 @@ private:
                 // Some are nothing but a reflection.
                 const bool clear = !image && mirror.x + mirror.y + mirror.z > 0;
                 if (clear) image = decl.image("sparespecularmap");
+                // Splinters and the like, whose program does not say how it blends: their pictures say by alpha where there is something.
+                if (forSprites && stage && startsWith(*stage, "particlestaticmesh") && state.blend == SurfaceBlend::Opaque) state.blend = SurfaceBlend::Alpha, state.alphaTest = false;
                 if (!image || state.blend == SurfaceBlend::Other) break;
                 // A light without a picture, meant for the glow around bright things: here it would be a white board.
                 if (forSprites && stage && *stage == "softparticleaddemissive") break;
@@ -660,13 +664,6 @@ private:
                     for (int c = 0; c < 3; ++c) p[c] = uint8_t(p[3] ? std::min(255, p[c] * 255 / p[3]) : 0);
                     break;
                 case SurfaceBlend::InverseMultiply: black(luma); break;
-                case SurfaceBlend::Stain: {
-                    // As a colour that covers: what all channels take away together is how much it does.
-                    const int least = std::min({p[0], p[1], p[2]}), covers = 255 - least;
-                    for (int c = 0; c < 3; ++c) p[c] = uint8_t(covers ? (p[c] - least) * 130 / covers : 0);
-                    p[3] = uint8_t(covers < 10 ? 0 : covers);
-                    break;
-                }
                 default: break;
             }
         }
@@ -1201,6 +1198,24 @@ std::string levelTitle(const std::string& map) {
     return t;
 }
 
+std::string brokenModelOf(const GameData& game, const std::string& name) {
+    constexpr std::string_view kEnd = ".break";
+    if (name.size() <= kEnd.size() || name.compare(name.size() - kEnd.size(), kEnd.size(), kEnd) != 0) return name;
+    std::vector<uint8_t> bytes;
+    std::string ignored;
+    const GameData::Hit hit = game.find("breakable", name.substr(0, name.size() - kEnd.size()));
+    if (!hit || !game.read(hit, bytes, ignored)) return {};
+    // "{ model path", before anything else that could be called so.
+    std::istringstream words(std::string(bytes.begin(), bytes.end()));
+    for (std::string w; words >> w;)
+        if (w == "model" || w == "{model") {
+            words >> w;
+            for (char& c : w) c = c == '\\' ? '/' : c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
+            return w;
+        }
+    return {};
+}
+
 bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel& out, std::string& error) {
     const GameData::Hit hit = game.find("discreteAnimation", name);
     std::vector<uint8_t> bytes;
@@ -1317,6 +1332,20 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             pieces.emplace_back();
             pieces.back().name = name;
             pieces.back().model = onePiece(it->second, size_t(std::strtoul(name.c_str() + cut + 1, nullptr, 10)));
+            measure(pieces.back());
+            return true;
+        }
+        // What will fall to pieces has no other model.
+        if (const std::string whole = brokenModelOf(game, name); whole != name) {
+            const auto [known, first] = brokenPieces.try_emplace(name, pieces.size());
+            piece = known->second;
+            if (!first) return true;
+            const auto [it, fresh] = broken.try_emplace(whole);
+            std::string why;
+            if (fresh && !loadBrokenModel(game, whole, it->second, why)) ++report.missingModels, it->second = BrokenModel();
+            pieces.emplace_back();
+            pieces.back().name = name;
+            pieces.back().model = allPieces(it->second);
             measure(pieces.back());
             return true;
         }

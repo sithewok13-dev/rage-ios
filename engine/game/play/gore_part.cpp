@@ -1,5 +1,5 @@
-// Bodies that come apart: by explosions as a whole, by heavy hits a head or an arm. Which hits do it, and what is left,
-// is for the gore and damage decls to say. All of it is only to be seen and heard.
+// Things that break into pieces, and bodies that come apart: by explosions as a whole, by heavy hits a head or an arm. Which hits do it, and what is left,
+// is for the gore, breakable and damage decls to say. All of it is only to be seen and heard.
 #include <algorithm>
 #include <cmath>
 
@@ -15,6 +15,8 @@ constexpr float kSeenWithin = 3000;
 // An explosion far away kills in one piece. How far is a guess: this is the damage that it still has to do.
 constexpr float kTearsFrom = 45;
 constexpr float kTrailEvery = 14, kTrailFrom = 90;  // units; units per second
+constexpr float kHard = 3000;                   // impulses from here on: walls and roofs, against a gas tank's 800
+constexpr float kFireEvery = 30;                // of burning pieces, at least: more would crowd out everything else
 constexpr uint32_t kAll = 1u << 31;
 
 constexpr const char *kBurst = "gore/body_explode", *kHeadShot = "gore/headshot01", *kSpray = "gore/neck_spray", *kTrickle = "gore/neck_spray_trickle", *kTrail = "gore/gib_trail",
@@ -25,7 +27,7 @@ const Mat4 kTurned = Mat4::rotationZ(kPi / 2);
 
 struct Loose : Tumbling {
     uint32_t mesh = kNone;
-    float age = 0, trail = 0;
+    float age = 0, trail = 0, lasts = kLies;
     const GoreDef::Piece* piece = nullptr;
     bool landed = false;
 };
@@ -113,6 +115,30 @@ class GorePart : public GamePart {
         return true;
     }
 
+    // How fast the pieces are is a guess: the decls give an impulse, but no weights.
+    void event(Game& g, const Event& e) override {
+        if (e.type != Event::Type::Signal || e.text != "break") return;
+        const Entity* self = g.world().get(e.entity);
+        if (const std::string dust = self ? lowerName(self->fields.text("effectsDef.lootParticle")) : std::string(); !dust.empty()) g.particle(dust.c_str(), self->origin, {0, 0, 1});
+        const auto def = self ? g.assets().breakables.find(breaksInto(self->fields)) : g.assets().breakables.end();
+        if (def == g.assets().breakables.end()) return;
+        const BreakDef& into = def->second;
+        const Vec3 o = self->origin;
+        const Axis& a = self->axis;
+        const Mat4 place{{a.x.x, a.x.y, a.x.z, 0, a.y.x, a.y.y, a.y.z, 0, a.z.x, a.z.y, a.z.z, 0, o.x, o.y, o.z, 1}};
+        const float force = into.push >= kHard || !self->fields.text("explodeDamage").empty() ? 1 : 0.4f, spin = clampf(4 + 0.08f * into.turns, 4, 20);
+        const bool aside = lengthSq(into.from) > 1;
+        const Vec3 from = apply(place, into.from, 1), way = normalize(o - from, {0, 0, 1});
+        for (const GoreDef::Piece& p : into.pieces) {
+            const Mat4 now = place * p.place;
+            const Vec3 out = normalize(apply(now, {}, 1) - from + Vec3{g.looks(-6, 6), g.looks(-6, 6), 0}, {0, 0, 1});
+            throwOne(g, p, now, aside ? (out + way) * g.looks(80, 230) + Vec3{0, 0, g.looks(0, 120)} : (out * g.looks(110, 280) + Vec3{0, 0, g.looks(140, 340)}) * force, spin);
+            if (loose_.empty() || loose_.back().piece != &p) continue;
+            Loose& l = loose_.back();
+            l.radius = 0.5f, l.half = p.half, l.gravity = into.gravity, l.bounce = into.bounce, l.lasts = std::max(into.seconds, 4.0f) + kShrinks;
+        }
+    }
+
     void step(Game& g, const GameInput&) override {
         constexpr float dt = 1.0f / kTicksPerSecond;
         for (Loose& l : loose_) {
@@ -122,10 +148,16 @@ class GorePart : public GamePart {
                 if (l.piece && !l.piece->stain.empty()) g.stain(l.piece->stain, hit, g.looks(l.piece->stainMin, l.piece->stainMax));
                 if (l.piece && l.piece->trails) g.particle(kSplash, hit.position + hit.normal, hit.normal);
             }
+            if (l.piece && !l.piece->trail.empty()) {
+                if (l.rests || l.age > l.piece->trailFor) continue;
+                const float fast = length(l.speed);
+                if (l.trail += fast * dt; fast >= l.piece->trailFrom && l.trail > std::max(l.piece->trailEvery, kFireEvery)) l.trail = 0, g.particle(l.piece->trail.c_str(), l.at, {0, 0, 1});
+                continue;
+            }
             if (l.rests || l.landed || !l.piece || !l.piece->trails) continue;
             if (const float fast = length(l.speed); fast > kTrailFrom && (l.trail += fast * dt) > kTrailEvery) l.trail = 0, g.particle(kTrail, l.at, normalize(-l.speed));
         }
-        loose_.erase(std::remove_if(loose_.begin(), loose_.end(), [](const Loose& l) { return l.age > kLies || (!l.rests && l.age > 7); }), loose_.end());
+        loose_.erase(std::remove_if(loose_.begin(), loose_.end(), [](const Loose& l) { return l.age > l.lasts || (!l.rests && l.age > 7); }), loose_.end());
         for (Wound& w : wounds_) {
             // Out of the neck, for as long as the heart does not know better.
             static constexpr float kWhen[] = {0, 0.1f, 1};
@@ -144,7 +176,7 @@ class GorePart : public GamePart {
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
         const Vec3 eye = g.picture().eye;
         for (const Loose& l : loose_)
-            if (lengthSq(l.at - eye) < kSeenWithin * kSeenWithin) frame.add(l.mesh, l.place(ahead, clampf((kLies - l.age) / kShrinks, 0, 1)));
+            if (lengthSq(l.at - eye) < kSeenWithin * kSeenWithin) frame.add(l.mesh, l.place(ahead, clampf((l.lasts - l.age) / kShrinks, 0, 1)));
         for (const Wound& w : wounds_) {
             Bandit* b = w.stub == kNone ? nullptr : g.banditAt(w.id);
             const Entity* e = b ? g.world().get(w.id) : nullptr;

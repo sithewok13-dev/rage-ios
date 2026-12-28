@@ -236,3 +236,28 @@ TEST(smoke_that_has_burned_for_days_rises_as_evenly_as_ever) {
     for (const double begun : {0.0, 36000.0, 600000.0})
         for (int i = 1; i < 200; ++i) CHECK_NEAR(double(shown(begun + (i + 1) / 60.0) - shown(begun + i / 60.0)), 1 / 240.0, 2e-5);
 }
+
+// Where something goes off its own fx says what is seen, and that may depend on the ground.
+TEST(an_explosion_looks_as_its_own_fx_has_it) {
+    const FxDef d = fx("{\n FXVersion 1\n {\n startCondition FX_PROJECTILE_EXPLODE\n particle \"test/puffs\"\n }\n {\n startCondition FX_PROJECTILE_EXPLODE_STONE FX_PROJECTILE_EXPLODE_ASPHALT\n particle \"test/stone\"\n }\n"
+                       " {\n startCondition FX_PROJECTILE_EXPLODE_DEFAULT\n particle \"test/other\"\n }\n {\n startCondition FX_PROJECTILE_TRAIL\n particle \"test/smoke\"\n }\n}");
+    const auto seen = [&](const char* on) {
+        std::string all;
+        for (const FxPart& p : d.parts) all += explodesWith(d, p, on) ? '1' : '0';
+        return all;
+    };
+    CHECK(seen("STONE") == "1100" && seen("ASPHALT") == "1100" && seen("WOOD") == "1010" && seen("DEFAULT") == "1010");
+    Rig r;
+    puffs(r, "test/puffs");
+    r.assets.effectDecls.add("test/shell", FxDef(d));
+    CHECK(r.start(""));
+    ProjectileDef shell, plain;
+    shell.fxDecl = "test/shell";
+    const Vec3 at = r.game->playerFeet() + Vec3{300, 0, 10};
+    CHECK(!r.game->burst(plain, at) && drawn(r) == 0);
+    CHECK(r.game->burst(shell, at));
+    r.run(0.3);
+    CHECK(drawn(r) > 0);
+    r.run(3);
+    CHECK(drawn(r) == 0);
+}
