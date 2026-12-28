@@ -21,6 +21,7 @@
 #import "PanelView.h"
 #import "PhoneHaptics.h"
 #import "PlaySession.h"
+#import "PressLog.h"
 #import "TownView.h"
 #include <algorithm>
 #include <array>
@@ -221,6 +222,8 @@ struct SavingTo {
     dispatch_queue_t _watcher;   // reads it
     CFTimeInterval _watchTime;
     BOOL _watching;              // a look is on its way
+    BOOL _wasActive;             // the app has been in front already
+    CFTimeInterval _checkedAt;   // when the last look at the whole folder began
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
     std::string _filesTold;      // to the log
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
@@ -435,6 +438,8 @@ struct SavingTo {
     b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
     b.layer.borderWidth = 1;
     [b setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    // The button does not grow with the text size of the system, so its symbol must not either.
+    [b setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17] forImageInState:UIControlStateNormal];
     b.accessibilityLabel = label;
     [b.widthAnchor constraintEqualToConstant:size].active = YES;
     [b.heightAnchor constraintEqualToConstant:size].active = YES;
@@ -803,8 +808,11 @@ static bool regionHasMiles() {
     [_controls setNeedsLayout];
     _upHeld = _downHeld = NO;
     UIApplication.sharedApplication.idleTimerDisabled = active;
+    // At the start the folder may have been looked at a moment before the app came to the front: once is enough.
+    const BOOL justStarted = active && !_wasActive && _checkedAt > 0 && CACurrentMediaTime() - _checkedAt < 10;
+    if (active) _wasActive = YES;
     // Coming back from Files: the folder may have appeared.
-    if (active && _panelBlocksPlay && !_loading && !_copying && _renderer && !self.presentedViewController) _lookedAt ? [self offerCopy:_lookedAt] : [self checkFolder];
+    if (active && !justStarted && !_panel.pressed && _panelBlocksPlay && !_loading && !_copying && _renderer && !self.presentedViewController) _lookedAt ? [self offerCopy:_lookedAt] : [self checkFolder];
 }
 
 // The app's own folder, as it is now.
@@ -817,7 +825,7 @@ static uint64_t ownState(uint64_t* bytes) {
 // the panel told about. Once nothing changes any more, the app looks again by itself.
 - (void)watchFolder {
     const BOOL lacks = _lookedAt || _levels.empty() || !_notHere.empty();
-    if (!lacks || _watching || _checks > 0 || !_panelBlocksPlay || _loading || _copying || !_renderer || _view.paused || self.presentedViewController) return;
+    if (!lacks || _watching || _checks > 0 || !_panelBlocksPlay || _loading || _copying || !_renderer || _view.paused || self.presentedViewController || _panel.pressed) return;
     // The check in the simulator exchanges the files itself, and presses the buttons.
     NSUserDefaults* const args = NSUserDefaults.standardUserDefaults;
     if (([args stringForKey:@"RageTestFolder"] || [args stringForKey:@"RageTestGame"]) && ![args boolForKey:@"RageTestWatch"]) return;
@@ -831,7 +839,7 @@ static uint64_t ownState(uint64_t* bytes) {
             GameViewController* me = weak;
             if (!me) return;
             me->_watching = NO;
-            if (me->_loading || me->_copying || me->_checks > 0 || !me->_panelBlocksPlay || me->_lookedAt != about) return;
+            if (me->_loading || me->_copying || me->_checks > 0 || !me->_panelBlocksPlay || me->_lookedAt != about || me->_panel.pressed) return;
             if (me->_watch.settled(state)) return about ? [me offerCopy:about] : [me checkFolder];
             if (me->_watch.moving() && !about && !me->_panel.hidden) [me->_panel setTitle:@"Files are arriving" body:str(app::arrivingText(bytes))];
         });
@@ -875,6 +883,7 @@ static uint64_t ownState(uint64_t* bytes) {
 // Looks for the game folder off the main thread and shows whichever panel fits.
 - (void)checkFolder {
     _panelBlocksPlay = YES, _lookedAt = nil, ++_checks;
+    _checkedAt = CACurrentMediaTime();
     _watch.restart();
     LevelRegistry* registry = _registry.get();
     if ([self ownGame]) {
@@ -967,8 +976,7 @@ static uint64_t ownState(uint64_t* bytes) {
             self->_languages = here.languages;
             self->_spareZips = spare, self->_othersInZips = others;
             self->_difficultyNames = names;
-            if (self->_loading || self->_copying || !self->_panelBlocksPlay) return;
-            [self showFolderPanel:problem titled:problemTitle];
+            [self showFolderPanel:problem titled:problemTitle checks:self->_checks waits:0];
         });
     });
 }
@@ -1207,6 +1215,17 @@ static uint64_t ownState(uint64_t* bytes) {
         [_panel appendBody:[NSString stringWithFormat:@"\n\nThe app ended unexpectedly last time. %@", [Diagnostics lastEnd]]];
         [_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
     }
+}
+
+// The folder is looked at again when something in it changes, and when the app comes back. A finger may be on a button
+// that would be taken away: its press counts first, and may lead elsewhere. A later look brings its own panel.
+- (void)showFolderPanel:(NSString*)problem titled:(NSString*)problemTitle checks:(int)checks waits:(int)waits {
+    if (_loading || _copying || !_panelBlocksPlay || (waits && _checks != checks)) return;
+    if (!_panel.pressed || waits > 40) return [self showFolderPanel:problem titled:problemTitle];
+    __weak GameViewController* weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
+        [weak showFolderPanel:problem titled:problemTitle checks:checks waits:waits + 1];
+    });
 }
 
 - (void)playTestLevel {
@@ -2556,7 +2575,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
-        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : _menuView.presses ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
+        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
