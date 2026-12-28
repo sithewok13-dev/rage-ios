@@ -177,8 +177,21 @@ void JobLog::change(const std::string& job, JobState state, std::string_view map
         else
             for (int s = retry ? 1 : int(before) + 1; s <= int(state); ++s) step(*edit, job, JobState(s), map, c, others);
     }
+    // What was won once stays won, however another try at it ends.
+    if (state == JobState::Failed && wasDone(job)) states_[job] = JobState::Completed;
     out.push_back(std::move(c));
     for (const auto& [other, next] : others) change(other, next, map, out, depth + 1);
+}
+
+bool JobLog::wasDone(const std::string& job) const {
+    for (const auto& [other, state] : states_) {
+        const Field* const d = state == JobState::None || other == job ? nullptr : decls_.find("job", other);
+        const Field* const edit = d ? d->child("edit") : nullptr;
+        if (!edit) continue;
+        for (const Field* p : edit->list("preconditions"))
+            if (p->text("precondition") == "JOBPRECONDITION_JOB" && p->text("jobStatus").empty() && sameName(p->text("jobDecl"), job)) return true;
+    }
+    return false;
 }
 
 bool JobLog::available(std::string_view job, const PlayerQuery& player, bool again) {

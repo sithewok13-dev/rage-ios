@@ -352,6 +352,15 @@ TEST(a_show_that_is_over_can_be_booked_again) {
         r.people->answer(*r.world, yes);
         CHECK(!r.people->offer() && jobs.state("jobs/errand_1") == (yes ? JobState::Accepted : JobState::Completed));
     }
+    // Lost this time. That takes nothing away from who had won it, as another job shows.
+    CHECK(r.world->jobs().state("jobs/errand_1") == JobState::Accepted);
+    r.world->applyJob("jobs/errand_1", JobState::Failed);
+    CHECK(jobs.state("jobs/errand_1") == JobState::Failed);
+    r.world->applyJob("jobs/errand_1", JobState::Accepted);
+    r.files["job/jobs/after"] = "{ edit = { preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/errand_1\"; } } } }";
+    r.world->applyJob("jobs/after", JobState::Completed);
+    r.world->applyJob("jobs/errand_1", JobState::Failed);
+    CHECK(jobs.state("jobs/errand_1") == JobState::Completed);
     // Once for each time that it was asked for.
     r.world->applyJob("jobs/errand_1", JobState::Completed);
     r.world->applyJob("jobs/errand_1", JobState::Accepted);
