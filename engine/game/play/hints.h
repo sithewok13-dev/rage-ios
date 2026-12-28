@@ -19,6 +19,7 @@ struct Hint {
     std::string touch, pad;     // the texts, ready to show; that for a controller has its buttons in brackets, "[A]": see app/pad_names.h
     Control control = Control::None;  // it goes away when the player has done that
     bool driving = false, walking = false;  // only good then
+    bool whileTold = false;     // shown while somebody speaks as well
     bool minor = false;         // left out when there is another
     float seconds = 0;          // how long it stays at most
     std::string state, item;    // a gamestateint that is set by it; what the player needs for it to make sense

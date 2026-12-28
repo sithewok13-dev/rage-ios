@@ -9,7 +9,15 @@ namespace {
 constexpr float kInaudible = 0.0006f;       // -64 dB
 constexpr float kNear = 64;                 // closer than this, direction fades out
 constexpr float kOccludedDb = -9, kOccludedHz = 900;
+// How speech is kept understandable. Guesses by measurement: what is louder than the words, over stretches of the story.
+constexpr float kSpeechFrom = -9;    // dB; quieter speech is far away, and nothing gives way to it
+constexpr float kSpeechOver = 3;     // dB that it is to be over the rest
+constexpr float kMostYield = 9;      // dB
+constexpr float kBesideShouts = 3;   // dB less of all while enemies shout and nobody speaks, or the limiter presses everything down
+constexpr float kSpeakerWall = 0.35f; // how much of a wall there is for a loudspeaker of the level: a hall has more than one
+constexpr float kShoutsYield = 0.5f; // the share of that by which enemies' voices are turned down
 constexpr float kOpenHz = 20000;
+constexpr float kOnePlace = 48;
 constexpr int kOcclusionTestsPerUpdate = 4;
 
 float mixHz(float from, float to, float t) { return from * std::pow(to / from, clampf(t, 0, 1)); }
@@ -130,8 +138,8 @@ VoiceParams SoundSystem::voiceParams(const Instance& s) const {
     p.lowPassHz = hz < kOpenHz * 0.99f ? hz : 0;
     p.send = sendOf(s);
     const bool yields = s.parms.group != SoundGroup::Voice && s.parms.group != SoundGroup::Interface;
-    const float level = yields ? s.level * decibelsToGain(yieldDb_) : s.level;
-    if (yields) p.send *= decibelsToGain(yieldDb_);
+    const float yield = yields || s.shout ? decibelsToGain(yieldDb_ * (yields ? 1 : kShoutsYield)) : 1, level = s.level * yield;
+    p.send *= yield;
     for (int c = 0; c < 2; ++c)
         for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * level;
     return p;
@@ -186,17 +194,26 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     s->speed = semitonesToRatio(s->parms.pitch.pick(random_));
     s->userSpeed = o.speed;
     s->fadeIn = o.fadeIn;
+    s->loudspeaker = o.loudspeaker && s->parms.group == SoundGroup::Voice;
+    s->shout = s->parms.group == SoundGroup::Voice && decl->name.find("/ai/") != std::string::npos;
 
     if (!s->looping) {
         if (suspended_ || (!s->global && length(s->position - listener_.position) >= s->parms.maxDistance)) {
             if (fate) ++fate->far;
             return 0;
         }
-        Instance* oldest = nullptr;
+        // Of too many the one that is heard least makes room; of equals the oldest.
+        Instance* least = nullptr;
         int copies = 0;
-        for (auto& other : sounds_)
-            if (other->decl == decl && !other->looping && !other->stopping && ++copies == 1) oldest = other.get();
-        if (copies >= limits_.sameSound) stop(oldest->handle, 0.03f);
+        for (auto& other : sounds_) {
+            if (other->decl != decl || other->looping || other->stopping) continue;
+            // Twice in one moment at one place is only louder.
+            if (other->fresh && other->owner == o.owner && (!o.owner || s->channel.empty()) && other->channel == s->channel && other->positioned == o.positioned &&
+                (!o.positioned || lengthSq(other->position - o.position) < kOnePlace * kOnePlace))
+                return other->handle;
+            if (++copies == 1 || levelOf(*other) < 0.7f * levelOf(*least)) least = other.get();
+        }
+        if (copies >= limits_.sameSound) stop(least->handle, 0.03f);
     }
     if (s->owner && !s->channel.empty()) stopOwner(s->owner, s->channel, 0.03f);
     // Animations can ask twice for the same loop.
@@ -320,6 +337,7 @@ void SoundSystem::updateOcclusion(float seconds) {
         if (tests < kOcclusionTestsPerUpdate || !s.occlusionKnown) {
             // A new sound must not begin at the wrong level, so it is always tested.
             s.occlusionTarget = clampf(occlusionTest_(s.position, listener_.position), 0, 1);
+            if (s.loudspeaker) s.occlusionTarget *= kSpeakerWall;
             if (!s.occlusionKnown) s.occlusion = s.occlusionTarget;
             s.occlusionKnown = true;
             if (++tests == kOcclusionTestsPerUpdate) occlusionNext_ = (occlusionNext_ + i + 1) % n;
@@ -348,16 +366,19 @@ float SoundSystem::powerOf(const AudioClip& clip) {
 // Whoever speaks close by, or to everybody, has to be understood: where all else together is louder, it gives way, by
 // kMostYield at most. Ours; the game's data has something like it only for announcements among many players.
 void SoundSystem::makeWayForSpeech(size_t mixed, float seconds) {
-    constexpr float kNear = 0.5f, kMostYield = 6, kIn = 40, kOut = 9;  // level; dB; dB per second
+    constexpr float kIn = 40, kOut = 9;  // dB per second
+    static const float near = decibelsToGain(kSpeechFrom);
     float said = 0, rest = 0;
+    bool shouts = false;
     for (size_t i = 0; i < mixed; ++i) {
         const Instance& s = *order_[i];
         if (s.paused || s.parms.group == SoundGroup::Interface) continue;
         const float power = s.level * s.level * std::pow(10.0f, s.sample->clip()->loudness / 10);
-        if (s.parms.group != SoundGroup::Voice) rest += power;
-        else if (s.level >= kNear) said += power;
+        if (s.parms.group != SoundGroup::Voice || s.shout) rest += power;
+        else if (s.level >= near) said += power;
+        shouts |= s.shout && s.level >= near;
     }
-    const float wanted = said > 0 ? -clampf(10 * std::log10(std::max(rest / said, 1e-6f)), 0, kMostYield) : 0;
+    const float wanted = said > 0 ? -clampf(10 * std::log10(std::max(rest / said, 1e-6f)) + kSpeechOver, 0, kMostYield) : shouts ? -kBesideShouts : 0;
     yieldDb_ += clampf(wanted - yieldDb_, -kIn * seconds, kOut * seconds);
 }
 
@@ -369,6 +390,7 @@ void SoundSystem::update(float seconds) {
     const size_t count = sounds_.size();  // sounds added below wait for the next update
     for (size_t i = 0; i < count; ++i) {
         Instance& s = *sounds_[i];
+        s.fresh = false;
         if (s.ended) continue;
         s.paused = paused_ && s.parms.group != SoundGroup::Interface && s.parms.group != SoundGroup::Music;
         const float frameSeconds = s.paused || suspended_ ? 0 : seconds;

@@ -12,6 +12,7 @@ constexpr float kWalkTo = 5000;    // up to here the floor is asked first, for o
 constexpr float kDriven = 0.4f;    // effort of a unit by car
 constexpr float kDirect = 700;     // so close, a detour over the road makes no sense
 constexpr float kLevel = 110;
+constexpr float kGoesRound = 4;    // times as long as straight there, a road goes round something. Guess
 constexpr float kKnownWay = 300;  // so much further away the first free place of a road may be than the nearest one
 constexpr float kOffRoad = 6000;   // from the road to the goal, or to the road
 constexpr float kSnap = 200;       // the goal may be a thing on a table
@@ -189,7 +190,13 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (roads.empty()) return false;
     std::vector<RoadPoint> road;
     const RoadNetwork::Use use = !driving ? RoadNetwork::Use::Walk : hurries_ ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::DriveThenWalk;
-    if (!driving && !inTheWay_.empty()) road = roads.route(from, to, RoadNetwork::Use::Walk, 200, inTheWay_);
+    if (!driving && !inTheWay_.empty()) {
+        std::vector<Aabb> all = inTheWay_;
+        all.insert(all.end(), barred_.begin(), barred_.end());
+        road = roads.route(from, to, RoadNetwork::Use::Walk, 200, all);
+        // Rather round what is known to be shut than round everything else.
+        if (road.size() < 2 && !barred_.empty() && roads.route(from, to, RoadNetwork::Use::Walk, 200, barred_).size() < 2) road = roads.route(from, to, RoadNetwork::Use::Walk, 200, inTheWay_);
+    }
     // A thing beside a bridge must not send him to a road on the other side of the ravine.
     if (!road.empty() && rage::length(road.front().position - from) > 1.5f * roads.nearest(from, true).distance + kKnownWay) road.clear();
     const auto open = [&](Vec3 there) {
@@ -240,11 +247,11 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     return true;
 }
 
-float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed, bool leaps) {
+float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed, bool leaps, bool fetches) {
     constexpr float kNoWayOn = 60000;  // worth any way round
     const auto use = driving ? leaps ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk;
     const std::vector<RoadPoint> road = roads.route(from, to, use, 200, closed);
-    if (road.empty() && !closed.empty()) return effort(roads, from, to, driving, {}, leaps) + (roads.empty() ? 0 : kNoWayOn);
+    if (road.empty() && !closed.empty()) return effort(roads, from, to, driving, {}, leaps, fetches) + (roads.empty() ? 0 : kNoWayOn);
     const float straight = rage::length(to - from);
     if (road.empty()) return driving ? straight * kDriven : straight;
     float sum = rage::length(to - road.back().position);
@@ -256,7 +263,9 @@ float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool drivin
         last = p.position;
     }
     // Close to the goal the road may only be a detour.
-    return !driving && straight < kWalkTo && std::fabs(to.z - from.z) < 0.3f * straight ? std::min(sum, straight * 1.3f) : sum;
+    // But where it is many times as long, there is a gorge between, or a ridge.
+    const float direct = straight * 1.3f;
+    return !driving && straight < (fetches ? 0.7f : 1) * kWalkTo && std::fabs(to.z - from.z) < 0.3f * straight && sum < kGoesRound * direct ? std::min(sum, direct) : sum;
 }
 
 // From a ladder it is always the same, and there may be many of them.
@@ -642,8 +651,8 @@ void WayGuide::planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
         std::vector<Vec3> part = std::move(line_);
         line_.clear();
         known_ = byRoad(roads, nav, from, to, driving);
-        // Somebody indoors is found by the path to the door, but not by a long way round.
-        if (known_ && close && part.empty() && length() > 2.5f * flat(to - from) + 300) known_ = false, line_.clear(), roadEnd_ = to;
+        // Somebody indoors is found by the path to the door, but not by a long way round, unless the short one is known to be shut.
+        if (known_ && close && barred_.empty() && part.empty() && length() > 2.5f * flat(to - from) + 300) known_ = false, line_.clear(), roadEnd_ = to;
         if (!known_) line_ = std::move(part);
     }
     if (line_.empty()) line_.push_back(from);

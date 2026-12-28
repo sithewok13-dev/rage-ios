@@ -54,9 +54,13 @@ void GameSound::begin(Game& game) {
 void GameSound::play(const SoundCue& c) {
     PlayOptions o;
     o.position = c.position, o.positioned = c.positioned;
-    o.owner = c.owner, o.channel = c.channel, o.volumeDb = c.volumeDb;
+    o.owner = c.owner, o.channel = c.channel, o.volumeDb = c.volumeDb, o.loudspeaker = c.loudspeaker;
     switch (c.kind) {
     case SoundCue::Kind::Play: {
+        // What goes on and on and is nobody's could never be stopped: once through is enough.
+        SoundParms once;
+        if (const auto decl = c.owner ? nullptr : library_->find(c.sound); decl && decl->parms.has(SoundParms::Looping))
+            once = decl->parms, once.flags &= ~uint32_t(SoundParms::Looping), o.parms = &once;
         const SoundHandle playing = system_->play(c.sound, o);
         if (c.follows == kNoEntity) break;
         if (riding_.size() >= 32) riding_.erase(riding_.begin());

@@ -62,6 +62,7 @@ constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages ar
 constexpr size_t kSmallestPool = 24 * kMegabyte;   // for pages
 constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
 constexpr double kLogEvery = 30;                   // seconds
+constexpr double kQuiet = 0.8;                     // seconds, see waitForPlayer
 
 // Everything that belongs to one loaded level.
 struct Level {
@@ -224,10 +225,17 @@ struct SavingTo {
     CFTimeInterval _watchTime;
     BOOL _watching;              // a look is on its way
     BOOL _wasActive;             // the app has been in front already
+    std::vector<std::string> _happens;  // for the check in the simulator, see happen:
+    NSString* _happened;
+    float _happensIn;
+    GCVirtualController* _virtualPad;
+    CFTimeInterval _quietUntil;  // the menu came unasked: a thumb may still be at work where it is now
     CFTimeInterval _checkedAt;   // when the last look at the whole folder began
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
     std::string _filesTold;      // to the log
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
+    __weak GCController* _padInUse;  // the one that was used last, as there may be several
+    BOOL _awake;  // the screen is kept on, see updateSleep
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts;
     BOOL _copied;  // the version, a moment ago
     double _autoWalk;
@@ -325,12 +333,14 @@ struct SavingTo {
     [nc addObserver:self selector:@selector(applySettings) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(applySettings) name:UIContentSizeCategoryDidChangeNotification object:nil];
     if (@available(iOS 16.4, *)) [nc addObserver:self selector:@selector(applySettings) name:(__bridge NSString*)kMADimFlashingLightsChangedNotification object:nil];
-    [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
+    [nc addObserver:self selector:@selector(controllerLeft:) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
     _writeStatus = [args boolForKey:@"RageStatus"];
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
+    for (NSString* what in [[args stringForKey:@"RageTestHappens"] componentsSeparatedByString:@","]) _happens.push_back(what.UTF8String);
+    _happened = @"";
     for (NSString* key in [[args stringForKey:@"RagePadKeys"] componentsSeparatedByString:@","]) _script.push_back(key.UTF8String);
     _scriptWait = 2;
     if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
@@ -352,12 +362,17 @@ struct SavingTo {
         if ([scene isEqualToString:@"drive"]) {
             _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.vehicleHealth = 1340, _preview.vehicleMaxHealth = 2000, _preview.vehicleWeapons = 2, _preview.vehicleAmmo = 640, _preview.vehicleWeapon = "Minigun Ammo", _preview.repairs = 1, _preview.prompt = "Get out";
             _preview.title.clear(), _preview.text.clear();
-            _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press [A] to boost.";
+            _preview.hintTouch = "Push the stick forward to drive. Pull it back to brake. The use button (hand) gets you out.", _preview.hintPad = "[RT] drives, [LT] brakes. Steer with the left stick. [Y] gets you out.";
         } else if ([scene isEqualToString:@"hint"]) {
             // On foot. A message would have the picture to itself.
             _preview.title.clear(), _preview.text.clear();
             _preview.hintTitle = "Name of a hint", _preview.hintTouch = "The longest of the hints takes about as many words as this one: hold the button with the crosshair to aim, and press the trigger to fire what is in the hands.";
             _preview.hintPad = _preview.hintTouch;
+        } else if ([scene isEqualToString:@"walk"]) {
+            // The first of all, while somebody speaks.
+            _preview.title.clear(), _preview.text.clear();
+            _preview.hintTouch = "Your left thumb walks: put it down at the lower left and push. Your right thumb looks around.", _preview.hintPad = "The left stick walks. The right stick looks around.";
+            _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
@@ -477,6 +492,15 @@ struct SavingTo {
     [_topButtons.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12].active = YES;
     [_actionButtons.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-24].active = YES;
     [self updateControlsVisibility];
+}
+
+// The thumbs are somewhere else on the picture then, and what they hold is not where it was.
+- (void)turned {
+    runlog::line("Turned round");
+    [_gameButtons releaseAll];
+    [_controls input].cancelAll();
+    [_controls setNeedsLayout];
+    _upHeld = _downHeld = NO;
 }
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
@@ -796,6 +820,7 @@ static bool regionHasMiles() {
 }
 
 - (void)setActive:(BOOL)active {
+    [PressLog.shared note:active ? @"(app to the front)" : @"(app leaves the front)"];
     _view.paused = !active;
     [self updateResolution];
     _lastFrame = 0;
@@ -808,12 +833,21 @@ static bool regionHasMiles() {
     [_controls input].cancelAll();
     [_controls setNeedsLayout];
     _upHeld = _downHeld = NO;
-    UIApplication.sharedApplication.idleTimerDisabled = active;
+    [self updateSleep];
     // At the start the folder may have been looked at a moment before the app came to the front: once is enough.
     const BOOL justStarted = active && !_wasActive && _checkedAt > 0 && CACurrentMediaTime() - _checkedAt < 10;
     if (active) _wasActive = YES;
     // Coming back from Files: the folder may have appeared.
     if (active && !justStarted && !_panel.pressed && _panelBlocksPlay && !_loading && !_copying && _renderer && !self.presentedViewController) _lookedAt ? [self offerCopy:_lookedAt] : [self checkFolder];
+}
+
+// The screen stays on while something is played, loaded or copied, and while files may arrive. In front of a menu it goes
+// dark as usual, or a phone that was put down would be empty in the morning. A controller in use does not count as a touch.
+- (void)updateSleep {
+    const BOOL lacks = _lookedAt || _levels.empty() || !_notHere.empty();
+    const BOOL idle = _menuView && !_menuView.hidden && !_loading && !_copying && _checks == 0 && !(_panelBlocksPlay && lacks) && !_usingPad;
+    _awake = !_view.paused && !idle;
+    if (UIApplication.sharedApplication.idleTimerDisabled != _awake) UIApplication.sharedApplication.idleTimerDisabled = _awake;
 }
 
 // The app's own folder, as it is now.
@@ -877,7 +911,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self closeMenu];
     _panelBlocksPlay = NO;
     // What is held now was for what was in front.
-    _padHeld = _padCrouchWasDown = _padMenuWasDown = _padThingsWasDown = _padModeWasDown = YES;
+    _padHeld = _padCrouchWasDown = _padMenuWasDown = _padThingsWasDown = _padModeWasDown = YES, _weaponFor = -1;
     [self updateControlsVisibility];
 }
 
@@ -1508,6 +1542,59 @@ static uint64_t ownState(uint64_t* bytes) {
     }
 }
 
+// What can come between while somebody plays, once a thumb has been on the stick for a second. Only for the check in the
+// simulator: the next one comes when the thumb was off in between.
+- (void)watchForThumb:(float)dt playing:(BOOL)playing {
+    if (!playing || ![_controls input].stickActive()) return void(_happensIn = 1);
+    if (_happensIn <= 0 || (_happensIn -= dt) > 0) return;
+    NSString* const what = str(_happens.front());
+    _happens.erase(_happens.begin());
+    PlaySession& play = *_level->play;
+    __weak GameViewController* weak = self;
+    if ([what isEqualToString:@"memory"]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];
+    } else if ([what isEqualToString:@"controller"]) {
+        return [self pretendController];
+    } else if ([what isEqualToString:@"call"] || [what isEqualToString:@"alarm"]) {
+        play.pretend(@"call");
+        NSString* const end = [what isEqualToString:@"call"] ? @"ended" : @"resume";
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            GameViewController* me = weak;
+            if (me && me->_level && me->_level->play) me->_level->play->pretend(end);
+        });
+    } else {
+        play.pretend(what);
+    }
+    _happened = what;
+}
+
+// One that iOS makes itself comes, pushes its stick, and goes with the stick pushed.
+- (void)pretendController {
+    GCVirtualControllerConfiguration* const how = [GCVirtualControllerConfiguration new];
+    how.elements = [NSSet setWithObjects:GCInputLeftThumbstick, GCInputButtonA, nil];
+    _virtualPad = [GCVirtualController virtualControllerWithConfiguration:how];
+    __weak GameViewController* weak = self;
+    [_virtualPad connectWithReplyHandler:^(NSError* error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GameViewController* me = weak;
+            if (!me) return;
+            const BOOL there = !error && [me gamepad];
+            runlog::line("A controller for the test: %s", error ? error.localizedDescription.UTF8String : there ? "there" : "not there");
+            [me setUsingPad:YES];
+            if (@available(iOS 17.0, *)) [me->_virtualPad setPosition:CGPointMake(0, 1) forDirectionPadElement:GCInputLeftThumbstick];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak endController:there]; });
+        });
+    }];
+}
+
+- (void)endController:(BOOL)there {
+    const float pushed = [self gamepad].leftThumbstick.yAxis.value;
+    if (there) [_virtualPad disconnect];
+    else [NSNotificationCenter.defaultCenter postNotificationName:GCControllerDidDisconnectNotification object:nil];
+    _virtualPad = nil;
+    _happened = there ? pushed > 0.5f ? @"controller, a real one, its stick pushed" : @"controller, a real one" : @"controller, only told of";
+}
+
 - (void)driveMenuWithPad:(float)dt {
     GCExtendedGamepad* pad = [self gamepad];
     if (!pad && _scripted.empty()) return;
@@ -1518,6 +1605,7 @@ static uint64_t ownState(uint64_t* bytes) {
     s.nextTab = pad.rightShoulder.isPressed, s.previousTab = pad.leftShoulder.isPressed;
     const Vec2 push = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.15f);
     std::vector<app::MenuKey> keys = _padKeys.update(s, dt);
+    if (CACurrentMediaTime() < _quietUntil) keys.clear();
     keys.insert(keys.end(), _scripted.begin(), _scripted.end());
     _scripted.clear();
     if (!keys.empty() || length(push) > 0) [self setUsingPad:YES];
@@ -2311,13 +2399,17 @@ static uint64_t ownState(uint64_t* bytes) {
 // On-screen controls step aside once a controller is used, not merely connected, and come back at
 // the first touch.
 - (void)setUsingPad:(BOOL)pad {
+    if (pad) _padInUse = [self gamepad].controller;
     if (pad == _usingPad) return;
     _usingPad = pad;
     [self updateControlsVisibility];
 }
 // Its batteries may be empty in the middle of a fight.
-- (void)controllerLeft {
-    if ([self gamepad]) return;  // there is another one
+- (void)controllerLeft:(NSNotification*)note {
+    // Another one that only lay there: nothing changes. But if it was the one in use, the game waits even if there is
+    // another: that one is in nobody's hands.
+    GCController* const used = _padInUse;
+    if (note.object && used && note.object != used) return;
     if (_usingPad) [self waitForPlayer:"The controller is disconnected"];
     [self setUsingPad:NO];
 }
@@ -2327,6 +2419,14 @@ static uint64_t ownState(uint64_t* bytes) {
     if (_loading || _hudPreview || !_level || (!_level->play && !_testSound) || ![self uncovered] || self.presentedViewController) return;
     runlog::line("%s: the game waits", why);
     [self openMenu];
+    // Whoever was just shooting would press what is under the thumb now.
+    _quietUntil = CACurrentMediaTime() + kQuiet;
+    _menuView.userInteractionEnabled = NO;
+    __weak GameViewController* weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(kQuiet * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        GameViewController* me = weak;
+        if (me && CACurrentMediaTime() >= me->_quietUntil - 0.05) me->_menuView.userInteractionEnabled = YES;
+    });
 }
 
 - (app::PadKind)padKind {
@@ -2345,9 +2445,11 @@ static uint64_t ownState(uint64_t* bytes) {
 }
 
 - (GCExtendedGamepad*)gamepad {
-    GCExtendedGamepad* current = GCController.current.extendedGamepad;
-    if (current) return current;
-    for (GCController* c in GCController.controllers)
+    // One that is gone may still be the current one for a while, with its stick where it was.
+    NSArray<GCController*>* const all = GCController.controllers;
+    GCController* const current = GCController.current;
+    if (current.extendedGamepad && [all containsObject:current]) return current.extendedGamepad;
+    for (GCController* c in all)
         if (c.extendedGamepad) return c.extendedGamepad;
     return nil;
 }
@@ -2409,6 +2511,7 @@ static uint64_t ownState(uint64_t* bytes) {
     const DynamicFrame* moving = nullptr;
     if (_level && _level->play) {
         PlaySession& play = *_level->play;
+        if (!_happens.empty()) [self watchForThumb:dt playing:playing];
         play.setPaused(!playing);
         play.update(dt, playing ? [self gatherGameInput:dt] : game::GameInput());
         game::Screen* screen = playing ? play.game().screen() : nullptr;
@@ -2506,6 +2609,7 @@ static uint64_t ownState(uint64_t* bytes) {
         const size_t left = [Diagnostics bytesFree];
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
         if (counts) [self watchRun];
+        [self updateSleep];
         if (now - _watchTime > 4) _watchTime = now, [self watchFolder];
         if (playing) [self logFrames:now];
         else [self startLogLine:0];
@@ -2580,6 +2684,10 @@ static uint64_t ownState(uint64_t* bytes) {
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
         @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
+        @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
+        // What was asked for, what the system says, and what may be in the way of going dark.
+        @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
+        @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_usingPad) ],
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
         @"more" : @[

@@ -19,6 +19,9 @@ const char* const kGore =
 struct Butcher : Rig {
     Butcher() {
         files["gore/test"] = kGore;
+        files["throwable/throwable/wing"] = "{ edit = { projectileDecl = \"wing\"; maxCount = 9; } }";
+        files["projectile/wing"] = "{ edit = { hitscan = false; maxRange = 1500; damageDecl = \"wing\"; notHitscanInfo = { speed = 900; wingstickInfo = { a = 1; } physicsProperties = { noGravity = true; } } } }";
+        files["damage/wing"] = "{ edit = { maxDamage = 500; causesDecapitation = true; } }";
         files["breakable/breakable/all"] = "{ model models\\all.lwo\ndecal { materials { marks/red }\npieces { 2 9 }\nminSizeX 10\nmaxSizeX 20 }\ntrail { pieces { 1 } } }";
         files["breakable/breakable/arm"] = "{ model models/arm.lwo }";
         files["entitydef/prop/head"] = "{ edit = { renderModelInfo = { model = \"models/head.lwo\"; } } }";
@@ -111,6 +114,27 @@ TEST(a_hard_hit_costs_a_head) {
     CHECK(r.drawn(kHead, &head) == 1 && head.z < 5);
     r.run(12);
     CHECK(r.drawn(kHead) == 0 && r.gone() == 2);
+}
+
+TEST(a_wingstick_goes_for_the_head_that_it_was_thrown_at) {
+    for (const bool high : {true, false}) {
+        Butcher r;
+        CHECK(r.start(Butcher::man("man")));
+        r.game->give("throwable/wing", 3);
+        r.run(0.2);
+        Bandit& b = r.bandit("man");
+        CHECK(b.headBox() && std::fabs(b.head().z - b.feet().z - 65) < 3);
+        const Vec3 to = (high ? b.head() : b.feet() + Vec3{0, 0, 30}) - r.game->playerEye();
+        r.game->placePlayer(r.game->playerFeet(), std::atan2(to.y, to.x));
+        GameInput in;
+        in.pitch = std::atan2(to.z, std::sqrt(to.x * to.x + to.y * to.y)) - r.game->pitch();
+        r.run(1 / 60.0, in);
+        in.pitch = 0, in.throwItem = true;
+        r.run(1 / 60.0, in);
+        r.run(2);
+        CHECK(b.dead());
+        CHECK(r.logged("lost head") == high);
+    }
 }
 
 TEST(only_the_right_hit_takes_something_off) {

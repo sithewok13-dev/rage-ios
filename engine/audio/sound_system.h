@@ -45,6 +45,7 @@ struct PlayOptions {
     float volumeDb = 0;
     float speed = 1;
     float fadeIn = 0;
+    bool loudspeaker = false;        // of the level, not somebody's mouth: walls take less of its words
 };
 inline PlayOptions at(Vec3 position) {
     PlayOptions o;
@@ -57,7 +58,7 @@ class SoundSystem {
 public:
     struct Limits {
         int voices = 32;      // at most this many are mixed
-        int sameSound = 6;    // copies of one non-looping sound; the oldest makes room
+        int sameSound = 6;    // copies of one non-looping sound
         int active = 1024;    // including silent ones
     };
 
@@ -138,6 +139,9 @@ private:
         std::shared_ptr<SoundSample> sample;
         Vec3 position;
         bool positioned = false, looping = false, global = false;
+        bool loudspeaker = false;
+        bool shout = false;      // the voice of an enemy: no words that one has to hear
+        bool fresh = true;       // asked for since the last update
         bool started = false;    // time runs
         bool stopping = false, ended = false, paused = false;
         float volumeDb = 0, speed = 1, userSpeed = 1;

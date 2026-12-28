@@ -5,7 +5,7 @@
 @implementation PressLog {
     NSMutableArray<NSString*>* _last;
     NSUInteger _came;
-    NSTimeInterval _cameAt;
+    NSTimeInterval _cameAt, _downAt;
 }
 
 + (PressLog*)shared {
@@ -36,15 +36,28 @@
 }
 
 - (void)note:(NSString*)what of:(UIControl*)b {
-    [_last addObject:[NSString stringWithFormat:@"%@ %@", [self nameOf:b], what]];
+    [self note:[NSString stringWithFormat:@"%@ %@", [self nameOf:b], what]];
+}
+
+- (void)note:(NSString*)what {
+    [_last addObject:what];
     if (_last.count > 6) [_last removeObjectAtIndex:0];
 }
-- (void)down:(UIControl*)b { [self note:@"down" of:b]; }
+- (void)down:(UIControl*)b {
+    _downAt = NSProcessInfo.processInfo.systemUptime;
+    [self note:@"down" of:b];
+}
 - (void)up:(UIControl*)b { [self note:@"up" of:b]; }
 - (void)slipped:(UIControl*)b { [self note:@"left" of:b]; }
 - (void)cancelled:(UIControl*)b {
-    [self note:@"cancelled" of:b];
-    rage::runlog::line("A press of \"%s\" was cancelled by the system", [self nameOf:b].UTF8String);
+    // Taken away by us, by a gesture of the system, or because the app is no longer in front: these tell which.
+    UIView* gone = b;
+    while (gone && !gone.hidden) gone = gone.superview;
+    NSString* const what = [NSString stringWithFormat:@"cancelled after %.2f s, %@%@", NSProcessInfo.processInfo.systemUptime - _downAt,
+                                                      UIApplication.sharedApplication.applicationState == UIApplicationStateActive ? @"app in front" : @"app not in front",
+                                                      !b.window || gone ? @", button gone" : !b.enabled ? @", button off" : @""];
+    [self note:what of:b];
+    rage::runlog::line("A press of \"%s\" was %s", [self nameOf:b].UTF8String, what.UTF8String);
 }
 
 - (NSString*)text {

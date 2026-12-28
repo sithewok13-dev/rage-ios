@@ -102,6 +102,7 @@ struct SoundCue {
     float volumeDb = 0;            // for Fade what is added from now on, within `seconds`
     float seconds = 0;
     EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
+    bool loudspeaker = false;      // an entity that is only there to be heard plays it
 };
 
 struct HudState {
@@ -231,6 +232,7 @@ public:
     GameView view() const;
     GameView picture() const;  // the same with all that shakes it; for the camera only, since nothing may depend on it
     HudState hud() const;
+    bool messaging() const { return !title_.empty() || !text_.empty(); }
     bool telling() const;  // whether a message is over the picture, or somebody's words
     void draw(DynamicFrame& frame);
     std::vector<SoundCue> takeSounds() { return std::exchange(sounds_, {}); }
@@ -428,8 +430,8 @@ public:
     };
     std::vector<Dummy> dummies;
     const Dummy* dummyOf(EntityId id) const;
-    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity);
-    uint64_t nextSoundOwner() { return ++soundOwner_; }
+    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity, bool atHead = false);
+    uint64_t nextSoundOwner() { return ++soundOwner_; }  // no entity has it, nor does anything add to it what others have
     Bandit* banditAt(EntityId id);
     // Things of the level that mind being shot, on the way of something from a to b, where it was stopped.
     bool strikeThings(Vec3 a, Vec3 b, float damage, const std::string& decl, EntityId by);
@@ -487,6 +489,7 @@ public:
     const std::vector<Hum>& hums() const { return hums_; }
     void sound(SoundCue cue) { sounds_.push_back(std::move(cue)); }
     bool watching() const { return film_.running; }  // a cinematic of the level
+    void endSounds();              // of what is over, however it ended: a ride, a charge
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     // The same of what one should get to know, with its text while it lasts: seconds, 0 if nobody knows. The text is only
@@ -595,6 +598,7 @@ private:
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
     static bool burns(const Entity& e);  // a fire or a field that hurts now
+    bool inFire(Vec3 feet) const;         // whether one stands in such a one there
     bool mayBurn(const Entity& e) const;  // or soon again
     void watchFires();
     Locks locksOnTheWay();
@@ -613,7 +617,7 @@ private:
     void letGo(struct Zipline line);
     Fits wayFits() const;
     bool openGround() const;
-    bool ontoRoad(Vec3& on, bool& toCar) const;
+    bool ontoRoad(Vec3& on, bool& toCar);
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -686,9 +690,10 @@ private:
     bool wakeOn(EntityId lift);
     void leaveDeadlyPlace(bool astray = true);  // no: he could stand there, and went to his death himself
     void addPassages();
+    bool onlyHeard(EntityId id) const;  // an entity that is only there to be heard: a loudspeaker
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least, const Vec3* car = nullptr) const;  // `car`: from where it can be driven to
-    float roadEffort(Vec3 from, Vec3 goal, bool driving) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutRoad_.pieces); }
+    float roadEffort(Vec3 from, Vec3 goal, bool driving, bool fetches = false) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutPieces(), false, fetches); }
     // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
@@ -810,7 +815,9 @@ private:
     bool fliesNow_ = false;  // each has its turn: what it launches joins them only afterwards
     std::vector<std::pair<EntityId, ClipVolume>> waters_;  // that a current can go through; read when it first does
     bool watersKnown_ = false;
-    uint64_t soundOwner_ = 0;
+    uint64_t soundOwner_ = 1ull << 54;
+    uint64_t rideHeard_ = 0;     // owner of the sounds of the zipline that somebody hangs on
+    bool chargeHeard_ = false;   // the gun loads itself up, to be heard
     Upgraded upgraded_;  // the gun in the hand
     std::string switchTo_, throwing_;
     EntityId lockOn_ = kNoEntity;
@@ -847,6 +854,15 @@ private:
     } fall_;
     bool begins_ = false;
     void stepFall(float wish);
+    // The same for a large hall far below, such as the bottom of a level, that one may walk about in for long.
+    struct Hall {
+        SafePlace from;
+        Vec3 at;
+        float tried = 0;
+        bool known = false, asks = false;
+        PitSearch pit;
+    } hall_;
+    void stepHall(float wish);
     bool caught() const;
     bool onwards(Aabb pit);
     bool treadAt(Vec3 at, float& height) const;
@@ -865,7 +881,16 @@ private:
     float shutFor_ = 0;  // seconds of wanting to get on by what has shut for good, with him on the wrong side
     Vec3 shutAt_;
     void stepShutOut(float wish);
+    // Outdoors on a ledge or in a hollow that nothing leads up from, and below it only what kills: back to the road.
+    struct Ledge {
+        Vec3 at;
+        float tried = 0;  // seconds of wanting to get on, about there
+        WayOutSearch search;
+    } ledge_;
+    void stepLedge(float wish);
+    std::vector<Vec3> roadNear(Vec3 feet, float far, float apart) const;  // the nearest first
     bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
+    bool shownBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     bool shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward);
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
@@ -878,7 +903,8 @@ private:
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     VainTries tries_;            // to get on, on foot in open country
-    WallBefore wallBefore_;
+    WallBefore wallBefore_, gapBefore_;
+    std::vector<Vec3> beyondGap_;  // the road near, if there is one before it and nothing leads straight past it
     std::optional<Vec3> obstacle_;  // that it leads round
     ArrowSway sway_;
     OutOfReach noCar_;
@@ -1022,8 +1048,11 @@ private:
         Aabb box;
         std::vector<Aabb> pieces;
     } shutRoad_;
+    std::vector<ShutRoad> shutWalls_;  // what stands on roads for good, round which another one leads
+    std::vector<Aabb> shutPieces() const;  // of all of them
     Vec3 fieldAsked_{1e9f, 0, 0};  // where the way was last found to end before a field
-    ShutRoad shutOnRoad(Vec3 from, Vec3 goal) const;  // the first one on the road, near its beginning
+    Vec3 wallAsked_{1e9f, 0, 0};  // and where one was last looked for from
+    ShutRoad shutOnRoad(Vec3 from, Vec3 goal, float ahead) const;  // the first one on the road, near its beginning
     EntityId lastRounds_ = kNoEntity;
     // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.
     struct RoundsSought {

@@ -125,6 +125,8 @@ public:
     bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
+    const HitBox* headBox() const;  // null: its model has none
+    Vec3 head();                    // the middle of that, as he holds it now; without one where the eyes are
     Vec3 chest() const { return trunk_ ? *trunk_ : motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : middle_)}; }
     const Capsule& capsule() const { return tuning_.capsule; }
     const WeaponDef& weapon() const { return weapon_; }
@@ -163,6 +165,7 @@ public:
     // Comes down on a jet pack from there, and fights when it is on the ground. False if it cannot, or that is too low.
     // For drop ships: show the soldier first (World::setHidden), then call this. `land`: where, near to below it.
     bool dropFrom(Game& game, Vec3 from, const Vec3* land = nullptr);
+    void fallOn(Game& game, Vec3 land);  // what he was about to come down on is no longer there
     bool packed() const { return pack_; }  // with the jet pack on the back
     void shortOut(Game& game);  // an electric pulse
     void turnOn(Game& game, EntityId who);

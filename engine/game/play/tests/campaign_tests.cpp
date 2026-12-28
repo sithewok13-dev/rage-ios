@@ -605,6 +605,31 @@ TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
     }
 }
 
+// The same if the trigger calls a function that shows what bars the way.
+TEST(whoever_is_shut_out_by_what_a_script_shows_gets_back_there) {
+    for (const int how : {0, 1, 2}) {  // the trigger lies beyond it; on this side; beyond it, but shows something else
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+        t.rig.assets.script = std::string("void drop( entity a, entity b ) { ") + (how == 2 ? "$other.show(); }\nvoid never() { $bar.show(); }\n" : "$bar.show(); }\n");
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        const std::string wide = "flags = { hide = true; } solid = true; clipModelInfo = { clipModelName = \"test/wide\"; }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(800, 0, 0)) + entity("bar", "idDynamicEntity", at(0, 0, 0) + wide) + entity("other", "idDynamicEntity", at(0, 5000, 0) + wide) +
+                 entity("plate", "idTrigger", at(how == 1 ? -300 : 300, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } call = \"drop\";");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        w.applyJob("m", JobState::Accepted);
+        t.game().placePlayer({how == 1 ? -300.0f : 300.0f, 0, 1}, 0);
+        t.rig.run(1);
+        w.setHidden(w.find("bar")->id, false);
+        t.game().placePlayer({-100, 0, 1}, 0);
+        t.rig.run(130, forward());
+        CHECK((t.game().playerFeet().x > 0) == (how == 0));
+        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 ? 1 : 0));
+    }
+}
+
 // The same with a door that a script has shut, so that nothing on the map says why.
 TEST(whoever_is_shut_out_by_a_door_gets_back_there) {
     for (const int how : {0, 1, 2}) {  // he has been behind it; he has not; it opens by hand
@@ -814,6 +839,49 @@ TEST(the_arrow_does_not_lead_over_an_edge_to_the_road) {
         t.rig.run(1.5);
         const std::vector<Vec3>& line = t.game().guide().line();
         CHECK(line.size() > 2 && (line[1].x < -500) == gorge && std::fabs(line[1].y) < 120);
+    }
+}
+
+// Nor where no straight line leads past the gorge: he stands in a corner of it, with a wall in between.
+TEST(the_arrow_leads_in_a_curve_round_a_gorge_to_the_road) {
+    for (const bool open : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-4000, -2000, -50}, {-500, 2000, 0}}, {{-500, 500, -50}, {400, 2000, 0}}, {{-500, -100, -50}, {4000, 100, 0}}, {{-500, -2000, -1500}, {4000, 2000, -1450}}, {{-540, 500, 0}, {-500, open ? 1100.0f : 2000.0f, 300}}}));
+        t.rig.assets.roads.build({{"road", {{{-3500, 0, 0}}, {{0, 0, 0}}, {{3500, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(3500, 0, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-300, 800, 0}, 0);
+        t.rig.run(2.5);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        const auto passes = [&](float x, float y) { return std::any_of(line.begin(), line.end(), [&](Vec3 p) { return std::hypot(p.x - x, p.y - y) < 150; }); };
+        CHECK(passes(-520, 1170) == open && passes(-600, 0) == open);
+    }
+}
+
+// A ledge under the rim, too high to jump up from; below it only what kills. Not if a jump gets him up, or he lives if he drops.
+TEST(whoever_is_caught_on_a_ledge_by_a_gorge_comes_back_to_the_road) {
+    struct Case { float ledge, ground; bool back; };
+    for (const Case& c : {Case{-150, -1500, true}, Case{-45, -1500, false}, Case{-150, -400, false}}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-4000, -4000, -200}, {4000, 200, 0}}, {{-300, 200, -200}, {300, 400, c.ledge}}, {{-4000, 200, -1600}, {4000, 4000, c.ground}}, {{-4000, 3000, -1600}, {-3000, 4000, 0}}}));
+        t.rig.assets.roads.build({{"road", {{{-3500, 0, 0}}, {{0, 0, 0}}, {{3500, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(3500, 0, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({0, 300, c.ledge + 1}, kPi / 2);
+        GameInput against;
+        against.forward = -1;  // toward the wall
+        t.rig.run(25, against);
+        CHECK(t.game().playerFeet().z < c.ledge + 5);
+        t.rig.run(12, against);
+        const bool back = std::any_of(t.rig.log.begin(), t.rig.log.end(), [](const std::string& l) { return l.find("back to the road") != std::string::npos; });
+        CHECK(back == c.back);
+        if (c.back) CHECK(t.game().playerFeet().z > -5);
     }
 }
 
@@ -1375,6 +1443,91 @@ TEST(before_a_shut_gate_the_arrow_leads_back_to_the_vehicle_if_another_road_gets
         const std::vector<Vec3>& line = t.game().guide().line();
         CHECK(!line.empty() && (length(line.back() - t.game().car()->vehicle.position()) < 100) == lift);
     }
+}
+
+// Nobody says so in the first minutes, and there is no note yet.
+TEST(at_the_very_beginning_the_arrow_leads_out_and_down) {
+    Trip t;
+    t.more = entity("door_arkdoor_intro", "idInfo", at(700, 0, 0)) + entity("triggers_trigger_ghost_ambush", "idTrigger", at(1500, 900, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }") + entity(Story::kArkSpot, "idPlayerStart", at(0, 0, 10));
+    t.campaign.story().newGameInArk();
+    CHECK(t.enter());
+    const auto leadsTo = [&](Vec3 to) {
+        t.rig.run(3);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        return !line.empty() && std::hypot(line.back().x - to.x, line.back().y - to.y) < 60;
+    };
+    CHECK(leadsTo({700, 0, 0}) && t.game().hud().objective.empty());
+    // And whoever has not got on after a while is told so.
+    GameInput go;
+    go.forward = -1;  // away from the gun
+    t.rig.run(0.2, go);
+    for (int i = 0; i < 90 && t.game().hud().hintTouch.find("The arrow leads you out") != 0; ++i) t.rig.run(1);
+    CHECK(t.game().hud().hintTouch.find("The arrow leads you out") == 0 && t.game().hud().hintPad.find("The arrow leads you out") == 0);
+    t.game().world().setHidden(t.game().world().find("door_arkdoor_intro")->id, true);
+    CHECK(leadsTo({1500, 900, 0}));
+    t.game().world().applyJob("jobs/wasteland1/hagar/hidden/talk_to_dan_1", JobState::Accepted);
+    CHECK(!leadsTo({1500, 900, 0}));
+}
+
+// The back door of a garage, with the front door shut as well, belongs to the level and never opens.
+TEST(round_what_stands_on_the_road_for_good_the_arrow_takes_another_road) {
+    for (const auto& [another, drives] : {std::pair{true, false}, {true, true}, {false, false}, {false, true}}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-9000, -9000, -50}, {9000, 9000, 0}}}));
+        std::vector<RoadNetwork::Road> roads = {{"road", {{{-300, 0, 0}}, {{1000, 0, 0}}, {{2000, 0, 0}}}}};
+        if (another) roads.push_back({"round", {{{-300, 0, 0}}, {{-300, -3000, 0}}, {{2000, -3000, 0}}, {{2000, 0, 0}}}});
+        t.rig.assets.roads.build(roads);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(2000, 0, 0));
+        t.campaign.story().give(kKey, 1);
+        for (const char* const x : {"800", "1200"}) t.more += entity(std::string("door") + x, "idDynamicEntity", at(std::stoi(x), 0, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer(drives ? Vec3{-300, 85, 1} : Vec3{300, 0, 1}, drives ? -kPi / 2 : 0);
+        if (drives) t.press(&GameInput::use);
+        CHECK(t.game().driving() == drives);
+        t.rig.run(3);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        const auto passes = [&](float x, float y) { return std::any_of(line.begin(), line.end(), [&](Vec3 p) { return std::hypot(p.x - x, p.y - y) < 300; }); };
+        CHECK(line.size() > 1 && length(line.back() - Vec3{2000, 0, 0}) < 100);
+        CHECK(passes(2000, -3000) == another);
+    }
+}
+
+// High up on a lift that hangs over the only floor the paths know of: down with it. Without one there is no way.
+TEST(everywhere_on_a_lift_the_arrow_leads_to_where_it_goes) {
+    for (const bool lift : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-1000, -500, -50}, {3000, 500, 0}}}));
+        t.rig.assets.nav = floorTo(3000);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(1500, 0, 0)) + entity("lift", "idMover", at(0, 0, 1000) + "solid = true; clipModelInfo = { clipModelName = \"test/deck\"; }");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (lift) t.game().world().passages().push_back({{0, 0, 0}, {0, 0, 1000}, 100, kNoEntity, false, t.game().world().find("lift")->id});
+        for (const Vec3 from : {Vec3{100, 100, 1001}, Vec3{-90, 60, 1001}, Vec3{0, 0, 1001}}) {
+            t.game().placePlayer(from, 0);
+            t.rig.run(2);
+            const std::vector<Vec3>& line = t.game().guide().line();
+            CHECK(t.game().hud().way == lift);
+            CHECK(!lift || (line.size() > 2 && std::any_of(line.begin(), line.end(), [](Vec3 p) { return length(p) < 30; }) && length(line.back() - Vec3{1500, 0, 0}) < 100));
+        }
+    }
+}
+
+// Near in a straight line, but beyond a gorge: walking on there is no shorter than from a bit further away.
+TEST(a_road_that_goes_round_a_gorge_is_no_detour) {
+    RoadNetwork roads;
+    roads.build({{"round", {{{0, 0, 0}}, {{0, 30000, 0}}, {{6000, 30000, 0}}, {{6000, 0, 0}}}}});
+    const auto walk = [&](float x, bool fetches) { return WayGuide::effort(roads, {x, 0, 0}, {6000, 0, 0}, false, {}, false, fetches); };
+    CHECK(walk(900, false) > 60000 && walk(1100, false) > 60000);
+    // Where it only winds, one goes straight there; but who is on the way to his vehicle does not turn round at once.
+    RoadNetwork bent;
+    bent.build({{"bent", {{{0, 0, 0}}, {{0, 3000, 0}}, {{6000, 3000, 0}}, {{6000, 0, 0}}}}});
+    const auto across = [&](float x, bool fetches) { return WayGuide::effort(bent, {x, 0, 0}, {6000, 0, 0}, false, {}, false, fetches); };
+    CHECK(across(900, false) > 11000 && across(1100, false) < 7000 && across(1100, true) > 11000 && across(3000, true) < 5000);
 }
 
 // Over a ravine, and the road runs within the box of the bridge.

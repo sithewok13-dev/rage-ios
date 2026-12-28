@@ -28,6 +28,7 @@ constexpr float kFanSpeed = 26;                       // radians per second
 constexpr float kDustHeight = 1700, kDustSight = 5000;
 // For those without the clips of a jet pack; the others come down by Bandit::dropFrom.
 constexpr float kFallSpeed = 517, kFallGain = 1100, kLandSpeed = 90;
+constexpr float kOpened = 150;                         // so much deeper than before it goes down where something burst
 constexpr float kDeepest = 6000;                      // that anybody is let fall
 constexpr float kPackStays = 25;                      // seconds
 constexpr const char* kFallClip = "rifle/combat/drop_cycle";
@@ -47,6 +48,9 @@ struct Man {
     bool off = false;  // the pack
     int waited = 0;
     EntityId id = kNoEntity;
+    Vec3 from;          // where he jumped, and how high what lies below that was then
+    float below = 0;
+    bool watched = false;
 };
 
 struct Ship {
@@ -141,7 +145,7 @@ private:
         const size_t n = io.count(s.men.size(), 38);
         if (n > 64) return io.fail();
         if (io.reading()) s.men.resize(n);
-        for (Man& m : s.men) io.io(m.name), io.io(m.at), io.io(m.land), io.io(m.speed), io.io(m.yaw), io.enumeration(m.how, Fall::Brake);
+        for (Man& m : s.men) io.io(m.name), io.io(m.at), io.io(m.land), io.io(m.speed), io.io(m.yaw), io.enumeration(m.how, Fall::Brake), m.from = m.at;
     }
 
     void take(Game& g, const Entity& e) {
@@ -291,7 +295,7 @@ private:
         const JointTag* t = s.model ? s.model->model.def.tag("_info", kDoors[door]) : nullptr;
         Man m;
         m.at = transformPoint(attitude(s.at, s.yaw, 0, 0), t ? t->offset.translation : kDoorPlaces[door]);
-        m.land = landing(g, m.at, *spawner);
+        m.land = landing(g, m.at, Bandit::standing(g, spawner->origin));
         const Vec3 to = g.playerFeet() - m.land;
         m.yaw = std::atan2(to.y, to.x);
         m.id = spawnFrom(w, spawner->id, m.at, Axis::fromAngles(0, m.yaw * 180 / kPi, 0));
@@ -299,17 +303,26 @@ private:
         if (!e) return g.log("nobody comes out of " + s.name), false;
         m.name = e->name;
         if (m.land.z > m.at.z) m.at = m.land;
+        m.from = m.at;
         s.brought.push_back(m.name);
         s.men.push_back(std::move(m));
         return true;
     }
     // The floor below, where nobody else is about to come down.
-    static Vec3 landing(Game& g, Vec3 from, const Entity& spawner) {
+    static Vec3 landing(Game& g, Vec3 from, Vec3 otherwise) {
         constexpr float kStep = 70;
         static constexpr float kAside[][2] = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}, {2, 0}, {-2, 0}, {0, 2}, {0, -2}};
         const NavMesh& nav = g.assets().nav;
-        Vec3 fallback;
-        bool found = false;
+        Vec3 fallback, first;
+        bool found = false, free = false;
+        // Better where he gets to the player from than on some roof.
+        const auto reaches = [&](Vec3 at) {
+            NavScratch scratch;
+            NavPath path;
+            NavOptions o;
+            o.maxDrop = 250;
+            return nav.empty() || (nav.findPath(at, g.playerFeet(), o, scratch, path) && path.complete);
+        };
         for (const auto& a : kAside) {
             Vec3 top = from + Vec3{a[0] * kStep, a[1] * kStep, 0};
             TraceHit hit;
@@ -325,10 +338,12 @@ private:
             bool taken = g.playerAlive() && close(g.playerFeet());
             for (const auto& b : g.bandits())
                 if (const Entity* e = g.world().get(b->entity()); e && e->present() && !b->dead()) taken |= close(b->feet());
-            if (!taken) return at;
+            if (taken) continue;
+            if (reaches(at)) return at;
+            if (!free) free = true, first = at;
         }
-        // Nothing to stand on below it: where the spawner itself would have put him.
-        return found ? fallback : Bandit::standing(g, spawner.origin);
+        // Nothing to stand on below it.
+        return free ? first : found ? fallback : otherwise;
     }
 
     // ---- Those on their way down. False once he is on his own.
@@ -349,9 +364,16 @@ private:
             return false;
         }
         if (m.how == Fall::Free) m.how = who->dropFrom(g, m.at, &m.land) ? Fall::Clip : Fall::Brake;
+        // The roof below him may have burst since he jumped.
+        const Vec3 jumped{m.from.x, m.from.y, m.at.z};
+        const float now = below(g, jumped);
+        if (!std::exchange(m.watched, true)) m.below = now;
+        if (now < m.below - kOpened && (m.how == Fall::Brake || who->dropping())) {
+            m.below = now;
+            if (const Vec3 land = landing(g, jumped, m.land); land.z < m.land.z - kOpened) m.land = land, who->fallOn(g, land);
+        }
         if (m.how == Fall::Clip) {
-            // By himself, see Bandit::drop.
-            m.at = who->feet();
+            m.at = who->feet();  // by himself, see Bandit::drop
             if (!m.off && !who->packed()) m.off = true, throwOff(g, m, *who);
             if (who->dropping()) return true;
         } else {
@@ -368,6 +390,10 @@ private:
         if (g.playerAlive() && length(g.playerFeet() - m.at) < 3500) who->hear(g, g.playerFeet());
         g.log(m.name + " has landed");
         return false;
+    }
+    static float below(Game& g, Vec3 at) {
+        TraceHit hit;
+        return g.solids().trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, kDeepest}, kShotContents, hit) ? hit.position.z : -FLT_MAX;
     }
     static void glide(Man& m, Vec3 to, float share) {
         const Vec3 d = to - m.at;

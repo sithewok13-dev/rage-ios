@@ -48,7 +48,7 @@ std::string wordBefore(const std::string& s, size_t at) {
 }  // namespace
 
 void Openers::read(std::string_view script) {
-    functions_.clear(), known_ = nullptr;
+    functions_.clear(), shows_.clear(), known_ = nullptr;
     const std::string s = withoutComments(script);
     std::string function;
     std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other, and of functions
@@ -84,6 +84,7 @@ void Openers::read(std::string_view script) {
             if (at != s.npos && s[at] == '.')
                 for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove", ".rotate", ".rotateonce", ".rotatedownto"})
                     does |= lowerName(s.substr(at, what.size())) == what && at + what.size() < s.size() && !letter(s[at + what.size()]);
+            if (at != s.npos && lowerName(s.substr(at, 5)) == ".show" && at + 5 < s.size() && !letter(s[at + 5])) shows_[name].insert(function);
             // A screen is switched on for use.
             if (at != s.npos && lowerName(s.substr(at, 15)) == ".enableinteract")
                 if (const size_t in = s.find_first_not_of(" \t(", at + 15); in != s.npos) does |= lowerName(s.substr(in, 4)) == "true";
@@ -199,6 +200,15 @@ std::vector<EntityId> Openers::callers(const World& world, const Entity& door) c
             if (const auto by = calls_.find(function); by != calls_.end())
                 for (const EntityId id : by->second)
                     if (const Entity& e = world.entities()[size_t(id)]; e.active && e.clipBounds.valid() && (e.className == "idTrigger" || e.className == "idTrigger_Facing")) out.push_back(id);
+    return out;
+}
+
+std::vector<EntityId> Openers::showers(const World& world, const Entity& bar) const {
+    know(world);
+    std::vector<EntityId> out;
+    if (const auto f = shows_.find(lowerName(bar.name)); f != shows_.end())
+        for (const std::string& function : f->second)
+            if (const auto by = calls_.find(function); by != calls_.end()) out.insert(out.end(), by->second.begin(), by->second.end());
     return out;
 }
 

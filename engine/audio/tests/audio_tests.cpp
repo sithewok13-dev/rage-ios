@@ -386,6 +386,24 @@ TEST(mixer_loops_without_a_seam) {
     CHECK(m.playFrame(voice) >= 1280 && m.playFrame(voice) < c.frames);
 }
 
+TEST(mixer_smooths_what_does_not_fit_together) {
+    const auto steepest = [](const Stereo& s, size_t from) {
+        double worst = 0;
+        for (size_t i = from; i < s.l.size(); ++i) worst = std::max(worst, std::fabs(double(s.l[i]) - double(s.l[i - 1])));
+        return worst;
+    };
+    // Ends at the top of a wave: a step of half of what there is, round the loop and at the end.
+    const auto clip = shared(sine(30, 10.25, 0.5));
+    const double sines = 0.5 * 2 * M_PI * 10.25 / 3840;
+    for (const bool loop : {true, false}) {
+        Mixer m(48000);
+        m.start(clip, ears(1, 1), loop);
+        const Stereo s = render(m, 12000);
+        CHECK(steepest(s, 100) < 3 * sines);
+        CHECK(peak(s.l) < 0.65);
+    }
+}
+
 TEST(mixer_ends_and_stops) {
     Mixer m(48000);
     const auto clip = shared(sine(10, 10, 0.5));
@@ -576,6 +594,31 @@ TEST(one_shots) {
     CHECK(w.sounds.play("shot", o) == 0);
 }
 
+TEST(twice_in_one_moment_is_once) {
+    World w;
+    const SoundHandle a = w.sounds.play("shot", at({0, 0, 0}));
+    CHECK(a && w.sounds.play("shot", at({10, 0, 0})) == a);
+    CHECK(w.sounds.play("shot", at({200, 0, 0})) != a);
+    PlayOptions other = at({0, 0, 0});
+    other.owner = 5;
+    CHECK(w.sounds.play("shot", other) != a);
+    w.run(0.02);
+    CHECK(w.sounds.play("shot", at({0, 0, 0})) != a && w.sounds.playing(a));
+}
+
+TEST(of_too_many_copies_the_faintest_makes_room) {
+    SoundSystem::Limits limits;
+    limits.sameSound = 2;
+    World w(limits);
+    const SoundHandle near = w.sounds.play("shot", at({0, 0, 0})), far = w.sounds.play("shot", at({900, 0, 0}));
+    w.run(0.02);
+    CHECK(near && far);
+    const SoundHandle next = w.sounds.play("shot", at({50, 0, 0}));
+    CHECK(next && w.sounds.playing(near));
+    w.run(0.1);
+    CHECK(!w.sounds.playing(far) && w.sounds.playing(near) && w.sounds.playing(next));
+}
+
 TEST(loops_of_an_owner) {
     World w;
     PlayOptions o = at({50, 0, 0});
@@ -605,7 +648,7 @@ TEST(voice_limits) {
     CHECK(w.sounds.stats().mixed == 5);
     w.sounds.stopAll();
     w.run(0.2);
-    for (int i = 0; i < 20; ++i) w.sounds.play("shot", at({50, 0, 0}));
+    for (int i = 0; i < 20; ++i) w.sounds.play("shot", at({49 * float(i), 0, 0}));
     w.run(0.1);
     CHECK(w.sounds.stats().active == 4);
 }
@@ -634,6 +677,36 @@ TEST(speech_is_never_lost) {
     w.sounds.stop(near);
     w.run(1.2);
     CHECK_NEAR(rms(w.run(0.2).l) / before, 1, 0.1);
+}
+
+// What enemies shout is no speech: all else is only a little quieter then, and it steps back itself while somebody speaks.
+TEST(little_makes_way_for_shouts) {
+    World w;
+    for (const char* name : {"words", "high", "vo/ai/roar"}) {
+        w.source->clips[std::string(name) + ".wav"] = sine(1500, name[0] == 'h' ? 8000 : 4000, 0.1);
+        w.source->decls[std::string("sound ") + name] = std::string("{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"") + name + ".wav\"; } } }";
+    }
+    const auto loop = [&] { return tone(w.run(0.2).l, 400, 48000); };  // the others are at 1000
+    w.sounds.play("loop", at({90, 0, 0}));
+    w.run(0.3);
+    const double before = loop();
+    const SoundHandle roar = w.sounds.play("vo/ai/roar", at({50, 0, 0}));
+    w.run(0.5);
+    CHECK_NEAR(loop() / before, 0.708, 0.04);  // 3 dB
+    const double roars = tone(w.run(0.2).l, 1000, 48000);
+    w.sounds.play("words", at({800, 0, 0}));  // too far away to matter
+    w.run(0.3);
+    CHECK_NEAR(loop() / before, 0.708, 0.04);
+    w.sounds.stop(roar);
+    w.sounds.stopAll(0.05f);
+    w.run(0.3);
+    // The roar beside speech of another pitch.
+    w.sounds.play("loop", at({90, 0, 0}));
+    w.sounds.play("vo/ai/roar", at({50, 0, 0}));
+    w.sounds.play("high", at({50, 0, 0}));
+    w.run(0.6);
+    CHECK_NEAR(loop() / before, 0.355, 0.05);  // 9 dB
+    CHECK_NEAR(tone(w.run(0.2).l, 1000, 48000) / roars, 0.708, 0.06);  // half of 9 dB, and it had stepped back by half of 3
 }
 
 TEST(silent_sounds_keep_time) {
@@ -672,6 +745,20 @@ TEST(pause_fade_groups_occlusion) {
     w.sounds.setOcclusionTest([&](Vec3, Vec3) { return ++tests, 1.0f; });
     w.run(1.0);
     CHECK(tests > 0 && rms(w.run(0.2).l) / full < 0.3);
+    // Of the words of a loudspeaker less is lost.
+    w.source->clips["words.wav"] = sine(1500, 1600, 0.1);
+    w.source->decls["sound words"] = "{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
+    double heard[2];
+    for (const bool speaker : {false, true}) {
+        w.sounds.stopAll();
+        w.run(0.3);
+        PlayOptions o = at({50, 0, 0});
+        o.loudspeaker = speaker;
+        w.sounds.play("words", o);
+        w.run(0.5);
+        heard[speaker] = rms(w.run(0.2).l);
+    }
+    CHECK(heard[1] > heard[0] * 1.7);
 }
 
 TEST(clicks_around_a_sound) {
