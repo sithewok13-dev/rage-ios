@@ -13,5 +13,7 @@ struct GuidePart {
 
 // `device` as in "iPhone".
 std::vector<GuidePart> gettingStarted(const std::string& device);
+// What to expect of this version, and what not.
+std::vector<GuidePart> whatWorks();
 
 }  // namespace rage::app
