@@ -151,6 +151,23 @@ int RoadNetwork::bend(const std::function<bool(Vec3, Vec3)>& free, const std::fu
     return bent;
 }
 
+int RoadNetwork::lower(const std::function<bool(Vec3, Vec3)>& free, const std::function<bool(Vec3&)>& ground) {
+    constexpr float kHangs = 100;
+    int lowered = 0;
+    std::vector<Road> roads = roads_;
+    for (Road& r : roads) {
+        if (r.onFoot || r.leap) continue;
+        for (size_t k = 1; k + 1 < r.points.size(); ++k) {
+            Vec3 at = r.points[k].position, before = r.points[k - 1].position, behind = r.points[k + 1].position;
+            if (!ground(at) || r.points[k].position.z - at.z < kHangs || !ground(before) || !ground(behind)) continue;
+            if (!free(before, at) || !free(at, behind)) continue;
+            r.points[k].position = at, ++lowered;
+        }
+    }
+    if (lowered) build(std::move(roads));
+    return lowered;
+}
+
 int RoadNetwork::part(const std::function<bool(const RoadPoint&, const RoadPoint&, Vec3&)>& shut) {
     constexpr float kBefore = 120;  // of the wall, for the middle of the vehicle
     int parted = 0;

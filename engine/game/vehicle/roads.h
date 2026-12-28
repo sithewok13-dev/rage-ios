@@ -36,6 +36,10 @@ public:
     // none. Roads for people stay as they are. Returns how many places; call it before avoid().
     int bend(const std::function<bool(Vec3 a, Vec3 b)>& free, const std::function<bool(Vec3& p)>& ground);
 
+    // A few points hang high in the air, where nobody who walks can follow. They go down onto the ground if the road runs
+    // on over it to both sides; those at the ends stay, for other roads meet there. Returns how many; call it before bend().
+    int lower(const std::function<bool(Vec3 a, Vec3 b)>& free, const std::function<bool(Vec3& p)>& ground);
+
     // Some places end for a vehicle at a wall that only it cannot pass, though the road goes on. There one gets off: a
     // short way for people joins the two pieces. `shut` says whether all of the road is, and where. Returns how many.
     int part(const std::function<bool(const RoadPoint& a, const RoadPoint& b, Vec3& at)>& shut);

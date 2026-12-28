@@ -640,6 +640,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             TraceHit hit;
             return !traceSegment(out.solids.model(), a + Vec3{0, 0, 60}, b + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z > 0.6f;
         };
+        out.roads.lower(free, [&](Vec3& p) { return ground(p, 40); });
         out.roads.bend(free, [&](Vec3& p) { return ground(p, 300); });
         const auto wall = [&](Vec3 from, Vec3 to, float height, Vec3* at = nullptr) {
             TraceHit hit;

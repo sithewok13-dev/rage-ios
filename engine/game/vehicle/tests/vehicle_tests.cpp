@@ -188,6 +188,25 @@ TEST(a_wide_road_is_led_round_a_rock_in_its_middle) {
     CHECK(r.bend(free, ground) == 0 && r.roads()[0].points.size() == 3);  // no room
 }
 
+TEST(a_point_of_a_road_that_hangs_in_the_air_comes_down) {
+    const auto ground = [](Vec3& p) { return p.z = p.x > 7000 ? -300.f : 0.f, true; };
+    bool open = true;
+    const auto free = [&](Vec3, Vec3) { return open; };
+    RoadNetwork r;
+    // One that hangs, one that nearly lies on the ground, and the two ends, where others may join.
+    const auto build = [&](bool onFoot) { r.build({{"high", {{{0, 0, 350}}, {{1000, 0, 340}}, {{2000, 0, 60}}, {{3000, 0, 350}}}, onFoot}}); };
+    build(false);
+    open = false;
+    CHECK(r.lower(free, ground) == 0 && r.roads()[0].points[1].position.z == 340);  // a bridge, say, that nothing under it joins
+    open = true;
+    CHECK(r.lower(free, ground) == 1);
+    const std::vector<RoadPoint>& p = r.roads()[0].points;
+    CHECK(p.size() == 4 && p[0].position.z == 350 && p[1].position.z == 0 && p[2].position.z == 60 && p[3].position.z == 350);
+    CHECK(r.lower(free, ground) == 0);
+    build(true);
+    CHECK(r.lower(free, ground) == 0);
+}
+
 TEST(one_gets_off_where_only_people_get_through) {
     RoadNetwork r;
     r.build({{"in", {{{0, 0, 0}}, {{1000, 0, 0}}, {{3000, 0, 0}}}}});
