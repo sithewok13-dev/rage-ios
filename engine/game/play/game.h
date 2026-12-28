@@ -630,7 +630,8 @@ private:
     bool carInPit() const;
     bool foughtHere() const;
     // Things that the level set down leave the road from there on open for who walks, but too narrow for a vehicle.
-    bool barsCars(const std::vector<RoadPoint>& way, size_t from) const;
+    bool barsCars(const std::vector<RoadPoint>& way, size_t from, float further = 2500) const;
+    void tellNarrow(float pedal);
     bool isBarrier(EntityId id) const;
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
@@ -958,6 +959,8 @@ private:
     bool carWedged_ = false;  // it stands in something
     int putBack_ = 0;  // times in a row about putBackAt_
     Vec3 putBackAt_;
+    float slowFor_ = 0;            // seconds that he drives and hardly gets on
+    Vec3 narrowAt_{1e9f, 0, 0};  // where he was told last to go on on foot
     float pace_ = 1;
     float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;

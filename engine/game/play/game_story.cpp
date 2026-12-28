@@ -2485,10 +2485,10 @@ bool Game::isBarrier(EntityId id) const {
     return e && e->className == "idDynamicEntity" && e->bindParent == kNoEntity;  // no gate, which may open yet
 }
 
-bool Game::barsCars(const std::vector<RoadPoint>& way, size_t from) const {
-    constexpr float kFurther = 2500, kStep = 20, kHalf = 160, kCarWide = 145;
+bool Game::barsCars(const std::vector<RoadPoint>& way, size_t from, float further) const {
+    constexpr float kStep = 20, kHalf = 160, kCarWide = 145;
     float along = 0;
-    for (size_t i = from; i + 1 < way.size() && along < kFurther; ++i) {
+    for (size_t i = from; i + 1 < way.size() && along < further; ++i) {
         const Vec3 a = way[i].position, b = way[i + 1].position;
         const float l = std::hypot(b.x - a.x, b.y - a.y);
         along += l;
@@ -2562,18 +2562,21 @@ void Game::readyCar(bool turn) {
         if (const Objective o = options_.story->objective(*world_); o.hasPlace) to = o.place;
     const std::vector<RoadPoint> way = assets_.roads.route(v.position(), to);
     const Vec3 was = v.position();
-    // Who has been put back time and again before such a narrow place comes out behind it.
-    const bool past = driving() && putBack_ >= kInVain;
+    // Who has been put back time and again before such a narrow place comes out behind it. That is near where he got stuck, and
+    // he stands well before that now, maybe far above it.
+    constexpr size_t kPointsPast = 40;
+    const bool past = driving() && putBack_ >= kInVain, narrow = past && barsCars(way, 0);
+    const Vec3 about = narrow ? putBackAt_ : was;
     const auto flat = [](Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y); };
     // Best on the road, which leads past what is deep and what stands about.
-    for (size_t i = 0; i + 1 < way.size() && flat(way[i].position, was) < kRoadNear; ++i) {
+    for (size_t i = 0; i + 1 < way.size() && (narrow ? i < kPointsPast : flat(way[i].position, was) < kRoadNear); ++i) {
         const Vec3 at = way[i].position, d = way[i + 1].position - at;
-        if (std::fabs(at.z - was.z) > 150 || flat(at, way[i + 1].position) < 10) continue;
+        if (std::fabs(at.z - about.z) > 150 || flat(at, about) >= kRoadNear || flat(at, way[i + 1].position) < 10) continue;
         if ((!car_->driven && flat(at, motion_.feet) < 200) || v.gotStuckAt(at)) continue;
         // Not through a gate that is shut: he would stand on the other side of it.
         TraceHit hit;
         EntityId what = kNoEntity;
-        if (solids_->trace(was + Vec3{0, 0, 50}, at + Vec3{0, 0, 50}, kContentsSolid | kContentsPlayerClip | kContentsVehicleClip, hit, &what) && what != kNoEntity && what != car_->entity && !(past && isBarrier(what))) break;
+        if (solids_->trace(about + Vec3{0, 0, 50}, at + Vec3{0, 0, 50}, kContentsSolid | kContentsPlayerClip | kContentsVehicleClip, hit, &what) && what != kNoEntity && what != car_->entity && !(past && isBarrier(what))) break;
         if (past && barsCars(way, i)) continue;
         float z = at.z;
         if (!floorAt(at + Vec3{0, 0, 60}, z)) continue;
@@ -2590,6 +2593,20 @@ void Game::readyCar(bool turn) {
             if (v.face(std::atan2(p.position.y - was.y, p.position.x - was.x))) log("the vehicle faces the way");
             return;
         }
+}
+
+// A gap that only people get through looks as if one might just make it, and the arrow leads right through.
+void Game::tellNarrow(float pedal) {
+    constexpr float kSlow = 80, kTries = 3, kAhead = 700, kOnce = 3000;
+    const Vehicle& v = car_->vehicle;
+    if (assets_.roads.empty() || !wayKnown_ || length(v.position() - narrowAt_) < kOnce) return void(slowFor_ = 0);
+    slowFor_ = std::fabs(pedal) < 0.3f ? 0 : slowFor_ + (length(v.velocity()) < kSlow ? kStep : 0);
+    if (slowFor_ < kTries) return;
+    slowFor_ = 0;
+    if (!barsCars(assets_.roads.route(v.position(), wayTo_), 0, kAhead)) return;
+    narrowAt_ = v.position();
+    message({}, "No vehicle gets through here. Get off and go on on foot", 5);
+    log("too narrow for a vehicle: on foot from here");
 }
 
 void Game::seat(GameAssets::Car& kind, Vec3 at, float yaw) {
@@ -2693,6 +2710,7 @@ bool Game::drive(const GameInput& in) {
     motion_.feet = c.vehicle.position(), motion_.velocity = c.vehicle.velocity(), motion_.grounded = true;
     yaw_ = c.camera.view().yaw, pitch_ = 0;
     if (jumped) before_ = motion_.feet;
+    if (!held) tellNarrow(d.throttle);
     tendHealth(in);
 
     // Whoever stands in the way.

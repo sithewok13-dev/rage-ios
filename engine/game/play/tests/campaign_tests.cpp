@@ -926,7 +926,41 @@ TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
             t.press(&GameInput::recover);
         }
         CHECK((v.position().x > 1200) == (!thing || stays));
+        const std::vector<std::string>& log = t.rig.log;
+        CHECK(std::any_of(log.begin(), log.end(), [](const std::string& l) { return l.find("too narrow for a vehicle") != std::string::npos; }) == stays);
     }
+}
+
+// The road comes down from a hill to them, and he is put back to somewhere up there: he still comes out behind them.
+TEST(who_gets_stuck_below_a_hill_comes_out_behind_the_narrow_place) {
+    Trip t;
+    std::vector<Box> level{{{-14000, -5000, -50}, {14000, 5000, 0}}, {{1000, -180, 0}, {1400, -160, 300}}, {{1000, 160, 0}, {1400, 180, 300}}, {{-14000, -1000, 0}, {450, 1000, 260}}};
+    for (int i = 1; i < 65; ++i) level.push_back({{449, -1000, 0}, {450 + float(i) * 8, 1000, 260 - float(i) * 4}});
+    t.rig.assets.solids.build(boxes(level));
+    const auto was = t.rig.assets.shapes;
+    t.rig.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/bar" ? makeShape(boxes({{{-15, -65, 0}, {15, 65, 100}}})) : was(name); };
+    t.rig.assets.nav = floorTo(12500);
+    t.rig.assets.roads.build({{"road", {{{-6000, 0, 260}}, {{450, 0, 260}}, {{970, 0, 0}}, {{5000, 0, 0}}, {{12000, 0, 0}}}}});
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.more = entity("goal", "idInfo", at(12000, 0, 0));
+    for (const int side : {-1, 1}) t.more += entity(side < 0 ? "right" : "left", "idDynamicEntity", at(1200, float(side) * 95, 0) + "clipModelInfo = { clipModelName = \"test/bar\"; }");
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.campaign.story().give(kKey, 1);
+    Vehicle& v = t.game().car()->vehicle;
+    CHECK(v.moveTo({-600, 0, 260}, 0));
+    t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+    t.press(&GameInput::use);
+    t.rig.run(1);
+    CHECK(t.game().driving());
+    for (int i = 0; i < 3; ++i) {
+        CHECK(v.position().x < 1200);
+        t.rig.run(8, forward());
+        CHECK(v.position().x > 1000 && v.position().x < 1200);
+        t.press(&GameInput::recover);
+    }
+    CHECK(v.position().x > 1200);
 }
 
 // Saved when one who has to live had next to nothing left: he gets a chance. Not so one who is to be beaten, nor any
