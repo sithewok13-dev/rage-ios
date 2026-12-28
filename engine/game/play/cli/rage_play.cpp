@@ -1170,6 +1170,12 @@ int main(int argc, char** argv) {
         for (int n = 0; n < 240 && !until && s.game->driving() && std::fabs(v.speed()) > 40; ++n) brake.forward = v.speed() > 0 ? -1.0f : 1.0f, s.step(brake);
         std::printf("%8.2f  drove to %.0f %.0f for %.0f s, up to %.0f km/h, put back %d times\n", s.time(), double(p.x), double(p.y), s.time() - begun, double(top), helped);
     };
+    // Nobody goes about something else while he is being shot at.
+    const auto fends = [&](double most) {
+        const auto who = [&]() -> const Bandit* { return s.bot->able && s.game->playerAlive() && !s.game->driving() && !s.game->leaving() && !s.game->screen() && s.bot->armed() ? s.bot->nearest(true) : nullptr; };
+        const double till = s.time() + most;
+        while (const Bandit* b = before(till) ? who() : nullptr) s.step(s.bot->toward(b->feet()));
+    };
     // Walks along the marks on the ground; toward somebody to fight, that comes first.
     // The marks do not know what small things lie about: like anybody, it jumps and steps aside when it gets nowhere, and then
     // tries to get on top: a run-up and a jump with the legs drawn in.
@@ -2090,6 +2096,7 @@ int main(int argc, char** argv) {
         } else if (c == "agree") {
             if (s.game->people() && s.game->people()->offer()) press(&GameInput::accept);
         } else if (c == "talk") {
+            fends(20);
             const double end = s.time() + double(number(60));
             People* people = s.game->people();
             // Turn to whoever the arrow led to; with something between them, a few more steps along it.
@@ -2120,6 +2127,7 @@ int main(int argc, char** argv) {
             while (people && !people->offer() && !s.game->screen() && before(end) && quiet < (spoke ? 3 : 6)) {
                 const bool talking = !people->subtitle().text.empty();
                 spoke |= talking, quiet = talking ? 0 : quiet + 1;
+                if (!talking) fends(10);
                 if (quiet == 2 || quiet == 5) press(&GameInput::use);
                 run(0.55f, {});
             }
@@ -2758,6 +2766,7 @@ int main(int argc, char** argv) {
                 }
                 s.campaign->story().goTo(map, "");
             } else {
+            fends(20);
             double end = s.time() + 10;
             int lives = 5;
             // Look about for the sign that has the button.
@@ -3301,6 +3310,7 @@ int main(int argc, char** argv) {
             errandEnd = end;
         } else if (c == "fetch") {
             // What the arrow leads to, and what has to be opened for it.
+            fends(20);
             const double end = s.time() + double(number(20));
             const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
             const auto there = [&] {
@@ -3310,6 +3320,7 @@ int main(int argc, char** argv) {
             if (!there() && !s.game->leaving()) fail("fetch: nothing to fetch");
             // From afar along the paths: straight on there may be a ravine.
             while (const Entity* e = before(end) ? there() : nullptr) {
+                fends(5);
                 const Vec3 at = s.game->gripOf(*e), d = at - s.game->playerFeet();
                 s.step(length(Vec3{d.x, d.y, 0}) > 600 && !s.game->driving() ? s.bot->toward(at, false) : s.bot->reach(at));
             }
