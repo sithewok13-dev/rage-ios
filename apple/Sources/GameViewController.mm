@@ -233,6 +233,7 @@ struct SavingTo {
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
     std::string _filesTold;      // to the log
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
+    BOOL _awake;  // the screen is kept on, see updateSleep
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
     BOOL _copied;  // the version, a moment ago
     double _autoWalk;
@@ -843,8 +844,8 @@ static bool regionHasMiles() {
 - (void)updateSleep {
     const BOOL lacks = _lookedAt || _levels.empty() || !_notHere.empty();
     const BOOL idle = _menuView && !_menuView.hidden && !_loading && !_copying && _checks == 0 && !(_panelBlocksPlay && lacks) && ![self gamepad];
-    const BOOL on = !_view.paused && !idle;
-    if (UIApplication.sharedApplication.idleTimerDisabled != on) UIApplication.sharedApplication.idleTimerDisabled = on;
+    _awake = !_view.paused && !idle;
+    if (UIApplication.sharedApplication.idleTimerDisabled != _awake) UIApplication.sharedApplication.idleTimerDisabled = _awake;
 }
 
 // The app's own folder, as it is now.
@@ -2678,7 +2679,9 @@ static uint64_t ownState(uint64_t* bytes) {
         @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
-        @"awake" : @(UIApplication.sharedApplication.idleTimerDisabled),
+        // What was asked for, what the system says, and what may be in the way of going dark.
+        @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
+        @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @([self gamepad] != nil) ],
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
         @"more" : @[

@@ -505,16 +505,16 @@ static const NSTimeInterval kPatience = 90;
     [self press:feedback for:_app.alerts.firstMatch];
     XCTAssertTrue([self within:kPatience comes:^BOOL { return !self->_app.alerts.firstMatch.exists && feedback.isHittable; }]);
     [self screenshot:@"look-pad-help"];
-    // What each button on the glass is for.
+    // What each button on the glass is for. On a tablet the menu ends above the lower fifth.
     XCUIElement* const glass = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Stack, plus and minus, tools'"]].firstMatch;
-    for (int i = 0; i < 5 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.45) hold:0.2];
+    for (int i = 0; i < 14 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(glass.isHittable);
     [self screenshot:@"look-help-touch"];
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-UIPreferredContentSizeCategoryName", @"UICTContentSizeCategoryAccessibilityL" ]];
     [self openMenu];
     for (int i = 0; i < 6 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [self pressAway:help];
-    for (int i = 0; i < 14 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.45) hold:0.2];
+    for (int i = 0; i < 14 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(glass.isHittable);
     [self screenshot:@"look-help-touch-large"];
 }
@@ -708,7 +708,7 @@ static const NSTimeInterval kPatience = 90;
     NSArray<NSString*>* const all = @[ @"plugged", @"memory", @"call", @"alarm", @"unplugged", @"controller" ];
     [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [all componentsJoinedByString:@","] ]];
     [self pressAway:[self rowOf:@"New game"]];
-    [self pressAway:[self rowOf:@"Slot 1"]];
+    [self pressAway:[self rowOf:@"Slot 3"]];  // the first one is for the other test
     [[self rowOf:@"Play the opening"] tap];
     [self pressAway:[self rowOf:@"Gentle"]];
     [self waitFor:@"playing" toBe:@YES];
@@ -727,7 +727,8 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertFalse([s[@"thumb"] boolValue], @"%@", what);
         if (waits) {
             XCTAssertFalse([s[@"sounding"] boolValue], @"%@", what);
-            if (n < 5) XCTAssertFalse([s[@"awake"] boolValue], @"%@", what);  // a phone that is put down may go dark
+            if (n < 5) XCTAssertFalse([s[@"awake"] boolValue], @"%@: %@", what, [s[@"busy"] componentsJoinedByString:@" "]);  // a phone that is put down may go dark
+            if (n == 2) [self note:[NSString stringWithFormat:@"interruptions: in front of the menu the system keeps the screen on: %@", s[@"systemAwake"]]];
             [self pressAway:_app.buttons[@"Resume"]];
         }
         [self checkStanding:[@"after " stringByAppendingString:what]];
