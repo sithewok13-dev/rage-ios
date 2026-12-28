@@ -7,6 +7,7 @@
 #include "engine/formats/bcm.h"
 #include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
+#include "engine/formats/particle_decl.h"
 #include "engine/formats/rage_level.h"
 #include "engine/formats/vt.h"
 #include "engine/render/preview/software_renderer.h"
@@ -198,6 +199,63 @@ TEST(constant_colours_and_fading_surfaces) {
         CHECK_NEAR(px[3], 153, 4);  // hides 60 % of what is behind, not all
     }
     CHECK(found == 3);
+}
+
+// What flies as a flat model has its sides, and a picture whose alpha says where there is something.
+TEST(particles_on_flat_models_are_read) {
+    std::vector<fake::Entry> e = levelEntries();
+    const std::string stage = "count 1\nmaterial toy/chip\nsizeX constant 0.5\nsizeY constant 2\nangleY constant 90\n";
+    e.push_back({"particle", "toy/burst", "toy/burst.prt", "{\n flat {\n" + stage + "staticMesh toy/flat.lwo\n }\n aside {\n" + stage + "staticMesh toy/aside.lwo\n }\n gone {\n" + stage + "staticMesh toy/gone.lwo\n }\n}\n"});
+    e.push_back({"model", "toy/flat.lwo", "toy/flat.bmodel", str(fake::squareModel("any", 32, 0, -16))});
+    e.push_back({"model", "toy/aside.lwo", "toy/aside.bmodel", str(fake::squareModel("any", 32, 0))});
+    e.push_back({"material", "toy/chip", "chip.decl", "{\nstageProgram particleStaticMeshTwoSided\ntransMap constantColor( .6, .2, .2, .4)\n}"});
+    e.push_back({"renderProg", "particlestaticmeshtwosided", "renderprogs/particlestaticmeshtwosided.decl", "{\nstate {\ncull none\n}\n}"});
+    Folder f("plate");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    GameData game;
+    std::string error;
+    CHECK(game.open(f.path.string(), GameData::Mode::SinglePlayer, error));
+    ParticleLibrary particles;
+    particles.add(game, "toy/burst");
+    LoadOptions options;
+    particles.addTo(options);
+    Scene s;
+    CHECK(load(f, options, s, error));
+    particles.bind(s);
+    const auto def = particles.find("toy/burst");
+    CHECK(def && def->stages.size() == 3);
+    if (!def || def->stages.size() != 3) return;
+    const ParticleStage& a = def->stages[0];
+    CHECK(a.plate[0] == 16 && a.plate[1] == 16 && a.high.a == 2 && a.tilt[0].a == 90 && a.angled);
+    CHECK(def->stages[1].plate[0] == 0 && def->stages[2].plate[0] == 0);
+    CHECK(a.sceneMaterial != kNone && s.materials[a.sceneMaterial].alphaMode == AlphaMode::Blend && !a.additive);
+}
+
+// Pictures of blood are white where there is none, and what they lie on stays as bright as it is there.
+TEST(blood_darkens_what_it_lies_on) {
+    const std::string at = "maps/game/toy/toy/";
+    std::vector<fake::Entry> e = levelEntries();
+    e[0].data = "mapProcFile005\ninterAreaPortals { 4 0 }\n";
+    e.push_back({"model", at + "_combo/_area3.bmodel", at + "_combo/_area3.bmodel", str(fake::squareModel("splash", 50, 1))});
+    e.push_back({"material", "splash", "splash.decl", "{\nstageProgram bloodSplatDecal\ntransMap constantColor( .6, .2, .2, 0)\n}"});
+    e.push_back({"renderProg", "bloodsplatdecal", "renderprogs/bloodsplatdecal.decl", "{\nstate {\ndepthmask\n}\n}"});
+    Folder f("splash");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    Scene s;
+    std::string error;
+    CHECK(load(f, {}, s, error));
+    size_t found = 0;
+    for (const Material& m : s.materials) {
+        if (m.name != "splash") continue;
+        ++found;
+        CHECK(m.filter && m.glow == 0 && m.alphaMode == AlphaMode::Blend && m.albedoTexture != kNone);
+        if (m.albedoTexture == kNone) continue;
+        const std::vector<uint8_t> px = decodeMip(s.textures[m.albedoTexture], 0);
+        CHECK_NEAR(px[0], 153, 6);
+        CHECK_NEAR(px[1], 51, 6);
+        CHECK(px[3] == 255);
+    }
+    CHECK(found == 1);
 }
 
 // Glass: a tint, and how much of what is around it is added. Some have no tint at all.
@@ -519,6 +577,9 @@ TEST(models_that_have_come_apart_are_read_piece_by_piece) {
     CHECK(two.surfaces.size() == 1 && two.surfaces[0].vertices.size() == 3 && two.surfaces[0].indices.size() == 3);
     CHECK(two.surfaces[0].vertices[0].position[0] == 3 && two.sources.size() == 1 && two.sources[0].material == "two" && two.sources[0].firstVertex == 0 && two.sources[0].lastVertex == 2);
     CHECK(onePiece(b, 2).surfaces.empty() && onePiece(BrokenModel(), 0).surfaces.empty());
+    const Model all = allPieces(b);
+    CHECK(all.surfaces.size() == 1 && all.surfaces[0].indices.size() == 6 && all.sources.size() == 2 && allPieces(BrokenModel()).surfaces.empty());
+    CHECK(all.surfaces[0].vertices[1].position[0] == 1 && all.surfaces[0].vertices[3].position[0] == 13 && all.surfaces[0].boundsMax[0] == 15 && all.surfaces[0].vertices[3].normal[2] == 0xff);
     for (size_t n = 0; n < m.b.size(); ++n) {
         const std::vector<uint8_t> cut(m.b.begin(), m.b.begin() + long(n));
         CHECK(!parseDModel(cut.data(), cut.size(), b));
@@ -527,7 +588,7 @@ TEST(models_that_have_come_apart_are_read_piece_by_piece) {
         std::vector<uint8_t> bent = m.b;
         bent[n] = 0xff;
         if (parseDModel(bent.data(), bent.size(), b))
-            for (size_t p = 0; p <= b.pieces.size(); ++p) onePiece(b, p);
+            for (size_t p = 0; p <= b.pieces.size() + 1; ++p) p > b.pieces.size() ? allPieces(b) : onePiece(b, p);
     }
 }
 

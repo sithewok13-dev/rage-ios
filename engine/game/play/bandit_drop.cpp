@@ -35,6 +35,13 @@ bool Bandit::dropFrom(Game& game, Vec3 from, const Vec3* land) {
     return true;
 }
 
+void Bandit::fallOn(Game& game, Vec3 land) {
+    if (!dropping_) return;
+    dropAt_ = land, dropTo_ = land.z, home_ = land;
+    if (!std::exchange(landing_, false)) return;
+    alias_ = fallClip_, player_.speed = 1, player_.play(clip(game, fallClip_), true, 0.1f);
+}
+
 void Bandit::drop(Game& game, float dt) {
     if (foe_.alive) turnTo(yawTo(motion_.feet, foe_.feet), dt * 0.5f);
     const float height = motion_.feet.z - dropTo_;

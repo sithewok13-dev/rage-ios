@@ -10,6 +10,7 @@
 #include "engine/formats/level.h"
 #include "engine/game/cinematic/actors.h"
 #include "engine/game/play/gadget.h"
+#include "engine/game/play/jointed_part.h"
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/car_combat.h"
 #include "engine/game/play/flight_trail.h"
@@ -60,7 +61,7 @@ constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull"
 bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_Loot", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_Loot", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idProp_BreakableLoot", "idProp_Flower", "idProp_JobPosting", "idFuncSwing", "idBreakable", "idDamageableEntity", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
     return kinds.count(className) != 0;
 }
 
@@ -549,7 +550,19 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             for (const std::string& u : fieldsFrom(edit).names("upgradeDecls")) upgrades.insert(lowerName(u));
         if (e.className == "idDoor_Animated" || (e.className == "idRaceSpectator" && out.race)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idAnimCamera" || (e.className == "idMover" && hasJoints(e.renderModel))) wanted.insert(lowerName(e.renderModel));
+        if (standsJointed(e.className, e.renderModel)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idHugeMutant") wanted.insert(lowerName(e.renderModel)), out.props[kGiantRock] = kNone, out.particles.addMark(edit ? fieldsFrom(edit).text("targetDecal.decalMat") : "");
+        if ((e.className == "idProp_Breakable" || e.className == "idBreakable" || e.className == "idDamageableEntity" || e.className == "idProp_BreakableLoot") && edit)
+            if (const std::string into = breaksInto(fieldsFrom(edit)); !into.empty() && !out.breakables.count(into)) {
+                const BreakDef& d = out.breakables[into] = readBreakable(*out.decls, into, [&](const std::string& broken) { return brokenPieces(*game, broken); });
+                for (const GoreDef::Piece& p : d.pieces) {
+                    out.props[p.model] = kNone;
+                    if (!p.trail.empty()) out.particles.add(*game, p.trail);
+                }
+                addBlast(*game, d.blast, out.effectDecls, out.particles, out.senses);
+            }
+        if (e.className == "idProp_BreakableLoot" && edit)
+            if (const std::string dust = lowerName(fieldsFrom(edit).text("effectsDef.lootParticle")); !dust.empty()) out.particles.add(*game, dust);
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
             if (isWeapon(item) || isThrowable(item)) playerItems.insert(item);
@@ -640,6 +653,25 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             TraceHit hit;
             return !traceSegment(out.solids.model(), a + Vec3{0, 0, 60}, b + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z > 0.6f;
         };
+        out.roads.lower(free, [&](Vec3& p) { return ground(p, 40); });
+        // From inside of a rock one sees it from behind: above, and to about all sides, for some rocks have gaps below the ground.
+        const auto buried = [&](Vec3 p) {
+            constexpr int kWays = 12;
+            constexpr float kLarge = 1500;
+            const Vec3 from = p + Vec3{0, 0, 60};
+            TraceHit hit;
+            if (!traceSegment(out.solids.model(), from, from + Vec3{0, 0, kLarge}, kContentsSolid, hit) || hit.normal.z <= 0) return false;
+            int behind = 0;
+            for (int i = 0; i < kWays; ++i) {
+                const float a = float(i) * 2 * kPi / kWays;
+                const Vec3 d{std::cos(a), std::sin(a), 0};
+                if (!traceSegment(out.solids.model(), from, from + d * kLarge, kContentsSolid, hit)) continue;
+                if (dot(hit.normal, d) <= 0) return false;
+                ++behind;
+            }
+            return behind >= kWays * 2 / 3;
+        };
+        out.roads.unbury(buried, free, [&](Vec3& p) { return ground(p, 120); });
         out.roads.bend(free, [&](Vec3& p) { return ground(p, 300); });
         const auto wall = [&](Vec3 from, Vec3 to, float height, Vec3* at = nullptr) {
             TraceHit hit;
@@ -699,6 +731,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         ProjectileDef def;
         if (!readProjectile(*out.decls, projectile, def)) return;
         if (!def.model.empty()) out.props[lowerName(def.model)] = kNone;
+        addExplosion(*game, def.fxDecl, out.effectDecls, out.particles);
         if (def.trail == ProjectileDef::Trail::Smoke) addFlightEffect(*game, *out.decls, def.fxDecl, out.effectDecls, out.particles);
     };
     for (const std::string& i : items) {

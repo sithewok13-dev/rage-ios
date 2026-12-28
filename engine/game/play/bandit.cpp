@@ -231,25 +231,10 @@ const std::string& Bandit::named(const Game& game, const std::string& what) {
     return it->second;
 }
 
-void Bandit::say(Game& game, const char* event, float chance) {
-    const auto line = traits_.lines.find(event);
-    if (line == traits_.lines.end()) return;
-    const BanditTraits::Line& l = line->second;
-    const double now = game.seconds();
-    // One thing at a time, unless it matters more. Cries come over everything.
-    const bool cry = std::string_view(event).compare(0, 13, "painAndDeath.") == 0;
-    if (!cry && speaking_ > now && l.priority <= speakingPriority_) return;
-    if (const auto last = said_.find(event); !cry && last != said_.end() && now - last->second < double(l.wait)) return;
-    if (chance * l.chance < 1 && game.random(0, 1) > chance * l.chance) return;
-    said_[event] = now;
-    speaking_ = now + 1.6, speakingPriority_ = l.priority;
-    if (!l.voiceOver.empty()) game.voice(l.voiceOver, eye(), uint64_t(entity_));
-    else game.sound(l.sound, eye(), uint64_t(entity_), "voice");
-}
-
 void Bandit::enter(Game& game, State s) {
     if (state_ == State::Dead || (told_.on && !heeds(game, s))) return;
     if (state_ == State::Enter && s != State::Enter) game.silence(uint64_t(entity_));  // the zipline's hum
+    const bool fought = fighting();
     state_ = s;
     inState_ = 0;
     path_.points.clear();
@@ -258,14 +243,14 @@ void Bandit::enter(Game& game, State s) {
     game.world().setInCombat(entity_, fighting());
     if (s == State::Shoot) burst_ = 0, pause_ = game.random(0.1f, 0.5f), strafeWait_ = game.random(1, 2.5f);
     if (s == State::Strike || s == State::Throw) struck_ = thrown_ = strikeMoves_ = false, strikeFor_ = 0;
-    if (s == State::Search) say(game, "awareness.enemyLost");
+    if (s == State::Search && fought) say(game, "awareness.enemyLost");
     if (s == State::Cover || s == State::Throw || s == State::Strike)
         if (const Entity* e = game.world().get(entity_)) game.log(std::string(stateName(s)) + " " + e->name);
     if (s != State::Dead) empty_ = false;
     if (s == State::Chase || s == State::Shoot || s == State::Strike || s == State::Throw || s == State::Cover) stowed_ = false;
     leaned_ = {}, hop_ = 0;
     corner_ = {}, looked_ = false;
-    if (s == State::Idle) corners_.clear();
+    if (s == State::Idle || s == State::Notice) corners_.clear(), searched_ = 0;
 }
 
 // Some are placed a little under the open ground, where they would fall forever.
@@ -355,7 +340,7 @@ void Bandit::findPost(Game& game, const Entity& self) {
 // Levels have marks for where to look for somebody: into this corner, up there, behind that. Those nearest to where the
 // player was last come first, and each is for one of them.
 bool Bandit::lookElsewhere(Game& game) {
-    if (mutant_ || stays_ || guards_ || holds() || turret_ || large_ || corners_.size() >= kCorners) return false;
+    if (!searching(game) || (corners_.size() >= kCorners && searched_ > traits_.searches)) return false;
     const NavMesh& nav = this->nav(game);
     if (nav.empty()) return false;
     std::vector<std::pair<float, const Entity*>> near;
@@ -383,8 +368,21 @@ bool Bandit::lookElsewhere(Game& game) {
         path_.points.clear(), repath_ = 0;
         return true;
     }
+    if (searched_ >= traits_.searches) return false;
+    // The level names no more places, but it is not time to give up: somewhere about there.
+    for (int i = 0; i < 4; ++i) {
+        const float a = game.random(-kPi, kPi), far = kCornerNear * std::sqrt(game.random(0.05f, 0.6f));
+        const NavHit to = nav.nearest(lastKnown_ + Vec3{std::cos(a) * far, std::sin(a) * far, 0}, 100);
+        if (!to || !nav.findPath(motion_.feet, to.position, options, scratch, path) || !path.complete) continue;
+        corner_ = {entity_, to.position, yawTo(motion_.feet, to.position), 1.4f, 0, 0};
+        say(game, "searching.continueSearch");
+        path_.points.clear(), repath_ = 0;
+        return true;
+    }
     return false;
 }
+
+bool Bandit::searching(const Game&) const { return !mutant_ && !stays_ && !guards_ && !holds() && !turret_ && !large_; }
 
 void Bandit::calm(Game& game) {
     if (dead() || sits_ || told_.on) return;
@@ -958,7 +956,7 @@ void Bandit::cover(Game& game, float dt) {
         wish_ = Vec3{spot_.x - motion_.feet.x, spot_.y - motion_.feet.y, 0} * 4;
         // Found out: the player came round.
         if (sees_ && inAct_ > 0.4f && behind) return coverWait_ = game.random(0.5f, 1.5f), enter(game, State::Shoot);
-        if (inAct_ < actFor_) return;
+        if (inAct_ < actFor_ || (afraid_ > 0 && !behind)) return;
         if (behind || sinceSeen_ > 7 || distance > 1.1f * fireRange()) return coverWait_ = 1, enter(game, State::Chase);
         std::vector<int> open;
         for (int s : {1, -1, 0})
@@ -1092,6 +1090,7 @@ void Bandit::think(Game& game, float dt) {
                 return;
             }
         }
+        if (comesRound(game, dt)) break;
         if (weapon_.melee) {
             if (sees_ && hits_ && level && startStrike(game, distance)) return;
             // Close enough, but the next blow takes a moment.
@@ -1117,7 +1116,7 @@ void Bandit::think(Game& game, float dt) {
             break;
         }
         if (stays_ && sinceSeen_ > kLoseAfter) lastKnown_ = player, sinceSeen_ = kLoseAfter * 0.5f;
-        if (sinceSeen_ > (mutant_ ? 2 * kTrail : kLoseAfter) || (sinceSeen_ > 3 && flat(lastKnown_ - motion_.feet) < 60)) return enter(game, State::Search);
+        if (sinceSeen_ > (mutant_ ? 2 * kTrail : traits_.loseAfter) || (sinceSeen_ > 3 && flat(lastKnown_ - motion_.feet) < 60)) return enter(game, State::Search);
         if (!guards_ || flat(home_ - motion_.feet) > 40) follow(game, dt, guards_ ? home_ : lastKnown_, run_);
         if (voiceWait_ <= 0) {
             say(game, sinceSeen_ > 3 ? "squadEnemyTracking.enemyHiding" : "chatter.tauntChatter", 0.5f);
@@ -1130,6 +1129,7 @@ void Bandit::think(Game& game, float dt) {
         if (sees_ && hits_ && level && reload_ <= 0 && distance < traits_.closeMelee && startStrike(game, distance)) return;
         if (holds() && !atPost(120) && inState_ > 2 && reload_ <= 0) return falling_ = 4, enter(game, State::Chase);
         if (reload_ <= 0 && inState_ > 0.3f && findCover(game)) return;
+        if (inState_ > 1.5f && reload_ <= 0 && comesRound(game, dt)) return void(state_ = State::Chase);
         if (strolls(game, dt)) break;
         shoot(game, dt);
         break;
@@ -1137,6 +1137,7 @@ void Bandit::think(Game& game, float dt) {
     case State::Throw: hurl(game, dt); break;
     case State::Cover: cover(game, dt); break;
     case State::Search:
+        searched_ += dt;
         if (corner_.mark != kNoEntity) {
             if (corner_.there <= 0 && flat(corner_.at - motion_.feet) > 45 && (corner_.on += dt) < kCornerOn) {
                 follow(game, dt, corner_.at, std::min(1.5f * kWalk, maxSpeed_));
@@ -1162,6 +1163,7 @@ void Bandit::think(Game& game, float dt) {
             lastKnown_ = player, sinceSeen_ = 0;
             enter(game, State::Chase);
         } else {
+            say(game, "searching.giveupSearch");
             enter(game, State::Idle);
             notice_ = 0.5f;
         }
@@ -1298,7 +1300,7 @@ void Bandit::step(Game& game, float dt) {
     if (held(game, dt)) return;
     inState_ += dt;
     voiceWait_ -= dt;
-    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, diveWait_ -= dt;
+    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, diveWait_ -= dt, shunWait_ -= dt;
     wish_ = {};
     const Entity* self = game.world().get(entity_);
     const bool carried = self && self->bindParent != kNoEntity;
@@ -1320,9 +1322,11 @@ void Bandit::step(Game& game, float dt) {
         reload_ -= dt;
         if (reload_ <= 0) reload_ = 0, clip_ = weapon_.clipSize, alias_.clear();
     }
+    remark(game, dt);
+    minds(game, dt);
     if (told_.on) serve(game, dt);
     else if (errand_) follow(game, dt, *errand_, std::min(kRun, maxSpeed_));
-    else think(game, dt);
+    else if (!shuns(game)) think(game, dt);
     // In the open wasteland the floor they know lies below the ground.
     if (!told_.on && !errand_ && !turret_ && !carried && !friendly_ && (fighting() || alertAtOnce_) && game.assets().roads.empty() && !nav(game).empty()) leaveHole(game, dt);
     if (errand_ || state_ == State::Chase || (state_ == State::Cover && act_ == Act::Run) || (state_ == State::Idle && lengthSq(wish_) > 1)) {
@@ -1394,7 +1398,7 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
         reactWait_ = 6;
         return react(game, {"combat/rageangry", "combat/rage"});
     };
-    if (rages() || (mutant_ && (stagger(game, front) || dive(game)))) return;
+    if (rages() || (mutant_ && (stagger(game, front) || dive(game))) || reels(game, where, from) || evades(game, traits_.dives, traits_.divesAside)) return;
     if (state_ == State::Shoot) coverWait_ = std::min(coverWait_, 0.3f);
     if (state_ == State::Cover && act_ == Act::Fire && game.random(0, 1) < 0.5f) actFor_ = 0;
     if (!fighting()) {
@@ -1528,6 +1532,23 @@ Vec3 Bandit::local(Vec3 p) const {
     const float c = std::cos(yaw_), s = std::sin(yaw_);
     p -= motion_.feet + Vec3{0, 0, hop_};
     return {p.x * c + p.y * s, -p.x * s + p.y * c, p.z};
+}
+
+const HitBox* Bandit::headBox() const {
+    if (model_)
+        for (const HitBox& h : model_->hitBoxes)
+            if (h.damageGroup.find("head") != std::string::npos) return &h;
+    return nullptr;
+}
+
+Vec3 Bandit::head() {
+    const HitBox* const box = headBox();
+    if (!box) return eye();
+    pose();
+    if (size_t(box->joint) >= joints_.size()) return eye();
+    const Vec3 p = transformPoint(toMat4(joints_[size_t(box->joint)]), box->box.center());
+    const float c = std::cos(yaw_), s = std::sin(yaw_);
+    return motion_.feet + Vec3{p.x * c - p.y * s, p.x * s + p.y * c, p.z + hop_};
 }
 
 Vec3 Bandit::muzzle() {

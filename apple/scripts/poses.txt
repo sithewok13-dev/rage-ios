@@ -1,5 +1,5 @@
 # name  x,y,z  yaw  pitch    (metres and degrees; eye positions in the test level); "effects" adds smoke, blood, fire and water,
-# "screen" what blurs the picture and lies on the glass
+# "screen" what blurs the picture and lies on the glass, "blasts" made-up blood, blasts and broken things
 spawn 2,5,1.65 0 0
 room2 21,5,3.3 0 0
 yard 22,24,1.7 -60 0
@@ -7,3 +7,6 @@ details 25,19.5,2.5 105 -12
 effects 2,5,1.65 0 0 effects
 glass 21,5,3.3 0 0 screen
 panel 9.5,6.5,1.7 80 -8
+blood 4.5,4.4,1.7 180 -14 blasts
+blasts 29.5,21.3,2.2 180 -10 blasts
+broken 17.2,18,1.7 -90 -8 blasts

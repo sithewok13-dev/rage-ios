@@ -72,8 +72,8 @@ Vec3 lobVelocity(Vec3 from, Vec3 to, float gravity, float seconds);
 
 class Projectile {
 public:
-    // `thrower` is not hit on the way out. `target` matters to wingsticks only.
-    Projectile(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity);
+    // `thrower` is not hit on the way out. `target` and `atHead` matter to wingsticks only.
+    Projectile(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity, bool atHead = false);
 
     // One step. False once it is gone.
     bool step(Game& game, float dt);
@@ -105,6 +105,7 @@ private:
     EntityId thrower_, target_, struck_ = kNoEntity;
     Vec3 at_, before_, velocity_;
     float flown_ = 0, age_ = 0, spin_ = 0;
+    bool atHead_ = false;  // of the first one; whom it goes on to it just hits
     bool returning_ = false, humming_ = false, resting_ = false, stuck_ = false;
     EntityId in_ = kNoEntity;  // what it sticks in; it moves along
     Vec3 inAt_, inWay_;        // in the space of that

@@ -93,6 +93,24 @@ TEST(round_a_wall_back_onto_the_line) {
     CHECK(last.x > 120 && wayIsFree(solid, {last, {800, 0, 0}}));
 }
 
+// Close to a wall that leans over him he has no room as he stands. That is no reason to find nothing.
+TEST(who_leans_on_a_wall_finds_round_it_as_well) {
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{100, -200, 0}, {120, 150, 150}}});
+    for (const float room : {30.0f, 2000.0f}) {
+        const auto fits = [&](Vec3 p) { return p.x < 100 - room || p.x > 140 || p.y < -230 || p.y > 180; };
+        WayOutSearch s;
+        s.begin({80, 0, 0}, {800, 0, 0}, {{80, 0, 0}, {800, 0, 0}}, fits);
+        int steps = 0;
+        while (s.step(solid, NavMesh(), 100) == WayOutSearch::State::Searching && ++steps < 10000) {}
+        CHECK(steps < 10000 && (s.state() == WayOutSearch::State::Found) == (room < 100));
+        CHECK(room > 100 || (!s.corners().empty() && s.corners().back().x > 120));
+        // Nor does it show that nothing leads on from there.
+        s.onto({80, 0, 0}, {{5000, 0, 0}}, {}, fits, true);
+        for (steps = 0; s.step(solid, NavMesh(), 100) == WayOutSearch::State::Searching && ++steps < 10000;) {}
+        CHECK(steps < 10000 && (room < 100 || !s.shutIn()));
+    }
+}
+
 // The way goes along a road behind a long wall, but on this side of it nothing stands between him and the goal.
 TEST(beside_a_wall_with_a_road_behind_it_straight_to_the_goal) {
     const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{-900, 100, 0}, {900, 110, 150}}, {{60, -40, 0}, {70, 100, 150}}});
@@ -275,6 +293,20 @@ TEST(a_pit_is_what_nobody_gets_out_of) {
     CHECK(!pit({{{-2000, -2000, -20}, {2000, 2000, 0}}}, {0, 0, 0}));
     // A ledge that one can drop from is none, though what is below may be.
     CHECK(!pit({{{-100, -100, -20}, {100, 100, 0}}, {{-2000, -2000, -900}, {2000, 2000, -880}}}, {0, 0, 0}));
+}
+
+// The bottom of a level is large, and still nothing leads out of it; or a door does.
+TEST(a_hall_is_looked_at_as_far_as_it_goes) {
+    const auto shut = [](float gap, bool hall) {
+        const BcmModel m = boxes({{{-4000, -4000, -20}, {4000, 4000, 0}}, {{-720, -720, 0}, {-700, 720, 700}}, {{700, -720, 0}, {720, 720, 700}}, {{-720, -720, 0}, {720, -700, 700}}, {{-720 + gap, 700, 0}, {720, 720, 700}}});
+        PitSearch s;
+        s.begin({300, -200, 0}, hall);
+        while (s.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(m, a, b, kContentsSolid, hit); }) == PitSearch::State::Searching) {}
+        return s.state() == PitSearch::State::Pit;
+    };
+    CHECK(shut(0, true));
+    CHECK(!shut(110, true));
+    CHECK(!shut(0, false));  // too large for a pit
 }
 
 TEST(who_is_wedged_in_a_gap_does_not_get_out_of_it) {

@@ -46,7 +46,12 @@ struct ParticleStage {
     ParticleParm size{ParticleParm::Kind::Fixed, 4, 0, 0, nullptr}, aspect{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr};  // half the width; height by width
     ParticleParm angle, turning;     // degrees, degrees per second; an angle of 0 means any
     ParticleParm rolling[2];         // the same about the other two axes, for what tumbles
-    bool angled = false, mesh = false;  // such a one does not tumble: how the game counts its angles is not in its data
+    bool angled = false;             // such a one does not tumble: how the game counts its angles is not in its data
+    // The model it is a picture on, and half the sides of that where it is flat: then the size is a factor on those, with one
+    // of its own for the height. Nothing is known of the others, whose files the game does not have.
+    std::string model;
+    float plate[2] = {0, 0};
+    ParticleParm high{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, tilt[2];  // tilt: about the model's y and z axes, as `angle` is about x
     float trail = 0;                 // seconds of its way that a trail covers
     float pivot = 0;                 // how far it is moved along its way, in halves of its height
     uint32_t frames = 1, rows = 1;

@@ -363,3 +363,27 @@ TEST(resolution_follows_the_gpu) {
     CHECK(run(18.5f, 120) < 12);
     CHECK(!r.add(0, 0.1f) && !r.add(NAN, 0.1f) && !r.add(5, 0));
 }
+
+// The made-up blood only darkens what it lies on, and blasts and broken things are there.
+TEST(made_up_blasts_are_drawn) {
+    Scene s = makeTestLevel();
+    const MadeUpBlasts b = showBlasts(s);
+    std::string error;
+    CHECK(validate(s, &error));
+    CHECK(b.crate != kNone && s.materials[b.blood].filter && !s.materials[b.fire].filter);
+    DynamicFrame f, none;
+    showBlasts(none, MadeUpBlasts());
+    CHECK(none.sprites.empty() && none.world.empty());
+    showBlasts(f, b);
+    CHECK(f.sprites.size() > 100 && f.world.size() == 15);
+    RenderParams rp;
+    rp.width = 96, rp.height = 54;
+    rp.eye = {4.5f, 4.4f, 1.7f};
+    rp.view = viewFromAngles(rp.eye, kPi, radians(-14));
+    const Image before = renderSoftware(s, rp);
+    rp.dynamic = &f;
+    const Image after = renderSoftware(s, rp);
+    int darker = 0, brighter = 0;
+    for (size_t i = 0; i < before.rgba.size(); ++i) darker += after.rgba[i] + 8 < before.rgba[i], brighter += after.rgba[i] > before.rgba[i] + 8;
+    CHECK(darker > 200 && brighter == 0);
+}

@@ -26,17 +26,23 @@ struct School : Rig {
     }
     static std::string lesson(const std::string& name) { return entity(name, "idTarget_TutorialGui", at(0, 0, 0) + "declTutorial = \"Lesson/" + name + "\";\n"); }
     void tell(const std::string& name) { game->world().activate(game->world().find(name)->id, game->world().player()); }
+    // He knows how to walk, so nobody tells him.
+    void walk() {
+        GameInput in;
+        in.forward = 1;
+        run(1 / 60.0, in);
+    }
     std::string shown() { return game->hud().hintTouch; }
 };
 
 }  // namespace
 
 TEST(buttons_have_the_names_they_have_here) {
-    CHECK(sayControls("Press _jump to jump.", false, false) == "Press the jump button to jump.");
+    CHECK(sayControls("Press _jump to jump.", false, false) == "Press the jump button (arrow up) to jump.");
     CHECK(sayControls("Press _jump to jump.", true, false) == "Press [A] to jump.");
-    CHECK(sayControls("_use", false, false) == "The use button" && sayControls("Hit _USE!", true, true) == "Hit [A]!");
+    CHECK(sayControls("_use", false, false) == "The use button (hand)" && sayControls("Hit _USE!", true, true) == "Hit [A]!");
     CHECK(sayControls("Two\\nlines, _unknown and 5_", false, false) == "Two\nlines, _unknown and 5_");
-    CHECK(sayControls("a _quickuse b", false, true) == "a the throw button b");
+    CHECK(sayControls("a _quickuse b", false, true) == "a the throw button (slanted arrow) b");
     CHECK(sayControls("", true, true).empty());
 }
 
@@ -46,13 +52,13 @@ TEST(a_hint_comes_once_and_goes_when_it_was_followed) {
     r.run(1);
     r.tell("jump"), r.tell("crouch"), r.tell("jump");
     r.run(0.2);
-    CHECK(r.shown() == "Press the jump button to jump." && r.game->hud().hintPad == "Press [A] to jump.");
+    CHECK(r.shown() == "Press the jump button (arrow up) to jump." && r.game->hud().hintPad == "Press [A] to jump.");
     GameInput in;
     in.jump = true;
     r.run(0.1, in);
     CHECK(!r.shown().empty());  // there is time to read it
     r.run(2.5);
-    CHECK(r.shown() == "The crouch button hides you.");
+    CHECK(r.shown() == "The crouch button (arrow down) hides you.");
     r.run(20);
     CHECK(r.shown().empty());
     r.tell("jump"), r.tell("crouch");
@@ -129,6 +135,52 @@ TEST(a_campaign_remembers_its_hints) {
     CHECK(r.shown().empty() && r.logged("hint lesson") == 0);
 }
 
+TEST(who_stands_still_at_the_beginning_is_told_how_to_walk_and_to_look_for_the_way_out) {
+    for (int kind = 0; kind < 4; ++kind) {  // stands still; walks at once; has a gun; no campaign
+        School r;
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        if (kind != 3) o.story = &story;
+        r.files["weapon/regimemachinegun"] = "{ edit = { clipSize = 40; } }";
+        r.files["weapon/fists"] = "{ edit = { damage = 1; } }";  // these are in every bag
+        CHECK(r.start("", o));
+        if (kind == 2) r.game->give("weapon/regimemachinegun", 1);
+        GameInput go;
+        go.forward = 1;
+        if (kind == 1) r.run(0.5, go);
+        r.run(4);
+        CHECK(r.logged("hint own/walk") == (kind == 0 ? 1 : 0) && r.shown().empty() == (kind != 0));
+        r.run(0.5, go);
+        r.run(60);
+        CHECK(r.logged("hint own/way_out") == 0 && r.shown().empty());
+        r.run(20);
+        CHECK(r.logged("hint own/way_out") == (kind < 2 ? 1 : 0));
+        r.run(40);
+        CHECK(r.shown().empty() && r.logged("hint own/") == (kind == 0 ? 2 : kind == 1 ? 1 : 0));  // once
+    }
+}
+
+TEST(the_way_out_is_not_spoken_of_before_all_has_been_said) {
+    School r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    CHECK(r.start("", o));
+    r.walk();
+    r.run(70);
+    for (int i = 0; i < 4; ++i) {  // one sentence after the other, with a moment between them
+        r.game->message("", "What there is to know", 5);
+        r.run(5.5);
+        CHECK(r.shown().empty());
+    }
+    r.run(3.5);
+    CHECK(r.logged("hint own/way_out") == 0);
+    r.run(2);
+    CHECK(r.logged("hint own/way_out") == 1 && !r.shown().empty());
+}
+
 TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
     const std::string job = "jobs/wasteland1/wellspring/rescuetheresistanceleader", gun = "weapon/regimemachinegun";
     for (const bool owns : {false, true}) {
@@ -140,6 +192,7 @@ TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
         GameOptions o;
         o.story = &story;
         CHECK(r.start("", o));
+        r.walk();
         if (owns) r.game->give(gun, 1);
         r.run(2);
         CHECK(r.shown().empty());
@@ -162,6 +215,7 @@ TEST(who_has_few_bandages_before_a_long_fight_hears_of_the_shop) {
         GameOptions o;
         o.story = &story;
         CHECK(r.start("", o));
+        r.walk();
         if (kind == 1) r.game->give("inventory/health/bandages", 3);
         if (kind == 3) r.game->give("inventory/recipes/bandages", 1);
         r.run(2);
@@ -260,5 +314,5 @@ TEST(somebody_hurt_hears_of_bandages) {
     CHECK(r.shown().empty());  // he has none
     CHECK(r.game->give("inventory/bandage", 1) == 1);
     r.run(1);
-    CHECK(r.shown() == "Press the bandage button to use a bandage.");
+    CHECK(r.shown() == "Press the bandage button (first-aid kit) to use a bandage.");
 }

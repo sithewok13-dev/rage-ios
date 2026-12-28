@@ -122,6 +122,24 @@ TEST(sound_does_not_change_how_the_game_goes_on) {
     CHECK(length(with.game->playerFeet() - without.game->playerFeet()) == 0);
 }
 
+// Some stand within what only the enemies cannot see through; a wall is another matter.
+TEST(nobody_is_out_of_earshot_behind_what_only_hides_him) {
+    for (const uint32_t what : {uint32_t(kContentsOpaque), uint32_t(kContentsSolid)}) {
+        Rig r({{{-60, -100, 0}, {-50, 100, 200}, what}});
+        r.files["job/jobs/fetch"] = "{ edit = { jobName = \"fetch\"; } }";
+        r.files["aiplayerinteraction/talk/ann"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"fetch\"; interactionJob = \"jobs/fetch\"; interactionJobVO = { jobOfferVO = \"vo/a\"; } } } } }";
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start(entity("ann", "idAI2", at(-100, 0, 0) + "faction = { myFaction = \"faction/settlers\"; } aiEditable = { interactions = { playerInteraction = \"talk/ann\"; } }"), o));
+        GameInput round;
+        round.yaw = kPi;
+        r.run(0.5, round);
+        CHECK(r.game->people() && (r.game->people()->usable() != kNoEntity) == (what == kContentsOpaque));
+    }
+}
+
 // Somebody stands before the player and has a job for him.
 TEST(announcements_wait_for_talks_and_go_quieter_for_them) {
     Rig r;

@@ -16,7 +16,7 @@ VehicleSound::VehicleSound(SoundSystem& sounds, const VehicleSpec& spec, uint64_
 void VehicleSound::silence() {
     for (Loop* l : {&idle_, &loaded_, &unloaded_, &roll_, &skid_, &wind_, &scrape_}) sounds_.stop(l->handle, 0.3f), *l = Loop();
     sounds_.stop(boost_, 0.2f), sounds_.stop(overlay_, 0.2f);
-    boost_ = overlay_ = 0;
+    boost_ = overlay_ = 0, scraping_ = 0;
     running_ = false;
 }
 
@@ -132,7 +132,8 @@ void VehicleSound::update(const Vehicle& v, const std::vector<VehicleEvent>& eve
     keep(roll_, ground.roll, rolling ? s.rollVolume(share) : -90, s.rollPitch(share), at);
     keep(skid_, ground.skid, grounded > 0 && slip > 60 ? s.skidVolume(clampf(slip / 500, 0.1f, 1)) : -90, 0, at);
     keep(wind_, s.wind, running_ && fast > 100 ? s.windVolume(share) : -90, s.windPitch(share), at);
-    keep(scrape_, ground.scrape, v.scraping() > 40 ? decibels(clampf(v.scraping() / 500, 0, 1)) : -90, 0, at);
+    scraping_ = std::max(v.scraping(), scraping_ * std::exp(-dt / 0.2f));
+    keep(scrape_, ground.scrape, scraping_ > 40 ? decibels(clampf(scraping_ / 500, 0, 1)) : -90, 0, at);
 }
 
 }  // namespace rage::game

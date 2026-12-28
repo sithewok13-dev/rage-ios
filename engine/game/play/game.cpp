@@ -30,6 +30,7 @@ constexpr float kTakeRadius = 58;         // walking over things picks them up
 constexpr float kFastestRide = 3000, kRideEnds = 250, kSlowestRide = 150;         // on a zipline; its braking is in the data, where that begins is not
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walking about in one place, and how far on from there
+constexpr float kDeepHall = 400, kHallWide = 3000, kTriesInHall = 15, kTriesInHallAtAll = 60;  // the same for a hall. Guess
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kWedgeWide = 90, kTriesInGap = 8, kNiche = 250, kTriesInNiche = 40;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
@@ -125,9 +126,10 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!assets_.settled()) return error = "The paths of the level are not there yet.", false;  // see GameAssets::settle
     options_ = options;
     world_.reset();
+    talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0;
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, fieldAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -384,7 +386,7 @@ bool Game::onwards(Aabb pit) {
 
 void Game::stepFall(float wish) {
     // A game may have been saved down there.
-    if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
+    if (std::exchange(begins_, false)) hall_ = {}, hall_.at = motion_.feet, hall_.asks = true, fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
     // Nor is every way down a fall: he may slide.
     if (!fall_.asks) {
         if (length(motion_.feet - fall_.at) > kPitWide) return void((fall_.at = motion_.feet, fall_.stays = 0));
@@ -414,6 +416,34 @@ void Game::stepFall(float wish) {
     placePlayer(safePlace_, safeYaw_);
     fade_ = 1;
     log("nothing leads out of there: back up");
+}
+
+void Game::stepHall(float wish) {
+    Hall& h = hall_;
+    if (!h.asks) return;
+    if (!assets_.roads.empty() || length(motion_.feet - h.at) > kHallWide || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
+    if (h.pit.state() != PitSearch::State::Searching) {
+        if (wish < 0.5f || !motion_.grounded || (h.tried += kStep) < (h.known ? kTriesInHall : kTriesInHallAtAll)) return;
+        if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return void(h.asks = false);
+        // Where the level knows a way on, there is one.
+        NavScratch scratch;
+        NavPath path;
+        if (guide_.known() && !assets_.nav.empty() && assets_.nav.findPath(motion_.feet, wayForPlace_, NavOptions(), scratch, path) && path.complete) return void(h.asks = false);
+        h.pit.begin(motion_.feet, true);
+    }
+    if (h.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
+    h.asks = false;
+    if (h.pit.state() != PitSearch::State::Pit || !nothingHelps(h.pit.reached(), 90)) return;
+    const Vec3 here = motion_.feet;
+    const auto below = [&](Vec3 p) { return length(p - here) < kHallWide && p.z < h.at.z + kDeepFall; };
+    earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return below(p.at); }), earlier_.end());
+    if (h.known && !below(h.from.at)) safePlace_ = h.from.at, safeYaw_ = h.from.yaw, safeOn_ = h.from.on, safeLocal_ = h.from.local;
+    else safePlace_ = here, leaveDeadlyPlace(true);
+    if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+    lately_.clear(), staysShut_.forget();
+    placePlayer(safePlace_, safeYaw_);
+    fade_ = 1;
+    log("nothing leads out of that hall: back up");
 }
 
 void Game::stepWedged(float wish) {
@@ -559,6 +589,21 @@ bool Game::shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const {
     return false;
 }
 
+// The same if the trigger calls a function of the script that shows it.
+bool Game::shownBeyond(EntityId bar, Vec3 at, Vec3 onward) const {
+    constexpr float kBehind = 600;
+    const Entity* const e = world_->get(bar);
+    if (!e) return false;
+    const std::vector<EntityId> by = openers_.showers(*world_, *e);
+    return std::any_of(by.begin(), by.end(), [&](EntityId id) {
+        const Entity* const from = world_->get(id);
+        const auto* const t = from ? dynamic_cast<const TriggerLogic*>(from->logic.get()) : nullptr;
+        if (!t || !t->passed()) return false;
+        const Vec3 d = from->origin - at;
+        return length(d) < kBehind && dot(d, onward) > 0;
+    });
+}
+
 // Doors are often shut by a script, and nothing tells by what. But if it opens for nobody now, and close behind it is a
 // trigger that he has set off, he has been over there, too.
 bool Game::shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward) {
@@ -579,6 +624,61 @@ bool Game::shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward) {
 }
 
 // A gate may shut behind whoever went through, and an earlier rescue, or a game saved then, have him before it again.
+void Game::stepLedge(float wish) {
+    constexpr float kTries = 30, kNear = 800, kRoad = 3000, kApart = 150, kAgain = 60, kLevel = 60;
+    constexpr int kTraces = kTracesPerStep / 2;  // nobody waits for it
+    Ledge& l = ledge_;
+    using State = WayOutSearch::State;
+    if (assets_.roads.empty() || length(motion_.feet - l.at) > kNear) return void((l.at = motion_.feet, l.tried = 0, l.search.drop()));
+    if (l.search.state() == State::Idle) {
+        if (wish < 0.5f || (l.tried += kStep) < kTries || !motion_.grounded) return;  // on a slope he slides back again and again
+        l.tried = kTries - kAgain;  // before it is looked at again
+        if (world_->get(solids_->under(tuning_.capsule, motion_.feet)) || !wayKnown_ || foughtHere()) return;
+        const auto leads = [this, to = wayForPlace_](Vec3 p) {
+            const std::vector<RoadPoint> way = assets_.roads.route(p, to, RoadNetwork::Use::Walk);
+            return !way.empty() && length(way.front().position - p) < kApart;
+        };
+        return l.search.onto(motion_.feet, roadNear(motion_.feet, kRoad, kApart), leads, wayFits(), true);
+    }
+    if (l.search.step(assets_.solids.model(), assets_.nav, kTraces) == State::Searching) return;
+    const bool shut = l.search.shutIn();
+    const Aabb in = l.search.reached();
+    l.search.drop();
+    if (!shut) return;
+    const auto there = [&](Vec3 p) { return p.x > in.min.x - 90 && p.x < in.max.x + 90 && p.y > in.min.y - 90 && p.y < in.max.y + 90 && p.z > in.min.z - 60 && p.z < in.max.z + 160; };
+    if (!there(motion_.feet) || (car_ && there(car_->vehicle.position()))) return;
+    for (const Ladder& r : solids_->ladders())
+        if (there(r.foot) || there(r.landing)) return;
+    for (const World::Passage& p : world_->passages())
+        if (there(p.a) || there(p.b)) return;
+    for (const Entity& e : world_->entities())
+        if (e.present() && there(e.origin) && doorOf(world_->get(e.id))) return;
+    const Fits fits = wayFits();
+    for (const Vec3& p : roadNear(motion_.feet, kRoad, kApart)) {
+        Vec3 at = p;
+        if (there(p) || !treadAt(p, at.z) || std::fabs(at.z - p.z) > kLevel || !fits(at)) continue;
+        if (const std::vector<RoadPoint> way = assets_.roads.route(p, wayForPlace_, RoadNetwork::Use::Walk); way.empty() || length(way.front().position - p) > kApart) continue;
+        safePlace_ = at, safeYaw_ = yaw_, safeOn_ = kNoEntity;
+        earlier_.clear(), lately_.clear(), staysShut_.forget();
+        placePlayer(safePlace_, safeYaw_);
+        fade_ = 1;
+        return log("nothing leads up from there: back to the road");
+    }
+}
+
+std::vector<Vec3> Game::roadNear(Vec3 feet, float far, float apart) const {
+    std::vector<Vec3> places;
+    for (const RoadNetwork::Road& r : assets_.roads.roads())
+        for (size_t i = 0; i + 1 < r.points.size(); ++i) {
+            const Vec3 a = r.points[i].position, d = r.points[i + 1].position - a;
+            const int n = std::max(1, int(length(d) / apart));
+            for (int k = 0; k <= n; ++k)
+                if (const Vec3 p = a + d * (float(k) / float(n)); lengthSq(p - feet) < far * far) places.push_back(p);
+        }
+    std::sort(places.begin(), places.end(), [&](Vec3 a, Vec3 b) { return lengthSq(a - feet) < lengthSq(b - feet); });
+    return places;
+}
+
 void Game::stepShutOut(float wish) {
     constexpr float kTries = 60, kNear = 300, kAhead = 600, kThrough = 300;
     if (length(motion_.feet - shutAt_) > kNear) return void((shutAt_ = motion_.feet, shutFor_ = 0));
@@ -597,7 +697,7 @@ void Game::stepShutOut(float wish) {
                 EntityId bar = kNoEntity;
                 const Vec3 a = way[i] + d * (float(k - 1) / float(n)) + Vec3{0, 0, 50};
                 if (!solids_->trace(a, p + Vec3{0, 0, 50}, kContentsSolid | kContentsPlayerClip, hit, &bar)) continue;
-                if (!world_->get(bar) || !(shutFromBeyond(bar, hit.position, d) || shutsAfterHim(bar, hit.position, d))) return;
+                if (!world_->get(bar) || !(shutFromBeyond(bar, hit.position, d) || shownBeyond(bar, hit.position, d) || shutsAfterHim(bar, hit.position, d))) return;
                 since = 0;
                 continue;
             }
@@ -713,6 +813,7 @@ void Game::step(const GameInput& input) {
     sparedFor_ = std::max(0.0f, sparedFor_ - kStep), sinceBack_ += kStep;
     stirred_ |= input.forward != 0 || input.right != 0 || input.jump;
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
+    endSounds();
     blowSeen_ = clampf(blowSeen_ + (blowFor_ > 0 ? kStep / 0.05f : -kStep / 0.25f), 0, 1);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
     if (messageFor_ <= 0) title_.clear(), text_.clear();
@@ -885,7 +986,7 @@ void Game::step(const GameInput& input) {
     if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
-    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_));
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_)), stepLedge(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
@@ -980,7 +1081,7 @@ void Game::movePlayer(const GameInput& in) {
         motion_.velocity = {};
         if (ride_.empty()) {
             const Entity* line = world_->get(rideOn_);
-            sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, uint64_t(rideOn_) | kLineSound, {}, false});
+            endSounds();
             if (line) sound(line->fields.text("ziplineSounds.sndStop"), motion_.feet), sound(line->fields.text("ziplineSounds.sndDetach"), motion_.feet);
             motion_.grounded = false;
             // Out of whatever the end of the line hangs next to.
@@ -1045,6 +1146,7 @@ void Game::movePlayer(const GameInput& in) {
         if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
             if (!fall_.asks || !fall_.known) fall_.from = {safePlace_, safeLocal_, safeOn_, safeYaw_};
             fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet, fall_.pit.drop();
+            if (fall_.top - motion_.feet.z > kDeepHall && !(hall_.asks && hall_.known)) hall_ = {}, hall_.from = fall_.from, hall_.at = motion_.feet, hall_.known = hall_.asks = true;
         }
         const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
         walked_ += length(v) * kStep;
@@ -1435,14 +1537,26 @@ void Game::unlockSafePlace() {
     const Locks locks = locksOnTheWay();
     for (const FloorWay::Shut& door : locks.shut) solid.push_back(door.box);
     for (const auto& door : locks.keys) solid.push_back(door.first);
-    for (const Aabb& b : solid)
-        if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
+    std::vector<Aabb> leaned;
+    for (const Aabb& b : solid) {
+        const bool off = last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r;
+        (off ? boxes : leaned).push_back(b);
+    }
     boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
     const Capsule body{kRadius, kStandHeight};
     const auto leads = [&](Vec3 from) {
         if (inFire(from)) return false;
         if (!assets_.nav.findPath(from, last, now, scratch, path) || !path.complete) return false;
+        // One that stands askew has a wide box, and he may have fallen in that and yet beyond it.
+        for (size_t i = 1; i < path.points.size() && !leaned.empty(); ++i) {
+            const Vec3 a = path.points[i - 1].position + Vec3{0, 0, 40}, b = path.points[i].position + Vec3{0, 0, 40};
+            TraceHit hit;
+            EntityId what = kNoEntity;
+            if (!solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit, &what) || what == kNoEntity) continue;
+            const Aabb box = solids_->boxOf(what);
+            if (std::any_of(leaned.begin(), leaned.end(), [&](const Aabb& l) { return box.valid() && l.overlaps(box) && l.overlaps({hit.position, hit.position}); }) && box.max.z > hit.position.z + 20) return false;
+        }
         // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
         for (size_t i = 0; i < now.obstacleCount; ++i) {
             const Aabb& b = now.obstacles[i];
@@ -1869,11 +1983,12 @@ void Game::handle(const Event& e) {
             bandit->die(*this, playerEye());
             if (e.other == world_->player()) ++kills_, killMark_ = true, hitMark_ = 1;
             // Someone who saw it says so.
+            bool told = false;
             for (const std::unique_ptr<Bandit>& b : bandits_) {
                 const Entity* other = world_->get(b->entity());
                 if (b.get() == bandit || !other || !other->present() || !b->fighting() || length(b->feet() - bandit->feet()) > 900) continue;
-                b->comment(*this, "misc.memberKilled", 0.5f);
-                break;
+                b->lost(*bandit);
+                if (!told) told = true, b->comment(*this, "misc.memberKilled", 0.5f);
             }
         }
         break;
@@ -1970,8 +2085,11 @@ void Game::handle(const Event& e) {
             letGo(line);
             rideOn_ = e.entity;
             rideSpeed_ = kSlowestRide;
-            sound(self->fields.text("ziplineSounds.sndAttach"), playerEye()), sound(self->fields.text("ziplineSounds.sndStart"), playerEye());
-            sounds_.push_back({SoundCue::Kind::Play, self->fields.text("ziplineSounds.sndMoveDown"), {}, false, uint64_t(rideOn_) | kLineSound, {}, true});
+            rideHeard_ = uint64_t(rideOn_) | kLineSound;
+            sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
+            // Both may go on and on.
+            sound(self->fields.text("ziplineSounds.sndStart"), playerEye(), rideHeard_);
+            sounds_.push_back({SoundCue::Kind::Play, self->fields.text("ziplineSounds.sndMoveDown"), {}, false, rideHeard_, {}, true});
         }
         break;
     default: break;
@@ -2063,6 +2181,14 @@ void Game::sound(const std::string& name, Vec3 at, uint64_t owner, const std::st
     sounds_.push_back(std::move(c));
 }
 
+void Game::endSounds() {
+    if (rideHeard_ && ride_.empty()) hush(std::exchange(rideHeard_, 0));
+    if (chargeHeard_ && (gun_.charge() <= 0 || !playerAlive())) {
+        chargeHeard_ = false;
+        sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, uint64_t(world_->player()), "charge", false});
+    }
+}
+
 void Game::silence(uint64_t owner) {
     SoundCue c;
     c.kind = SoundCue::Kind::StopLoops, c.owner = owner;
@@ -2091,7 +2217,15 @@ void Game::voice(const std::string& name, Vec3 at, uint64_t owner) {
     sounds_.push_back(std::move(c));
 }
 
-void Game::speak(const std::string& sample, Vec3 at, uint64_t owner) { sounds_.push_back({SoundCue::Kind::Speech, sample, at, true, owner, {}, false}); }
+bool Game::onlyHeard(EntityId id) const {
+    const Entity* e = world_->get(id);
+    return e && e->className == "idSound";
+}
+
+void Game::speak(const std::string& sample, Vec3 at, uint64_t owner) {
+    sounds_.push_back({SoundCue::Kind::Speech, sample, at, true, owner, {}, false});
+    sounds_.back().loudspeaker = onlyHeard(speakerOf(owner));
+}
 
 void Game::hush(uint64_t owner) { sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, owner, {}, false}); }
 
@@ -2124,7 +2258,7 @@ void Game::log(const std::string& line) {
     log_.push_back(time + line);
 }
 
-bool Game::telling() const { return !title_.empty() || !text_.empty() || (people_ && !people_->subtitle().text.empty()); }
+bool Game::telling() const { return messaging() || (people_ && !people_->subtitle().text.empty()); }
 
 void Game::message(std::string title, std::string text, float seconds) {
     title_ = std::move(title), text_ = std::move(text);
@@ -2289,9 +2423,18 @@ void Game::markMan(DynamicFrame& frame) const {
     frame.add(assets_.effects.glow, m).tint = {0.03f, 0.5f, 1.6f, 0.6f + 0.4f * wave};
 }
 
+float Game::goesOff() {
+    constexpr double kRow = 1.3, kTogether = 0.05;
+    if (seconds() >= rowUntil_) rowFrom_ = seconds();
+    rowUntil_ = seconds() + kRow;
+    return calm_ || seconds() > rowFrom_ + kTogether ? 0.6f : 1.0f;
+}
+
 void Game::draw(DynamicFrame& frame) {
     drawAll(frame);
-    if (!calm_ || !world_) return;
+    // See goesOff(). The first of a row shines as it should. Three a second would be more than people with photosensitive epilepsy can stand.
+    constexpr double kFirst = 0.12;
+    if (!world_ || !(calm_ || (seconds() > rowFrom_ + kFirst && seconds() < rowUntil_))) return;
     const GameView v = picture();
     calmGlow_.apply(frame, assets_.effects.glow, v.eye, forwardFromAngles(v.yaw, v.pitch), v.fovY, seconds());
 }

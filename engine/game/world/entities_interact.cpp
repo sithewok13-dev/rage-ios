@@ -44,6 +44,7 @@ class HeapLogic : public EntityLogic {
         for (int i = 0; i < most; ++i) ++found[pool[std::min(pool.size() - 1, size_t(world.random(0, float(pool.size()))))]];
         for (const auto& [item, n] : found) world.emit(Type::ItemGiven, self.id, user, item, {}, float(n));
         if (const std::string s = self.fields.text("effectsDef.soundBreak"); !s.empty()) world.emit(Type::DoorSound, self.id, user, s);
+        world.emit(Type::Signal, self.id, user, "break");
         world.activateTargets(self, user);
         world.remove(self.id);
     }

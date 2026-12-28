@@ -16,6 +16,7 @@ constexpr float kShockFor = 1.8f;       // seconds; the data only says that it s
 constexpr float kQuietNoise = 220;      // of a silenced weapon
 constexpr float kBlowAngle = 0.6f;      // half of the angle in front in which blows find someone
 constexpr float kSearchReach = 100;
+constexpr float kAtHead = 16;           // units off the middle of a head within which a wingstick is meant for it. Guess
 constexpr float kFistsRest = 3;          // seconds without need until bare fists come down
 constexpr float kRestLower = 0.4f;
 constexpr float kKickShare = 0.5f;       // of the kick that the data has: the view is held with thumbs. Guess
@@ -481,6 +482,7 @@ void Game::useWeapons(const GameInput& in) {
                 if (solids_->trace(eye, from, kShotContents, wall)) from = eye;
                 Vec3 dir = look;
                 EntityId target = kNoEntity;
+                bool atHead = false;
                 if (def.kind == ProjectileDef::Kind::Wingstick) {
                     // It finds whoever is closest to the middle of the view.
                     float best = std::cos(0.45f);
@@ -493,7 +495,11 @@ void Game::useWeapons(const GameInput& in) {
                     }
                     for (const Dummy& d : dummies)
                         if (const float c = dot(normalize(d.at - eye), look); c >= best && length(d.at - eye) <= def.range) best = c, target = d.entity;
-                    if (Bandit* b = banditAt(target)) b->comment(*this, "avoidance.avoidWingstick", 0.6f);
+                    if (Bandit* b = banditAt(target)) {
+                        b->comment(*this, "avoidance.avoidWingstick", 0.6f);
+                        const auto off = [&](Vec3 at) { return length(cross(look, at - eye)); };
+                        atHead = off(b->head()) < std::min(kAtHead, off(b->chest())) && solids_->sees(eye, b->head());
+                    }
                     // In a curve.
                     dir = normalize(look - rightFromYaw(yaw_) * 0.18f + Vec3{0, 0, 0.03f});
                 } else {
@@ -505,7 +511,7 @@ void Game::useWeapons(const GameInput& in) {
                     const float away = length(end - eye) * (bodyOn(eye, end, body, world_->player()) ? body.fraction : 1);
                     dir = forwardFromAngles(yaw_, clampf(pitch_ + std::min(radians(10), def.gravity * away / (2 * def.speed * def.speed)), -1.5f, 1.5f));
                 }
-                launch(def, world_->player(), from, dir * def.speed, target);
+                launch(def, world_->player(), from, dir * def.speed, target, atHead);
                 log("threw " + throwing_);
             }
         }
@@ -549,7 +555,7 @@ void Game::useWeapons(const GameInput& in) {
 
     const Gun::Result r = gun_.step(kStep, in.fire && free, in.reload, in.aim && motion_.canJump());
     const bool shells = def.shellsPerReload > 0, noisy = sameName(def.name, kPistol) || !hands_;
-    if (r.chargeStarted) playHands("charging", false), sound("weapon/regime_pulse_cannon/private_alt_chargeup", playerEye(), uint64_t(world_->player()));
+    if (r.chargeStarted) playHands("charging", false), sound("weapon/regime_pulse_cannon/private_alt_chargeup", playerEye(), uint64_t(world_->player()), "charge"), chargeHeard_ = true;
     if (r.chargeStopped) handsAlias_.clear(), sound(def.chargeStopSound, playerEye(), uint64_t(world_->player()));
     if (r.fired) fireGun();
     seekLock();
@@ -772,6 +778,8 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
         if (what && (part || (who && body.fraction < met.fraction))) what = nullptr;
         const Vec3 at = lerp(eye, stop, part ? along : what ? met.fraction : who ? body.fraction : 1);
         shotWent(eye, at);
+        for (const std::unique_ptr<Bandit>& b : bandits_)
+            if (b.get() != who) b->missed(*this, eye, at);
         if (n == 0) first = at;
         if (part) {
             part->struck(*this, at, way, w.damage * damageAt(w, length(at - eye)), world_->player());
@@ -829,15 +837,15 @@ bool Game::shootAtPlayer(const WeaponDef& w, Vec3 from, Vec3 dir, EntityId by) {
 
 // ---- What flies.
 
-void Game::launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target) {
+void Game::launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target, bool atHead) {
     if (fliesNow_) {
-        if (launched_.size() < 64) launched_.emplace_back(def, thrower, from, velocity, target);
+        if (launched_.size() < 64) launched_.emplace_back(def, thrower, from, velocity, target, atHead);
         return;
     }
     if (flying_.size() >= 48)
         // Old bolts in the walls make room.
         if (const auto old = std::find_if(flying_.begin(), flying_.end(), [](const Projectile& p) { return p.stuck() && !p.def().delayed; }); old != flying_.end()) flying_.erase(old);
-    if (flying_.size() < 64) flying_.emplace_back(def, thrower, from, velocity, target);
+    if (flying_.size() < 64) flying_.emplace_back(def, thrower, from, velocity, target, atHead);
 }
 
 Bandit* Game::banditAt(EntityId id) {
@@ -965,7 +973,9 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     sound(def.breakSound, at);
     log("explosion of " + def.name);
     const bool cold = def.trail == ProjectileDef::Trail::Plasma || ((def.blastHarm & (kHarmElectric | kHarmEmp)) && !(def.blastHarm & kHarmExplosion));
-    if (cold) {
+    if (burst(def, at)) {
+        // As its own fx has it.
+    } else if (cold) {
         // Electricity: light and sparks, no fire.
         const Vec4 tint = def.trail == ProjectileDef::Trail::Plasma ? Vec4{0.45f, 1, 0.75f, 0.9f} : Vec4{0.35f, 0.6f, 1, 0.9f};
         const float size = clampf(def.blastRadius, 60, 400);

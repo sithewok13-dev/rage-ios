@@ -30,6 +30,7 @@ static const char* kHelp = R"(rage_preview - render a level to PNG without a GPU
   --no-cull           draw back faces too (finds wrong winding)
   --stats             print scene statistics
   --effects           smoke, dust, blood and fire in front of the viewer; a pond in the test level
+  --blasts            blood, each kind of blast and broken things, made up; in the test level
   --screen            blur, seeing double, blood and drops on the glass before the eye
   --time SECONDS      for water (default 0)
   --budget MB         memory budget for the level, as the app passes it (default: none)
@@ -90,7 +91,7 @@ int main(int argc, char** argv) {
     float yaw = NAN, pitch = NAN;
     LoadOptions options;
     double pool = 0;
-    bool feedback = false, effects = false, glass = false;
+    bool feedback = false, effects = false, glass = false, blasts = false;
     Vec3 pos;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -102,6 +103,7 @@ int main(int argc, char** argv) {
         if (flag("--collision")) { collision = true; continue; }
         if (flag("--feedback")) { feedback = true; continue; }
         if (flag("--effects")) { effects = true; continue; }
+        if (flag("--blasts")) { blasts = true; continue; }
         if (flag("--screen")) { glass = true; continue; }
         if (flag("--no-cull")) { rp.cullBackFaces = false; continue; }
         if (i + 1 >= argc) return fail("unknown option or missing value: " + a + " (try --help)");
@@ -144,10 +146,12 @@ int main(int argc, char** argv) {
     std::string error;
     MovingPicture film, console;
     uint32_t hurt = kNone;
+    MadeUpBlasts burst;
     if (data.empty()) {
         if (list || !level.empty()) return fail("--list and --level need --data");
         scene = makeTestLevel();
         if (effects) hurt = showWounded(scene), showWater(scene, {9, 6, 0.06f}), film = showFilm(scene), console = showFilm(scene, "tiles", true);  // as the app with -RageEffects
+        if (blasts) burst = showBlasts(scene);
         if (!validate(scene, &error)) return fail("test level is invalid: " + error);
     } else {
         LevelRegistry registry;
@@ -225,6 +229,7 @@ int main(int argc, char** argv) {
     }
     DynamicFrame frame;
     if (glass) showScreen(scene, frame.screen), rp.dynamic = &frame;
+    if (blasts) showBlasts(frame, burst), rp.dynamic = &frame;
     if (effects) {
         showEffects(frame, pos + Vec3{std::cos(yaw), std::sin(yaw), 0} * (4 * scene.unitsPerMeter) - Vec3{0, 0, tuning.eyeHeight}, scene.unitsPerMeter);
         showWounded(frame, hurt, {5.5f, 6.4f, 0});

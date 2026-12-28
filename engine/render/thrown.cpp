@@ -69,7 +69,9 @@ void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now
         // No corner of the near plane may reach into the box, or there would be a hole in its near sides. What this
         // projection makes of any place has that plane's distance as z.
         const float room = 3 * (viewProjection * Vec4{0, 0, 0, 1}).z;
-        for (int a = 0; a < 3; ++a) t.nearSides |= std::fabs(dot(l.axis[a], eye - l.center)) > half[a] + room;
+        // And from close by one mostly looks right through the box, at something behind it that the far sides leave out.
+        constexpr float kCloseBy = 0.5f;  // of half the box
+        for (int a = 0; a < 3; ++a) t.nearSides |= std::fabs(dot(l.axis[a], eye - l.center)) > half[a] * (1 + kCloseBy) + room;
         // The sides that face away from the eye are there for every pixel of the box, also from within it.
         for (int a = 0; a < 3; ++a)
             for (const float s : {-1.0f, 1.0f}) {

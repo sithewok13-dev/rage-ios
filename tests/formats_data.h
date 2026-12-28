@@ -32,13 +32,13 @@ struct Bytes {
 
 // One .bmodel surface: a square from (0,0) to (size,size) at height z, facing up, st 0..1 with t = 0 at
 // y = size. 32-byte float vertices.
-inline Bytes squareModel(const std::string& material, float size, float z) {
+inline Bytes squareModel(const std::string& material, float size, float z, float from = 0) {
     Bytes m;
     m.be32(0x184c4d42).be32(0).be32(1).string(material).be32(0).be32(4).be32(6).be32(0x1f);
     for (float f : {1.f, 1.f, 1.f, 0.f, 0.f, 0.f, 1.f, 1.f, 0.f, 0.f}) m.f32(f);
     for (int i = 0; i < 4; ++i) {
         const float x = float(i & 1), y = float(i >> 1);
-        m.f32(x * size).f32(y * size).f32(z).f32(x).f32(1 - y);
+        m.f32(x * size + from).f32(y * size + from).f32(z).f32(x).f32(1 - y);
         m.u8(128).u8(128).u8(255).u8(0);              // normal
         m.raw("\xff\xff\xff\xff", 4);                 // colour
         m.u8(255).u8(128).u8(128).u8(255);            // tangent

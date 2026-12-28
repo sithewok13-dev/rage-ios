@@ -449,6 +449,27 @@ bool parseWModel(const uint8_t* data, size_t size, WaterModel& out, std::string*
     return true;
 }
 
+Model allPieces(const BrokenModel& whole) {
+    Model out = whole.model;
+    for (ModelSurface& s : out.surfaces)
+        for (size_t i = 0; i < s.vertices.size() && i < whole.pieceOf.size(); ++i) {
+            ModelVertex& v = s.vertices[i];
+            const float* const p = whole.pieces[whole.pieceOf[i]].placement;
+            const float at[3] = {v.position[0], v.position[1], v.position[2]};
+            float normal[3], tangent[3];
+            for (int k = 0; k < 3; ++k) normal[k] = unpackDirection(v.normal[k]), tangent[k] = unpackDirection(v.tangent[k]);
+            const auto turned = [&](const float (&d)[3], int row) { return p[row * 4] * d[0] + p[row * 4 + 1] * d[1] + p[row * 4 + 2] * d[2]; };
+            const auto packed = [](float x) { return uint8_t(std::lround(std::fmin(std::fmax(x, -1.0f), 1.0f) * 127.5f + 127.5f)); };
+            for (int k = 0; k < 3; ++k) {
+                v.position[k] = turned(at, k) + p[k * 4 + 3];
+                v.normal[k] = packed(turned(normal, k)), v.tangent[k] = packed(turned(tangent, k));
+                s.boundsMin[k] = i ? std::fmin(s.boundsMin[k], v.position[k]) : v.position[k];
+                s.boundsMax[k] = i ? std::fmax(s.boundsMax[k], v.position[k]) : v.position[k];
+            }
+        }
+    return out;
+}
+
 Model onePiece(const BrokenModel& whole, size_t piece) {
     Model out;
     if (piece >= whole.pieces.size() || whole.model.surfaces.empty()) return out;

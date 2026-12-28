@@ -19,6 +19,8 @@ std::string tableName(uint32_t surface) {
 
 }  // namespace
 
+std::string impactSurface(uint32_t surface) { return tableName(surface); }
+
 ImpactLook impactLook(DeclLibrary& decls, const std::string& table, uint32_t surface) {
     ImpactLook out;
     const Field* const d = table.empty() ? nullptr : decls.find("projectileimpacteffect", table);

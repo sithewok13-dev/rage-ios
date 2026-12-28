@@ -88,7 +88,6 @@ enum class SurfaceBlend {
     Multiply,       // dst colour, zero
     MultiplyAlpha,  // dst colour, 1 - src alpha
     InverseMultiply,// zero, 1 - src colour
-    Stain,          // of blood: the picture multiplies what is below, and is white where there is none
     Other,
 };
 

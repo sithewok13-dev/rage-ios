@@ -56,7 +56,7 @@ public:
     }
     // How long that takes, about, as the distance one could walk meanwhile. If only a road through `closed` gets there it
     // takes ever so much longer.
-    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed = {}, bool leaps = false);
+    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed = {}, bool leaps = false, bool fetches = false);
     // Whether a driver also leaps over an edge where that is shorter.
     void hurry(bool on) { hurries_ = on; }
     void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}, other_ = {}; }

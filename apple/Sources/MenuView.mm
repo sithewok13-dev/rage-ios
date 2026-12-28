@@ -463,7 +463,9 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         UIButtonConfiguration* c = [UIButtonConfiguration plainButtonConfiguration];
         c.image = [UIImage systemImageNamed:@(Menu::tabSymbol(page))
                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold]];
-        c.title = wide ? @(Menu::tabTitle(page)) : nil;
+        // Of one size, as the rows are: in the system's largest one the names ran into each other.
+        c.attributedTitle = wide ? [[NSAttributedString alloc] initWithString:@(Menu::tabTitle(page)) attributes:@{NSFontAttributeName : [UIFont systemFontOfSize:17]}] : nil;
+        c.titleLineBreakMode = NSLineBreakByTruncatingTail;
         c.imagePadding = 8;
         c.contentInsets = NSDirectionalEdgeInsetsMake(0, 8, 0, 4);
         c.baseForegroundColor = [UIColor colorWithWhite:1 alpha:on ? 1 : 0.8];

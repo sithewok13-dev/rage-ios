@@ -25,6 +25,8 @@ public:
     bool scripted(const std::string& name) const { return functions_.count(lowerName(name)) != 0; }  // that the script opens it at all
     // The triggers whose own function of the script opens it, also those that still wait for something else to wake them.
     std::vector<EntityId> callers(const World& world, const Entity& door) const;
+    // And those whose function shows it, as it does with a bar that falls behind him; also when they have been set off.
+    std::vector<EntityId> showers(const World& world, const Entity& bar) const;
     // An energy core that has power and that shots can take it from.
     static bool isLiveCore(World& world, const Entity& e);
     static bool isTarget(World& world, const Entity& e);
@@ -50,6 +52,7 @@ private:
     void know(const World& world) const;
 
     std::map<std::string, std::vector<std::string>> functions_;  // all lower case
+    std::map<std::string, std::set<std::string>> shows_;         // what is shown, by which functions
     std::map<std::string, float> lifts_;
     mutable const World* known_ = nullptr;
     mutable size_t count_ = 0;

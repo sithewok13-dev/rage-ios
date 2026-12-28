@@ -549,9 +549,9 @@ TEST(what_tumbles_shows_all_its_sides) {
     s.facing = ParticleStage::Facing::Tumbling;
     s.turning = s.rolling[0] = s.rolling[1] = {ParticleParm::Kind::Fixed, 360, 0, 0, nullptr};
     def.stages.push_back(s);
-    s.mesh = true;  // no picture: as before
+    s.model = "solid";  // no picture: as before
     def.stages.push_back(s);
-    s.mesh = false, s.facing = ParticleStage::Facing::AcrossX;
+    s.model.clear(), s.facing = ParticleStage::Facing::AcrossX;
     def.stages.push_back(s);
     ParticlePlay p;
     p.axis[0] = {0, 1, 0}, p.axis[1] = {-1, 0, 0};
@@ -583,6 +583,39 @@ TEST(what_tumbles_shows_all_its_sides) {
     const Mat4 view = viewFromAngles({0, 0, 0}, 0, 0), all = perspectiveReversedInfinite(1, 1, 1) * view;
     buildSprites(a.sprites, materials, view, all, {0, 0, 0}, 1, out, RenderQuality::of(EffectLevel::High), 1);
     CHECK(out.decals.empty() && out.sprites.size() == 1);
+}
+
+// Flat models: a splinter that whirls about, and the lens of a lamp that stands upright.
+TEST(particles_on_a_flat_model_have_its_size) {
+    const auto fixed = [](float v) { return ParticleParm{ParticleParm::Kind::Fixed, v, 0, 0, nullptr}; };
+    ParticleDef def;
+    ParticleStage s;
+    s.sceneMaterial = 0, s.count = 20, s.bunching = 0, s.fadeIn = s.fadeOut = 0;
+    s.life = fixed(1), s.size = fixed(0.5f), s.high = fixed(0.75f);
+    s.model = "plate", s.plate[0] = 16, s.plate[1] = 8;
+    s.turning = s.rolling[0] = s.rolling[1] = fixed(360);
+    def.stages.push_back(s);
+    s.count = 1, s.angled = true, s.turning = s.rolling[0] = s.rolling[1] = fixed(0), s.tilt[0] = fixed(90);
+    def.stages.push_back(s);
+    ParticlePlay p;
+    DynamicFrame a;
+    p.age = 0.5, p.scale = 2;
+    CHECK(drawParticles(def, p, a) == 21);
+    float up = 0, down = 0;
+    for (const Sprite& q : a.sprites) {
+        Vec3 x, y;
+        sidesOnSurface(q, x, y);
+        CHECK(q.inAir);
+        CHECK_NEAR(length(x), 16, 1e-2f);  // halves: 16 * 0.5 * 2, and 8 * 0.75 * 2
+        CHECK_NEAR(length(y), 12, 0.05f);
+        up = std::max(up, q.normal.z), down = std::min(down, q.normal.z);
+        if (&q != &a.sprites.back()) continue;
+        CHECK_NEAR(std::fabs(q.normal.x), 1, 1e-4f);
+        CHECK_NEAR(std::fabs(x.z), 16, 1e-2f);
+        CHECK_NEAR(y.y, 12, 0.05f);
+    }
+    CHECK(up > 0.5f && down < -0.5f);
+    CHECK(def.reach() >= 8);
 }
 
 TEST(smoke_is_darker_in_the_shade) {
