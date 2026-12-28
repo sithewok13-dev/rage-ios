@@ -41,6 +41,7 @@ constexpr uintmax_t kEmptyPageFile = 4096;     // no page fits into less
 // Plants: how far they are drawn, small ones and tall ones, and the squares of ground that they are drawn by.
 constexpr size_t kPlantPieces = 4;            // that a picture is cut into, see cutout(). More hardly save anything
 constexpr float kPlantPieceSaves = 0.03f;     // of a picture, by one more
+constexpr size_t kPlantBytes = size_t(20) << 20;  // of all plants of a level; with more, their pictures are cut into fewer pieces
 constexpr float kNearPlants = 60, kFarPlants = 170, kPlantSquare = 40;  // metres
 constexpr float kTallPlant = 55;                                        // units
 constexpr uint32_t kPlantPicture = 256;                                 // most pixels along a side
@@ -93,8 +94,8 @@ public:
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
     // stands for a picture that is missing. `pieces`: those parts of each that show something, see cutout().
-    // Returns the material, or kNone without any picture.
-    uint32_t plantMaterial(const std::vector<std::string>& decls, std::vector<Vec4>& rects, std::vector<std::vector<Vec4>>& pieces) {
+    // `cards`: how many show each. Returns the material, or kNone without any picture.
+    uint32_t plantMaterial(const std::vector<std::string>& decls, std::vector<Vec4>& rects, std::vector<std::vector<Vec4>>& pieces, const std::vector<size_t>& cards) {
         struct Picture {
             uint32_t w = 0, h = 0, x = 0, y = 0;
             std::vector<uint8_t> px;
@@ -152,8 +153,17 @@ public:
         for (size_t i = 0; i < decls.size(); ++i) {
             if (images[i].empty()) continue;
             const Picture& p = pictures[images[i]];
-            pieces[i] = cutout(p.px, p.w, p.h, kPlantPieces, kPlantPieceSaves);
             rects[i] = {(float(p.x) + 1) / float(wide), (float(p.y) + 1) / float(high), (float(p.w) - 2) / float(wide), (float(p.h) - 2) / float(high)};
+        }
+        // One piece needs no more memory than the whole picture, and is most of the gain.
+        for (size_t most = kPlantPieces, bytes = 2 * kPlantBytes; most > 0 && bytes > kPlantBytes; --most) {
+            bytes = 0;
+            for (size_t i = 0; i < decls.size(); ++i) {
+                if (images[i].empty()) continue;
+                const Picture& p = pictures[images[i]];
+                pieces[i] = cutout(p.px, p.w, p.h, most, kPlantPieceSaves);
+                bytes += cards[i] * pieces[i].size() * (4 * sizeof(Vertex) + 6 * sizeof(uint32_t));
+            }
         }
         Texture full = makeTextureRGBA8("", wide, high, std::move(px)), t;
         const uint32_t levels = std::min<uint32_t>(5, uint32_t(full.mips.size()));
@@ -1534,7 +1544,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     if (game.readFile(foliagePath(map), plantBytes, why) && parseFoliage(plantBytes.data(), plantBytes.size(), plants, why) && !plants.plants.empty()) {
         std::vector<Vec4> rects;
         std::vector<std::vector<Vec4>> pieces;
-        const uint32_t material = materials.plantMaterial(plants.names, rects, pieces);
+        std::vector<size_t> cards(plants.names.size());
+        for (const FoliagePlant& p : plants.plants) cards[plants.types[p.type].name] += plants.types[p.type].crossed ? 1 : 2;
+        const uint32_t material = materials.plantMaterial(plants.names, rects, pieces, cards);
         if (material != kNone) report.plants = addPlants(plants, rects, pieces, material, out);
     }
     applyMood(game, map, mood, entities, playable, out);
