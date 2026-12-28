@@ -42,7 +42,7 @@ constexpr float kShadowsWithin = 2600;
 constexpr size_t kMostSunShadows = 12;
 constexpr float kSunShadowsWithin = 5000, kManShadeWithin = 1500;
 constexpr float kShadeSize = 1 / 0.68f;   // EffectPicture::Shade against what it is the shadow of
-constexpr float kSunMostShade = 0.75f;    // of what is there
+constexpr float kMostShade = 0.5f;        // of what is there: the game leaves the ground at least half of its light
 constexpr float kLeastSunHeight = 0.25f;  // of the direction to the sun: from lower down shadows would be endless
 constexpr Vec3 kManHalf{9, 9, 34};
 
@@ -287,7 +287,8 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
     if (!solids_) return;
     const Vec3 eye = view().eye;
     size_t count = 0;
-    auto shadow = [&](Vec3 feet, Vec3 along, float wide, float dark, float highest) {
+    // `sunny`: how dark the sun's shadow of the same thing is. Where both lie over each other they are as dark as one may be.
+    auto shadow = [&](Vec3 feet, Vec3 along, float wide, float highest, float sunny) {
         if (count >= kMostShadows || lengthSq(feet - eye) > kShadowsWithin * kShadowsWithin) return;
         TraceHit ground;
         if (!solids_->trace(feet + Vec3{0, 0, 24}, feet - Vec3{0, 0, highest}, kSeen, ground)) return;
@@ -295,7 +296,8 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
         s.position = ground.position, s.normal = ground.normal;
         s.size = wide, s.stretch = along, s.shadow = true, s.encoded = true;
         const float height = clampf((feet.z - ground.position.z) / highest, 0, 1);  // jumping
-        s.color = {0, 0, 0, dark * (1 - height)};
+        s.color = {0, 0, 0, (kMostShade - sunny) / (1 - sunny) * (1 - height)};
+        if (s.color.w < 0.03f) return;
         s.rect = effectRect(EffectPicture::Soft);
         if (lengthSq(along) > 0) layOnGround(s);  // vehicles
         frame.sprites.push_back(s);
@@ -305,16 +307,16 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
     const LightField* light = assets_.light && !assets_.light->sun.empty() ? assets_.light.get() : nullptr;
     const Vec3 toSun = light ? light->sun.toSun() : Vec3{0, 0, 1};
     size_t shades = 0;
-    auto shade = [&](Vec3 middle, const Vec3 (&half)[3], Vec3 forward, float within) {
+    auto shade = [&](Vec3 middle, const Vec3 (&half)[3], Vec3 forward, float within) -> float {
         const float away = length(middle - eye);
-        if (!light || toSun.z < kLeastSunHeight || shades >= kMostSunShadows || away > within) return;
+        if (!light || toSun.z < kLeastSunHeight || shades >= kMostSunShadows || away > within) return 0;
         TraceHit ground;
-        if (!solids_->trace(middle, middle - toSun * (600 / toSun.z), kSeen, ground) || ground.normal.z < 0.5f || dot(ground.normal, toSun) < 0.1f) return;
+        if (!solids_->trace(middle, middle - toSun * (600 / toSun.z), kSeen, ground) || ground.normal.z < 0.5f || dot(ground.normal, toSun) < 0.1f) return 0;
         const PlaceLight there = light->at(ground.position + ground.normal * 12);
         const auto gray = [](Vec3 c) { return c.x * 0.3f + c.y * 0.59f + c.z * 0.11f; };
         const float sun = gray(there.sun) * std::max(0.0f, dot(ground.normal, toSun)), rest = gray(there.cube[4]);
-        const float dark = std::min(kSunMostShade, sun / std::max(sun + rest, 1e-3f)) * clampf((within - away) / (within * 0.25f), 0, 1);
-        if (dark < 0.03f) return;
+        const float dark = std::min(kMostShade, sun / std::max(sun + rest, 1e-3f)) * clampf((within - away) / (within * 0.25f), 0, 1);
+        if (dark < 0.03f) return 0;
         const Vec3 n = ground.normal, f = normalize(forward - n * dot(forward, n), {1, 0, 0}), r = cross(n, f);
         float lengthwise = 0, across = 0;
         for (const Vec3& h : half) {
@@ -329,14 +331,15 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
         layOnGround(s);
         frame.sprites.push_back(s);
         ++shades;
+        return dark;
     };
     for (size_t i = firstPerson; i < lastPerson && i < frame.world.size(); ++i) {
         const DynamicInstance& d = frame.world[i];
         if (d.jointCount >= 40 && !d.wounded) {
             const Vec3 half[3] = {{kManHalf.x, 0, 0}, {0, kManHalf.y, 0}, {0, 0, kManHalf.z}};
-            shade(Vec3{d.transform.m[12], d.transform.m[13], d.transform.m[14] + kManHalf.z}, half, {-toSun.x, -toSun.y, 0}, kManShadeWithin);
+            const Vec3 feet{d.transform.m[12], d.transform.m[13], d.transform.m[14]};
+            shadow(feet, {}, 48, 60, shade(feet + Vec3{0, 0, kManHalf.z}, half, {-toSun.x, -toSun.y, 0}, kManShadeWithin));
         }
-        if (d.jointCount >= 40 && !d.wounded) shadow({d.transform.m[12], d.transform.m[13], d.transform.m[14]}, {}, 48, 0.85f, 60);
     }
     std::vector<Car*> cars;
     if (car_) cars.push_back(car_.get());
@@ -349,11 +352,11 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
         const RigidTransform at = c->vehicle.pose(ahead_);  // as it is drawn
         const Vec3 forward = rotate(at.rotation, {1, 0, 0}), middle = at.translation + rotate(at.rotation, (box.min + box.max) * 0.5f);
         const float wide = (box.max.y - box.min.y) * 1.8f;
-        shadow(middle - Vec3{0, 0, (box.min.z + box.max.z) * 0.5f}, forward * std::max(1.0f, (box.max.x - box.min.x) * 1.6f - wide), wide, 0.95f, 230);
         Vec3 size = (box.max - box.min) * 0.5f;
         size.z *= 0.8f;  // only guns and bars reach higher
         const Vec3 half[3] = {forward * size.x, rotate(at.rotation, {0, size.y, 0}), rotate(at.rotation, {0, 0, size.z})};
-        shade(middle, half, forward, kSunShadowsWithin);
+        const float sunny = shade(middle, half, forward, kSunShadowsWithin);
+        shadow(middle - Vec3{0, 0, (box.min.z + box.max.z) * 0.5f}, forward * std::max(1.0f, (box.max.x - box.min.x) * 1.6f - wide), wide, 230, sunny);
     }
 }
 
