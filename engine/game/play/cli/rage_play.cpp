@@ -1198,7 +1198,6 @@ int main(int argc, char** argv) {
             if (const Vec3 to = goal - s.game->playerFeet(); length(to) < near) near = length(to), above = -to.z;
             const float z = s.game->playerFeet().z;
             s.step({});
-            if (getenv("FLY")) { const Vec3 q = s.game->playerFeet(); std::printf("fly %.0f %.0f %.0f\n", double(q.x), double(q.y), double(q.z)); }
             if ((lies = std::fabs(s.game->playerFeet().z - z) < 0.05f ? lies + 1 : 0) > 3) break;
         }
     };
