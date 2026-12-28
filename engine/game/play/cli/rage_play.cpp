@@ -233,6 +233,7 @@ const char* kUsage =
     "  errand [SECONDS]            all that is asked for here: fights, follows the arrow and takes or uses what it leads to\n"
     "  approach [SECONDS]          like arrow, but only until the end of it is near\n"
     "  arrive [SECONDS]            the last steps to where the arrow ends, and nothing else: says what the button does there\n"
+    "  roadside [N [SEED [FAR]]]   print N places about the roads that one walks to from there\n"
     "  route                       print the way that the arrow follows\n"
     "  expect job NAME STATE | alive | dead | kills N | phase NAME | map NAME | item NAME N | driving yes|no |\n"
     "         way ENTITY|vehicle|no      where the arrow leads, within 5 m\n"
@@ -2466,6 +2467,31 @@ int main(int argc, char** argv) {
                     }
                     std::printf("%4.0f%c", double((ground.position.z - p.z) / 10), held && him ? '#' : held ? '*' : him ? '+' : ' ');
                 }
+        } else if (c == "roadside") {
+            // Places about the roads that somebody on foot gets to from there, for looking where the arrow leads from each.
+            const int count = int(number(100));
+            std::mt19937 dice(uint32_t(number(1)));
+            const float far = number(1500);
+            std::vector<std::pair<Vec3, Vec3>> parts;
+            std::vector<double> lengths;
+            for (const RoadNetwork::Road& r : s.assets.roads.roads())
+                for (size_t i = 0; i + 1 < r.points.size(); ++i) parts.push_back({r.points[i].position, r.points[i + 1].position}), lengths.push_back(double(length(r.points[i + 1].position - r.points[i].position)));
+            if (parts.empty()) {
+                fail("roadside: no roads here");
+                continue;
+            }
+            const auto trace = [&](Vec3 a, Vec3 b, TraceHit& hit) { return s.game->solids().trace(a, b, kContentsSolid | kContentsPlayerClip, hit); };
+            std::discrete_distribution<size_t> part(lengths.begin(), lengths.end());
+            std::uniform_real_distribution<float> any(0, 1);
+            for (int n = 0, tries = 0; n < count && tries < 200 * count; ++tries) {
+                const auto& [a, b] = parts[part(dice)];
+                Vec3 from = a + (b - a) * any(dice);
+                const float turn = any(dice) * 2 * kPi, off = std::sqrt(any(dice)) * far;
+                TraceHit hit;
+                if (!trace(from + Vec3{0, 0, 80}, from - Vec3{0, 0, 200}, hit)) continue;
+                from.z = hit.position.z;
+                if (Vec3 to = from + Vec3{std::cos(turn), std::sin(turn), 0} * off; walksTo(trace, from, to)) std::printf("roadside %.0f %.0f %.0f\n", double(to.x), double(to.y), double(to.z)), ++n;
+            }
         } else if (c == "vault") {
             // The same as leap, but driven all the way: to the place of the run-up, round to where it is to go, and off once
             // there is all of the boost; then back again until it was hit.

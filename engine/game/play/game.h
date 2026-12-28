@@ -879,6 +879,8 @@ private:
     // on enemies hurt him less, or whoever comes to a hard fight with nothing left would stay there for good. Not where
     // it is a contest.
     int inRow_ = 0;
+    int abyss_ = 0;  // of those by a fall or the like, on foot
+    bool wakeByCar();
     Vec3 fellAt_;
     EntityId felledBy_ = kNoEntity;
     static constexpr int kHardPlace = 3, kHarderPlace = 5;

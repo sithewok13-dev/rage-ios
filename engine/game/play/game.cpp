@@ -55,6 +55,7 @@ constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun.
 constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
 constexpr int kDeadly = 2;
+constexpr int kAbyss = 3;  // so often in the same one, and he comes back by his vehicle
 constexpr int kBeforeHeFell = 6;  // seconds
 constexpr float kUnderLift = 400;  // so far below it one still fell down its shaft
 constexpr float kFloorBelow = 200;  // a place to come back to has one this close
@@ -199,7 +200,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     kicking_ = sprints_ = false, healWait_ = sprintWait_ = 0;
     pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
-    fallen_ = deadlyPlace_ = inRow_ = 0, stirred_ = false, landed_ = -10, earlier_.clear();
+    fallen_ = deadlyPlace_ = inRow_ = abyss_ = 0, stirred_ = false, landed_ = -10, earlier_.clear();
     fall_ = {}, wedged_ = {}, begins_ = true;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
@@ -1522,6 +1523,27 @@ void Game::leaveDeadlyPlace(bool astray) {
     if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
 }
 
+// Whoever climbs about by an abyss and falls again and again is off the road. That is where his vehicle can get him on.
+bool Game::wakeByCar() {
+    constexpr float kFar = 6000, kBeside = 130, kLevel = 60;
+    if (!car_ || driving() || assets_.roads.empty() || onFootHere() || !car_->started) return false;
+    if (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0) return false;
+    if (length(car_->vehicle.position() - motion_.feet) > kFar || carInPit()) return false;
+    readyCar(true);
+    const Vec3 at = car_->vehicle.position();
+    const float yaw = std::atan2(car_->vehicle.forward().y, car_->vehicle.forward().x);
+    const Fits fits = wayFits();
+    for (const float turn : {90.0f, -90.0f, 135.0f, -135.0f, 180.0f, 45.0f, -45.0f, 0.0f}) {
+        const float a = yaw + radians(turn);
+        Vec3 p = at + Vec3{std::cos(a), std::sin(a), 0} * kBeside;
+        TraceHit hit;
+        if (!floorAt(p, p.z) || std::fabs(p.z - at.z) > kLevel || !fits(p) || solids_->trace(at + Vec3{0, 0, 60}, p + Vec3{0, 0, 60}, kContentsSolid | kContentsPlayerClip, hit)) continue;
+        safePlace_ = p, safeYaw_ = a + kPi, safeOn_ = kNoEntity;
+        return log("fell too often there: back by the vehicle"), true;
+    }
+    return false;
+}
+
 // Where he fell, in the middle of it all.
 void Game::rise(float share, float peace) {
     Entity* self = world_->get(world_->player());
@@ -1579,6 +1601,7 @@ void Game::respawn() {
         const Entity* const on = world_->get(safeOn_);
         return !(on && on->present()) && solids_->filledBy(Mover::Player, {tuning_.capsule.radius, kStandHeight}, safePlace_) != kNoEntity;
     };
+    if (abyss_ >= kAbyss && wakeByCar()) abyss_ = 0;
     if (!floorThere()) wakeOn(carrierOf(safeOn_));
     // The lift went without him, its lever with it, and he fell down its shaft: from up there he would do so for ever.
     for (const World::Passage& p : world_->passages()) {
@@ -1716,6 +1739,8 @@ void Game::handle(const Event& e) {
             const bool fell = belowTheLevel() || world_->tick() - landed_ <= 1;
             if (const Entity* by = world_->get(e.other); sinceBack_ < kDeadlyWithin && (by ? !by->actor : fell)) deadlyPlace_ += stirred_ ? 1 : kDeadly;
             else deadlyPlace_ = 0;
+            const Entity* const felled = world_->get(e.other);
+            abyss_ = driving() || (felled ? felled->actor.has_value() : !fell) ? 0 : inRow_ > 1 ? abyss_ + 1 : 1;
             ride_.clear();
             sound("player_death", playerEye(), uint64_t(e.entity));
         } else if (bandit) {
