@@ -621,13 +621,15 @@ bool LevelSolids::pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self
     return false;
 }
 
-bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const {
+bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, bool* stuck) const {
     constexpr int kTurns = 16;
     const Query q(*this, mover, self, true, false);
     // Not half over an edge, from where he would slip off.
     const Capsule thin{0.3f * c.radius, c.height};
     Contact k;
-    if (!q.deepest(c, feet, 0.25f * c.radius, k)) return false;
+    const bool in = q.deepest(c, feet, 0.25f * c.radius, k);
+    if (stuck) *stuck = in;
+    if (!in) return false;
     const EntityId on = under(c, feet);
     bool found = false;
     for (float away = 0.25f * c.radius; away <= 3 * c.radius; away += 0.25f * c.radius)

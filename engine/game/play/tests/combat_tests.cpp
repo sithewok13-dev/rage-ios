@@ -894,6 +894,29 @@ TEST(a_careless_step_does_not_cost_the_way) {
     CHECK(std::fabs(step() + 600) < 50);  // but not for ever: then to where he was before
 }
 
+// A ledge from which there is only the way down, with a floor far below: not for ever either.
+TEST(a_ledge_above_a_deep_floor_is_left) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/lift" ? makeShape(boxes({{{-60, -60, -60}, {60, 60, 0}, 0x1}})) : was(name); };
+    CHECK(r.start(entity("ledge", "idMover", at(0, 0, 4000) + "clipModelInfo = { clipModelName = \"test/lift\"; }")));
+    r.run(1);
+    r.game->placePlayer({-600, 0, 1}, 0), r.run(8);
+    r.game->placePlayer({0, 0, 4001}, 0), r.run(8);
+    int fell = 0;
+    const auto step = [&] {
+        GameInput in;
+        in.forward = 1;
+        for (int k = 0; k < 80 && r.game->phase() != Game::Phase::Dead; ++k) r.run(0.1, in);
+        if (r.game->phase() == Game::Phase::Dead) ++fell;
+        r.game->respawn();
+        return r.game->playerFeet();
+    };
+    CHECK(step().z > 3900 && step().z > 3900 && fell == 2);
+    const Vec3 last = step();
+    CHECK(fell == 3 && last.z < 50 && std::fabs(last.x + 600) < 50);
+}
+
 // Who begins beside a fire, as after loading, and goes into it time and again: back to a start of the level only if something leads on from there.
 TEST(a_start_that_is_shut_off_is_no_way_back) {
     for (const bool shut : {false, true}) {

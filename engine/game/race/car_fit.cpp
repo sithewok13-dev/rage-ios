@@ -11,7 +11,7 @@ namespace {
 using Kind = CarPart::Kind;
 const char* const kGarage = "garage";  // among the extras
 const char* const kLists[CarPart::kKinds] = {"tireUpgrades", "suspensionUpgrades", "boosterUpgrades", "exhaustUpgrades", "themeUpgrades", "armorUpgrades", "frontGrillUpgrades"};
-const char* const kGarageKeys[] = {"inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch"};
+const char* const kGarageKeys[] = {"inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch", "inventory/keys/jetter"};
 const char* const kKeys[] = {"inventory/keys/jetter", "inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch"};
 
 std::string slot(const std::string& key, Kind kind) { return lowerName(key) + "|" + kLists[size_t(kind)]; }

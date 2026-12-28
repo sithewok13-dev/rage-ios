@@ -157,10 +157,11 @@ void finishScreen(Image& image, const Scene& s, const ScreenEffects& e, unsigned
         Vec2 origin, across, down;  // on the screen
         float y0, y1;
     };
-    std::vector<std::unique_ptr<DecodedTexture>> textures(s.textures.size());
+    std::vector<std::shared_ptr<const DecodedTexture>> textures(s.textures.size());
+    const auto decoded = [&](uint32_t i) { return std::make_shared<const DecodedTexture>(decode(s.textures[i])); };
     const auto texture = [&](uint32_t i) {
         if (i >= textures.size()) return static_cast<const DecodedTexture*>(nullptr);
-        if (!textures[i]) textures[i] = std::make_unique<DecodedTexture>(decode(s.textures[i]));
+        if (!textures[i]) textures[i] = decoded(i);
         return static_cast<const DecodedTexture*>(textures[i].get());
     };
     std::vector<Placed> placed;
@@ -378,13 +379,20 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     calls += quads.decals.size() + quads.glows.size() + quads.sprites.size(), submitted += quads.quads() * 2;
 
     // Decode only what is on screen.
-    std::vector<std::unique_ptr<DecodedTexture>> textures(s.textures.size());
+    std::vector<std::shared_ptr<const DecodedTexture>> textures(s.textures.size());
+    const auto decoded = [&](uint32_t i) {
+        if (!p.decoded) return std::make_shared<const DecodedTexture>(decode(s.textures[i]));
+        std::shared_ptr<const void>& kept = (*p.decoded)[i];
+        if (!kept) kept = std::make_shared<const DecodedTexture>(decode(s.textures[i]));
+        return std::static_pointer_cast<const DecodedTexture>(kept);
+    };
     if (p.dynamic)
         for (const MovingPicture& m : p.dynamic->pictures) {
             if (!usable(m, s.textures)) continue;
-            textures[m.texture] = std::make_unique<DecodedTexture>();
+            const auto film = std::make_shared<DecodedTexture>();
+            textures[m.texture] = film;
             for (const MipLevel& l : s.textures[m.texture].mips)
-                textures[m.texture]->levels.push_back({int(l.width), int(l.height), {m.pixels->begin() + std::ptrdiff_t(l.offset), m.pixels->begin() + std::ptrdiff_t(l.offset + l.size)}});
+                film->levels.push_back({int(l.width), int(l.height), {m.pixels->begin() + std::ptrdiff_t(l.offset), m.pixels->begin() + std::ptrdiff_t(l.offset + l.size)}});
         }
     std::unique_ptr<SoftwarePages> own;
     for (const Part& part : parts) {
@@ -398,17 +406,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             continue;
         }
         const uint32_t t = m.albedoTexture;
-        if (t != kNone && !textures[t]) textures[t] = std::make_unique<DecodedTexture>(decode(s.textures[t]));
+        if (t != kNone && !textures[t]) textures[t] = decoded(t);
     }
     if (!pages) pages = own.get();
-    std::unique_ptr<DecodedTexture> effects;
     auto spriteTexture = [&](uint32_t material) -> const DecodedTexture* {
         if (material == kNone) {
-            if (!effects) effects = std::make_unique<DecodedTexture>(decode(effectPictures()));
-            return effects.get();
+            static const DecodedTexture effects = decode(effectPictures());
+            return &effects;
         }
-        std::unique_ptr<DecodedTexture>& t = textures[s.materials[material].albedoTexture];
-        if (!t) t = std::make_unique<DecodedTexture>(decode(s.textures[s.materials[material].albedoTexture]));
+        std::shared_ptr<const DecodedTexture>& t = textures[s.materials[material].albedoTexture];
+        if (!t) t = decoded(s.materials[material].albedoTexture);
         return t.get();
     };
 
@@ -419,7 +426,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     if (p.mode == ViewMode::Shaded) throwLights(s.thrown, p.dynamic, look, p.quality, p.time, vp, p.eye, p.fovY, thrown);
     for (const ThrownDraw& t : thrown)
         for (const uint32_t i : {t.picture, t.falloff})
-            if (i != kNone && !textures[i]) textures[i] = std::make_unique<DecodedTexture>(decode(s.textures[i]));
+            if (i != kNone && !textures[i]) textures[i] = decoded(i);
     calls += thrown.size();
 
     std::vector<RasterTriangle> tris;
@@ -455,6 +462,9 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             if (area == 0 || !std::isfinite(area)) continue;
             bool front = (area < 0) != mirrored;
             if (!front && p.cullBackFaces && !twoSided) continue;
+            // Most triangles are far away, and between the middles of the pixels.
+            const auto hits = [](const double c[3]) { return std::ceil(std::min({c[0], c[1], c[2]}) - 0.5) <= std::floor(std::max({c[0], c[1], c[2]}) - 0.5); };
+            if (!hits(x) || !hits(y)) continue;
 
             RasterTriangle t;
             double sign = area > 0 ? 1 : -1;
@@ -655,7 +665,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     for (int j = 0; j < kAttribs; ++j) a[j] = float(t.attr[j].at(px, py) * w);
                     if (const DynamicInstance* i = t.wounds; i && showsWound(woundAt({a[9], a[10], a[11]}, p.dynamic->wounds.data() + i->firstWound, i->woundCount), xi, yi) != i->wounded) continue;
 
-                    Vec4 c = encoded ? colorNow(mat, p.time) : mat.baseColor;
+                    Vec4 c = encoded ? colorNow(mat, p.time, p.quality.calm) : mat.baseColor;
                     Vec3 mirrored;  // what the vertex colour does not dim
                     if (mat.virtualTexture != kNone) {
                         auto slope = [&](const Plane& u, float value, bool down) {

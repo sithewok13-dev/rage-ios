@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 28, 2026",
          {
+             "Copy your game in as you have it: the whole Steam folder or a zip. The app finds what it needs.",
+             "Less flashing: big fires no longer blink, and Settings has a switch to reduce flashing.",
+             "Captain Marshall's escape: the arrow leads you to whoever attacks him, and he is no longer nearly dead when you load.",
+             "Hit something hard on the quad and it throws you off. That is how you score the field goals.",
+             "Cars and people have shadows in the sun.",
+         }},
+        {1046,
+         "December 28, 2026",
+         {
              "Mutant Bash TV goes on if you are down as a round ends.",
              "You can leave Subway Town on foot after the airship ride.",
              "Smaller flashes when you hold the trigger of a machine gun.",

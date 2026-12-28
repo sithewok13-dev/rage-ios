@@ -27,7 +27,6 @@ constexpr size_t kMostThrown = 12;  // in one picture; those that fill more of i
 constexpr float kLeastThrown = 0.03f;  // height in the picture below which one is left out
 constexpr size_t kMostThrownCorners = 36;
 constexpr float kMostTaken = 0.7f;   // of what is there, by one that shades (ours, not the game's)
-constexpr float kCalmSwing = 0.15f;  // what is left of the flicker of one that fills the picture (ours, not the game's)
 
 // Those in view that shine now. `time` as pictureTime() gives it.
 void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now, const Look& look, const RenderQuality& quality, float time,

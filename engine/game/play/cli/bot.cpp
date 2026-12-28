@@ -235,8 +235,6 @@ bool Bot::knows(EntityId who) const {
 }
 
 void Bot::lookAround() {
-    if (flanked_ > 0 && !game_.playerAlive() && std::exchange(flanks, false)) game_.log("test player no longer goes round shields");
-    if (game_.playerAlive()) flanked_ = std::max(0.0f, flanked_ - kStep);
     if (!person_ || !game_.playerAlive()) return noticed_.clear(), void(hitBy_ = kNoEntity);
     const HudState hud = game_.hud();
     const Vec3 eye = game_.playerEye();
@@ -753,7 +751,7 @@ bool Bot::readiesBlast() {
 
 // Round him, near enough to be faster than he turns and out of reach of his kicks, until there is something to hit.
 bool Bot::outflanks(GameInput& in, const Bandit& who) {
-    if (!knowsShields || !flanks || !who.behindShield()) return false;
+    if (!knowsShields || !who.behindShield()) return false;
     // What bursts gets him from the front.
     if (ProjectileDef what; !game_.gun().def().hitscan && readProjectile(*game_.assets().decls, game_.gun().def().projectile, what) && what.blast > 0) return false;
     // Nor while somebody else has him in sight: whoever goes round the one has the other before him.
@@ -767,7 +765,6 @@ bool Bot::outflanks(GameInput& in, const Bandit& who) {
         if (circled_ > 3 * kCircles) circled_ = 0;
         return false;
     }
-    flanked_ = 5;
     // Once there is something to hit he fires, and goes on round him, who turns after him.
     const bool open = std::fabs(off) > Bandit::kShieldHalf + 0.05f;
     in.fire &= open;

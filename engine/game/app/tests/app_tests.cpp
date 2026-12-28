@@ -76,7 +76,7 @@ struct Folder {
 
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.calm = Calm::On, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -648,6 +648,27 @@ TEST(half_a_copy_is_told_in_words) {
     CHECK(!o.whole && o.everything && o.title.find("not complete") != std::string::npos && o.body.find("1 of the 54 files") == 0 && o.body.find("well.pages (only a part of it)") != std::string::npos);
 }
 
+TEST(other_ways_to_bring_the_game_are_told_in_words) {
+    CopyFacts f;
+    f.zip = true, f.all = f.first = 15'000'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 35e6;
+    CopyOffer o = copyOffer(f);
+    CHECK(o.everything && !o.first && o.whole && o.title == "Unpack your game?" && o.body.find("Unpacked: 15.0 GB, about 8 minutes") != std::string::npos);
+    f.room = 1'000'000'000;
+    o = copyOffer(f);
+    CHECK(!o.everything && o.title == "Not enough free space" && o.body.find("14.3 GB more room") != std::string::npos);
+    // Only the half of the folders, or the files in the wrong one.
+    f = CopyFacts();
+    f.all = f.first = 2'400'000'000, f.room = 60'000'000'000, f.files = 54, f.noPictures = true;
+    f.missing.assign(50, "virtualtextures/a.pages");
+    o = copyOffer(f);
+    CHECK(!o.whole && o.everything && o.body.find("“virtualtextures” is missing") != std::string::npos && o.body.find("a.pages") == std::string::npos);
+    f.stray = "base";
+    CHECK(copyOffer(f).body.find("in the folder “base”") != std::string::npos && picturesText("base", true).find("Files app") != std::string::npos);
+    CHECK(notLoadedText(1, 0).find("1 file of the game is not") == 0 && notLoadedText(12, 9'000'000'000).find("9.0 GB in all") != std::string::npos);
+    CHECK(zipFailedText("a.zip", "there is not enough free space on this device").find("on a drive") != std::string::npos && zipFailedText("a.zip", "it is damaged").find("drive") == std::string::npos);
+    CHECK(zipDoneText("a.zip", 12'000'000'000).find("12.0 GB") != std::string::npos && !otherEditionText().empty() && arrivingText(3'400'000'000).find("3.4 GB so far") == 0);
+}
+
 TEST(every_wrong_folder_gets_a_sentence_that_helps) {
     using K = WrongFolder::Kind;
     CHECK(wrongFolderText({}, true).empty());
@@ -656,6 +677,7 @@ TEST(every_wrong_folder_gets_a_sentence_that_helps) {
             const std::string s = wrongFolderText({K(k), "a file"}, ours);
             CHECK(s.size() > 80 && s.size() < 520 && s.back() == '.' && nameOf(K(k))[0] != 0);
         }
+    CHECK(wrongFolderText({K::Zip, "a.zip", "it is locked with a password"}, true).find("it is locked with a password.") != std::string::npos);
     CHECK(wrongFolderText({K::Installer, "Setup.exe"}, false).find("“Setup.exe” is a program") == 0);
 }
 
@@ -886,6 +908,8 @@ TEST(somebody_new_finds_out_what_to_do) {
     CHECK(named);
     m.open(playing(), {}, MenuPage::Help);
     CHECK(press(m, "Send feedback").kind == Do::Feedback);
+    press(m, "What works so far");
+    CHECK(m.page() == MenuPage::Works && m.title() == "What works so far" && find(m, "The story") > 0 && m.rows().size() < 16);
 }
 
 TEST(something_can_be_tried_beside_the_game) {
@@ -935,7 +959,7 @@ TEST(something_can_be_tried_beside_the_game) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Works, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
         f.tryOuts = {{"A race", "Three laps", ""}, {"A show", "Rounds", "virtualtextures/show.pages"}};
@@ -1393,6 +1417,11 @@ TEST(settings_for_eyes_and_hands) {
     Settings s;
     CHECK(!s.aimHolds(false) && s.aimHolds(true) && !s.crouchHolds() && s.textScale() == 1 && s.shakes(false) == 1);
     CHECK(s.shakes(true) > 0 && s.shakes(true) < 0.5f);
+    CHECK(s.isCalm(true) && !s.isCalm(false));
+    s.calm = Calm::On;
+    CHECK(s.isCalm(false));
+    s.calm = Calm::Off;
+    CHECK(!s.isCalm(true));
     s.aim = Press::Hold, s.crouch = Press::Hold, s.textSize = 2, s.shaking = false;
     CHECK(s.aimHolds(false) && s.crouchHolds() && s.textScale() > 1.3f && s.shakes(false) == 0 && s.shakes(true) == 0);
     CHECK(Settings::parse(s.text()) == s);

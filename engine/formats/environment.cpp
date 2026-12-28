@@ -252,6 +252,8 @@ void applyMood(const GameData& game, const std::string& map, const LevelMood& mo
         e.layers = mood.portraitLayers[i];
         if (entities.initiallyActive(e)) field->portrait.push_back(mood.portrait[i]);
     }
+    // Walls do not quite meet everywhere. Under the ground nothing bright may show through there.
+    if (!mood.hasSun) env.skyColor = {0, 0, 0};
     if (mood.hasSun) {
         env.sunDirection = -mood.toSun;
         env.sunColor = vmin(mood.sunColor, {1, 1, 1});

@@ -319,6 +319,8 @@ void Menu::build() {
                    "It looks the same. Automatic chooses what is faster on this device"));
         add(slider("Hits and blasts", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "When you are hurt: red edges, blood, blur, heartbeat. 0 is fastest"));
         add(toggle("Shaking", settings_.shaking, [](Settings& s, bool on) { s.shaking = on; }, facts_.lessMotion ? "Only a little, as Reduce Motion is on in the Settings app" : "The picture shakes when something explodes or hits you"));
+        add(choice("Reduce flashing", {"Automatic", "On", "Off"}, int(settings_.calm), [](Settings& s, int i) { s.calm = Calm(i); },
+                   std::string("Lamps, shots and explosions flash less. Automatic follows Reduce Motion and Dim Flashing Lights in the Settings app: now ") + (facts_.lessFlashing ? "on" : "off")));
         add(toggle("Bodies come apart", settings_.gore, [](Settings& s, bool on) { s.gore = on; }, "By explosions and heavy hits, as in the original. Off: they only fall"));
         add(toggle("Show the frame rate", settings_.showFrameRate, [](Settings& s, bool on) { s.showFrameRate = on; }));
         add(toggle("Repair wrong glass and smoke", settings_.twoPasses, [](Settings& s, bool on) { s.twoPasses = on; },
@@ -462,8 +464,9 @@ void Menu::build() {
             else add(text(what, who));
         break;
     case MenuPage::Guide:
-        title_ = "Getting started";
-        for (const GuidePart& p : gettingStarted(facts_.device))
+    case MenuPage::Works:
+        title_ = page() == MenuPage::Works ? "What works so far" : "Getting started";
+        for (const GuidePart& p : page() == MenuPage::Works ? whatWorks() : gettingStarted(facts_.device))
             if (p.text.empty()) add(heading(p.title));
             else add(text(p.title, p.text));
         break;
@@ -479,6 +482,7 @@ void Menu::build() {
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
         if (!news().empty()) add(opens("New in this version", MenuPage::News));
         add(text("Updating", "Install a new version over this one. If you delete the app first, your saved games and the game files are gone."));
+        add(opens("What works so far", MenuPage::Works));
         add(opens("Getting started", MenuPage::Guide));
         add(action("Send feedback", Do::Feedback, "What you write, the version, the device, the place in the game and the log, but not who you are. You choose where it goes"));
         if (!facts_.met.empty() || !facts_.answers.empty()) {

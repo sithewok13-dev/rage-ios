@@ -12,9 +12,8 @@ struct WrongFolder {
         Console,      // the game for a PlayStation or an Xbox
         Rage2,
         BaseFiles,    // what belongs into base/, without that folder
-        BaseName,     // it is there, but not in small letters, which count here
         Loading,      // a browser or Steam is not done
-        Zip, HalfZip, // packed
+        Zip, HalfZip, // packed, and of no use as it is
         Packed,       // so that this device cannot open it: rar, 7z
         Disc,         // an image of one
         Installer,
@@ -24,7 +23,8 @@ struct WrongFolder {
         OtherGame,    // the program of one
     };
     Kind kind = Kind::Nothing;
-    std::string name;  // of the file or folder that says so, without where it is
+    std::string name;      // of the file or folder that says so, without where it is
+    std::string why = {};  // a zip cannot be used; empty if it is only not the game
 };
 
 // Looks into the folder and those in it. `besides`: names that do not count, in small letters.

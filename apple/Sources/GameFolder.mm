@@ -1,5 +1,6 @@
 #import "GameFolder.h"
 
+#include "engine/formats/game_files.h"
 #include "engine/formats/installation.h"
 #include "engine/formats/wrong_folder.h"
 #include "engine/formats/zip_unpack.h"
@@ -15,9 +16,9 @@
 + (void)prepareDocuments {
     NSURL* note = [[self documents] URLByAppendingPathComponent:@"Put the Rage folder here.txt"];
     if ([NSFileManager.defaultManager fileExistsAtPath:note.path]) return;
-    NSString* text = @"Copy the game folder from your own copy of RAGE (2011) here and name it \"Rage\".\n"
-                     @"It should contain the game's \"base\" folder. Zip files named \"rage-...\" can be put\n"
-                     @"here as they are; the app unpacks them. Then open the app again.\n";
+    NSString* text = @"Copy the folder of your own copy of RAGE (2011, for Windows) here. The folders \"base\"\n"
+                     @"and \"virtualtextures\" must be inside it. A zip of it can be put here as it is: the app\n"
+                     @"unpacks it. It sees by itself when the files are there.\n";
     [text writeToURL:note atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
@@ -70,29 +71,59 @@ static NSURL* inside(NSURL* folder) {
     return [NSString stringWithUTF8String:rage::app::wrongFolderText(what, true).c_str()];
 }
 
+static NSString* const kUnpacked = @"RageUnpackedZips";
+
+// So that one that stays is not unpacked again. If it is exchanged for another, it is.
+static NSString* markOf(NSURL* zip) {
+    NSNumber* size = nil;
+    NSDate* date = nil;
+    NSURL* const fresh = [NSURL fileURLWithPath:zip.path];  // the other one remembers what it was asked before
+    [fresh getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+    [fresh getResourceValue:&date forKey:NSURLContentModificationDateKey error:nil];
+    return [NSString stringWithFormat:@"%@ %@ %.0f", zip.lastPathComponent, size, date.timeIntervalSince1970];
+}
+
+static void remember(NSURL* zip) {
+    NSArray* const known = [NSUserDefaults.standardUserDefaults stringArrayForKey:kUnpacked] ?: @[];
+    if (![known containsObject:markOf(zip)]) [NSUserDefaults.standardUserDefaults setObject:[known arrayByAddingObject:markOf(zip)] forKey:kUnpacked];
+}
+
+static NSURL* unpackTo() { return [GameFolder find] ?: [[GameFolder documents] URLByAppendingPathComponent:@"Rage" isDirectory:YES]; }
+
+static BOOL isNamedAsOurs(NSURL* zip) { return [zip.lastPathComponent.lowercaseString hasPrefix:@"rage-"]; }
+
 + (NSArray<NSURL*>*)packs {
-    NSArray<NSURL*>* entries = [NSFileManager.defaultManager contentsOfDirectoryAtURL:[self documents]
-                                                           includingPropertiesForKeys:nil
-                                                                              options:NSDirectoryEnumerationSkipsHiddenFiles
-                                                                                error:nil];
     NSMutableArray<NSURL*>* packs = [NSMutableArray array];
-    for (NSURL* u in entries) {
-        NSString* name = u.lastPathComponent.lowercaseString;
-        if ([name hasPrefix:@"rage-"] && [name hasSuffix:@".zip"]) [packs addObject:u];
+    NSArray<NSString*>* const known = [NSUserDefaults.standardUserDefaults stringArrayForKey:kUnpacked] ?: @[];
+    for (const std::string& path : rage::findGameZips([self documents].fileSystemRepresentation)) {
+        NSURL* const zip = [NSURL fileURLWithPath:[NSFileManager.defaultManager stringWithFileSystemRepresentation:path.c_str() length:path.size()]];
+        // Unless the game was deleted since, and the zip is there to bring it back.
+        if ([known containsObject:markOf(zip)] && !rage::findInstallation(unpackTo().fileSystemRepresentation).empty()) continue;
+        // All of it is there, perhaps copied in another way.
+        if (![self isOurs:zip] && rage::lookIntoZip(path, unpackTo().fileSystemRepresentation).left == 0) {
+            remember(zip);
+            continue;
+        }
+        [packs addObject:zip];
     }
     [packs sortUsingComparator:^(NSURL* a, NSURL* b) {
+        if (isNamedAsOurs(a) != isNamedAsOurs(b)) return isNamedAsOurs(a) ? NSOrderedAscending : NSOrderedDescending;
         return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
     }];
     return packs;
 }
 
++ (BOOL)isOurs:(NSURL*)pack {
+    return isNamedAsOurs(pack) && rage::lookIntoZip(pack.fileSystemRepresentation, unpackTo().fileSystemRepresentation).others == 0;
+}
+
 + (NSString*)unpack:(NSURL*)pack progress:(void (^)(float))progress {
-    NSURL* folder = [self find] ?: [[self documents] URLByAppendingPathComponent:@"Rage" isDirectory:YES];
     std::string error;
-    if (!rage::unpackStoredZip(pack.fileSystemRepresentation, folder.fileSystemRepresentation, error,
-                               [progress](float done) { progress(done); }))
-        return [NSString stringWithFormat:@"%@: %s.", pack.lastPathComponent, error.c_str()];
-    [NSFileManager.defaultManager removeItemAtURL:pack error:nil];
+    const bool done = rage::unpackGameZip(pack.fileSystemRepresentation, unpackTo().fileSystemRepresentation, error, [progress](float share) { return progress(share), true; });
+    [self find];  // keeps it out of backups
+    if (!done) return [NSString stringWithUTF8String:error.c_str()];
+    if ([self isOurs:pack]) [NSFileManager.defaultManager removeItemAtURL:pack error:nil];
+    else remember(pack);
     return nil;
 }
 

@@ -1,0 +1,27 @@
+# Flashing light
+
+Light that flashes over a large part of the picture can trigger seizures in people with photosensitive epilepsy. The
+game counts and limits it.
+
+**What counts.** A flash is a swing up and down of at least a tenth of full brightness, the darker side below 80 %, over
+at least a quarter of a field ten degrees wide. More than three in a second are too many. This is the general flash
+threshold of WCAG 2.3.1; strong red is counted by itself. The size of the field is for a phone held 30 cm away, which is
+an assumption. Swings of half that size are counted as well ("faint ones"), because a dark place can flicker unpleasantly
+without reaching the threshold.
+
+**How to count.** `rage_play GAMEDIR LEVEL --flashes [--calm] [--log] COMMAND...` looks at 30 pictures a second and prints
+the seconds with many flashes and the most there were. What only turning around does is left out. `--calm` is the switch
+"Reduce flashing". It is a measurement by a rule in the software preview, not on a phone, and no medical guarantee.
+
+**What is limited for everybody**
+
+- flickering lamps stay closer to their mean, in `engine/render/look.h`
+- muzzle flashes of automatic guns are smaller, in `Game::drawOwnFlash`
+- films on screens fade very shortly instead of cutting, `calmFilm()` in `engine/formats/screen_video.h`
+- large flames burn more slowly near by, and one sees through them quite close, in `engine/game/play/level_effects.cpp`
+- which fires are left out when there are too many changes slowly, in the same file
+
+**With "Reduce flashing"** muzzle flashes are smaller and fainter still, light from shots and blasts comes up slowly
+(`CalmGlow`), lamps and flames are calmer. "Automatic" follows Reduce Motion and Dim Flashing Lights of the system.
+
+Whoever adds light, fire, a film or a full-screen effect should count it.

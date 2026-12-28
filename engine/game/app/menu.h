@@ -22,7 +22,7 @@ namespace rage::app {
 enum class MenuPage : uint8_t {
     Game, Jobs, Map, Things, Settings,           // these have a tab
     Controls, Sound, Picture, Difficulty,        // of the settings
-    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, News, Credits, Achievements, NotHere,
+    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, Works, News, Credits, Achievements, NotHere,
     Questions, Question, Answered,               // what we ask players: all of it, one, and what was answered to it
     Confirm,
 };
@@ -127,6 +127,7 @@ struct MenuFacts {
     bool copied = false;     // that was just copied
     bool news = false;       // the newest of news.h was not read yet
     PadKind pad = PadKind::Xbox;  // of the controller, for the names of its buttons
+    bool lessFlashing = false;    // the same, or that alone
     bool lessMotion = false;      // asked for in the settings of the system
     std::vector<std::string> met;  // questions that can be asked, see questionsFor
     Answers answers;
