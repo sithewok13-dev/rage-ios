@@ -543,11 +543,11 @@ TEST(a_man_staggers_from_a_hard_hit) {
             bool stopped = false;
             b.takes(*r.game, nullptr, share * 100, {}, false, stopped), b.hurt(*r.game, nullptr, {});
         };
-        hit(0.05f);
+        hit(0.05f), r.run(0.1);
         CHECK(r.logged("react man") == 0);
-        hit(0.3f);
+        hit(0.3f), r.run(0.1);
         CHECK(r.logged("react man club/pain/") == (std::string(least) == "0.1" || !*least ? 1 : 0));
-        r.run(1), hit(0.3f);
+        r.run(1), hit(0.3f), r.run(0.1);
         CHECK(r.logged("react man") <= 1);  // not again so soon
     }
 }
