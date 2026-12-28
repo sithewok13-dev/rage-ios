@@ -91,7 +91,7 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
     s.model = def->text("edit.renderModelInfo.model");
     s.skin = def->text("edit.normalSkin");
     const std::vector<const Field*> seats = def->list("edit.seatInfo");
-    if (!seats.empty()) s.seatTag = seats[0]->text("tagName", s.seatTag);
+    if (!seats.empty()) s.seatTag = seats[0]->text("tagName", s.seatTag), s.throwsDriver = seats[0]->boolean("isEasilyThrown", false);
     if (const Field* occupant = decls.find("entityDef", def->text("edit.occupantDef"))) s.occupantModel = occupant->text("edit.renderModelInfo.model");
     const Field* decl = decls.find("vehicle", s.decl);
     const Field* v = decl ? decl->child("edit") : nullptr;

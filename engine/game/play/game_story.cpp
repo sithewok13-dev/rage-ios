@@ -49,6 +49,9 @@ constexpr float kSaveEvery = 60;          // seconds
 constexpr float kFitToGoOn = 0.4f;         // of the health
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
+constexpr float kThrownOff = 480;          // so much speed lost at once is a crash that throws one off, 27 mph. Guess
+constexpr float kThrownUp = 0.4f;         // of the speed. Guess: enough to clear the guard rails before the field goals
+constexpr float kThrownFor = 5;            // seconds in the air, no longer
 constexpr float kToCar = 900;               // from there on one is likely to get into it
 constexpr int kPlacesAStep = 3;
 constexpr float kRoadAhead = 1100, kLooksAhead = 1.5f;  // how far along the road the arrow points: at least, and in seconds
@@ -2432,15 +2435,53 @@ bool Game::leaveCar() {
         message({}, "There is no room to get off here", 2.5f);
         return false;
     }
-    c.driven = false;
-    placePlayer(feet, c.vehicle.yaw());
-    eyeHeight_ = eyeBefore_ = standEye_;
-    equip(inventory_.heldName());
+    offCar(feet);
     checkpoint();
-    // Whoever had the vehicle in his sights does not have him yet.
-    for (const auto& b : bandits_) b->aimAnew();
     log("got out of the vehicle");
     return true;
+}
+
+void Game::offCar(Vec3 feet) {
+    car_->driven = false;
+    placePlayer(feet, car_->vehicle.yaw());
+    eyeHeight_ = eyeBefore_ = standEye_;
+    equip(inventory_.heldName());
+    // Whoever had the vehicle in his sights does not have him yet.
+    for (const auto& b : bandits_) b->aimAnew();
+}
+
+// The vehicle stops at what it ran into, and who sits on it, not in it, flies on. That is how the field goals are scored.
+bool Game::thrownOff(Vec3 went) {
+    const Vehicle& v = car_->vehicle;
+    const Vec3 along{went.x, went.y, 0}, way = normalize(along, {});
+    if (!v.spec().throwsDriver || dot(went - v.velocity(), way) < kThrownOff || dot(way, v.forward()) < 0.5f) return false;
+    const Vec3 top = v.position() + Vec3{0, 0, v.spec().box.max.z + 4};
+    Capsule tall = tuning_.capsule;
+    tall.height = kStandHeight;
+    Contact c;
+    if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(tall, top, 0.5f, c)) return log("no room to be thrown"), false;
+    const float speed = length(along);
+    offCar(top);
+    motion_.velocity = way * speed + Vec3{0, 0, speed * kThrownUp};
+    motion_.grounded = false;
+    thrownFor_ = kStep, thrownFrom_ = top;
+    log("thrown off the vehicle at " + std::to_string(int(speed)) + ", still " + std::to_string(int(dot(v.velocity(), way))) + ", at " + std::to_string(int(top.x)) + " " + std::to_string(int(top.y)) + " " + std::to_string(int(top.z)));
+    return true;
+}
+
+// The walls that only keep people in do not hold who flies over a guard rail: the goals are behind them. Nobody could
+// walk back through one, so whoever comes down behind it finds himself beside the vehicle again, unhurt.
+void Game::landThrown() {
+    thrownFor_ += kStep;
+    if (!motion_.grounded && thrownFor_ < kThrownFor) return;
+    thrownFor_ = 0;
+    const Vec3 up{0, 0, 40};
+    TraceHit hit;
+    if (motion_.grounded && !assets_.solids.insideClip(Mover::Player, motion_.feet) && !solids_->trace(motion_.feet + up, thrownFrom_ + up, kContentsPlayerClip, hit) && !solids_->trace(thrownFrom_ + up, motion_.feet + up, kContentsPlayerClip, hit)) return;
+    Vec3 feet = thrownFrom_;
+    if (car_) car_->vehicle.findExit(LevelSolids::Query(*solids_, Mover::Player, world_->player()), tuning_.capsule, feet);
+    placePlayer(feet, yaw_);
+    log("back beside the vehicle");
 }
 
 bool Game::drive(const GameInput& in) {
@@ -2453,7 +2494,7 @@ bool Game::drive(const GameInput& in) {
     d.engine = true, d.boost = in.boost, d.handbrake = in.handbrake;
     d.recover = in.recover && !recoverHeld_;
     recoverHeld_ = in.recover;
-    const Vec3 was = c.vehicle.position();
+    const Vec3 was = c.vehicle.position(), went = c.vehicle.velocity();
     bool held = false;
     for (const auto& p : parts_) held |= p->drives(*this, d);
     c.vehicle.step(d);
@@ -2462,6 +2503,7 @@ bool Game::drive(const GameInput& in) {
         jumped |= e.type == VehicleEvent::Type::Recovered;
         if (c.events.size() < 64) c.events.push_back(e);
     }
+    if (!jumped && !held && thrownOff(went)) return false;
     if (jumped && !held) readyCar(c.vehicle.caught() || length(c.vehicle.position() - was) > 150);
     if (jumped) c.camera.reset(c.vehicle), c.trail.clear(), log("the vehicle was put back from " + std::to_string(int(was.x)) + " " + std::to_string(int(was.y)) + " " + std::to_string(int(was.z)));
     c.camera.step(c.vehicle, {std::exchange(carLook_.x, 0) + in.yaw, std::exchange(carLook_.y, 0) + in.pitch});

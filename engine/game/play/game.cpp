@@ -287,7 +287,7 @@ Axis Game::playerAxis() const { return Axis::fromAngles(0, yaw_ * 180 / kPi, 0);
 void Game::placePlayer(Vec3 feet, float yaw) {
     motion_ = CharacterMotion();
     motion_.feet = before_ = feet;
-    yaw_ = yaw, pitch_ = 0, fallSpeed_ = 0;
+    yaw_ = yaw, pitch_ = 0, fallSpeed_ = thrownFor_ = 0;
     fall_.top = feet.z, fall_.asks = false;
     ride_.clear();
     climbing_ = false, stepOver_ = {};
@@ -937,7 +937,7 @@ void Game::movePlayer(const GameInput& in) {
     }
     // Whoever has been thrown over an invisible wall into the block that it is gets out of there again.
     if (ticks_ % 8 == 0 || insideClip_) insideClip_ = assets_.solids.insideClip(Mover::Player, motion_.feet);
-    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_);
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_ && thrownFor_ <= 0);
     // Crouching.
     if (in.crouch != crouching_) {
         Contact c;
@@ -972,8 +972,10 @@ void Game::movePlayer(const GameInput& in) {
     if (!wasInAir) fall_.top = motion_.feet.z;
     fall_.top = std::max(fall_.top, motion_.feet.z);
     if (wasInAir) fallSpeed_ = std::max(fallSpeed_, -motion_.velocity.z);
-    motion_.step(kStep, wish * speed, jump ? std::sqrt(2 * kGravity * kJumpHeight) : 0, tuning_, solid);
+    // Who was thrown off his vehicle flies on as fast as he was, whatever he wants.
+    motion_.step(kStep, thrownFor_ > 0 ? Vec3{motion_.velocity.x, motion_.velocity.y, 0} : wish * speed, jump ? std::sqrt(2 * kGravity * kJumpHeight) : 0, tuning_, solid);
     motion_.settle(kStep);
+    if (thrownFor_ > 0) landThrown();
     const float moves = motion_.grounded ? clampf(length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed, 0, 1) : 0;
     handsMove_ += (moves - handsMove_) * std::min(1.0f, kStep * 8);
     if (motion_.grounded) {

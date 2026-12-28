@@ -607,6 +607,9 @@ private:
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
+    bool thrownOff(Vec3 went);  // went: the vehicle's velocity before this step
+    void landThrown();
+    void offCar(Vec3 feet);
     std::string itemName(const std::string& item) const;
     void collectThings();
     void arm();
@@ -732,6 +735,8 @@ private:
 
     // Player.
     CharacterMotion motion_;
+    float thrownFor_ = 0;  // seconds in the air since the vehicle threw him off, 0: it did not
+    Vec3 thrownFrom_;
     MotionTuning tuning_;
     Vec3 before_;
     float eyeBefore_ = 0;
