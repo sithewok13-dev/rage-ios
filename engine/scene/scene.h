@@ -122,6 +122,7 @@ struct DynamicInstance {
 struct Sprite {
     Vec3 position;            // of the middle
     Vec3 normal;              // zero, or unit length
+    bool inAir = false;       // with a normal: a leaf or a splinter in the air, seen from both sides, not something on a surface
     Vec3 stretch;             // drawn out along this vector, for sparks and drops, and shadows on the ground
     float size = 1;           // from edge to edge
     float aspect = 1;         // height by width

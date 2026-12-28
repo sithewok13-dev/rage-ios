@@ -541,6 +541,50 @@ TEST(particles_fly_fade_and_end) {
     CHECK(show.running() == 0 && show.marks() == 0);
 }
 
+TEST(what_tumbles_shows_all_its_sides) {
+    ParticleDef def;
+    ParticleStage s;
+    s.sceneMaterial = 0, s.count = 40, s.bunching = 0;
+    s.life = {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr};
+    s.facing = ParticleStage::Facing::Tumbling;
+    s.turning = s.rolling[0] = s.rolling[1] = {ParticleParm::Kind::Fixed, 360, 0, 0, nullptr};
+    def.stages.push_back(s);
+    s.mesh = true;  // no picture: as before
+    def.stages.push_back(s);
+    s.mesh = false, s.facing = ParticleStage::Facing::AcrossX;
+    def.stages.push_back(s);
+    ParticlePlay p;
+    p.axis[0] = {0, 1, 0}, p.axis[1] = {-1, 0, 0};
+    DynamicFrame a, b;
+    p.age = 0.5, drawParticles(def, p, a);
+    p.age = 0.505, drawParticles(def, p, b);
+    CHECK(a.sprites.size() == 120 && b.sprites.size() == 120);
+    float up = 0, down = 0;
+    for (size_t i = 0; i < a.sprites.size() && i < b.sprites.size(); ++i) {
+        const Sprite &q = a.sprites[i], &r = b.sprites[i];
+        if (i >= 40 && i < 80) CHECK(!q.inAir && lengthSq(q.normal) == 0);
+        if (i >= 80) CHECK(q.inAir && near(q.normal, {0, 1, 0}));
+        if (i >= 40) continue;
+        CHECK(q.inAir);
+        CHECK_NEAR(length(q.normal), 1, 1e-4f);
+        up = std::max(up, q.normal.z), down = std::min(down, q.normal.z);
+        // It turns on, and nothing of it jumps: neither where it faces nor where its top is.
+        Vec3 x0, y0, x1, y1;
+        sidesOnSurface(q, x0, y0), sidesOnSurface(r, x1, y1);
+        CHECK(length(r.normal - q.normal) > 1e-5f || length(y1 - y0) > 1e-5f);
+        CHECK(length(r.normal - q.normal) < 0.1f && length(y1 - y0) < 0.1f * length(y0) && length(x1 - x0) < 0.1f * length(x0));
+    }
+    CHECK(up > 0.7f && down < -0.7f);
+    // In the air, so among the other sprites, not among the marks on walls.
+    std::vector<Material> materials(1);
+    materials[0].albedoTexture = 0;
+    SpriteQuads out;
+    for (Sprite& q : a.sprites) q.position = {200, 0, 0};
+    const Mat4 view = viewFromAngles({0, 0, 0}, 0, 0), all = perspectiveReversedInfinite(1, 1, 1) * view;
+    buildSprites(a.sprites, materials, view, all, {0, 0, 0}, 1, out, RenderQuality::of(EffectLevel::High), 1);
+    CHECK(out.decals.empty() && out.sprites.size() == 1);
+}
+
 TEST(smoke_is_darker_in_the_shade) {
     // A roof over one half of a yard, with the sun right above.
     SunMap sun({0, 0, 1}, {{-500, -500, 0}, {500, 500, 200}}, 256);

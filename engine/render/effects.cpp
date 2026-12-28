@@ -395,7 +395,7 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
         size_t shadows = 0;
         for (uint32_t i = 0; i < sprites.size(); ++i) {
             const Sprite& s = sprites[i];
-            if ((lengthSq(s.normal) > 0) != (pass == 0)) continue;
+            if ((lengthSq(s.normal) > 0 && !s.inAir) != (pass == 0)) continue;
             if (s.material != kNone && (s.material >= materials.size() || materials[s.material].albedoTexture == kNone)) continue;
             if (s.shadow && (pass || (!quality.shadows && !s.over) || shadows >= kShadowRoom)) continue;
             const float reach = s.size * 0.71f * std::max(1.0f, s.aspect) + length(s.stretch) * 0.5f;
@@ -427,10 +427,11 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
                 const float far = length(eye - at);
                 at += s.normal * (nearPlane * 0.1f) + (eye - at) * std::min(0.5f, 0.002f + nearPlane * 0.1f / std::max(far, nearPlane));
             } else {
-                x = (right * c + up * n) * half, y = (up * c - right * n) * high;
+                if (s.inAir) sidesOnSurface(s, x, y);
+                else x = (right * c + up * n) * half, y = (up * c - right * n) * high;
                 const Vec3 along = s.stretch - back * dot(s.stretch, back);
                 const float l = length(along);
-                if (l > 1e-6f) {
+                if (l > 1e-6f && !s.inAir) {
                     y = along * (0.5f + high / l), x = cross(y, back) * (half / std::max(1e-9f, length(y)));
                 }
                 // Fades between one size and a quarter of it.

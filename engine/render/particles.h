@@ -26,7 +26,7 @@ struct ParticleParm {
 struct ParticleStage {
     enum class Shape : uint8_t { Box, Cylinder, Sphere } shape = Shape::Box;
     enum class Aim : uint8_t { Cone, Outward, Speed } aim = Aim::Cone;
-    enum class Facing : uint8_t { Viewer, Trail, Along, Flat } facing = Facing::Viewer;
+    enum class Facing : uint8_t { Viewer, Trail, Along, Flat, AcrossX, AcrossY, Tumbling } facing = Facing::Viewer;
     enum class Frames : uint8_t { Spread, Once, Loop } play = Frames::Spread;
     std::string name, material;
     uint32_t sceneMaterial = kNone;  // stages without one are not drawn
@@ -45,6 +45,8 @@ struct ParticleStage {
     float outward = 0;               // added to z of the direction away from the middle
     ParticleParm size{ParticleParm::Kind::Fixed, 4, 0, 0, nullptr}, aspect{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr};  // half the width; height by width
     ParticleParm angle, turning;     // degrees, degrees per second; an angle of 0 means any
+    ParticleParm rolling[2];         // the same about the other two axes, for what tumbles
+    bool angled = false, mesh = false;  // such a one does not tumble: how the game counts its angles is not in its data
     float trail = 0;                 // seconds of its way that a trail covers
     float pivot = 0;                 // how far it is moved along its way, in halves of its height
     uint32_t frames = 1, rows = 1;

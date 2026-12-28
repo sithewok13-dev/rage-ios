@@ -195,6 +195,16 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
                 o.stretch = along * (o.size * 0.001f), o.position += along * (s.pivot * o.size * 0.5f * o.aspect);
             }
 
+            if (s.facing == ParticleStage::Facing::AcrossX || s.facing == ParticleStage::Facing::AcrossY) o.inAir = true, o.normal = axis[s.facing == ParticleStage::Facing::AcrossX ? 0 : 1];
+            if (s.facing == ParticleStage::Facing::Tumbling && !s.angled && !s.mesh) {
+                // Begins anyhow, and goes on turning about all three axes.
+                const float a = radians(chance.next() * 360 + s.rolling[0].sum(u, chance.next()) * life), b = radians(chance.next() * 360 + s.rolling[1].sum(u, chance.next()) * life);
+                const Vec3 n = world({std::cos(a) * std::cos(b), std::cos(a) * std::sin(b), std::sin(a)}), up = world({-std::sin(a) * std::cos(b), -std::sin(a) * std::sin(b), std::cos(a)});
+                o.inAir = true, o.normal = normalize(n, {0, 0, 1});
+                // Says where its top is: what is worked out from the normal alone jumps where that points up.
+                o.stretch = (up * std::cos(o.turn) + cross(o.normal, up) * std::sin(o.turn)) * (o.size * 0.001f);
+            }
+
             const float first = s.firstFrame < 0 ? std::floor(chance.next() * float(s.frames)) : float(s.firstFrame);
             float at = first + (s.play == ParticleStage::Frames::Spread ? u * float(s.frames) : t * s.rate);
             at = s.play == ParticleStage::Frames::Once && s.firstFrame >= 0 ? std::min(at, float(s.frames) - 1) : std::fmod(at, float(s.frames));
@@ -254,7 +264,7 @@ float shareOf(const Sprite& s, Vec3 eye, Vec3 forward, float fovY) {
 
 float limitCover(std::vector<Sprite>& sprites, size_t from, Vec3 eye, Vec3 forward, float fovY, float most) {
     constexpr float kLarge = 0.02f;  // of the picture; smaller ones stay as they are
-    const auto covers = [&](const Sprite& s) { return lengthSq(s.normal) > 0 || s.onLens ? 0.0f : shareOf(s, eye, forward, fovY); };
+    const auto covers = [&](const Sprite& s) { return (lengthSq(s.normal) > 0 && !s.inAir) || s.onLens ? 0.0f : shareOf(s, eye, forward, fovY); };
     float all = 0, large = 0;
     for (size_t i = from; i < sprites.size(); ++i) {
         const float c = covers(sprites[i]);

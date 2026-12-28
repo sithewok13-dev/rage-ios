@@ -91,6 +91,20 @@ TEST(particle_declarations) {
     CHECK(b.name == "second" && b.count == 3 && b.aim == ParticleStage::Aim::Speed && b.frames == 16);
 }
 
+TEST(which_way_particles_face) {
+    const auto facing = [](const std::string& lines) {
+        ParticleDef d;
+        std::string error;
+        CHECK(parseParticle("{\n one {\n count 1\n" + lines + "\n }\n}\n", grow, d, error) && d.stages.size() == 1);
+        return d.stages.empty() ? ParticleStage() : d.stages[0];
+    };
+    using Facing = ParticleStage::Facing;
+    CHECK(facing("orientation x").facing == Facing::AcrossX && facing("orientation y").facing == Facing::AcrossY && facing("orientation z").facing == Facing::Flat);
+    const ParticleStage t = facing("orientation xyz\n rotationSpeedY constant 90\n rotationSpeedZ constant 45");
+    CHECK(t.facing == Facing::Tumbling && !t.angled && !t.mesh && t.rolling[0].a == 90 && t.rolling[1].a == 45);
+    CHECK(facing("angleY constant 90").angled && facing("staticMesh toy/plate").mesh && facing("").facing == Facing::Viewer);
+}
+
 TEST(damaged_particle_declarations) {
     std::string error;
     std::mt19937 rng(3);
