@@ -734,7 +734,8 @@ static const NSTimeInterval kPatience = 90;
     }
 
     // Turned to its other side, and back.
-    for (const UIDeviceOrientation way : {UIDeviceOrientationLandscapeRight, UIDeviceOrientationLandscapeLeft}) {
+    const UIDeviceOrientation ways[] = {UIDeviceOrientationLandscapeRight, UIDeviceOrientationLandscapeLeft};
+    for (const UIDeviceOrientation way : ways) {
         XCUIDevice.sharedDevice.orientation = way;
         [NSThread sleepForTimeInterval:3];
         [self checkStanding:@"after a turn"];
