@@ -609,6 +609,20 @@ TEST(who_dies_without_a_round_gets_two_magazines_and_more_only_in_a_hard_place) 
     CHECK(die() == 2 * clip);  // elsewhere it begins anew
 }
 
+TEST(an_empty_bag_holds_the_weapons_only) {
+    Rig r;
+    CHECK(r.start(""));
+    r.game->give("weapon/pistol");
+    for (const char* item : {"ammo/a", "inventory/health/bandage", "throwable/wingstick", "inventory/ingredients/cloth", "inventory/currency/currency_unit", "inventory/recipes/bandages"}) r.game->give(item, 5, true);
+    const size_t weapons = r.game->inventory().weapons().size();
+    r.game->emptyBag();
+    r.run(0.1);
+    const HudState h = r.game->hud();
+    CHECK(h.clip == 0 && h.reserve == 0 && h.bandages == 0 && h.throwables == 0);
+    CHECK(r.game->inventory().weapons().size() == weapons && r.game->inventory().count("inventory/recipes/bandages") > 0);
+    for (const auto& [item, n] : r.game->inventory().state().items) CHECK(n > 0 && item.find("/recipes/") != std::string::npos);
+}
+
 TEST(in_a_hard_place_enemies_hurt_less_each_time) {
     Rig r;
     CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
