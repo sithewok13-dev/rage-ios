@@ -28,12 +28,12 @@ TEST(the_game_ends_and_goes_back_to_the_menu) {
     CHECK(!r.game->hud().film && r.game->calm());
     r.game->world().activateByName("done", kNoEntity);
     r.run(1);
-    CHECK(!r.game->hud().film && !r.game->calm());
+    CHECK(!r.game->hud().film && !r.game->calm() && !r.game->hud().theEnd);
     r.game->world().activateByName("menu", kNoEntity);
     // The button is still down from the film.
     r.run(3, use());
     const HudState h = r.game->hud();
-    CHECK(h.film && h.fade == 1 && !h.title.empty() && !h.prompt.empty() && !r.game->finished());
+    CHECK(h.theEnd && h.film && h.fade == 1 && !h.title.empty() && !h.prompt.empty() && !r.game->finished());
     r.run(0.1);
     r.run(0.1, use());
     CHECK(r.game->finished());

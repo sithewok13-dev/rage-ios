@@ -207,6 +207,9 @@ PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p
     // Where it is bright, some of that comes back from all around: no side is black.
     const float side = std::min(kLeastOfSide, have * 0.5f);
     for (Vec3& c : l.cube) c += tone * std::max(0.0f, side - gray(c));
+    // Several lamps for one person add up to far more than white: faces would lose their features.
+    for (Vec3& c : l.cube)
+        if (const float g = gray(c); g > kBrightLight) c = c * ((kBrightLight + kBrightRoom * (1 - std::exp((kBrightLight - g) / kBrightRoom))) / g);
     return l;
 }
 

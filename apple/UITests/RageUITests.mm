@@ -58,7 +58,7 @@
 // two looks the menu may have closed: so nil is no failure.
 - (NSDictionary*)statusNow {
     // One question for both: with one after the other, the menu could open in between, and what was there is gone.
-    XCUIElement* e = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"identifier IN %@", @[ @"menu", @"hud" ]]].firstMatch;
+    XCUIElement* e = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"identifier IN %@", @[ @"menu", @"hud", @"film" ]]].firstMatch;
     // Asked of the element itself: its snapshot did not give the text in a way that could be read.
     const id value = e.exists ? e.value : nil;
     NSData* json = [value isKindOfClass:NSString.class] ? [(NSString*)value dataUsingEncoding:NSUTF8StringEncoding] : nil;
@@ -468,7 +468,7 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-pad-weapons"];
 
     // The dialog is opened by hand, and answered by the controller.
-    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKeys", @"dialog,accept,back" ]];
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKeys", @"dialog,accept,sheet,back" ]];
     [self openMenu];
     XCUIElement* help = _app.buttons[@"Help and log"];
     for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
@@ -670,6 +670,36 @@ static const NSTimeInterval kPatience = 90;
 }
 
 // What somebody says, and the answer to an offer.
+// A made-up one: it plays, waits for who was away, and is skipped only on purpose.
+- (void)testFilm {
+    NSString* const film = NSProcessInfo.processInfo.environment[@"RAGE_FILM"];
+    if (!film) return [self note:@"no film to play"];
+    [self launch:@[ @"-RageTestFilm", film ]];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"film"] doubleValue] > 1; }]);
+    XCUIElement *skip = _app.buttons[@"Skip"], *goOn = _app.buttons[@"Go on"];
+    XCTAssertFalse(skip.isHittable || goOn.isHittable);
+    [self screenshot:@"look-film"];
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    [NSThread sleepForTimeInterval:2];
+    [_app activate];
+    XCTAssertTrue([goOn waitForExistenceWithTimeout:kPatience] && skip.isHittable);
+    XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return [now[@"filmWaits"] boolValue] && [now[@"film"] doubleValue] > 0; }]);
+    [self screenshot:@"look-film-waits"];
+    const double stoodAt = [[self status][@"film"] doubleValue];
+    [NSThread sleepForTimeInterval:2];
+    XCTAssertEqualWithAccuracy([[self status][@"film"] doubleValue], stoodAt, 0.1);
+    [self press:goOn until:^BOOL { return !goOn.isHittable; }];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && ![now[@"filmWaits"] boolValue] && [now[@"film"] doubleValue] > stoodAt + 1; }]);
+    [[_app.windows.firstMatch coordinateWithNormalizedOffset:CGVectorMake(0.3, 0.5)] tap];
+    XCTAssertTrue([skip waitForExistenceWithTimeout:30]);
+    [self screenshot:@"look-film-skip"];
+    [skip tap];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && [now[@"film"] doubleValue] < 0 && ![now[@"panel"] boolValue]; }]);
+    XCTAssertFalse(skip.isHittable || goOn.isHittable);
+    XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-film-over"];
+}
+
 - (void)testConversation {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"talk" ]];
     XCUIElement* speech = _app.staticTexts[@"speech"];

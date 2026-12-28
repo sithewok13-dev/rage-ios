@@ -89,14 +89,16 @@ TEST(a_charge_is_laid_and_a_chain_of_explosions_follows) {
 }
 
 TEST(emitters_switch_repeat_and_pass_on) {
-    const std::string level = entity("fire", "idParticleEmitter", "startOff = true; cycleTrigger = false; particleSystem = \"fire\"; " + targets({"n"})) +
+    const std::string level = entity("fire", "idParticleEmitter", "startOff = true; flags = { hide = true; } cycleTrigger = false; particleSystem = \"fire\"; " + targets({"n"})) +
                               entity("smoke", "idParticleEmitter", "startOff = false; cycleTrigger = false; particleSystem = \"smoke\";") +
                               entity("spark", "idEntityFx", "startOff = true; cycleTrigger = true; actionDelay = 1; fxEffect = \"fx/spark\";") + entity("n", "idTarget_Count", "repeat = true; call = \"n\";");
     Rig r;
     CHECK(r.load(level));
     r.world.spawnPlayer();
+    CHECK(!r.world.find("fire")->present());
     for (const char* n : {"fire", "smoke", "spark", "spark"}) set(r, n);
     r.steps(2);
+    CHECK(r.world.find("fire")->present());
     r.take();
     CHECK(r.count(Type::Signal, "effect on") == 1 && r.count(Type::Signal, "effect off") == 1 && r.count(Type::Signal, "effect") == 0 && r.count(Type::ScriptCall, "n") == 1);
     set(r, "fire");
