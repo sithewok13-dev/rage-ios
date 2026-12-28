@@ -200,6 +200,33 @@ TEST(constant_colours_and_fading_surfaces) {
     CHECK(found == 3);
 }
 
+// Pictures of blood are white where there is none, and what they lie on stays as bright as it is there.
+TEST(blood_darkens_what_it_lies_on) {
+    const std::string at = "maps/game/toy/toy/";
+    std::vector<fake::Entry> e = levelEntries();
+    e[0].data = "mapProcFile005\ninterAreaPortals { 4 0 }\n";
+    e.push_back({"model", at + "_combo/_area3.bmodel", at + "_combo/_area3.bmodel", str(fake::squareModel("splash", 50, 1))});
+    e.push_back({"material", "splash", "splash.decl", "{\nstageProgram bloodSplatDecal\ntransMap constantColor( .6, .2, .2, 0)\n}"});
+    e.push_back({"renderProg", "bloodsplatdecal", "renderprogs/bloodsplatdecal.decl", "{\nstate {\ndepthmask\n}\n}"});
+    Folder f("splash");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    Scene s;
+    std::string error;
+    CHECK(load(f, {}, s, error));
+    size_t found = 0;
+    for (const Material& m : s.materials) {
+        if (m.name != "splash") continue;
+        ++found;
+        CHECK(m.filter && m.glow == 0 && m.alphaMode == AlphaMode::Blend && m.albedoTexture != kNone);
+        if (m.albedoTexture == kNone) continue;
+        const std::vector<uint8_t> px = decodeMip(s.textures[m.albedoTexture], 0);
+        CHECK_NEAR(px[0], 153, 6);
+        CHECK_NEAR(px[1], 51, 6);
+        CHECK(px[3] == 255);
+    }
+    CHECK(found == 1);
+}
+
 // Glass: a tint, and how much of what is around it is added. Some have no tint at all.
 TEST(glass_that_reflects) {
     const std::string at = "maps/game/toy/toy/";
