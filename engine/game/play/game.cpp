@@ -1938,7 +1938,15 @@ void Game::voice(const std::string& name, Vec3 at, uint64_t owner) {
     sounds_.push_back(std::move(c));
 }
 
-void Game::speak(const std::string& sample, Vec3 at, uint64_t owner) { sounds_.push_back({SoundCue::Kind::Speech, sample, at, true, owner, {}, false}); }
+bool Game::onlyHeard(EntityId id) const {
+    const Entity* e = world_->get(id);
+    return e && e->className == "idSound";
+}
+
+void Game::speak(const std::string& sample, Vec3 at, uint64_t owner) {
+    sounds_.push_back({SoundCue::Kind::Speech, sample, at, true, owner, {}, false});
+    sounds_.back().loudspeaker = onlyHeard(speakerOf(owner));
+}
 
 void Game::hush(uint64_t owner) { sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, owner, {}, false}); }
 

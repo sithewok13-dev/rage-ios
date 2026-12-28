@@ -60,7 +60,7 @@ TEST(what_a_script_wants_to_be_heard_is) {
         return r.game->takeSounds();
     };
     std::vector<SoundCue> s = say("music", "speaker on", "tune", 1);
-    CHECK(s.size() == 1 && s[0].kind == SoundCue::Kind::Speaker && s[0].sound == "tune" && s[0].channel == "music" && !s[0].positioned);
+    CHECK(s.size() == 1 && s[0].kind == SoundCue::Kind::Speaker && s[0].sound == "tune" && s[0].channel == "music" && !s[0].positioned && s[0].loudspeaker);
     const SoundCue on = s[0];
     s = say("music", "speaker off", "");
     CHECK(s.size() == 2 && s[0].kind == SoundCue::Kind::Stop && s[0].owner == on.owner && s[1].kind == SoundCue::Kind::EmitterStop && s[1].sound == "music");
@@ -92,4 +92,9 @@ TEST(what_a_script_wants_to_be_heard_is) {
     CHECK(s.size() == 1 && s[0].kind == SoundCue::Kind::Move && s[0].position.x == 500 && s[0].owner == uint64_t(w.find("box")->id));
     s = say("box", "script say #str_name", "line");
     CHECK(s.size() == 1 && s[0].kind == SoundCue::Kind::Voice && s[0].sound == "line");
+    // What says it matters to walls.
+    r.game->takeSounds();
+    for (const char* who : {"music", "box"}) r.game->speak("line", {}, uint64_t(w.find(who)->id));
+    s = r.game->takeSounds();
+    CHECK(s.size() == 2 && s[0].loudspeaker && !s[1].loudspeaker);
 }

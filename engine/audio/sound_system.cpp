@@ -9,10 +9,11 @@ namespace {
 constexpr float kInaudible = 0.0006f;       // -64 dB
 constexpr float kNear = 64;                 // closer than this, direction fades out
 constexpr float kOccludedDb = -9, kOccludedHz = 900;
-// How all else makes way for speech. Guesses by measurement: what is louder than the words, over stretches of the story.
+// How speech is kept understandable. Guesses by measurement: what is louder than the words, over stretches of the story.
 constexpr float kSpeechFrom = -9;    // dB; quieter speech is far away, and nothing gives way to it
 constexpr float kSpeechOver = 3;     // dB that it is to be over the rest
 constexpr float kMostYield = 9;      // dB
+constexpr float kSpeakerWall = 0.35f; // how much of a wall there is for a loudspeaker of the level: a hall has more than one
 constexpr float kShoutsYield = 0.5f; // the share of that by which enemies' voices are turned down
 constexpr float kOpenHz = 20000;
 constexpr float kOnePlace = 48;
@@ -192,6 +193,7 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     s->speed = semitonesToRatio(s->parms.pitch.pick(random_));
     s->userSpeed = o.speed;
     s->fadeIn = o.fadeIn;
+    s->loudspeaker = o.loudspeaker && s->parms.group == SoundGroup::Voice;
     s->shout = s->parms.group == SoundGroup::Voice && decl->name.find("/ai/") != std::string::npos;
 
     if (!s->looping) {
@@ -334,6 +336,7 @@ void SoundSystem::updateOcclusion(float seconds) {
         if (tests < kOcclusionTestsPerUpdate || !s.occlusionKnown) {
             // A new sound must not begin at the wrong level, so it is always tested.
             s.occlusionTarget = clampf(occlusionTest_(s.position, listener_.position), 0, 1);
+            if (s.loudspeaker) s.occlusionTarget *= kSpeakerWall;
             if (!s.occlusionKnown) s.occlusion = s.occlusionTarget;
             s.occlusionKnown = true;
             if (++tests == kOcclusionTestsPerUpdate) occlusionNext_ = (occlusionNext_ + i + 1) % n;

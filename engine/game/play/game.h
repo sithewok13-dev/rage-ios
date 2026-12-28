@@ -101,6 +101,7 @@ struct SoundCue {
     float volumeDb = 0;            // for Fade what is added from now on, within `seconds`
     float seconds = 0;
     EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
+    bool loudspeaker = false;      // an entity that is only there to be heard plays it
 };
 
 struct HudState {
@@ -671,6 +672,7 @@ private:
     bool wakeOn(EntityId lift);
     void leaveDeadlyPlace(bool astray = true);  // no: he could stand there, and went to his death himself
     void addPassages();
+    bool onlyHeard(EntityId id) const;  // an entity that is only there to be heard: a loudspeaker
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least, const Vec3* car = nullptr) const;  // `car`: from where it can be driven to
     float roadEffort(Vec3 from, Vec3 goal, bool driving) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutRoad_.pieces); }

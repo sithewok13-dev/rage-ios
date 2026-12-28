@@ -745,6 +745,20 @@ TEST(pause_fade_groups_occlusion) {
     w.sounds.setOcclusionTest([&](Vec3, Vec3) { return ++tests, 1.0f; });
     w.run(1.0);
     CHECK(tests > 0 && rms(w.run(0.2).l) / full < 0.3);
+    // Of the words of a loudspeaker less is lost.
+    w.source->clips["words.wav"] = sine(1500, 1600, 0.1);
+    w.source->decls["sound words"] = "{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
+    double heard[2];
+    for (const bool speaker : {false, true}) {
+        w.sounds.stopAll();
+        w.run(0.3);
+        PlayOptions o = at({50, 0, 0});
+        o.loudspeaker = speaker;
+        w.sounds.play("words", o);
+        w.run(0.5);
+        heard[speaker] = rms(w.run(0.2).l);
+    }
+    CHECK(heard[1] > heard[0] * 1.7);
 }
 
 TEST(clicks_around_a_sound) {

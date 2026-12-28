@@ -84,7 +84,7 @@ void SoundEmitters::start(Emitter& e) {
 
 void SoundEmitters::play(Emitter& e) {
     PlayOptions o = at(e.position);
-    o.parms = &e.parms;
+    o.parms = &e.parms, o.loudspeaker = true;
     const std::string& name =
         e.recordings.empty()
             ? e.sound
@@ -110,7 +110,7 @@ SoundHandle SoundEmitters::say(std::string_view entity, const std::string& sound
     Emitter* e = find(entity);
     if (!e || !e->active) return 0;
     PlayOptions o = at(e->position);
-    o.parms = &e->parms;
+    o.parms = &e->parms, o.loudspeaker = true;
     sounds_.stop(e->handle);
     return e->handle = sounds_.play(sound, o);
 }
