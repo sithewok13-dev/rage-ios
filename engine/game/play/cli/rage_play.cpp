@@ -56,6 +56,7 @@ const char* kUsage =
     "  --size WxH     of pictures (default 960x540)\n"
     "  --seed N       of everything random\n"
     "  --damage F     factor on what the player takes\n"
+    "  --skill N      0 easy, 1 normal, 2 hard, 3 nightmare: only what the data gives by it, so with --damage\n"
     "  --assist DEG   aim assist\n"
     "  --clock SECONDS  as if each level had gone on for that long already\n"
     "  --no-help      none for who falls again and again in the same place\n"
@@ -892,6 +893,7 @@ int main(int argc, char** argv) {
             s.width = w, s.height = h;
         } else if (o == "--seed") s.options.seed = uint32_t(std::atoi(next()));
         else if (o == "--damage") s.options.damageToPlayer = float(std::atof(next()));
+        else if (o == "--skill") s.options.skill = std::clamp(std::atoi(next()), 0, 3);
         else if (o == "--no-help") s.options.help = false;
         else if (o == "--clock") s.options.clock = uint32_t(std::max(0, std::atoi(next())));
         else if (o == "--assist") s.options.aimAssist = radians(float(std::atof(next())));
