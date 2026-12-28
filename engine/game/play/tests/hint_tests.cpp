@@ -175,6 +175,25 @@ TEST(who_has_few_bandages_before_a_long_fight_hears_of_the_shop) {
     }
 }
 
+TEST(health_comes_back_sooner_below_hard) {
+    for (const int skill : {0, 1, 2, 3}) {
+        School r;
+        GameOptions o;
+        o.skill = skill;
+        CHECK(r.start("", o));
+        r.run(1);
+        r.game->hurtPlayer(60, {100, 0, 40}, kNoEntity);
+        const float low = r.game->hud().health;
+        CHECK(low < 60);
+        r.run(3.8);
+        CHECK(r.game->hud().health == low);
+        r.run(1.2);  // five seconds
+        CHECK((r.game->hud().health > low + 8) == (skill < 2) && (skill < 2 || r.game->hud().health == low));
+        r.run(2);  // seven
+        CHECK(skill < 2 ? r.game->hud().health > low + 27 : std::fabs(r.game->hud().health - low - 6) < 1);
+    }
+}
+
 TEST(who_lost_the_show_and_has_few_rounds_hears_where_to_get_some) {
     const std::string job = "jobs/wasteland1/wellspring/mutantcontest1";
     for (const int kind : {0, 1, 2}) {  // lost; with plenty of rounds; not lost
