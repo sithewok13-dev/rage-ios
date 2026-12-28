@@ -9,7 +9,7 @@ namespace {
 
 constexpr float kCell = 50, kChest = 60, kKnee = 32, kBody = 20;
 constexpr float kUp = 30, kDown = 90;    // from one cell to the next
-constexpr float kOffIt = 200;
+constexpr float kOffIt = 200, kLeapUp = 52, kLeapDown = 400;
 constexpr float kRoof = 250;
 constexpr float kFree = 500;             // of the way from outside, longer than a trailer
 constexpr size_t kMostCells = 900;
@@ -234,13 +234,13 @@ void VainTries::giveUp(Vec3 corner, uint64_t now) { corner_ = corner, until_ = n
 
 void WayOutSearch::begin(Vec3 from, Vec3 goal, std::vector<Vec3> line, Fits fits, Traces placed) {
     line_ = std::move(line), fits_ = std::move(fits), placed_ = std::move(placed);
-    goal_ = goal, guided_ = false, places_.clear(), leads_ = {};
+    goal_ = goal, guided_ = leaps_ = false, places_.clear(), leads_ = {};
     start(from);
 }
 
-void WayOutSearch::onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits) {
+void WayOutSearch::onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits, bool leaps) {
     line_.clear(), placed_ = {}, fits_ = std::move(fits), places_ = std::move(places), leads_ = std::move(leads);
-    guided_ = true;
+    guided_ = true, leaps_ = leaps, dropped_ = places_.empty();
     start(from);
     if (places_.empty()) state_ = State::None;
 }
@@ -294,6 +294,13 @@ bool WayOutSearch::leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, 
     return true;
 }
 
+Aabb WayOutSearch::reached() const {
+    Aabb box{from(), from()};
+    for (const Cell& c : cells_)
+        for (int i = 0; i < 3; ++i) box.min[i] = std::min(box.min[i], c.at[i]), box.max[i] = std::max(box.max[i], c.at[i]);
+    return box;
+}
+
 float WayOutSearch::toPlace(Vec3 at) const {
     float least = FLT_MAX;
     for (const Vec3& p : places_) least = std::min(least, length(p - at));
@@ -310,7 +317,7 @@ bool WayOutSearch::atPlace(const BcmModel& solid, size_t n, int& spent) {
         if (!walksTo([&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(solid, a, b, kWalls, hit); }, at, to, fits_) || std::fabs(to.z - places_[i].z) > kLevel) continue;
         if (leads_ && !leads_(places_[i])) {
             // Nor toward it any longer.
-            if (places_.size() == 1) return state_ = State::None, false;
+            if (places_.size() == 1) return dropped_ = true, state_ = State::None, false;
             places_.erase(places_.begin() + std::ptrdiff_t(i--));
             continue;
         }
@@ -399,11 +406,12 @@ void WayOutSearch::spread(const BcmModel& solid, size_t n, int& spent) {
             TraceHit hit;
             if (!clear(solid, at, p)) continue;  // the ground may rise
             // Whoever jumped up on something gets down from there as well.
-            const float down = n == 0 ? kOffIt : kDown;
-            if (!traceSegment(solid, p + Vec3{0, 0, kChest}, p - Vec3{0, 0, down}, kWalls, hit) || hit.normal.z < 0.7f || hit.position.z > at.z + kUp) continue;
+            const float down = leaps_ ? kLeapDown : n == 0 ? kOffIt : kDown;
+            if (!traceSegment(solid, p + Vec3{0, 0, kChest}, p - Vec3{0, 0, down}, kWalls, hit) || hit.normal.z < (leaps_ && hit.position.z < at.z ? 0.5f : 0.7f) || hit.position.z > at.z + (leaps_ ? kLeapUp : kUp)) continue;
             p.z = hit.position.z;
             spent += 30;
-            bool room = (n == 0 && at.z - p.z > kDown) || walksAlong(solid, {at, p}, 2 * kCell, fits_);
+            const bool leap = leaps_ && (at.z - p.z > kDown || p.z - at.z > 0) && (!fits_ || fits_(p));
+            bool room = (n == 0 && at.z - p.z > kDown) || leap || walksAlong(solid, {at, p}, 2 * kCell, fits_);
             for (const Vec3 side : {Vec3{kBody, 0, 0}, Vec3{-kBody, 0, 0}, Vec3{0, kBody, 0}, Vec3{0, -kBody, 0}}) room &= walks(solid, p, p + side);
             if (!room) continue;
             known_[key] = cells_.size(), keys_.push_back(key), cells_.push_back({p, n, cost});
@@ -413,6 +421,7 @@ void WayOutSearch::spread(const BcmModel& solid, size_t n, int& spent) {
             open_.push({cost + ahead(p), it->second});
         }
     }
+    dropped_ |= cells_.size() >= (toPlaces() ? kMostToPlaces : kMostCells);
 }
 
 }  // namespace rage::game

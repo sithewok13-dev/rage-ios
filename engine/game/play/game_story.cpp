@@ -2109,15 +2109,7 @@ bool Game::ontoRoad(Vec3& on, bool& toCar) {
         if (onRoad(line[i + 1])) break;
     }
     if (most < kHole || walksAlong(trace, line, along, wayFits())) return false;
-    std::vector<Vec3> places;
-    for (const RoadNetwork::Road& r : assets_.roads.roads())
-        for (size_t i = 0; i + 1 < r.points.size(); ++i) {
-            const Vec3 a = r.points[i].position, d = r.points[i + 1].position - a;
-            const int n = std::max(1, int(length(d) / kApart));
-            for (int k = 0; k <= n; ++k)
-                if (const Vec3 p = a + d * (float(k) / float(n)); lengthSq(p - feet) < kNear * kNear) places.push_back(p);
-        }
-    std::sort(places.begin(), places.end(), [&](Vec3 a, Vec3 b) { return lengthSq(a - feet) < lengthSq(b - feet); });
+    const std::vector<Vec3> places = roadNear(feet, kNear, kApart);
     std::vector<Vec3> tried;
     for (const Vec3& p : places) {
         if (std::any_of(tried.begin(), tried.end(), [&](Vec3 t) { return lengthSq(t - p) < 0.8f * kApart * kApart; })) continue;

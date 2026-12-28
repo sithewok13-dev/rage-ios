@@ -878,6 +878,14 @@ private:
     float shutFor_ = 0;  // seconds of wanting to get on by what has shut for good, with him on the wrong side
     Vec3 shutAt_;
     void stepShutOut(float wish);
+    // Outdoors on a ledge or in a hollow that nothing leads up from, and below it only what kills: back to the road.
+    struct Ledge {
+        Vec3 at;
+        float tried = 0;  // seconds of wanting to get on, about there
+        WayOutSearch search;
+    } ledge_;
+    void stepLedge(float wish);
+    std::vector<Vec3> roadNear(Vec3 feet, float far, float apart) const;  // the nearest first
     bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     bool shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward);
     std::vector<SafePlace> earlier_;  // the last ones, some way apart

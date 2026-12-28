@@ -128,7 +128,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0;
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
     walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -609,6 +609,61 @@ bool Game::shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward) {
 }
 
 // A gate may shut behind whoever went through, and an earlier rescue, or a game saved then, have him before it again.
+void Game::stepLedge(float wish) {
+    constexpr float kTries = 30, kNear = 800, kRoad = 3000, kApart = 150, kAgain = 60, kLevel = 60;
+    constexpr int kTraces = kTracesPerStep / 2;  // nobody waits for it
+    Ledge& l = ledge_;
+    using State = WayOutSearch::State;
+    if (assets_.roads.empty() || length(motion_.feet - l.at) > kNear) return void((l.at = motion_.feet, l.tried = 0, l.search.drop()));
+    if (l.search.state() == State::Idle) {
+        if (wish < 0.5f || (l.tried += kStep) < kTries || !motion_.grounded) return;  // on a slope he slides back again and again
+        l.tried = kTries - kAgain;  // before it is looked at again
+        if (world_->get(solids_->under(tuning_.capsule, motion_.feet)) || !wayKnown_ || foughtHere()) return;
+        const auto leads = [this, to = wayForPlace_](Vec3 p) {
+            const std::vector<RoadPoint> way = assets_.roads.route(p, to, RoadNetwork::Use::Walk);
+            return !way.empty() && length(way.front().position - p) < kApart;
+        };
+        return l.search.onto(motion_.feet, roadNear(motion_.feet, kRoad, kApart), leads, wayFits(), true);
+    }
+    if (l.search.step(assets_.solids.model(), assets_.nav, kTraces) == State::Searching) return;
+    const bool shut = l.search.shutIn();
+    const Aabb in = l.search.reached();
+    l.search.drop();
+    if (!shut) return;
+    const auto there = [&](Vec3 p) { return p.x > in.min.x - 90 && p.x < in.max.x + 90 && p.y > in.min.y - 90 && p.y < in.max.y + 90 && p.z > in.min.z - 60 && p.z < in.max.z + 160; };
+    if (!there(motion_.feet) || (car_ && there(car_->vehicle.position()))) return;
+    for (const Ladder& r : solids_->ladders())
+        if (there(r.foot) || there(r.landing)) return;
+    for (const World::Passage& p : world_->passages())
+        if (there(p.a) || there(p.b)) return;
+    for (const Entity& e : world_->entities())
+        if (e.present() && there(e.origin) && doorOf(world_->get(e.id))) return;
+    const Fits fits = wayFits();
+    for (const Vec3& p : roadNear(motion_.feet, kRoad, kApart)) {
+        Vec3 at = p;
+        if (there(p) || !treadAt(p, at.z) || std::fabs(at.z - p.z) > kLevel || !fits(at)) continue;
+        if (const std::vector<RoadPoint> way = assets_.roads.route(p, wayForPlace_, RoadNetwork::Use::Walk); way.empty() || length(way.front().position - p) > kApart) continue;
+        safePlace_ = at, safeYaw_ = yaw_, safeOn_ = kNoEntity;
+        earlier_.clear(), lately_.clear(), staysShut_.forget();
+        placePlayer(safePlace_, safeYaw_);
+        fade_ = 1;
+        return log("nothing leads up from there: back to the road");
+    }
+}
+
+std::vector<Vec3> Game::roadNear(Vec3 feet, float far, float apart) const {
+    std::vector<Vec3> places;
+    for (const RoadNetwork::Road& r : assets_.roads.roads())
+        for (size_t i = 0; i + 1 < r.points.size(); ++i) {
+            const Vec3 a = r.points[i].position, d = r.points[i + 1].position - a;
+            const int n = std::max(1, int(length(d) / apart));
+            for (int k = 0; k <= n; ++k)
+                if (const Vec3 p = a + d * (float(k) / float(n)); lengthSq(p - feet) < far * far) places.push_back(p);
+        }
+    std::sort(places.begin(), places.end(), [&](Vec3 a, Vec3 b) { return lengthSq(a - feet) < lengthSq(b - feet); });
+    return places;
+}
+
 void Game::stepShutOut(float wish) {
     constexpr float kTries = 60, kNear = 300, kAhead = 600, kThrough = 300;
     if (length(motion_.feet - shutAt_) > kNear) return void((shutAt_ = motion_.feet, shutFor_ = 0));
@@ -916,7 +971,7 @@ void Game::step(const GameInput& input) {
     if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
-    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_));
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_)), stepLedge(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 

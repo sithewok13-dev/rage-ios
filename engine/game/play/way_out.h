@@ -90,13 +90,16 @@ public:
     // `placed` knows what stands in the level now as well: the line may lead over a bridge that is let down.
     void begin(Vec3 from, Vec3 goal, std::vector<Vec3> line = {}, Fits fits = {}, Traces placed = {});
     // Only to one of these places, those of a road beyond a gorge or beside it; `leads`: whether that one leads to the goal.
-    void onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits = {});
+    // `leaps`: also by a jump up, or down as far as one survives. Then `shutIn()` tells that nothing leads there at all.
+    void onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits = {}, bool leaps = false);
+    bool shutIn() const { return state_ == State::None && toPlaces() && open_.empty() && !dropped_; }
     bool toPlaces() const { return !places_.empty(); }
     void drop() { state_ = State::Idle; }
     State step(const BcmModel& solid, const NavMesh& nav, int most = kTracesPerStep);
     State state() const { return state_; }
     Vec3 from() const { return cells_.empty() ? Vec3{} : cells_[0].at; }
     const std::vector<Vec3>& corners() const { return out_; }  // `from` not among them
+    Aabb reached() const;                                       // what there is of the ground looked at
 
 private:
     struct Cell {
@@ -120,6 +123,7 @@ private:
 
     State state_ = State::Idle;
     bool guided_ = false;  // first toward the line
+    bool leaps_ = false, dropped_ = false;  // the last: some were left out, or none leads on
     Vec3 goal_;
     std::vector<Cell> cells_;
     std::vector<Key> keys_;

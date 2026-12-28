@@ -836,6 +836,30 @@ TEST(the_arrow_leads_in_a_curve_round_a_gorge_to_the_road) {
     }
 }
 
+// A ledge under the rim, too high to jump up from; below it only what kills. Not if a jump gets him up, or he lives if he drops.
+TEST(whoever_is_caught_on_a_ledge_by_a_gorge_comes_back_to_the_road) {
+    struct Case { float ledge, ground; bool back; };
+    for (const Case& c : {Case{-150, -1500, true}, Case{-45, -1500, false}, Case{-150, -400, false}}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-4000, -4000, -200}, {4000, 200, 0}}, {{-300, 200, -200}, {300, 400, c.ledge}}, {{-4000, 200, -1600}, {4000, 4000, c.ground}}, {{-4000, 3000, -1600}, {-3000, 4000, 0}}}));
+        t.rig.assets.roads.build({{"road", {{{-3500, 0, 0}}, {{0, 0, 0}}, {{3500, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(3500, 0, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({0, 300, c.ledge + 1}, kPi / 2);
+        GameInput against;
+        against.forward = -1;  // toward the wall
+        t.rig.run(25, against);
+        CHECK(t.game().playerFeet().z < c.ledge + 5);
+        t.rig.run(12, against);
+        const bool back = std::any_of(t.rig.log.begin(), t.rig.log.end(), [](const std::string& l) { return l.find("back to the road") != std::string::npos; });
+        CHECK(back == c.back);
+        if (c.back) CHECK(t.game().playerFeet().z > -5);
+    }
+}
+
 // Two things on the road, with room between them for who walks but not for a vehicle. It is not brought to where it could
 // never leave again, and who has got stuck before them in it comes out behind. A gate, though, may open yet.
 TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
