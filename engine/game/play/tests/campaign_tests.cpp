@@ -1408,6 +1408,12 @@ TEST(at_the_very_beginning_the_arrow_leads_out_and_down) {
         return !line.empty() && std::hypot(line.back().x - to.x, line.back().y - to.y) < 60;
     };
     CHECK(leadsTo({700, 0, 0}) && t.game().hud().objective.empty());
+    // And whoever has not got on after a while is told so.
+    GameInput go;
+    go.forward = -1;  // away from the gun
+    t.rig.run(0.2, go);
+    for (int i = 0; i < 90 && t.game().hud().hintTouch.find("The arrow leads you out") != 0; ++i) t.rig.run(1);
+    CHECK(t.game().hud().hintTouch.find("The arrow leads you out") == 0 && t.game().hud().hintPad.find("The arrow leads you out") == 0);
     t.game().world().setHidden(t.game().world().find("door_arkdoor_intro")->id, true);
     CHECK(leadsTo({1500, 900, 0}));
     t.game().world().applyJob("jobs/wasteland1/hagar/hidden/talk_to_dan_1", JobState::Accepted);
