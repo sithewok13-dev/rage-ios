@@ -2395,13 +2395,18 @@ int main(int argc, char** argv) {
             bool done = hit();
             float speed = fast;
             for (int n = 0; n < tries && !done && s.game->driving(); ++n) {
-                driveTo(start, s.time() + 400, 60);
+                // From behind, every other time, so as to roll onto it already facing the right way.
+                const Vec3 first = over == "-" ? goal : by, way = normalize(Vec3{first.x - start.x, first.y - start.y, 0}, {1, 0, 0});
+                Vec3 behind = start - way * 450;
+                TraceHit ground;
+                const bool lines = n % 2 == 1 && s.game->solids().trace(behind + Vec3{0, 0, 200}, behind - Vec3{0, 0, 300}, kContentsSolid, ground) && !s.game->solids().trace(ground.position + Vec3{0, 0, 60}, start + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, ground);
+                driveTo(lines ? behind : start, s.time() + 400, 60);
                 if (!s.game->driving()) break;
                 Vehicle& v = s.game->car()->vehicle;
-                const Vec3 stood = v.position();
+                Vec3 stood = v.position();
                 // To and fro with the wheel over, as in a narrow street.
-                const Vec3 first = over == "-" ? goal : by;
-                const float yaw = std::atan2(first.y - stood.y, first.x - stood.x);
+                const Vec3 next = lines ? start : first;
+                const float yaw = std::atan2(next.y - stood.y, next.x - stood.x);
                 const auto off = [&] { return std::remainder(yaw - v.yaw(), 2 * kPi); };
                 bool ahead = std::fabs(off()) < 1.5f;
                 double turned = s.time(), stopped = 0;
@@ -2412,6 +2417,10 @@ int main(int argc, char** argv) {
                     in.throttle = ahead ? (v.speed() < 250 ? 0.7f : 0) : (v.speed() > -200 ? -0.7f : 0);
                     in.right = clampf((ahead ? -3 : 3) * off(), -1, 1);
                     s.step(in);
+                }
+                if (lines) {
+                    for (int k = 0; k < 60 * 8 && s.game->driving() && dot(start - v.position(), way) > 30; ++k) s.step(towards(v, start, true, 220));
+                    stood = v.position();
                 }
                 for (int k = 0; k < 60 * 40 && s.game->driving() && (std::fabs(v.speed()) > 20 || v.boostLeft() < 0.99f); ++k) {
                     GameInput in;
