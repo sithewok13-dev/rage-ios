@@ -12,7 +12,7 @@ const std::vector<Question>& questions() {
     static const std::vector<Question> kQuestions = {
         {"running", "Running", "You run on foot. Compared with the original, is it slower, the same, or faster?", kSpeed, "If you timed it: how many seconds for which way?", {"met/walk"}},
         {"healing", "Healing", "After a hit, your health comes back by itself. Is that slower or faster than in the original?", kSpeed,
-         "How many seconds until it starts?", {"met/healed"}},
+         "On which difficulty, and how many seconds until it starts?", {"met/healed"}},
         {"hits", "Getting hit", "How many hits can you take before you go down, compared with the original?", {"Fewer", "The same", "More", kForgot}, "On which difficulty?", {"met/down"}},
         {"crowds", "Big fights", "In the original, when five or six bandits see you, how do they fire?", {"All at once", "A few at a time", kForgot}, "Do they hit you more or less often here?", {"met/crowd"}},
         {"kick", "Recoil", "When you fire a gun, how much does the view jump, compared with the original?", {"Less", "The same", "More", kForgot}, "Which gun is the most wrong?", {"met/gun"}},

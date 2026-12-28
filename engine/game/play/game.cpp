@@ -38,7 +38,11 @@ constexpr float kSafeFall = 900;          // units per second
 // Falls hurt in three steps, and the data say how much each does. From what speeds is a guess.
 constexpr float kHardFall = 1200, kFatalFall = 1567;
 constexpr float kAfterShot = 0.4f;        // seconds until one sprints again. Guess
-constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
+// How health comes back by itself: seconds after the last hit, and how much a second. GUESSES: the data only has the
+// numbers of what makes it faster. Whoever times it in the original changes it here.
+constexpr struct {
+    float after, perSecond;
+} kHealsBack = {4, 10}, kHealsBackHard = {6, 6};  // the second from Hard on
 constexpr int kFast = 60;                 // steps of the level in one of the game while a cinematic is passed over
 constexpr uint64_t kMusic = 1ull << 41, kLineSound = 1ull << 40;  // owners of sounds besides entities
 constexpr const char* kHandsModel = "player/fp_hands.md6";
@@ -1171,7 +1175,8 @@ void Game::tendHealth(const GameInput& in) {
     }
     healWait_ = std::max(0.0f, healWait_ - kStep);
     healHeld_ = in.heal;
-    float more = sinceHurt_ > kRegenDelay ? kRegenPerSecond * kStep : 0;
+    const auto& back = skill() >= Bandit::kHard ? kHealsBackHard : kHealsBack;
+    float more = sinceHurt_ > back.after ? back.perSecond * kStep : 0;
     if (healing_ > 0) more += 60 * kStep, healing_ -= 60 * kStep;
     self.health = std::min(self.maxHealth, self.health + more);
     if (self.health >= self.maxHealth) healing_ = 0;
@@ -1334,7 +1339,7 @@ void Game::hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& h
     const Entity* self = world_->get(world_->player());
     const float before = self && self->actor ? self->actor->health : 0;
     world_->damage(world_->player(), amount * options_.damageToPlayer, by);
-    if (self && self->actor && self->actor->health < before) hurts_.push_back({amount * options_.damageToPlayer, hurtYaw_, how});
+    if (self && self->actor && self->actor->health < before) sinceHurt_ = 0, hurts_.push_back({amount * options_.damageToPlayer, hurtYaw_, how});
 }
 
 // Some of it comes from the level itself: fire, falling, things that move.
