@@ -420,6 +420,7 @@ void Game::passSpeech() {
         SoundCue s;
         s.kind = SoundCue::Kind::Speech;
         s.sound = std::move(c.sample), s.position = c.mouth, s.positioned = true, s.owner = uint64_t(c.speaker);
+        s.loudspeaker = onlyHeard(c.speaker);
         sounds_.push_back(std::move(s));
     }
 }

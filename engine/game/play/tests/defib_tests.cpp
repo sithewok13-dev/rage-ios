@@ -49,6 +49,12 @@ TEST(who_falls_can_get_up_again_where_he_lies) {
     CHECK(!r.game->playerAlive() && r.rise().on && r.game->rising());
     CHECK(r.follow());
     CHECK(!r.game->rising() && !r.rise().on && r.game->phase() == Game::Phase::Playing);
+    uint64_t beats = 0, begun = 0, stopped = 0;
+    for (const SoundCue& c : r.game->takeSounds()) {
+        if (c.kind == SoundCue::Kind::Play && c.sound == "items/defib/heartbeep") beats = c.owner, ++begun;
+        if (c.kind == SoundCue::Kind::StopLoops && beats && c.owner == beats) ++stopped;
+    }
+    CHECK(beats && begun == 1 && stopped == 1);  // its recording goes on by itself
     CHECK_NEAR(r.health(), 1, 0.05);
     CHECK(r.game->hud().defibs == 0);
     r.run(2);

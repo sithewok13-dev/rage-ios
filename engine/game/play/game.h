@@ -102,6 +102,7 @@ struct SoundCue {
     float volumeDb = 0;            // for Fade what is added from now on, within `seconds`
     float seconds = 0;
     EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
+    bool loudspeaker = false;      // an entity that is only there to be heard plays it
 };
 
 struct HudState {
@@ -428,8 +429,8 @@ public:
     };
     std::vector<Dummy> dummies;
     const Dummy* dummyOf(EntityId id) const;
-    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity);
-    uint64_t nextSoundOwner() { return ++soundOwner_; }
+    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity, bool atHead = false);
+    uint64_t nextSoundOwner() { return ++soundOwner_; }  // no entity has it, nor does anything add to it what others have
     Bandit* banditAt(EntityId id);
     // Things of the level that mind being shot, on the way of something from a to b, where it was stopped.
     bool strikeThings(Vec3 a, Vec3 b, float damage, const std::string& decl, EntityId by);
@@ -487,6 +488,7 @@ public:
     const std::vector<Hum>& hums() const { return hums_; }
     void sound(SoundCue cue) { sounds_.push_back(std::move(cue)); }
     bool watching() const { return film_.running; }  // a cinematic of the level
+    void endSounds();              // of what is over, however it ended: a ride, a charge
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     // The same of what one should get to know, with its text while it lasts: seconds, 0 if nobody knows. The text is only
@@ -685,6 +687,7 @@ private:
     bool wakeOn(EntityId lift);
     void leaveDeadlyPlace(bool astray = true);  // no: he could stand there, and went to his death himself
     void addPassages();
+    bool onlyHeard(EntityId id) const;  // an entity that is only there to be heard: a loudspeaker
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least, const Vec3* car = nullptr) const;  // `car`: from where it can be driven to
     float roadEffort(Vec3 from, Vec3 goal, bool driving, bool fetches = false) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutPieces(), false, fetches); }
@@ -808,7 +811,9 @@ private:
     bool fliesNow_ = false;  // each has its turn: what it launches joins them only afterwards
     std::vector<std::pair<EntityId, ClipVolume>> waters_;  // that a current can go through; read when it first does
     bool watersKnown_ = false;
-    uint64_t soundOwner_ = 0;
+    uint64_t soundOwner_ = 1ull << 54;
+    uint64_t rideHeard_ = 0;     // owner of the sounds of the zipline that somebody hangs on
+    bool chargeHeard_ = false;   // the gun loads itself up, to be heard
     Upgraded upgraded_;  // the gun in the hand
     std::string switchTo_, throwing_;
     EntityId lockOn_ = kNoEntity;

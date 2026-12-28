@@ -61,6 +61,7 @@ static_assert(AtomicFloat::is_always_lock_free && std::atomic<uint32_t>::is_alwa
 
 struct Mixer::Voice {
     enum State : uint32_t { Free, Playing, Finished };
+    static constexpr int kSmooth = 96;  // frames, about 2 ms
     static constexpr int kInput = kTaps + int(AudioClip::kFramesPerBlock);
 
     // Shared.
@@ -131,7 +132,8 @@ void Mixer::Voice::refill() {
 
     constexpr uint32_t kBlock = AudioClip::kFramesPerBlock;
     const uint32_t stop = loop ? clip->loopEnd : clip->frames;
-    if (loop && next >= stop) {
+    const bool around = loop && next >= stop;
+    if (around) {
         next = clip->loopStart;
         wrapped = true;
     }
@@ -147,7 +149,22 @@ void Mixer::Voice::refill() {
     for (uint32_t c = 0; c < channels; ++c)
         for (uint32_t i = 0; i < count; ++i)
             input[c][uint32_t(filled) + i] = float(frames[(from + i) * channels + c]) * (1.0f / 32768.0f);
-    filled += int(count);
+    // Some recordings do not end where they begin, or break off: that would be heard as a click.
+    const int n = int(count);
+    for (uint32_t c = 0; c < channels; ++c) {
+        float* const at = input[c] + filled;
+        if (around && filled > 0) {
+            const float step = at[-1] - at[0];
+            float usual = 0;
+            for (int i = 1; i < std::min(n, kSmooth); ++i) usual = std::max(usual, std::fabs(at[i] - at[i - 1]));
+            for (int i = 1; i < std::min(filled, kSmooth); ++i) usual = std::max(usual, std::fabs(at[-i] - at[-i - 1]));
+            if (std::fabs(step) > 0.02f && std::fabs(step) > 2 * usual)
+                for (int i = 0; i < std::min(n, kSmooth); ++i) at[i] += step * (1 - (float(i) + 0.5f) / float(std::min(n, kSmooth)));
+        }
+        if (!loop && next + count >= stop && std::fabs(at[n - 1]) > 0.02f)
+            for (int i = 0; i < std::min(n, kSmooth); ++i) at[n - 1 - i] *= (float(i) + 0.5f) / float(std::min(n, kSmooth));
+    }
+    filled += n;
     next += count;
 }
 
