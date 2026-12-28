@@ -20,6 +20,7 @@ public:
         int score = 0, perScore = 0;
         int prizes = 0;         // dollars won besides
         bool over = false, paid = false;
+        int handed = 0;         // of its dollars, once it is paid
         int forScore() const { return score * perScore; }
         // How many dollars there are for being faster than par is a guess: one for each second.
         int forTime() const { return over && par > 0 && seconds < par ? int(par - seconds) : 0; }
@@ -32,7 +33,7 @@ public:
     void scored() { if (Round* r = now()) ++r->score; }
     void prize(int dollars) { if (Round* r = now()) r->prizes += dollars; }
     void tick(float seconds) { if (!rounds_.empty() && !rounds_.back().over) rounds_.back().seconds += seconds; }
-    // The dollars to hand out for the last round; 0 the second time.
+    // The dollars to hand out for the last round; the second time only what was won since.
     int pay();
 
     bool begun() const { return !rounds_.empty(); }

@@ -33,6 +33,7 @@ struct Interaction {
     std::string outfitJob;
     std::vector<std::string> circuits;  // racecircuit decls: he has races
     std::vector<std::string> errands;   // jobs, offered one after the other like those on a board
+    std::vector<std::string> again;     // jobs that can be had from him once more after they are done, such as a show
     std::vector<Condition> available, expired;
     bool expiredOnAny = false;
 };

@@ -93,6 +93,7 @@ public:
                 contest_.scored();
             } else if (e.text == "contest money") {
                 contest_.prize(int(clampf(e.value, 0, 10000)));
+                if (contest_.begun() && contest_.rounds().back().paid) pay(g);  // found after the round was over
             }
         }
     }
@@ -190,6 +191,14 @@ private:
         if (!heard.empty()) g.sound(heard, g.playerFeet());
     }
 
+    void pay(Game& g) {
+        const int won = contest_.pay();
+        if (won > 0) g.give(kDollars, won, true);
+        earned_ += won;
+        if (g.deeds() && g.story()) g.deeds()->most("RAGE_STAT_BASH_TV_BUCKS_HIGHSCORE", earned_);
+        g.log("contest: paid " + std::to_string(won));
+    }
+
     void asked(Game& g) {
         const auto [id, which] = owed_;
         const Entity* const by = g.world().get(id);
@@ -199,11 +208,7 @@ private:
             if (!contest_.begun() || contest_.rounds().back().paid) return void(owed_ = {kNoEntity, {}});
             const std::string onwards = contest_.rounds().back().onwards;
             open(g, roundCard(contest_, text_), kRoundSound, [this, onwards](Game& to) {
-                const int won = contest_.pay();
-                if (won > 0) to.give(kDollars, won, true);
-                earned_ += won;
-                if (to.deeds() && to.story()) to.deeds()->most("RAGE_STAT_BASH_TV_BUCKS_HIGHSCORE", earned_);
-                to.log("contest: paid " + std::to_string(won));
+                pay(to);
                 to.world().activateByName(onwards, to.world().player());
             });
         } else if (which == "SHOWGUI_BASHTV_RESULTS") {

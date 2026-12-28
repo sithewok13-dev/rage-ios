@@ -329,6 +329,35 @@ TEST(a_job_brings_the_player_there_and_back) {
     }
 }
 
+// A show can be had again from whoever gives it, and only from him.
+TEST(a_show_that_is_over_can_be_booked_again) {
+    Rig r;
+    addErrands(r.files);
+    r.files["aiplayerinteraction/talk/ann"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"Again\"; messageVO = \"vo/tale\"; messageExpiresInteraction = false;"
+                                              " bashTVJobs = { num = 1; item[0] = \"jobs/errand_1\"; } } } } }";
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/errand_1", JobState::Completed);
+    r.steps(2);
+    const JobLog& jobs = r.story.jobs();
+    CHECK(!r.story.jobs().available("jobs/errand_1", r.story.query()) && r.story.jobs().available("jobs/errand_1", r.story.query(), true));
+    r.world->applyJob("jobs/errand_1", JobState::Accepted);
+    CHECK(jobs.state("jobs/errand_1") == JobState::Completed);
+    r.look({40, 0, 0}, 0);
+    for (const bool yes : {false, true}) {
+        r.steps(2);
+        r.people->use(*r.world);
+        r.steps(120);
+        CHECK(r.people->offer() && r.people->offer()->job == "jobs/errand_1");
+        r.people->answer(*r.world, yes);
+        CHECK(!r.people->offer() && jobs.state("jobs/errand_1") == (yes ? JobState::Accepted : JobState::Completed));
+    }
+    // Once for each time that it was asked for.
+    r.world->applyJob("jobs/errand_1", JobState::Completed);
+    r.world->applyJob("jobs/errand_1", JobState::Accepted);
+    CHECK(jobs.state("jobs/errand_1") == JobState::Completed);
+}
+
 TEST(a_trip_that_ends_otherwise_can_be_made_again) {
     Rig r;
     addErrands(r.files);
