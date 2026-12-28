@@ -558,6 +558,28 @@ TEST(another_vehicle_comes_as_soon_as_the_map_says) {
     }
 }
 
+TEST(the_next_one_comes_only_after_the_last_wave) {
+    Road r;
+    CHECK(r.begin(Road::enemy("foe", 5000, 0, "death = { respawnType = \"RESPAWN_AT_SPAWN_POINT\"; minRespawnTime = 1; maxRespawnTime = 2; numRespawns = 1; triggerAfterWave = \"second\"; triggerAfterWaveMilliSec = 20000; }") +
+                  Road::enemy("second", 5000, 900)));
+    r.game->placePlayer({-3000, 0, 0}, kPi);
+    ProjectileDef bang;
+    bang.name = "test", bang.blast = 5000, bang.blastRadius = 500, bang.breakSound = "none";
+    for (int i = 0; i < 2; ++i) {
+        for (int n = 0; n < 60 && r.foeOf("foe").state != State::Driving; ++n) r.run(1);
+        CHECK(r.foeOf("foe").state == State::Driving && r.foeOf("second").state == State::Waiting);
+        r.game->placePlayer({-3000, 0, 0}, kPi);
+        r.game->explode(bang, r.foeOf("foe").at + Vec3{0, 0, 60}, r.game->world().player());
+        r.run(0.1);
+        CHECK(r.foeOf("foe").state == State::Wreck);
+    }
+    for (int n = 0; n < 60 && r.foeOf("foe").state != State::Gone; ++n) r.run(1);
+    r.run(15);
+    CHECK(r.foeOf("second").state == State::Waiting);
+    r.run(8);
+    CHECK(r.foeOf("second").state == State::Driving);
+}
+
 TEST(a_rocket_that_follows_is_heard) {
     Road r;
     r.files["entitydef/vehicle/class2/foe"] = "{ edit = { health = 600; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/tube\"; } } }";

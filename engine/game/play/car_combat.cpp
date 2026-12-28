@@ -443,6 +443,7 @@ private:
         Foe::State state = Foe::State::Waiting;
         float wait = 0;        // until it appears
         bool asked = false;    // something wants it here
+        bool followed = false;  // the next one knows that it is its turn
         bool led = false;      // by a controller
         int again = 0;         // how often it still comes back
         bool fell = false;     // it was a wreck before
@@ -529,7 +530,7 @@ private:
             if (kind == g.assets().foes.end() || !kind->second) continue;
             VehicleRound round = roundFrom(w, o.waypoint);
             auto r = std::make_unique<Rider>(*kind->second, g.assets().solids.model(), VehicleBrain(o, roads_, std::move(round), g.rng()()));
-            r->entity = e.id, r->name = e.name, r->car.entity = e.id;
+            r->entity = e.id, r->name = e.name, r->car.entity = e.id, r->car.ground.comesOut = true;
             r->home = e.origin, r->homeYaw = std::atan2(e.axis.x.y, e.axis.x.x);
             for (const VehicleOrders::Guard& at : o.guards)
                 if (const Entity* spot = w.find(at.entity)) {
@@ -549,6 +550,8 @@ private:
             }
             riders_.push_back(std::move(r));
         }
+        for (const auto& r : riders_)
+            if (Rider* o = riderOf(r->brain.orders().next); o && o != r.get() && !r->followed && o->state == Foe::State::Waiting) o->asked = false;
     }
     void arm(Game& g, Rider& r) {
         DeclLibrary& decls = *g.assets().decls;
@@ -654,6 +657,8 @@ private:
         r.sinceBump += kDt;
         Vehicle& v = r.car.vehicle;
         if (r.state == Foe::State::Gone) {
+            if (r.again == 0 && !r.led && !std::exchange(r.followed, true))
+                if (Rider* o = riderOf(r.brain.orders().next); o && o->state == Foe::State::Waiting) o->asked = true, o->wait = r.brain.orders().nextAfter;
             if (r.again == 0 || r.led || (r.wait -= kDt) > 0) return;
             if (r.again > 0) --r.again;
             r.state = Foe::State::Waiting, r.asked = true, r.wait = 0;

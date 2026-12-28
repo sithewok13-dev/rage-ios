@@ -57,6 +57,8 @@ struct VehicleOrders {
     float backFrom = 3000;               // no nearer to him than this
     float respawnMin = 30, respawnMax = 60, startMin = 0, startMax = 0;  // seconds
     bool startActive = true;
+    std::string next;                   // who comes, so many seconds later, once it does not come back any more
+    float nextAfter = 0;
     std::string alertSound;
 };
 // From the fields of an idVehicleAI. False if it has no vehicle of its own or only plays a part in a scene.

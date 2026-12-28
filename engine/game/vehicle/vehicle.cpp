@@ -94,11 +94,19 @@ void Vehicle::push(Vec3 arm, Vec3 impulse) {
 }
 
 void Vehicle::bodyContacts(Vec3 middle, const Ball& b, Vec3 c, float margin, std::vector<SphereContact>& out) const {
+    const size_t before = out.size();
     ground_.contacts(c, b.radius + margin, out);
+    // Half way out it is not to be thrown.
+    constexpr float kOutwards = 30;
+    if (ground_.comesOut)
+        out.erase(std::remove_if(out.begin() + std::ptrdiff_t(before), out.end(), [&](const SphereContact& k) {
+            return k.vehiclesOnly && (dot(k.normal, middle - k.point) < 0 || dot(k.normal, velocity_) > kOutwards);
+        }), out.end());
     // What lies between the middle and this ball has it completely on the wrong side, which is out of reach of a
     // contact with the ball.
     TraceHit hit;
     if (!ground_.trace(middle, c, hit)) return;
+    if (ground_.comesOut && !(hit.contents & kContentsSolid) && dot(hit.normal, velocity_) > kOutwards && !ground_.trace(middle, c, hit, kContentsSolid)) return;
     SphereContact k;
     k.point = hit.position, k.surfaceType = hit.surfaceType;
     k.normal = dot(hit.normal, middle - c) < 0 ? -hit.normal : hit.normal;
@@ -167,6 +175,7 @@ void Vehicle::settleAt(const Safe& s) {
     rotation_ = previousRotation_ = s.rotation;
     velocity_ = spin_ = {};
     for (Wheel& w : wheels_) w = Wheel();
+    droveIn_ = false, offFor_ = 0;
     airborne_ = fall_ = stuckFor_ = overFor_ = goneFor_ = sinceSafe_ = scraping_ = pocketFor_ = 0;
     turns_ = 0, pocketAt_ = s.centre;
     steer_ = previousSteer_ = 0;
@@ -628,8 +637,13 @@ void Vehicle::watch(const DriveInput& in) {
     const bool asked = in.recover && !recoverHeld_ && in.engine;
     recoverHeld_ = in.recover;
     // Inside of something, or over an edge with nothing to land on.
+    // Not so a cave that it has driven into: rock has no underside, so its roof looks like the ground from below.
     TraceHit hit;
-    const bool gone = buried(middle()) || (grounded == 0 && !ground_.trace(middle(), middle() - Vec3{0, 0, 1500}, hit));
+    offFor_ = grounded > 0 ? 0 : offFor_ + kStep;
+    const bool under = buried(middle());
+    if (!under) droveIn_ = grounded >= 3 || (droveIn_ && offFor_ < 0.2f);
+    else if (offFor_ > 0.6f) droveIn_ = false;
+    const bool gone = (under && !droveIn_) || (grounded == 0 && !ground_.trace(middle(), middle() - Vec3{0, 0, 1500}, hit));
     goneFor_ = gone ? goneFor_ + kStep : 0;
     if (asked || goneFor_ > 0.6f || (in.engine && overFor_ > 1.4f) || (stuckFor_ > 4 && triedAhead_ && triedBack_) || (pocketFor_ > 10 && turns_ >= 4)) {
         recover();
