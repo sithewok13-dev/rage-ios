@@ -603,7 +603,7 @@ private:
     void letGo(struct Zipline line);
     Fits wayFits() const;
     bool openGround() const;
-    bool ontoRoad(Vec3& on) const;
+    bool ontoRoad(Vec3& on, bool& toCar) const;
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place

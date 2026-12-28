@@ -626,7 +626,11 @@ void Game::findWay() {
     if (trap) way_ = wayTo_ = trap->clipBounds.center(), plan();
     if (straightOn()) wayOut_.clear(), guide_.follow({motion_.feet, wayTo_}, ground);
     else if (const std::vector<Vec3> over = overLand(); over.size() > 1) wayOut_.clear(), guide_.follow(over, ground);
-    else if (Vec3 on; ontoRoad(on)) wayOut_.clear(), planPast({}, &on), guide_.begin(motion_.feet, {on}, ground);
+    else if (Vec3 on; !wayToCar_ && ontoRoad(on, wayToCar_)) {
+        wayOut_.clear();
+        if (wayToCar_) way_ = wayTo_ = on, guide_.follow({motion_.feet, on}, ground);
+        else planPast({}, &on), guide_.begin(motion_.feet, {on}, ground);
+    }
     else if (leaveShed()) planPast({}, &wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
     if (assets_.roads.empty() && !driving()) lookForGates(narrow);
     if (assets_.roads.empty() && !driving()) {
@@ -2018,9 +2022,9 @@ void Game::missCar() {
 }
 
 // The nearest place of the road may be the middle of a bridge, and between him and that a gorge. Then to the nearest one that
-// he simply walks to.
-bool Game::ontoRoad(Vec3& on) const {
-    constexpr float kNear = 1500, kBeside = 150, kHole = 72, kApart = 120, kLevel = 60, kDeep = 170;  // the last: too deep to be climbed out of again
+// he simply walks to. If there is none, as on the run-up of a leap, only his vehicle gets him on: `toCar`.
+bool Game::ontoRoad(Vec3& on, bool& toCar) const {
+    constexpr float kNear = 1500, kFar = 4000, kBeside = 150, kHole = 72, kApart = 120, kLevel = 60, kDeep = 170;  // the last: too deep to be climbed out of again
     constexpr int kTries = 24;
     const std::vector<Vec3>& line = guide_.line();
     if (driving() || assets_.roads.empty() || !motion_.grounded || line.size() < 3) return false;
@@ -2035,13 +2039,12 @@ bool Game::ontoRoad(Vec3& on) const {
         return false;
     };
     // The stretch before the road, and whether there is a hole in it.
-    if (onRoad(feet)) return false;
     float hole = 0, along = 0, most = 0;
     TraceHit hit;
     for (size_t i = 0; i + 1 < line.size(); ++i) {
         const Vec3 a = line[i], d = line[i + 1] - a;
         const float far = std::hypot(d.x, d.y);
-        if ((along += far) > kNear) return false;
+        if ((along += far) > kFar) return false;
         for (float at = 0; at < far; at += 24) {
             const Vec3 p = a + d * (at / far);
             hole = trace(p + Vec3{0, 0, 80}, p - Vec3{0, 0, kDeep}, hit) ? 0 : hole + std::min(24.0f, far - at);
@@ -2064,9 +2067,19 @@ bool Game::ontoRoad(Vec3& on) const {
         if (std::any_of(tried.begin(), tried.end(), [&](Vec3 t) { return lengthSq(t - p) < 0.8f * kApart * kApart; })) continue;
         if (int(tried.size()) >= kTries) break;
         tried.push_back(p);
-        if (Vec3 to = p; walksTo(trace, feet, to, wayFits()) && std::fabs(to.z - p.z) < kLevel) return on = to, true;
+        Vec3 to = p;
+        if (!walksTo(trace, feet, to, wayFits()) || std::fabs(to.z - p.z) >= kLevel) continue;
+        // One that only vehicles leap off leads nobody on: on foot the way begins on another road.
+        const std::vector<RoadPoint> way = assets_.roads.route(p, wayTo_, RoadNetwork::Use::Walk);
+        if (!way.empty() && length(way.front().position - p) < kBeside) return on = to, true;
     }
-    return false;
+    if (!car_ || !car_->started || onFootHere() || (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0)) return false;
+    // As far as its side: it is in the way itself.
+    const Vec3 car = car_->vehicle.position();
+    const float left = length(car - feet);
+    if (car_->vehicle.canEnter(feet)) on = car, toCar = true;
+    else if (Vec3 to = lerp(car, feet, std::min(1.0f, kBeside / std::max(1.0f, left))); left < kNear && walksTo(trace, feet, to, wayFits()) && std::fabs(to.z - car.z) < kLevel + 20) on = car, toCar = true;
+    return toCar;
 }
 
 bool Game::leaveShed() {

@@ -915,6 +915,33 @@ TEST(a_vehicle_in_a_deadly_pit_comes_back_at_once) {
     }
 }
 
+// On the run-up of a leap, whose road ends at the edge: nobody walks on from there, so the arrow leads to the vehicle.
+TEST(the_arrow_leads_to_the_vehicle_where_only_a_leap_leads_on) {
+    for (const bool his : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-4000, -2000, -50}, {500, 2000, 0}}, {{500, -2000, -1500}, {1500, 2000, -1450}}, {{1500, -2000, -950}, {9000, 2000, -900}}}));
+        t.rig.assets.roads.build({{"road", {{{1700, 0, -900}}, {{5000, 0, -900}}, {{8500, 0, -900}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(5000, 0, -900));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        Vehicle& v = t.game().car()->vehicle;
+        if (his) {
+            t.campaign.story().give(kKey, 1);
+            t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            t.rig.run(1);
+            t.press(&GameInput::use);
+        }
+        CHECK(!t.game().driving() && v.moveTo({-600, 0, 0}, 0));
+        t.game().placePlayer({200, 0, 0}, 0);
+        t.rig.run(1.5);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(!line.empty() && (length(line.back() - v.position()) < 100) == his);
+    }
+}
+
 // Again and again over the same edge: the third time he comes back by his vehicle, if it is his and not far.
 TEST(who_falls_there_again_and_again_comes_back_by_the_vehicle) {
     for (const bool his : {true, false}) {
