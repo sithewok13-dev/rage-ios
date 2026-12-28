@@ -189,6 +189,25 @@ TEST(who_loses_show_after_show_hears_that_it_can_be_easier) {
     }
 }
 
+TEST(who_falls_ten_times_in_one_place_hears_that_it_can_be_easier) {
+    for (const int skill : {1, 2}) {
+        School r;
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story, o.skill = skill;
+        CHECK(r.start("", o));
+        for (int fall = 1; fall <= 11; ++fall) {
+            // Who has just got up is left alone for a while.
+            for (int i = 0; i < 200 && r.game->playerAlive(); ++i) r.game->hurtPlayer(10000, {100, 0, 40}, kNoEntity), r.run(0.1);
+            for (int i = 0; i < 200 && !r.game->playerAlive(); ++i) r.run(0.1);
+            r.run(2);
+            CHECK(r.game->fallsHere() == fall);
+            CHECK(r.logged("hint own/easier") == (skill == 2 && fall >= 10 ? 1 : 0));
+        }
+    }
+}
+
 TEST(somebody_hurt_hears_of_bandages) {
     School r;
     CHECK(r.start(""));

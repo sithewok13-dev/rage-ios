@@ -69,6 +69,16 @@ int Bot::strongest(float most) const {
     return best;
 }
 
+int Bot::launcher(int& rounds) const {
+    const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+    for (size_t i = 0; i < all.size(); ++i) {
+        WeaponDef d;
+        ProjectileDef p;
+        if (readWeapon(*game_.assets().decls, all[i].name, d) && !d.hitscan && !d.melee && readProjectile(*game_.assets().decls, d.projectile, p) && p.blast > 0) return rounds = left(all[i]), int(i);
+    }
+    return -1;
+}
+
 bool Bot::rearm(GameInput& in) {
     change_ -= kStep;
     const HudState hud = game_.hud();
@@ -809,6 +819,29 @@ bool Bot::outflanks(GameInput& in, const Bandit& who) {
     return true;
 }
 
+// On the roof of what somebody sits in, such as a booth that came up under one's feet, he is never seen: down from there.
+bool Bot::stepsDown(GameInput& in, Vec3 goal) {
+    const Vec3 feet = game_.playerFeet();
+    if (down_ <= 0) {
+        above_ = flat(goal - feet) < 60 && goal.z < feet.z - 80 ? above_ + kStep : 0;
+        if (above_ < 2) return false;
+        above_ = 0;
+        for (int k = 0; k < 8 && down_ <= 0; ++k) {
+            const float a = game_.yaw() + float(k) * kPi / 4;
+            const Vec3 off = feet + Vec3{std::cos(a), std::sin(a), 0} * 110, up{0, 0, 40};
+            TraceHit hit;
+            if (game_.solids().trace(feet + up, off + up, kContentsSolid | kContentsPlayerClip, hit) || !game_.solids().trace(off + up, off - Vec3{0, 0, 300}, kContentsSolid | kContentsPlayerClip, hit)) continue;
+            if (hit.position.z < feet.z - 40 && game_.assets().nav.nearest(hit.position, 60)) down_ = 2, downYaw_ = a, downFrom_ = feet.z;
+        }
+        if (down_ <= 0) return false;
+    }
+    down_ = feet.z < downFrom_ - 40 ? 0 : down_ - kStep;
+    turn(in, downYaw_, 0, 6);
+    if (std::fabs(offYaw_) < 0.3f) in.forward = 1;
+    path_.points.clear(), repath_ = 0;
+    return true;
+}
+
 GameInput Bot::toward(Vec3 goal, bool fight) {
     GameInput in;
     const Vec3 feet = game_.playerFeet();
@@ -917,6 +950,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         else viewing_ = false, viewFor_ = 0, in.fire = hud.clip > 0 && hud.clip + hud.reserve > kKept;  // the same if he is not to be seen after all
     }
     in.reload = hud.clip <= 6 && hud.reserve > 0 && !hud.reloading;
+    if (fight && stepsDown(in, goal)) return in;
 
     if (repath_ <= 0 || lengthSq(goal - pathGoal_) > 100 * 100) {
         NavOptions o;

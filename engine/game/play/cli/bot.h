@@ -71,6 +71,11 @@ private:
     bool outflanks(GameInput& in, const Bandit& who);  // true if it has its hands full with that
     bool readiesBlast();                               // what bursts is what it throws next; false if it has nothing like that
     bool mayThrowAt(const Bandit* who);
+    bool stepsDown(GameInput& in, Vec3 goal);
+public:
+    int launcher(int& rounds) const;  // his that bursts, among the weapons; -1: none
+private:
+    float above_ = 0, down_ = 0, downYaw_ = 0, downFrom_ = 0;  // seconds right over it; left of walking off there, and which way
     bool takesLauncher(GameInput& in, const Bandit& who);  // true if it reaches for one
     void learns();
     NavPath round_;  // beside who has a shield
