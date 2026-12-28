@@ -247,11 +247,14 @@ void WayOutSearch::onto(Vec3 from, std::vector<Vec3> places, std::function<bool(
 
 void WayOutSearch::start(Vec3 from) {
     cells_.assign(1, Cell{from, 0, 0}), keys_.assign(1, Key{0, 0}), known_.clear(), known_[{0, 0}] = 0;
-    open_ = {}, open_.push({0, 0}), tried_.clear(), straight_.clear(), out_.clear(), state_ = State::Searching;
+    open_ = {}, open_.push({0, 0}), tried_.clear(), straight_.clear(), out_.clear(), stood_ = false, state_ = State::Searching;
 }
 
 WayOutSearch::State WayOutSearch::step(const BcmModel& solid, const NavMesh& nav, int most) {
-    for (int spent = 0; state_ == State::Searching && spent < most;) {
+    int spent = 0;
+    if (state_ == State::Searching && !stood_ && fits_ && !fits_(cells_[0].at)) fromTheWall(solid, spent);
+    stood_ = true;
+    while (state_ == State::Searching && spent < most) {
         if (open_.empty() || tried_.size() >= kMostWays) {
             // Once more, now first toward the line: it may be too far for a search to all sides. Not at once, as that
             // easily ends just behind what is in the way, from where the line leads him back.
@@ -389,6 +392,20 @@ void WayOutSearch::goOn(const std::vector<Vec3>& way) {
         for (; next <= kFar && next <= far + l; next += kBetween) out_.push_back(lerp(way[i - 1], way[i], (next - far) / std::max(l, 1.0f)));
         far += l;
     }
+}
+
+// Under a rock that leans over him his head touches it, and as he stands he has no room: from there no step would count.
+void WayOutSearch::fromTheWall(const BcmModel& solid, int& spent) {
+    const Vec3 at = cells_[0].at;
+    const Traces trace = [&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(solid, a, b, kWalls, hit); };
+    for (const float far : {15.0f, 30.0f, 45.0f, 60.0f})
+        for (int i = 0; i < 16; ++i) {
+            const float a = float(i) * kPi / 8;
+            Vec3 to = at + Vec3{std::cos(a), std::sin(a), 0} * far;
+            spent += 10;
+            if (walksTo(trace, at, to) && fits_(to)) return void(cells_[0].at = to);
+        }
+    dropped_ = true, state_ = State::None;  // it shows nothing
 }
 
 void WayOutSearch::spread(const BcmModel& solid, size_t n, int& spent) {

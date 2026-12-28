@@ -119,10 +119,12 @@ private:
     bool straightOn(const BcmModel& solid, size_t n, int& spent);
     void take(size_t n, Vec3 last);
     void goOn(const std::vector<Vec3>& way);
+    void fromTheWall(const BcmModel& solid, int& spent);
     void spread(const BcmModel& solid, size_t n, int& spent);
 
     State state_ = State::Idle;
     bool guided_ = false;  // first toward the line
+    bool stood_ = false;   // where he has room
     bool leaps_ = false, dropped_ = false;  // the last: some were left out, or none leads on
     Vec3 goal_;
     std::vector<Cell> cells_;
