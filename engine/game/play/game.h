@@ -502,6 +502,8 @@ public:
     void pace(float share) { pace_ = clampf(share, 0.05f, 1); }  // how fast time goes, of what is usual
     bool burst(const std::string& effect, Vec3 at);  // one of those of addParticles; false if there are no pictures for it
     void particle(const char* name, Vec3 at, Vec3 up, float scale = 1);  // one of addParticles() in game_effects.cpp
+    // How large a mark may be there, `size` at most: it must not stand out into the air beside a pipe. 0: no room for one.
+    float roomFor(Vec3 at, Vec3 normal, float size) const;
     void stain(const std::string& material, const TraceHit& on, float size);
     void setPlaces(bool on) { places_ = on; }  // whether the smoke and fire of the level are drawn, see level_effects.cpp
     bool places() const { return places_; }

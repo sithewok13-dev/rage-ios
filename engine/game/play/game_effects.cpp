@@ -88,7 +88,9 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark, const std::string&
         effects_.push_back({Effect::Kind::Spark, hit.position + hit.normal, hit.normal, 0, 0.07f, 6});
     }
     if (!mark) return;
-    if (hole != kNone) return void(show_.mark(hole, hit.position, hit.normal, looks(7, 10), 60, looks(0, 6.28f)));
+    const float size = looks(7, 10), room = roomFor(hit.position, hit.normal, size), turn = looks(0, 6.28f);
+    if (room <= 0) return;
+    if (hole != kNone) return void(show_.mark(hole, hit.position, hit.normal, room, 60, turn));
     marks_.push_back({Effect::Kind::Mark, hit.position + hit.normal * 0.3f, hit.normal, 0, 0, 3.2f});
     if (marks_.size() > 48) marks_.pop_front();
 }
@@ -127,7 +129,25 @@ void Game::particle(const char* name, Vec3 at, Vec3 up, float scale) {
 }
 
 void Game::stain(const std::string& material, const TraceHit& on, float size) {
-    show_.mark(assets_.particles.mark(material), on.position, on.normal, size, 60, looks(0, 6.28f));
+    if (const float room = roomFor(on.position, on.normal, size); room > 0) show_.mark(assets_.particles.mark(material), on.position, on.normal, room, 60, looks(0, 6.28f));
+}
+
+float Game::roomFor(Vec3 at, Vec3 normal, float size) const {
+    if (!solids_) return size;
+    constexpr float kRim = 0.36f, kLeast = 0.4f;  // where there is still something in the pictures, and how much smaller it may get
+    const Vec3 n = normalize(normal, {0, 0, 1}), x = normalize(cross(n, std::fabs(n.z) < 0.9f ? Vec3{0, 0, 1} : Vec3{1, 0, 0}), {1, 0, 0}), y = cross(n, x);
+    const auto lies = [&](float wide) {
+        const float deep = std::max(1.0f, wide * 0.12f);  // uneven it may be
+        for (const Vec3& side : {x, -x, y, -y}) {
+            const Vec3 p = at + side * (wide * kRim);
+            TraceHit hit;
+            if (!solids_->trace(p + n * deep, p - n * deep, kSeen | kShotContents, hit) || dot(hit.normal, n) < 0.7f) return false;
+        }
+        return true;
+    };
+    for (float share = 1; share >= kLeast; share *= 0.75f)
+        if (lies(size * share)) return size * share;
+    return 0;
 }
 
 void Game::splash(const char* particle, Vec3 at) {
@@ -157,7 +177,8 @@ void Game::splatter(const Bandit& who, Vec3 at, Vec3 away) {
     const Vec3 falls = at + d * (kReach * 0.5f);
     if (!solids_->trace(at, at + d * kReach, kContentsSolid, hit) && !solids_->trace(falls, falls - Vec3{0, 0, kReach}, kContentsSolid, hit)) return;
     nextSplatter_ = seconds() + kEvery;
-    show_.mark(material, hit.position, hit.normal, looks(22, 38), clampf(how->number("lifetime", 15000) / 1000, 1, 60), looks(0, 6.28f));
+    const float room = roomFor(hit.position, hit.normal, looks(22, 38));
+    if (room > 0) show_.mark(material, hit.position, hit.normal, room, clampf(how->number("lifetime", 15000) / 1000, 1, 60), looks(0, 6.28f));
 }
 
 bool Game::burst(const std::string& effect, Vec3 at) {
