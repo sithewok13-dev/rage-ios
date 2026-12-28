@@ -2115,7 +2115,9 @@ int main(int argc, char** argv) {
             int quiet = 0;
             bool spoke = false;
             while (people && !people->offer() && !s.game->screen() && before(end) && quiet < (spoke ? 3 : 6)) {
-                const bool talking = !people->subtitle().text.empty();
+                // Of whoever stands there only he himself counts: a loudspeaker has its words shown as well.
+                const Person* const who = people->find(people->usable());
+                const bool talking = who ? who->talking() : !people->subtitle().text.empty();
                 spoke |= talking, quiet = talking ? 0 : quiet + 1;
                 if (quiet == 2 || quiet == 5) press(&GameInput::use);
                 run(0.55f, {});
