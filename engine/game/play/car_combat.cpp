@@ -23,6 +23,9 @@ constexpr float kWarnFrom = 6000;                          // so near a rocket i
 constexpr float kMissileTurn = 2.6f;                       // radians per second
 constexpr float kMendAfter = 9, kMendRate = 0.035f;        // it recovers by itself: seconds without a hit; share per second
 constexpr float kBumpFrom = 170, kBumpDamage = 0.32f;      // speed that does not hurt yet; damage for what is above
+constexpr const char* kLostDrives = "own/lost_drives";  // a state of the campaign: how often he fell in the last drive
+constexpr int kManyLostDrives = 3;
+constexpr float kEasedHarm = 0.5f;
 constexpr float kSpikeReach = 45, kSpikeLeast = 1, kSpikeMost = 3;  // inches; damage/vehicle/spikes
 constexpr float kOnFoot = 0.25f;                           // factor on what guns of vehicles do to someone on foot
 constexpr float kRunOver = 40;                             // the most that one does who drives into somebody on foot
@@ -126,11 +129,14 @@ public:
             for (RoadNetwork::Road& r : pathsForVehicles(g.world())) roads.push_back(std::move(r));
         roads_.build(std::move(roads));
         find(g);
+        if (Story* s = g.story(); s && s->gameState(kLostDrives) > 0 && !hunt()) s->setGameState(kLostDrives, 0);  // he got through
         if (!g.assets().foes.empty()) g.log("vehicles: " + std::to_string(g.assets().foes.size()) + " kinds, " + std::to_string(riders_.size()) + " about, " + std::to_string(roads_.roads().size()) + " roads");
     }
 
     void event(Game& g, const Event& e) override {
         if (e.type == Event::Type::Spawned || e.type == Event::Type::LayerOn) search_ = true;
+        if (e.type == Event::Type::Died && e.entity == g.world().player() && g.story() && riderOf(e.other) && hunt())
+            g.story()->setGameState(kLostDrives, std::min(g.story()->gameState(kLostDrives) + 1, 1000));
         if (e.type != Event::Type::Signal) return;
         const Entity* self = g.world().get(e.entity);
         if (!self) return;
@@ -155,6 +161,7 @@ public:
     void step(Game& g, const GameInput& in) override {
         ++ticks_;
         if (search_) search_ = false, find(g);
+        ease(g);
         solids_ = &g.solids();
         own(g, in);
         for (Squad& s : squads_) command(g, s);
@@ -653,6 +660,24 @@ private:
         g.world().setHidden(r.entity, true);
     }
 
+    // ---- Help for who does not get through where one gang after the other comes out of its gates, the last drive.
+    bool hunt() const {
+        return std::any_of(riders_.begin(), riders_.end(), [](const std::unique_ptr<Rider>& r) { return !r->brain.orders().next.empty() && (r->asked || r->state != Foe::State::Waiting); });
+    }
+    void ease(Game& g) {
+        const bool was = eased_;
+        eased_ = g.helps() && g.skill() < Bandit::kHard && g.story() && g.story()->gameState(kLostDrives) >= kManyLostDrives && hunt();
+        if (eased_ && !was) g.log("help: the vehicles hit less hard, one after the other");
+        if (eased_ && !toldEased_ && g.playerAlive()) toldEased_ = true, g.message({}, "Help: they hit less hard", 4);
+    }
+    // Another one is already after him.
+    bool taken(const Rider& r) const {
+        return std::any_of(riders_.begin(), riders_.end(), [&](const std::unique_ptr<Rider>& o) {
+            return o.get() != &r && o->state == Foe::State::Driving && length(o->car.vehicle.position() - player_) < o->brain.orders().dormancy;
+        });
+    }
+    float harm(const Rider& r) const { return r.brain.orders().damageScale * (eased_ ? kEasedHarm : 1); }
+
     void ride(Game& g, Rider& r) {
         r.sinceBump += kDt;
         Vehicle& v = r.car.vehicle;
@@ -665,6 +690,7 @@ private:
         }
         if (r.state == Foe::State::Waiting) {
             if (!r.asked || (r.wait -= kDt) > 0) return;
+            if (eased_ && taken(r)) return r.wait = 1, void();
             // The map has some twice in the same place, for an easy and a hard game.
             for (const std::unique_ptr<Rider>& o : riders_)
                 if (o.get() != &r && o->solid() && length(o->car.vehicle.position() - r.home) < 180) return r.wait = 10, void();
@@ -787,7 +813,7 @@ private:
         if (t.weapon < 0) return;
         const VehicleWeaponDef& one = *r.guns.firing[size_t(t.weapon)];
         const Vec3 start = muzzle(g, r.car.kind->model, v, one, r.guns.yaw);
-        const float scale = r.brain.orders().damageScale;
+        const float scale = harm(r);
         if (one.missile) return launch(g, one, start, way, r.entity, g.world().player(), scale, v.velocity());
         g.flash(start, 26);
         bullet(g, one, start, way, r.entity, scale, t.weapon == 0);
@@ -1289,7 +1315,7 @@ private:
                     return most;
                 };
                 g.log("vehicles collide at " + std::to_string(int(c.speed)));
-                g.hurtPlayer(damage * (1 - share) * std::min(2.0f, ram(r.hull, v)), v.middle(), r.entity);
+                g.hurtPlayer(damage * (1 - share) * std::min(2.0f, ram(r.hull, v)) * (eased_ ? kEasedHarm : 1), v.middle(), r.entity);
                 hurt(g, r, c.at, damage * share * std::min(3.0f, ram(hull_, mine->vehicle)), g.world().player());
             } else if (!g.driving() && g.playerAlive() && r.state == Foe::State::Driving && r.sinceBump > 3 && spared_ <= 0 && footPeace_ <= 0 && length(v.velocity()) > 220) {
                 const float d = distanceTo(v, g.playerFeet() + Vec3{0, 0, 30});
@@ -1390,6 +1416,7 @@ private:
     std::vector<std::unique_ptr<Rider>> riders_;
     std::vector<Squad> squads_;
     std::map<std::string, Past> past_;
+    bool eased_ = false, toldEased_ = false;
     std::vector<Missile> missiles_;
     FlightTrail trails_;
     std::vector<Puff> puffs_;

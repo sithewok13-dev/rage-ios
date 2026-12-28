@@ -219,6 +219,7 @@ public:
     // The settings while the game goes on. `skill` counts for enemies that appear from now on.
     void tune(float damageToPlayer, float aimAssist, int skill, bool help) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill, options_.help = help; }
     int skill() const { return options_.skill; }
+    bool helps() const { return options_.help; }  // for who falls again and again
     float mercy();  // what is left of the harm that enemies do to him
     int fallsHere() const { return inRow_; }  // one after another in the same place
     static constexpr const char* kLostShows = "own/lost_shows";  // a state of the campaign: how many in a row
