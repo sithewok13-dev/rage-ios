@@ -14,6 +14,8 @@ namespace {
 // Guesses, for a phone.
 constexpr size_t kMostParticles = 420;     // made in one picture for what the level has
 constexpr float kMostCovered = 1.6f;       // of the picture by them, each pixel counted as often as it is drawn
+constexpr float kStays = 1.2f, kJoins = 0.8f;  // of these two: what is shown stays up to here, others come only below that
+constexpr float kFades = 2;                // a second, when one comes or goes because of them
 constexpr float kFills = 0.45f;            // of the picture by one of them: from half of this on it is thinner
 constexpr size_t kMostKinds = 160;         // of particle effects in a level
 constexpr float kNearest = 900, kFarthest = 7000;  // how far they are seen, by how large they are
@@ -45,6 +47,10 @@ struct Emitter {
     float reach = 0;
     Vec3 spread{1, 1, 1};
     Vec4 color{1, 1, 1, 1};
+    // Whether there was room for it in the last picture, how much of it is there, and when that was.
+    bool room = true;
+    float shown = 1;
+    double looked = -1;
 };
 
 // One part of an fx that is going on.
@@ -306,14 +312,21 @@ class EffectsPart : public GamePart {
             made += drawParticles(*r.particle, p, frame);
         }
         float covered = 0;
+        const double now = g.seconds() + double(late);
         for (const auto& [d, i] : near) {
-            if (made > kMostParticles || covered > kMostCovered) break;
-            const Emitter& m = emitters_[i];
+            Emitter& m = emitters_[i];
+            // How much there is changes with every tongue of flame. Without a margin the next one would blink.
+            const bool goesOn = now >= m.looked && now - m.looked < 0.2;
+            const float margin = !goesOn ? 1 : m.room ? kStays : kJoins;
+            m.room = float(made) <= float(kMostParticles) * margin && covered <= kMostCovered * margin;
+            m.shown = goesOn ? clampf(m.shown + float(now - m.looked) * (m.room ? kFades : -kFades), 0, 1) : m.room ? 1.0f : 0.0f;
+            m.looked = now;
+            if (!(m.shown > 0)) continue;
             const Entity& e = *g.world().get(m.id);
             p.at = e.origin, axesOf(e.axis, p.axis);
             p.age = m.age + double(late), p.ended = m.ended, p.seed = uint32_t(m.id) * 7919, p.spread = m.spread, p.color = m.color;
             // They come up with distance, not at once.
-            p.color.w *= clampf((1 - std::sqrt(d) / farOf(m)) * 5, 0, 1);
+            p.color.w *= clampf((1 - std::sqrt(d) / farOf(m)) * 5, 0, 1) * m.shown;
             const size_t from = frame.sprites.size();
             drawParticles(*m.def, p, frame);
             covered += thin(frame, from, v.eye, forward, v.fovY);

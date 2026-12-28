@@ -32,7 +32,8 @@ private:
     void spawn(World&, Entity& self) override {
         const Field& f = self.fields;
         cycles_ = f.boolean("cycleTrigger");
-        on_ = !cycles_ && !f.boolean("startOff");
+        // What is hidden counts as off, whatever else it says: of three flames that one trigger lights two are marked so.
+        on_ = !cycles_ && !f.boolean("startOff") && !self.hidden;
         wait_ = clampf(float(f.number(delay_) * unit_), 0, 600);
     }
     void activate(World& world, Entity& self, EntityId activator) override {
