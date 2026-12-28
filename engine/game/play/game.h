@@ -843,8 +843,9 @@ private:
         Vec3 at;
         float tried = 0;  // seconds of wanting to get away from there
         WedgeSearch search;
-    } wedged_;
+    } wedged_, niche_;
     void stepWedged(float wish);
+    void stepNiche(float wish);
     float filledFor_ = 0;  // seconds of wanting to get away from where something has come to rest on him
     Vec3 filledAt_;
     void stepFilled(float wish);

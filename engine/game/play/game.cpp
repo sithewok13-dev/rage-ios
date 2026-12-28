@@ -31,7 +31,7 @@ constexpr float kFastestRide = 3000, kRideEnds = 250, kSlowestRide = 150;       
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walking about in one place, and how far on from there
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
-constexpr float kWedgeWide = 90, kTriesInGap = 8;            // the same for a gap hardly wider than himself. Guess
+constexpr float kWedgeWide = 90, kTriesInGap = 8, kNiche = 250, kTriesInNiche = 40;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
 constexpr float kThrownFor = 5;            // seconds in the air, no longer
 constexpr float kSafeFall = 900;          // units per second
@@ -201,7 +201,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = inRow_ = abyss_ = 0, stirred_ = false, landed_ = -10, earlier_.clear();
-    fall_ = {}, wedged_ = {}, begins_ = true;
+    fall_ = {}, wedged_ = {}, niche_ = {}, begins_ = true;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
     kills_ = 0;
@@ -453,6 +453,47 @@ void Game::stepWedged(float wish) {
     placePlayer(best, yaw_);
     fade_ = 1;
     log("wedged in there: put beside it");
+}
+
+// Between things that he sees through or over, but does not get past: he can take some steps, and that is all. There he has
+// to have tried for longer, as something may be about to open.
+void Game::stepNiche(float wish) {
+    Wedged& w = niche_;
+    if (length(motion_.feet - w.at) > kNiche) return void((w.at = motion_.feet, w.tried = 0, w.search.drop()));
+    if (w.search.state() != WedgeSearch::State::Searching) {
+        if (wish < 0.5f || !motion_.canJump() || foughtHere() || (w.tried += kStep) < kTriesInNiche) return;
+        w.tried = 0;
+        if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return;
+        MotionTuning t = tuning_;
+        t.capsule.height = kStandHeight;
+        w.search.begin(motion_, {t, kSprintSpeed, kCrouchSpeed, std::sqrt(2 * kGravity * kJumpHeight), kCrouchHeight}, kNiche);
+    }
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_, false);
+    w.search.step(solid, 40);
+    if (w.search.state() == WedgeSearch::State::Free && w.search.crouched() && !crouching_) {
+        // He could have crawled there himself, had he known.
+        const Vec3 out = w.search.out();
+        Contact c;
+        w.search.drop();
+        if (solid.deepest({tuning_.capsule.radius, kStandHeight}, out, 1, c)) return;
+        placePlayer(out, yaw_);
+        fade_ = 1;
+        message({}, "Only crouching gets you out of there", 4);
+        return log("only crouching leads out of that niche: put outside");
+    }
+    if (w.search.state() != WedgeSearch::State::Pit) return;
+    w.search.drop();
+    const Aabb niche = w.search.reached();
+    if (!nothingHelps(niche, 20)) return;
+    if (!onwards(niche)) {
+        earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return niche.overlaps({p.at - Vec3{10, 10, 10}, p.at + Vec3{10, 10, 10}}); }), earlier_.end());
+        safePlace_ = motion_.feet, leaveDeadlyPlace(true);
+    }
+    if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+    lately_.clear(), staysShut_.forget();
+    placePlayer(safePlace_, safeYaw_);
+    fade_ = 1;
+    log("nothing leads out of that niche: put where the way goes on");
 }
 
 // A lift may have come down on him and stand still now. Crouching he might crawl out below it, but who would know.
@@ -837,7 +878,7 @@ void Game::step(const GameInput& input) {
     if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
-    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepWedged(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_));
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
