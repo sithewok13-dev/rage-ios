@@ -386,6 +386,24 @@ TEST(mixer_loops_without_a_seam) {
     CHECK(m.playFrame(voice) >= 1280 && m.playFrame(voice) < c.frames);
 }
 
+TEST(mixer_smooths_what_does_not_fit_together) {
+    const auto steepest = [](const Stereo& s, size_t from) {
+        double worst = 0;
+        for (size_t i = from; i < s.l.size(); ++i) worst = std::max(worst, std::fabs(double(s.l[i]) - double(s.l[i - 1])));
+        return worst;
+    };
+    // Ends at the top of a wave: a step of half of what there is, round the loop and at the end.
+    const auto clip = shared(sine(30, 10.25, 0.5));
+    const double sines = 0.5 * 2 * M_PI * 10.25 / 3840;
+    for (const bool loop : {true, false}) {
+        Mixer m(48000);
+        m.start(clip, ears(1, 1), loop);
+        const Stereo s = render(m, 12000);
+        CHECK(steepest(s, 100) < 3 * sines);
+        CHECK(peak(s.l) < 0.65);
+    }
+}
+
 TEST(mixer_ends_and_stops) {
     Mixer m(48000);
     const auto clip = shared(sine(10, 10, 0.5));
@@ -576,6 +594,31 @@ TEST(one_shots) {
     CHECK(w.sounds.play("shot", o) == 0);
 }
 
+TEST(twice_in_one_moment_is_once) {
+    World w;
+    const SoundHandle a = w.sounds.play("shot", at({0, 0, 0}));
+    CHECK(a && w.sounds.play("shot", at({10, 0, 0})) == a);
+    CHECK(w.sounds.play("shot", at({200, 0, 0})) != a);
+    PlayOptions other = at({0, 0, 0});
+    other.owner = 5;
+    CHECK(w.sounds.play("shot", other) != a);
+    w.run(0.02);
+    CHECK(w.sounds.play("shot", at({0, 0, 0})) != a && w.sounds.playing(a));
+}
+
+TEST(of_too_many_copies_the_faintest_makes_room) {
+    SoundSystem::Limits limits;
+    limits.sameSound = 2;
+    World w(limits);
+    const SoundHandle near = w.sounds.play("shot", at({0, 0, 0})), far = w.sounds.play("shot", at({900, 0, 0}));
+    w.run(0.02);
+    CHECK(near && far);
+    const SoundHandle next = w.sounds.play("shot", at({50, 0, 0}));
+    CHECK(next && w.sounds.playing(near));
+    w.run(0.1);
+    CHECK(!w.sounds.playing(far) && w.sounds.playing(near) && w.sounds.playing(next));
+}
+
 TEST(loops_of_an_owner) {
     World w;
     PlayOptions o = at({50, 0, 0});
@@ -605,7 +648,7 @@ TEST(voice_limits) {
     CHECK(w.sounds.stats().mixed == 5);
     w.sounds.stopAll();
     w.run(0.2);
-    for (int i = 0; i < 20; ++i) w.sounds.play("shot", at({50, 0, 0}));
+    for (int i = 0; i < 20; ++i) w.sounds.play("shot", at({49 * float(i), 0, 0}));
     w.run(0.1);
     CHECK(w.sounds.stats().active == 4);
 }

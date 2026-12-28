@@ -57,7 +57,7 @@ class SoundSystem {
 public:
     struct Limits {
         int voices = 32;      // at most this many are mixed
-        int sameSound = 6;    // copies of one non-looping sound; the oldest makes room
+        int sameSound = 6;    // copies of one non-looping sound
         int active = 1024;    // including silent ones
     };
 
@@ -138,6 +138,7 @@ private:
         std::shared_ptr<SoundSample> sample;
         Vec3 position;
         bool positioned = false, looping = false, global = false;
+        bool fresh = true;       // asked for since the last update
         bool started = false;    // time runs
         bool stopping = false, ended = false, paused = false;
         float volumeDb = 0, speed = 1, userSpeed = 1;

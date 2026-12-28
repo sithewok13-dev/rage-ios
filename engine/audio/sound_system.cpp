@@ -10,6 +10,7 @@ constexpr float kInaudible = 0.0006f;       // -64 dB
 constexpr float kNear = 64;                 // closer than this, direction fades out
 constexpr float kOccludedDb = -9, kOccludedHz = 900;
 constexpr float kOpenHz = 20000;
+constexpr float kOnePlace = 48;
 constexpr int kOcclusionTestsPerUpdate = 4;
 
 float mixHz(float from, float to, float t) { return from * std::pow(to / from, clampf(t, 0, 1)); }
@@ -192,11 +193,18 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
             if (fate) ++fate->far;
             return 0;
         }
-        Instance* oldest = nullptr;
+        // Of too many the one that is heard least makes room; of equals the oldest.
+        Instance* least = nullptr;
         int copies = 0;
-        for (auto& other : sounds_)
-            if (other->decl == decl && !other->looping && !other->stopping && ++copies == 1) oldest = other.get();
-        if (copies >= limits_.sameSound) stop(oldest->handle, 0.03f);
+        for (auto& other : sounds_) {
+            if (other->decl != decl || other->looping || other->stopping) continue;
+            // Twice in one moment at one place is only louder.
+            if (other->fresh && other->owner == o.owner && (!o.owner || s->channel.empty()) && other->channel == s->channel && other->positioned == o.positioned &&
+                (!o.positioned || lengthSq(other->position - o.position) < kOnePlace * kOnePlace))
+                return other->handle;
+            if (++copies == 1 || levelOf(*other) < 0.7f * levelOf(*least)) least = other.get();
+        }
+        if (copies >= limits_.sameSound) stop(least->handle, 0.03f);
     }
     if (s->owner && !s->channel.empty()) stopOwner(s->owner, s->channel, 0.03f);
     // Animations can ask twice for the same loop.
@@ -369,6 +377,7 @@ void SoundSystem::update(float seconds) {
     const size_t count = sounds_.size();  // sounds added below wait for the next update
     for (size_t i = 0; i < count; ++i) {
         Instance& s = *sounds_[i];
+        s.fresh = false;
         if (s.ended) continue;
         s.paused = paused_ && s.parms.group != SoundGroup::Interface && s.parms.group != SoundGroup::Music;
         const float frameSeconds = s.paused || suspended_ ? 0 : seconds;
