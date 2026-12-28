@@ -278,6 +278,20 @@ TEST(a_thing_breaks_into_burning_pieces) {
     CHECK(r.drawn(kChunk) == 0 && seen() == 0);
 }
 
+// A heap that is searched falls apart.
+TEST(a_heap_falls_apart_when_it_is_searched) {
+    Butcher r;
+    r.files["breakable/breakable/bones"] = "{\n model models/all.lwo\n}";
+    r.assets.breakables["breakable/bones"] = readBreakable(*r.assets.decls, "breakable/bones", [](const std::string&) { return std::vector<BrokenPiece>{Mat4::translation({0, 0, 20})}; });
+    CHECK(r.start(entity("heap", "idProp_BreakableLoot", at(300, 0, 0) + "effectsDef = { parts = { num = 1; item[0] = \"breakable/bones\"; } }\n")));
+    World& w = r.game->world();
+    Entity* heap = w.find("heap");
+    CHECK(heap && heap->logic);
+    if (!heap || !heap->logic) return;
+    heap->logic->use(w, *heap, w.player()), r.run(0.1);
+    CHECK(r.drawn(kChunk) == 1 && !w.find("heap"));
+}
+
 // A board that falls on its end does not stay standing there.
 TEST(boards_lie_down) {
     Rig r;

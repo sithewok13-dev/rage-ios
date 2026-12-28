@@ -60,7 +60,7 @@ constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull"
 bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_Loot", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idDamageableEntity", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_Loot", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idProp_BreakableLoot", "idProp_Flower", "idProp_JobPosting", "idFuncSwing", "idBreakable", "idDamageableEntity", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
     return kinds.count(className) != 0;
 }
 
@@ -550,7 +550,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (e.className == "idDoor_Animated" || (e.className == "idRaceSpectator" && out.race)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idAnimCamera" || (e.className == "idMover" && hasJoints(e.renderModel))) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idHugeMutant") wanted.insert(lowerName(e.renderModel)), out.props[kGiantRock] = kNone, out.particles.addMark(edit ? fieldsFrom(edit).text("targetDecal.decalMat") : "");
-        if ((e.className == "idProp_Breakable" || e.className == "idBreakable" || e.className == "idDamageableEntity") && edit)
+        if ((e.className == "idProp_Breakable" || e.className == "idBreakable" || e.className == "idDamageableEntity" || e.className == "idProp_BreakableLoot") && edit)
             if (const std::string into = breaksInto(fieldsFrom(edit)); !into.empty() && !out.breakables.count(into)) {
                 const BreakDef& d = out.breakables[into] = readBreakable(*out.decls, into, [&](const std::string& broken) { return brokenPieces(*game, broken); });
                 for (const GoreDef::Piece& p : d.pieces) {
@@ -559,6 +559,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 }
                 addBlast(*game, d.blast, out.effectDecls, out.particles, out.senses);
             }
+        if (e.className == "idProp_BreakableLoot" && edit)
+            if (const std::string dust = lowerName(fieldsFrom(edit).text("effectsDef.lootParticle")); !dust.empty()) out.particles.add(*game, dust);
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
             if (isWeapon(item) || isThrowable(item)) playerItems.insert(item);

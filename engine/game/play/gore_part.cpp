@@ -119,6 +119,7 @@ class GorePart : public GamePart {
     void event(Game& g, const Event& e) override {
         if (e.type != Event::Type::Signal || e.text != "break") return;
         const Entity* self = g.world().get(e.entity);
+        if (const std::string dust = self ? lowerName(self->fields.text("effectsDef.lootParticle")) : std::string(); !dust.empty()) g.particle(dust.c_str(), self->origin, {0, 0, 1});
         const auto def = self ? g.assets().breakables.find(breaksInto(self->fields)) : g.assets().breakables.end();
         if (def == g.assets().breakables.end()) return;
         const BreakDef& into = def->second;

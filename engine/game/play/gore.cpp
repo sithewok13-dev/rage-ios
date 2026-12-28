@@ -103,6 +103,7 @@ std::string breaksInto(const Field& fields) {
     constexpr std::string_view kEnd = ".break";
     const std::string model = lowerName(fields.text("renderModelInfo.model"));
     if (model.size() > kEnd.size() && model.compare(model.size() - kEnd.size(), kEnd.size(), kEnd) == 0) return model.substr(0, model.size() - kEnd.size());
+    if (const std::vector<std::string> parts = fields.names("effectsDef.parts"); !parts.empty()) return lowerName(parts[0]);
     return lowerName(fields.text("breakable"));
 }
 
