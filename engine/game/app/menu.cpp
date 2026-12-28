@@ -345,7 +345,7 @@ void Menu::build() {
     case MenuPage::Difficulty:
     case MenuPage::NewDifficulty: {
         const bool fresh = place.page == MenuPage::NewDifficulty;
-        title_ = "Difficulty";
+        title_ = fresh ? "Choose a difficulty to begin" : "Difficulty";
         for (int i = 0; i < Settings::kDifficulties; ++i) {
             MenuRow r = action(facts_.difficulties[size_t(i)], fresh ? Do::NewGame : Do::Settings);
             r.on = i == settings_.difficulty;
@@ -371,6 +371,7 @@ void Menu::build() {
             if (!fresh && !s.there && !facts_.campaign) r.enabled = false;
             add(std::move(r));
         }
+        if (fresh) add(text("", "A slot keeps one game, and it saves by itself. Three people can each have their own."));
         break;
     }
     case MenuPage::Slot: {
@@ -512,6 +513,18 @@ void Menu::build() {
         if (!facts_.credits.empty()) add(opens("Credits", MenuPage::Credits));
         if (!facts_.help.empty()) add(text("Files", facts_.help));
         const auto pad = [&](const char* buttons, const char* what) { add(text(padWords(buttons, facts_.pad), padWords(what, facts_.pad))); };
+        add(heading("By touch, on foot"));
+        add(text("Left thumb, right thumb", "Walk, look around. Push the stick all the way forward to run."));
+        add(text("Crosshair, magnifying glass", "Fire, aim"));
+        add(text("Arrow up, arrow down", "Jump, crouch"));
+        add(text("Round arrow, hand", "Reload; use what is in front of you: doors, people, vehicles"));
+        add(text("Two arrows", "Next weapon. Hold it to choose one."));
+        add(text("Slanted arrow, two round arrows", "Throw, choose what to throw"));
+        add(text("First-aid kit, pointing hand", "Bandage, melee attack"));
+        add(text("Stack, plus and minus, tools", "Next ammo, look closer while aiming, use the last gadget again"));
+        add(heading("By touch, in a vehicle"));
+        add(text("The stick", "Forward: drive. Back: brake and reverse. Left and right: steer."));
+        add(text("Lightning bolt, exclamation mark, hand", "Boost, handbrake, get out"));
         add(heading("Controller, on foot"));
         pad("Left stick, right stick", "Move, look. Press the left one to run, the right one for a melee attack.");
         pad("[RT], [LT]", "Fire, aim");

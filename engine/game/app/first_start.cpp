@@ -100,7 +100,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
 
 std::string addFilesText(const std::string& device) {
     return "You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.\n\n"
-           "Put the game's folder on a drive, or share it from your computer, so that the Files app shows it. Then choose it here. A zip of it is fine too: choose the folder it is in. "
+           "Put the game's folder on a drive, or share it from your computer, so that the Files app shows it. Then choose it here: open the folder and tap “Open” at the top. A zip of it is fine too: choose the folder it is in. "
            "The app copies what it needs: about 9 GB to begin with, or 15 GB for everything. From a drive that takes a few minutes, "
            "over a slow network up to an hour. You see the size and the time before it starts.\n\n"
            "Or copy the folder by hand: in the Files app, open On My " + device + ", then " + kAppName + ", and put it there. "

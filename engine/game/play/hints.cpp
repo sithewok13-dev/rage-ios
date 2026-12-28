@@ -43,6 +43,9 @@ constexpr struct {
 constexpr int kFewBandages = 3;  // guess
 // And for who does not get on at all.
 constexpr const char* kEasierHint = "own/easier";
+// Nobody says how to walk and to drive, nor what to do in the Ark: there is no job yet, and no arrow. For who stands still.
+constexpr const char *kWalkHint = "own/walk", *kOutHint = "own/way_out", *kDriveHint = "own/drive";
+constexpr float kStands = 2.5f, kSearches = 75, kQuiet = 5;  // seconds; the last one: since somebody spoke, for who says more than one sentence
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
 constexpr int kShieldShots = 20, kShieldFalls = 2, kManyFalls = 10;
 
@@ -50,26 +53,26 @@ const struct {
     Control control;
     const char *touch, *pad;
 } kNames[] = {
-    {Control::Use, "the use button", "[Y]"},
-    {Control::Fire, "the fire button", "[RT]"},
-    {Control::Aim, "the aim button", "[LT]"},
-    {Control::Reload, "the reload button", "[X]"},
-    {Control::Jump, "the jump button", "[A]"},
-    {Control::Crouch, "the crouch button", "[B]"},
+    {Control::Use, "the use button (hand)", "[Y]"},
+    {Control::Fire, "the fire button (crosshair)", "[RT]"},
+    {Control::Aim, "the aim button (magnifying glass)", "[LT]"},
+    {Control::Reload, "the reload button (round arrow)", "[X]"},
+    {Control::Jump, "the jump button (arrow up)", "[A]"},
+    {Control::Crouch, "the crouch button (arrow down)", "[B]"},
     {Control::Sprint, "the stick all the way forward", "the left stick"},
-    {Control::Weapon, "the weapon button", "[RB]"},
-    {Control::Ammo, "the ammo button", "D-pad left"},
-    {Control::Scope, "the scope button", "D-pad left"},
-    {Control::Bandage, "the bandage button", "D-pad up"},
-    {Control::Throw, "the throw button", "[LB]"},
-    {Control::Inventory, "the inventory button", "[Options]"},
+    {Control::Weapon, "the weapon button (two arrows)", "[RB]"},
+    {Control::Ammo, "the ammo button (stack)", "D-pad left"},
+    {Control::Scope, "the scope button (plus and minus)", "D-pad left"},
+    {Control::Bandage, "the bandage button (first-aid kit)", "D-pad up"},
+    {Control::Throw, "the throw button (slanted arrow)", "[LB]"},
+    {Control::Inventory, "the inventory button (bag)", "[Options]"},
     {Control::Forward, "the stick", "[RT]"},
     {Control::Back, "the stick, pulled back,", "[LT]"},
-    {Control::Brake, "the handbrake button", "[X]"},
-    {Control::Boost, "the boost button", "[A]"},
-    {Control::VehicleFire, "the fire button", "[RB]"},
-    {Control::VehicleWeapon, "the weapon button", "[LB]"},
-    {Control::VehicleItem, "the throw button", "D-pad left"},
+    {Control::Brake, "the handbrake button (exclamation mark)", "[X]"},
+    {Control::Boost, "the boost button (lightning bolt)", "[A]"},
+    {Control::VehicleFire, "the fire button (crosshair)", "[RB]"},
+    {Control::VehicleWeapon, "the weapon button (two arrows)", "[LB]"},
+    {Control::VehicleItem, "the throw button (slanted arrow)", "D-pad left"},
 };
 static_assert(std::size(kNames) + 1 == size_t(Control::Count));
 
@@ -91,15 +94,18 @@ const struct {
     const char *touch, *pad;
 } kOwn[] = {
     {"new/minimap", "Follow the arrow at the top. It shows the way.", "Follow the arrow at the top. It shows the way."},
-    {"new/fps/weap_switch", "Press the weapon button for the next weapon, or hold it to choose one.", "Press [RB] for the next weapon, or hold it to choose one."},
+    {"new/fps/weap_switch", "Press the weapon button (two arrows) for the next weapon, or hold it to choose one.", "Press [RB] for the next weapon, or hold it to choose one."},
     {"new/fps/sprint", "Push the stick all the way forward to run.", "Press the left stick to run."},
-    {"new/fps/sneak", "Crouch behind low walls so that enemies do not see you. Press the crouch button.", "Crouch behind low walls so that enemies do not see you. Press [B]."},
-    {"new/fps/zoom", "Press the aim button to aim. In the settings you choose whether to tap or to hold it.", ""},
-    {"new/fps/bandage", "Press the bandage button to use a bandage.", "Press D-pad up to use a bandage."},
-    {"new/fps/grenade", "Press the throw button to throw a grenade. Use the small button next to it to choose what to throw.", "Press [LB] to throw a grenade. Use D-pad right to choose what to throw."},
-    {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button throws one. Shops sell more.", "You have wingsticks now. [LB] throws one. Shops sell more."},
-    {"wl1/outrigger/ammo_types", "You can now use stronger ammo in your pistol. The ammo button switches between the two kinds.", "You can now use stronger ammo in your pistol. D-pad left switches between the two kinds."},
-    {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. While you aim, the scope button zooms in.", "The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in."},
+    {"new/fps/sneak", "Crouch behind low walls so that enemies do not see you. Press the crouch button (arrow down).", "Crouch behind low walls so that enemies do not see you. Press [B]."},
+    {"new/fps/zoom", "Press the aim button (magnifying glass) to aim. In the settings you choose whether to tap or to hold it.", ""},
+    {"new/fps/bandage", "Press the bandage button (first-aid kit) to use a bandage.", "Press D-pad up to use a bandage."},
+    {"new/fps/grenade", "Press the throw button (slanted arrow) to throw a grenade. Use the small button next to it to choose what to throw.", "Press [LB] to throw a grenade. Use D-pad right to choose what to throw."},
+    {"new/dossier", "The inventory button (bag) shows your jobs and what you carry.", "[Options] shows your jobs and what you carry."},
+    // Here nothing has to be pressed for it.
+    {"wl1/ghost/loot", "Walk over dead enemies to search them. They carry ammo, money and things to sell.", "Walk over dead enemies to search them. They carry ammo, money and things to sell."},
+    {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button (slanted arrow) throws one. Shops sell more.", "You have wingsticks now. [LB] throws one. Shops sell more."},
+    {"wl1/outrigger/ammo_types", "You can now use stronger ammo in your pistol. The ammo button (stack) switches between the two kinds.", "You can now use stronger ammo in your pistol. D-pad left switches between the two kinds."},
+    {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. While you aim, the scope button (plus and minus) zooms in.", "The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in."},
 };
 // To save early and often, when the app does it by itself; a question that the settings answer; a shop on the internet.
 constexpr const char* kNotOurs[] = {"wl1/ghost/save", "wl1/intro/invert_question", "wl1/sewer_dlc"};
@@ -129,14 +135,16 @@ public:
 
     void step(Game& g, const GameInput& in) override {
         if (++ticks_ % 30 == 0) notice(g);
+        teach(g, in);
         since_ += kDt;
         for (Waiting& w : waiting_)
             if ((w.since += kDt) < kStale && fits(g, w.hint) && pressed(w.hint.control, in)) w.since = kStale + 1, remember(g, w.hint);  // knows it already
         waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [](const Waiting& w) { return w.since > kStale; }), waiting_.end());
         // One thing to read at a time: a hint gives way to messages and to who speaks, and goes on after them.
-        const bool free = g.playerAlive() && g.phase() == Game::Phase::Playing && !g.watching() && !g.screen() && !(g.people() && g.people()->offer()) && !g.telling();
+        const bool free = g.playerAlive() && g.phase() == Game::Phase::Playing && !g.watching() && !g.screen() && !(g.people() && g.people()->offer());
+        const auto told = [&](const Hint& h) { return h.whileTold ? g.messaging() : g.telling(); };
         if (shows_) {
-            if (free) shown_ += kDt;
+            if (free && !told(now_)) shown_ += kDt;
             done_ |= pressed(now_.control, in);
             // Shorter if the next is about what he is at now.
             const bool next = std::any_of(waiting_.begin(), waiting_.end(), [&](const Waiting& w) { return fits(g, w.hint); });
@@ -147,7 +155,7 @@ public:
         }
         if (!free || since_ < kPause) return;
         for (size_t i = 0; i < waiting_.size(); ++i) {
-            if (!fits(g, waiting_[i].hint)) continue;
+            if (!fits(g, waiting_[i].hint) || told(waiting_[i].hint)) continue;
             now_ = std::move(waiting_[i].hint);
             waiting_.erase(waiting_.begin() + std::ptrdiff_t(i));
             shows_ = true, shown_ = 0, done_ = false;
@@ -158,7 +166,7 @@ public:
     }
 
     void hud(const Game& g, HudState& h) override {
-        if (!shows_ || h.film || h.offer || h.dead || g.telling()) return;
+        if (!shows_ || h.film || h.offer || h.dead || (now_.whileTold ? g.messaging() : g.telling())) return;
         h.hintTitle = now_.title.empty() ? "" : g.assets().strings.get(now_.title, "");
         h.hintTouch = now_.touch, h.hintPad = now_.pad;
     }
@@ -233,6 +241,39 @@ private:
         return std::any_of(all.begin(), all.end(), [&](const Entity& e) { return e.present() && sameName(e.fields.text("scriptObject.type"), "rocket_dispenser") && g.world().promptOf(e); });
     }
 
+    // The first steps, for who has no gun yet and does not find out alone.
+    void teach(Game& g, const GameInput& in) {
+        const Story* s = g.story();
+        if (!s || !g.playerAlive() || g.phase() != Game::Phase::Playing || g.watching() || g.screen() || (g.people() && g.people()->offer())) return;
+        const bool drives = g.driving();
+        if (std::fabs(in.forward) > 0.3f || std::fabs(in.right) > 0.3f || std::fabs(in.throttle) > 0.3f) (drives ? drove_ : walked_) = true;
+        if (drives != drives_) drives_ = drives, stood_ = 0;
+        stood_ += kDt, quiet_ = g.telling() ? 0 : quiet_ + kDt;
+        Hint h;
+        h.whileTold = true, h.control = Control::Forward;
+        if (drives) {
+            if (drove_ || stood_ < kStands) return;
+            h.name = kDriveHint, h.driving = true, h.seconds = 14;
+            h.touch = "Push the stick forward to drive. Pull it back to brake. The use button (hand) gets you out.";
+            h.pad = "[RT] drives, [LT] brakes. Steer with the left stick. [Y] gets you out.";
+        } else if (g.inventory().weapons().size() > size_t(g.inventory().count("weapon/fists") > 0)) {
+            return;
+        } else if (!walked_) {
+            if (stood_ < kStands) return;
+            h.name = kWalkHint, h.walking = true, h.seconds = 14;
+            h.touch = "Your left thumb walks: put it down at the lower left and push. Your right thumb looks around.";
+            h.pad = "The left stick walks. The right stick looks around.";
+        } else {
+            if (stood_ < kSearches || quiet_ < kQuiet) return;
+            const HudState hud = g.hud();
+            if (!hud.objective.empty() || hud.way) return;
+            h.name = kOutHint, h.walking = true, h.control = Control::Use, h.whileTold = false, h.seconds = 14;
+            h.touch = "Look for a way out. Go close to doors: if one opens, a button with a hand appears.";
+            h.pad = "Look for a way out. Go close to doors: if one opens, a word appears. Then press [Y].";
+        }
+        want(g, std::move(h));
+    }
+
     // What no level speaks of.
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
@@ -294,6 +335,8 @@ private:
     std::deque<Waiting> waiting_;
     Hint now_;
     bool shows_ = false, done_ = false;
+    bool walked_ = false, drove_ = false, drives_ = false;  // in this level
+    float stood_ = 0, quiet_ = 0;
     float shown_ = 0, since_ = 0;
     float dry_ = 0;  // seconds without rockets before a great enemy
     int ticks_ = 0, heldOff_ = 0, shieldFalls_ = 0;
