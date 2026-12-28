@@ -28,6 +28,7 @@
 #include <tuple>
 
 #include "engine/core/camera.h"
+#include "engine/core/memory.h"
 #include "engine/formats/installation.h"
 #include "engine/formats/wrong_folder.h"
 #include "engine/formats/rage_level.h"
@@ -1758,6 +1759,7 @@ static NSString* onePassVersion() {
         runlog::guardThread();
         auto level = std::make_shared<Level>();
         std::string error;
+        const bool ok = withMemory([&] {
         bool ok = true;
         @autoreleasepool {
             Scene scene;
@@ -1807,6 +1809,9 @@ static NSString* onePassVersion() {
                 level->collision.build(std::move(scene.collision.vertices), std::move(scene.collision.indices));
             }
         }
+        return ok;
+        }, error);
+        if (!ok) level->play.reset(), level->gpu.reset();
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_loading = NO;
             std::string why = error;

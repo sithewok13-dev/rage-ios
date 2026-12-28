@@ -18,6 +18,7 @@
 #include <random>
 #include <set>
 
+#include "engine/core/memory.h"
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/town/shop.h"
@@ -405,6 +406,10 @@ public:
     }
 
     bool open(std::string& error) {
+        return withMemory([&] { return load(error); }, error);
+    }
+
+    bool load(std::string& error) {
         // What depended on the last level goes before it does.
         bot.reset(), sound.reset(), game.reset(), pages.reset();
         frame = DynamicFrame(), scene = Scene();
