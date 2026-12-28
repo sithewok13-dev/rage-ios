@@ -151,7 +151,8 @@ public:
     // Main thread. iOS refuses GPU work of apps in the background, so uploads wait until this is over.
     void setInBackground(bool background);
 
-    // RenderQuality::focus counts from then on. False if it cannot be done here, which changes nothing.
+    // RenderQuality::focus counts from then on. False if it cannot be done here, which changes nothing. What it
+    // makes has never been seen to draw: see FocusTerms.
     bool prepareFocus();
     void setQuality(const rage::RenderQuality& q) { quality_ = q; }  // main thread; from the next frame on
 

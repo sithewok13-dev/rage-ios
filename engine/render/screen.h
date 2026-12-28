@@ -19,7 +19,8 @@ struct ScreenSource {
 constexpr int kRadialSteps = 16;
 
 // How blurred a place is for its distance: Look::depthOfField. That it grows evenly from where it is sharp to the two
-// ends is a guess.
+// ends is a guess. Off, and only the software renderer has ever drawn it: the Metal half compiles, but the simulator
+// drew nothing of it, and no phone has tried.
 struct FocusTerms {
     float focus = 0, byNear = 0, byFar = 0;  // share of all blur for each unit before and behind that distance
     float most = 0;                          // 0: nothing is blurred
