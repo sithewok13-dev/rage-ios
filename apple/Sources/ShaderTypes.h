@@ -23,7 +23,8 @@ struct FrameUniforms {
     simd_float4 bendGain;   // w: the one after exposure
     float derivativeScale;  // 1, or less in the small picture that finds out which pages are in use
     float ringCount;
-    float pad[2];
+    float wind;  // RenderQuality::wind()
+    float pad;
     simd_float4 rings[8];  // rage::DynamicFrame::rings
     simd_float4 around;    // Surroundings::first of the two that are reflected, the share of the first one, and RenderQuality::extras: engine/render/shine.h
 };
@@ -66,7 +67,8 @@ struct MaterialUniforms {
     float shift[2];              // added to texture coordinates
     float litByVertex;           // Material::litByVertex: the vertex colour is the light
     float waterLevel;            // of water only: the level of what is around it that it shows; below 0: only the mean colour
-    float pad[2];
+    float sways;                 // Material::sways
+    float pad;
 };
 
 // rage::ScreenEffects

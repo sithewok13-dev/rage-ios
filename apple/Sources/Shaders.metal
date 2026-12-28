@@ -6,7 +6,7 @@ using namespace metal;
 struct VertexData {
     packed_float3 position;
     packed_float2 uv;
-    packed_char4 normal;  // -127..127
+    packed_char4 normal;  // -127..127; w: how much of MaterialUniforms::sways
     packed_uchar4 color;
 };
 
@@ -86,6 +86,14 @@ static float3 lightOn(float3 n, const device InstanceUniforms& inst, float3 toSu
     return light + float3(inst.normal0.w, inst.normal1.w, inst.normal2.w) * max(0.0f, dot(n, toSun) - 0.2f);
 }
 
+// swayNow() in engine/render/effects.cpp
+static float2 sway(float2 at, float time) {
+    const float t = time * (6.2831853f / 1000), along = at.x * 0.011f + at.y * 0.007f;
+    const float gust = 0.6f + 0.4f * sin(t * 70 - along * 0.3f);
+    const float a = sin(t * 310 - along) * 0.35f * gust, b = sin(t * 790 - along * 2.3f) * 0.15f * gust;
+    return {a * 0.8f - b * 0.6f, a * 0.6f + b * 0.8f};
+}
+
 vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                             const device VertexData* vertices [[buffer(BufferVertices)]],
                             constant FrameUniforms& frame [[buffer(BufferFrame)]],
@@ -98,6 +106,7 @@ vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     float4 p = float4(float3(v.position), 1);
     float3 n = float3(char4(v.normal).xyz);
     if (skinned) pose(skin[vid], joints + inst.firstJoint * 3, p, n);
+    if (mat.sways > 0) p.xy += sway(p.xy, frame.eye.w) * (mat.sways * frame.wind * max(0.0f, float(char4(v.normal).w) / 127));
     Varyings out;
     float4 at = inst.model * p;
     out.position = frame.viewProjection * at;

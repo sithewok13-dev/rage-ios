@@ -547,6 +547,10 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         auto shadeVertex = [&](uint32_t index) {
             const Vertex& v = mesh.vertices[index];
             Vec3 at = v.position, normal = v.normal;
+            if (const float most = mat.sways * p.quality.wind() * v.tangent.x; most > 0) {
+                const Vec2 by = swayNow(at, p.time);
+                at.x += by.x * most, at.y += by.y * most;
+            }
             if (item.palette) {
                 PaletteMatrix q;
                 for (float& f : q.m) f = 0;

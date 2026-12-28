@@ -362,7 +362,7 @@ Scene makeTestLevel() {
     mat(kChart, "orientation chart", chartTex, true);
     mat(kCrate, "crate", crateTex, false);
     Material& fence = mat(kFence, "fence", fenceTex, false);
-    fence.alphaMode = AlphaMode::Mask, fence.twoSided = true, fence.softEdge = true;
+    fence.alphaMode = AlphaMode::Mask, fence.twoSided = true, fence.softEdge = true, fence.sways = 0.3f;
     Material& glass = mat(kGlass, "glass", kNone, true);
     glass.alphaMode = AlphaMode::Blend, glass.baseColor = {0.25f, 0.55f, 0.60f, 0.35f}, glass.mirror = {0.2f, 0.4f, 0.5f, 1};
     mat(kLamp, "lamp", kNone, true).baseColor = {1.0f, 0.93f, 0.78f, 1};
@@ -450,7 +450,9 @@ Scene makeTestLevel() {
     for (int i = 0; i < 6; ++i) b.box(kConcrete, {30 + 0.4f * i, 26 + 0.4f * i, 0.25f * i}, {36 - 0.4f * i, 32 - 0.4f * i, 0.25f * (i + 1)}, 47);
     b.ramp(kConcrete, 15, 18, 28, 30, 0, 3);  // 56 degrees: must not be climbable
     b.box(kConcrete, {15, 30, 0}, {18, 33, 3}, 47);
+    const size_t fenceFrom = b.part.vertices.size();
     b.quad(kFence, {20, 25, 0}, {8, 0, 0}, {0, 0, 2}, 2);
+    for (size_t i = fenceFrom; i < b.part.vertices.size(); ++i) b.part.vertices[i].tangent.x = b.part.vertices[i].position.z / 2;
     b.endPart("yard details");
 
     b.box(kLamp, {5.6f, 4.8f, 3.9f}, {6.4f, 5.2f, 4}, 31);

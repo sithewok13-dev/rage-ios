@@ -33,7 +33,7 @@ constexpr uint32_t kNone = 0xffffffffu;  // "no texture", "no virtual texture"
 struct Vertex {
     Vec3 position;
     Vec3 normal;                          // unit length
-    Vec4 tangent;                         // xyz unit length, w = +-1 handedness: B = cross(N, T) * w
+    Vec4 tangent;                         // xyz unit length, w = +-1 handedness: B = cross(N, T) * w; with Material::sways, x: how much of that
     Vec2 uv;
     uint8_t color[4] = {255, 255, 255, 255};  // sRGB encoded with linear alpha, multiplies the albedo
 };
@@ -364,6 +364,7 @@ struct Material {
     AlphaMode alphaMode = AlphaMode::Opaque;
     float alphaCutoff = 0.5f;        // Mask only
     bool softEdge = false;           // Mask only: instead of the cutoff, alpha is the share of a pixel that is covered
+    float sways = 0;                 // plants: the wind moves them by so many units at most; see swayNow() in engine/render/effects.h
     bool twoSided = false;
     bool unlit = false;              // lighting is already baked into the albedo or vertex colours
     bool litByVertex = false;        // with unlit: the vertex colour is the light, times kBakedScale (light_field.h)

@@ -125,6 +125,10 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
 // then where it was at the start: whatever a shader does with the time has to go round a whole number of times in it.
 constexpr double kPictureSeconds = 1000;
 inline float pictureTime(double seconds) { return float(std::fmod(seconds, kPictureSeconds)); }
+// Where the wind moves a point of a plant, along x and y: 1 is Material::sways. The game's data says how far each kind of
+// plant sways, as a share of its height; that this is from one side to the other, how fast and in what way is a guess.
+// Shaders.metal does the same.
+Vec2 swayNow(Vec3 at, float time);
 
 // The colour of a water surface seen from `eye`, alpha in w. The same steps as waterFragment() in Shaders.metal.
 struct WaterPlace {

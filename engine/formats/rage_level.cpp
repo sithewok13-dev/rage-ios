@@ -1164,6 +1164,12 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const 
         squares[{int(std::floor(p.position[0] / square)), int(std::floor(p.position[1] / square))}].push_back(i);
     }
     size_t count = 0;
+    float most = 0;  // units that anything sways
+    for (const FoliagePlant& p : file.plants) {
+        const FoliageType& t = file.types[p.type];
+        most = std::max(most, t.sway * t.height * (1 + t.heightVariation));
+    }
+    scene.materials[material].sways = most;
     for (auto& s : squares) {
         auto tall = [&](uint32_t i) { return file.types[file.plants[i].type].height >= kTallPlant; };
         std::stable_partition(s.second.begin(), s.second.end(), tall);
@@ -1191,7 +1197,7 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const 
                         const float right = part.x + (c & 1 ? part.z : 0), down = part.y + (c & 2 ? part.w : 0);  // in the picture
                         Vertex v;
                         v.position = at + side * ((flip ? 1 - right : right) * 2 - 1) + up * (height * (1 - down));
-                        v.normal = up, v.tangent = {1, 0, 0, 1};
+                        v.normal = up, v.tangent = {most > 0 ? t.sway * height * (1 - down) / most : 0, 0, 0, 1};
                         v.uv = {rect.x + rect.z * right, rect.y + rect.w * down};
                         for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
                         m.vertices.push_back(v);

@@ -45,6 +45,8 @@ struct RenderQuality {
     float extras = 1;             // how much of glare, thrown and reflections there is, so that they fade and do not jump; 0 looks as without them
     bool focus = false;           // what is far is blurred as the level says; see FocusTerms. Prepared: no player has it yet
     bool shadows = true;          // the soft ones under what moves
+    bool sways = true;            // plants in the wind, as far as `extras` says
+    float wind() const { return sways ? extras : 0; }
     uint32_t particles = 500;     // most sprites in a frame
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
@@ -57,7 +59,7 @@ struct RenderQuality {
         if (spare || least) q.glare = q.thrown = q.reflections = q.softSmoke = q.focus = false;
         if (!least) return q;
         const RenderQuality low = of(EffectLevel::Low);
-        q.shadows = false;
+        q.shadows = q.sways = false;
         q.particles = std::min(particles, low.particles), q.marks = std::min(marks, low.marks), q.particleSize = std::min(particleSize, low.particleSize);
         return q;
     }

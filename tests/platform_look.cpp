@@ -934,6 +934,32 @@ TEST(materials_move_with_the_time) {
     CHECK(seen.blended.size() == 2 && list.items()[seen.blended[0]].material == 1);
 }
 
+TEST(plants_sway_in_the_wind) {
+    // Never further than the data says, coming back, and going on where the time begins again.
+    float most = 0;
+    Vec2 mean;
+    for (int i = 0; i < 1000; ++i) {
+        const Vec2 by = swayNow({300, -200, 5}, float(i) * 0.1f);
+        most = std::max(most, std::hypot(by.x, by.y)), mean.x += by.x / 1000, mean.y += by.y / 1000;
+    }
+    CHECK(most > 0.3f && most <= 0.5f && std::hypot(mean.x, mean.y) < 0.03f);
+    const Vec2 a = swayNow({9000, 100, 0}, 0), b = swayNow({9000, 100, 0}, float(kPictureSeconds));
+    CHECK(std::hypot(a.x - b.x, a.y - b.y) < 0.02f);
+    Scene s = makeTestLevel();
+    RenderParams p;
+    p.width = 96, p.height = 64, p.supersample = 1;
+    p.eye = {24, 21, 1.2f}, p.view = viewFromAngles(p.eye, radians(90), 0);  // at the fence
+    const auto at = [&](float time) { return p.time = time, renderSoftware(s, p).rgba; };
+    const auto one = at(1), other = at(2);
+    CHECK(one != other);
+    p.quality.extras = 0;
+    CHECK(at(1) == at(2));  // on a warm phone
+    p.quality.extras = 1, p.quality.sways = false;
+    const auto still = at(1);
+    CHECK(still == at(2) && still != one);
+    CHECK(!RenderQuality::of(EffectLevel::Low).sways && !RenderQuality().spared(true, true).sways && RenderQuality::of(EffectLevel::Medium).sways);
+}
+
 TEST(surfaces_reflect_what_is_around) {
     // Six faces of one colour each, and a second level that is black.
     Surroundings all;
