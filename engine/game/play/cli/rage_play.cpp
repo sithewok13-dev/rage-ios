@@ -156,6 +156,7 @@ const char* kUsage =
     "  floor ENTITY|X,Y,Z          the floor nearest to it, and whether the level knows a way there from here\n"
     "  ladders                     where they are\n"
     "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
+    "  trek ENTITY|X,Y,Z           drives as near to it as a vehicle gets, over open ground too\n"
     "  leap DRONE [RUNS]           put the vehicle down all round a drone in the air and drive at it, until that works; with\n"
     "                              RUNS only on roads, and what is printed then can be given to vault\n"
     "  garage KEY|-                drives out of a town's garage with that one from here on\n"
@@ -1190,6 +1191,48 @@ int main(int argc, char** argv) {
         in.throttle = v.speed() < most ? 1 : v.speed() > most * 1.08f ? -0.5f : 0, in.boost = !turns && v.speed() < speed * 0.97f && length(to) < 5000;
         in.right = clampf(-2.5f * std::remainder(std::atan2(to.y, to.x) - v.yaw(), 2 * kPi), -1, 1);
         return in;
+    };
+    // All ground that a vehicle gets to from those places, and for each from which of the others.
+    const auto spreads = [&](std::vector<Vec3>& spots, std::vector<size_t>& onto, Vec3 middle, float within) {
+        constexpr float kCell = 150;
+        std::set<std::array<int, 3>> been;
+        const auto cell = [&](Vec3 q) { return std::array<int, 3>{int(std::floor(q.x / kCell)), int(std::floor(q.y / kCell)), int(std::floor(q.z / 200))}; };
+        for (const Vec3& q : spots) been.insert(cell(q));
+        for (size_t i = 0; i < spots.size() && spots.size() < 60000; ++i)
+            for (int side = 0; side < 8; ++side) {
+                const Vec3 from = spots[i], to = from + forwardFromAngles(float(side) * kPi / 4, 0) * kCell;
+                TraceHit ground, wall;
+                if (std::hypot(to.x - middle.x, to.y - middle.y) > within || !s.game->solids().trace(to + Vec3{0, 0, 120}, to - Vec3{0, 0, 120}, kContentsSolid, ground) || ground.normal.z < 0.86f) continue;
+                if (!been.insert(cell(ground.position)).second) continue;
+                if (s.game->solids().trace(from + Vec3{0, 0, 45}, ground.position + Vec3{0, 0, 45}, kContentsSolid | kContentsVehicleClip, wall)) continue;
+                spots.push_back(ground.position), onto.push_back(i);
+            }
+    };
+    // The way there from the road, every other step of it.
+    const auto wayTo = [](const std::vector<Vec3>& spots, const std::vector<size_t>& onto, size_t at) {
+        std::vector<Vec3> way;
+        for (int step = 0;; ++step, at = onto[at]) {
+            if (step % 2 == 0 || onto[at] == at) way.push_back(spots[at]);
+            if (onto[at] == at) break;
+        }
+        std::reverse(way.begin(), way.end());
+        return way;
+    };
+    const auto roadsNear = [&](Vec3 goal, float least, float most) {
+        std::vector<Vec3> spots;
+        for (const RoadNetwork::Road& r : s.assets.roads.roads())
+            for (size_t i = 0; i < r.points.size() && !r.onFoot && !r.leap; ++i)
+                for (int k = 0; k < 4; ++k) {
+                    const Vec3 q = i + 1 < r.points.size() ? r.points[i].position + (r.points[i + 1].position - r.points[i].position) * (float(k) / 4) : r.points[i].position;
+                    if (const float far = std::hypot(q.x - goal.x, q.y - goal.y); far > least && far < most) spots.push_back(q);
+                }
+        return spots;
+    };
+    // Along such a way: by road to where it begins, then straight from one place to the next.
+    const auto drives = [&](const std::vector<Vec3>& way) {
+        driveTo(way.front(), s.time() + 400, 60);
+        for (size_t i = 1; i < way.size() && s.game->driving(); ++i)
+            for (int k = 0; k < 60 * 12 && s.game->driving() && std::hypot(way[i].x - s.game->car()->vehicle.position().x, way[i].y - s.game->car()->vehicle.position().y) > 130; ++k) s.step(towards(s.game->car()->vehicle, way[i], true, 450));
     };
     // Once thrown off the vehicle, until he lies on the ground or `there` says that he passed where he was to.
     const auto flies = [&](Vec3 goal, float& near, float& above, const auto& there) {
@@ -2369,6 +2412,27 @@ int main(int argc, char** argv) {
                     }
                     std::printf("%4.0f%c", double((ground.position.z - p.z) / 10), held && him ? '#' : held ? '*' : him ? '+' : ' ');
                 }
+        } else if (c == "trek") {
+            // Over open ground as near to it as a vehicle gets, and out.
+            const std::string name = word();
+            Vec3 goal;
+            std::vector<Vec3> spots;
+            if (!s.game->driving() || !place(name, goal) || (spots = roadsNear(goal, 0, 9000)).empty()) {
+                fail("trek " + name);
+                continue;
+            }
+            std::vector<size_t> onto(spots.size());
+            std::iota(onto.begin(), onto.end(), size_t(0));
+            spreads(spots, onto, goal, 9000);
+            const auto far = [&](const Vec3& q) { return std::hypot(q.x - goal.x, q.y - goal.y) + 2 * std::fabs(q.z - goal.z); };
+            size_t best = 0;
+            for (size_t i = 1; i < spots.size(); ++i)
+                if (far(spots[i]) < far(spots[best])) best = i;
+            const std::vector<Vec3> way = wayTo(spots, onto, best);
+            for (const Vec3& q : way) std::printf("          by %.0f,%.0f,%.0f\n", double(q.x), double(q.y), double(q.z));
+            drives(way);
+            const Vec3 now = s.game->driving() ? s.game->car()->vehicle.position() : s.game->playerFeet();
+            std::printf("%8.2f  trek %s: %zu places, nearest (%.0f %.0f %.0f), stands at (%.0f %.0f %.0f)\n", s.time(), name.c_str(), spots.size(), double(spots[best].x), double(spots[best].y), double(spots[best].z), double(now.x), double(now.y), double(now.z));
         } else if (c == "vault") {
             // The same as leap, but driven all the way: to the place of the run-up, round to where it is to go, and off once
             // there is all of the boost; then back again until it was hit.
@@ -2413,10 +2477,7 @@ int main(int argc, char** argv) {
                 Vec3 behind = start - way * 450;
                 TraceHit ground;
                 const bool lines = stops.size() == 1 && n % 2 == 1 && s.game->solids().trace(behind + Vec3{0, 0, 200}, behind - Vec3{0, 0, 300}, kContentsSolid, ground) && !s.game->solids().trace(ground.position + Vec3{0, 0, 60}, start + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, ground);
-                driveTo(lines ? behind : stops.front(), s.time() + 400, 60);
-                for (size_t i = 1; i < stops.size() && s.game->driving(); ++i)
-                    for (int k = 0; k < 60 * 12 && s.game->driving() && std::hypot(stops[i].x - s.game->car()->vehicle.position().x, stops[i].y - s.game->car()->vehicle.position().y) > 130; ++k)
-                        s.step(towards(s.game->car()->vehicle, stops[i], true, 450));
+                drives(lines ? std::vector<Vec3>{behind} : stops);
                 if (!s.game->driving()) break;
                 Vehicle& v = s.game->car()->vehicle;
                 Vec3 stood = v.position();
@@ -2512,35 +2573,14 @@ int main(int argc, char** argv) {
                     float speed = 0, near = 1e9f, above = 0, fastest = 0;
                     int sure = 0;  // how many of eight more runs from about there hit as well
                 };
-                std::vector<Vec3> spots;
-                for (const RoadNetwork::Road& r : s.assets.roads.roads())
-                    for (size_t i = 0; i < r.points.size() && !r.onFoot && !r.leap; ++i)
-                        for (int k = 0; k < 4; ++k) {
-                            const Vec3 q = i + 1 < r.points.size() ? r.points[i].position + (r.points[i + 1].position - r.points[i].position) * (float(k) / 4) : r.points[i].position;
-                            if (const float far = std::hypot(q.x - goal.x, q.y - goal.y); far > 500 && far < 7000) spots.push_back(q);
-                        }
+                std::vector<Vec3> spots = roadsNear(goal, 500, 7000);
                 if (spots.empty()) {
                     fail("leap " + name + ": no road near");
                     continue;
                 }
                 std::vector<size_t> onto(spots.size());  // where one comes from
                 std::iota(onto.begin(), onto.end(), size_t(0));
-                if (wide) {
-                    constexpr float kCell = 150;
-                    std::set<std::array<int, 3>> been;
-                    const auto cell = [&](Vec3 q) { return std::array<int, 3>{int(std::floor(q.x / kCell)), int(std::floor(q.y / kCell)), int(std::floor(q.z / 200))}; };
-                    for (const Vec3& q : spots) been.insert(cell(q));
-                    for (size_t i = 0; i < spots.size() && spots.size() < 60000; ++i)
-                        for (int side = 0; side < 8; ++side) {
-                            const Vec3 from = spots[i], to = from + forwardFromAngles(float(side) * kPi / 4, 0) * kCell;
-                            TraceHit ground, wall;
-                            if (std::hypot(to.x - goal.x, to.y - goal.y) > 14000 || !s.game->solids().trace(to + Vec3{0, 0, 120}, to - Vec3{0, 0, 120}, kContentsSolid, ground) || ground.normal.z < 0.86f) continue;
-                            if (!been.insert(cell(ground.position)).second) continue;
-                            if (s.game->solids().trace(from + Vec3{0, 0, 45}, ground.position + Vec3{0, 0, 45}, kContentsSolid | kContentsVehicleClip, wall)) continue;
-                            spots.push_back(ground.position), onto.push_back(i);
-                        }
-                    std::printf("          %zu places to begin at\n", spots.size());
-                }
+                if (wide) spreads(spots, onto, goal, 14000), std::printf("          %zu places to begin at\n", spots.size());
                 std::mt19937 dice(many);
                 const auto any = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(dice); };
                 const float most = s.game->car()->vehicle.spec().maxSpeed;
@@ -2604,16 +2644,8 @@ int main(int argc, char** argv) {
                     if (hit || n + 1 == many) {
                         std::sort(runs.begin(), runs.end(), better);
                         for (size_t k = 0; k < runs.size() && k < (hit ? 1u : 4u); ++k) {
-                            // The way there from the road, every fourth step of it.
                             std::string way;
-                            size_t at = runs[k].spot;
-                            for (int step = 0;; ++step) {
-                                const Vec3 q = spots[at];
-                                const bool road = onto[at] == at;
-                                if (step % 2 == 0 || road) way = std::to_string(int(q.x)) + "," + std::to_string(int(q.y)) + "," + std::to_string(int(q.z)) + (way.empty() ? "" : ">") + way;
-                                if (road) break;
-                                at = onto[at];
-                            }
+                            for (const Vec3& q : wayTo(spots, onto, runs[k].spot)) way += (way.empty() ? "" : ">") + std::to_string(int(q.x)) + "," + std::to_string(int(q.y)) + "," + std::to_string(int(q.z));
                             std::printf("          %s: %s %s ", hit ? "REACHED" : "missed", name.c_str(), way.c_str());
                             if (runs[k].turns) std::printf("%.0f,%.0f,%.0f", double(runs[k].by.x), double(runs[k].by.y), double(goal.z));
                             else std::printf("-");
