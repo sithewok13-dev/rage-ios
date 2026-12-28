@@ -72,6 +72,7 @@ struct Running {
     std::vector<std::string> tags;
     std::shared_ptr<const ParticleDef> particle;
     uint32_t seed = 0;
+    float large = 1;
     Vec3 at;
     Axis axis;
     const FxPart& what() const { return fx->parts[part]; }
@@ -152,7 +153,7 @@ class EffectsPart : public GamePart {
                 // Those that stand together go off as one: the smoke of each would cover the picture again and again, and soot on soot is black.
                 const std::string& blast = into->second.blast;
                 const bool joins = std::any_of(running_.begin(), running_.end(), [&](const Running& r) { return r.name == blast && r.age < kOneBlast && r.particle && lengthSq(r.at - self->origin) < kBeside * kBeside; });
-                start(g, *self, blast, "", false, joins);
+                start(g, *self, blast, "", false, joins, blast.empty() ? 1.0f : g.goesOff());
             }
         } else if (e.text == "whiplash") {
             const float radius = std::max(1.0f, float(self->fields.number("radius", 128))), away = length(g.playerEye() - self->origin);
@@ -166,7 +167,7 @@ class EffectsPart : public GamePart {
         return fx && std::any_of(fx->parts.begin(), fx->parts.end(), [&](const FxPart& p) { return p.startsWith(begun) && p.stopsWith(stopped); });
     }
 
-    void start(Game& g, const Entity& e, const std::string& name, const std::string& condition, bool onlyLasting, bool onlyFelt = false) {
+    void start(Game& g, const Entity& e, const std::string& name, const std::string& condition, bool onlyLasting, bool onlyFelt = false, float large = 1) {
         const auto fx = name.empty() ? nullptr : g.assets().effectDecls.fx(name);
         if (!fx) return;
         for (size_t i = 0; i < fx->parts.size(); ++i) {
@@ -176,7 +177,7 @@ class EffectsPart : public GamePart {
             Running r;
             r.id = e.id, r.name = name, r.fx = fx, r.part = i, r.seed = ++seed_ * 7919;
             r.wait = g.looks(p.delay[0], std::max(p.delay[0], p.delay[1]));
-            r.at = e.origin, r.axis = e.axis;
+            r.at = e.origin, r.axis = e.axis, r.large = large;
             if (!p.particle.empty()) r.particle = g.assets().particles.find(p.particle);
             r.until = p.looping ? 1e9f : p.duration;
             r.gone = r.until + (r.particle ? longest(*r.particle) : 0.0f);
@@ -316,7 +317,7 @@ class EffectsPart : public GamePart {
         p.goesOn = true, p.largest = kLargest, p.sun = g.sun();
         for (const Running& r : running_) {
             if (!r.particle || !r.begun || r.what().onScreen) continue;
-            p.age = double(r.age + late), p.ended = double(r.until), p.seed = r.seed, p.color = r.what().color, p.spread = {1, 1, 1};
+            p.age = double(r.age + late), p.ended = double(r.until), p.seed = r.seed, p.color = r.what().color, p.spread = {1, 1, 1}, p.scale = r.large;
             Vec3 at = r.at;
             Axis axis = r.axis;
             const Entity* e = g.world().get(r.id);
@@ -515,7 +516,11 @@ void feelEffect(Game& game, const FxPart& p, Vec3 at) {
     if (near <= 0) return;
     if (p.shakes) game.senses().shake(p.shakePeriod, p.shakeMove * near, p.shakeTurn * near, p.duration + p.fadeOut);
     if (p.radialBlur > 0) game.senses().streak(p.radialBlur * near, at, p.duration, p.fadeOut);
-    if (const Look* look = p.environment.empty() ? nullptr : game.assets().effectDecls.look(p.environment)) game.senses().tint(*look, near, p.fadeIn, p.duration, p.fadeOut);
+    if (const Look* look = p.environment.empty() ? nullptr : game.assets().effectDecls.look(p.environment)) {
+        // One that is gone after two pictures is a flash of its own beside that of the blast: it goes with it instead.
+        constexpr float kBrief = 0.1f, kGoes = 0.25f;
+        game.senses().tint(*look, near, p.fadeIn, p.duration, p.duration < kBrief ? std::max(p.fadeOut, kGoes) : p.fadeOut);
+    }
 }
 
 std::unique_ptr<GamePart> makeEffectsPart() { return std::make_unique<EffectsPart>(); }

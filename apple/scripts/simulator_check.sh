@@ -99,7 +99,7 @@ cp "$docs/status.json" "$out/status.json"
 
 echo "== the first frame fails, and the picture is still right"
 read -r name pos yaw pitch extra < <(grep -v '^#' "$here/poses.txt")
-launch -RageAutoStart YES -RageTestDrawing fail -RageCapture YES -RagePose "$pos,$yaw,$pitch" $([ "$extra" = effects ] && echo "-RageEffects YES") $([ "$extra" = screen ] && echo "-RageScreen YES")
+launch -RageAutoStart YES -RageTestDrawing fail -RageCapture YES -RagePose "$pos,$yaw,$pitch" $([ "$extra" = effects ] && echo "-RageEffects YES") $([ "$extra" = screen ] && echo "-RageScreen YES") $([ "$extra" = blasts ] && echo "-RageBlasts YES")
 wait_for "$docs/capture.png" 60
 wait_for "$docs/status.json" 10
 check 's["twoPasses"] and "first frame" in s["onePassFailure"] and s["frames"] > 0 and not s["gpuError"]'
@@ -153,7 +153,7 @@ cat "$out"/log-*.txt
 
 echo "== comparing with the software renderer"
 while read -r name pos yaw pitch extra <&3; do
-  launch -RageAutoStart YES -RageCapture YES -RagePose "$pos,$yaw,$pitch" $([ "$extra" = effects ] && echo "-RageEffects YES") $([ "$extra" = screen ] && echo "-RageScreen YES")
+  launch -RageAutoStart YES -RageCapture YES -RagePose "$pos,$yaw,$pitch" $([ "$extra" = effects ] && echo "-RageEffects YES") $([ "$extra" = screen ] && echo "-RageScreen YES") $([ "$extra" = blasts ] && echo "-RageBlasts YES")
   wait_for "$docs/capture.png" 60
   wait_for "$docs/status.json" 10
   check 's["frames"] > 0 and not s["gpuError"]'
