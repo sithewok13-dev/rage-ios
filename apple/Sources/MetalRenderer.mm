@@ -1588,7 +1588,7 @@ void MetalRenderer::encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target
         ScreenPictureUniforms v{};
         v.corners[0] = simd_make_float4(c[0].x, c[0].y, c[1].x, c[1].y), v.corners[1] = simd_make_float4(c[2].x, c[2].y, c[3].x, c[3].y);
         v.rect = v4(p.rect), v.color = v4(p.color, p.strength);
-        v.bend = p.bend, v.blur = blur, v.kind = (unsigned int)(p.kind);
+        v.bend = p.bend, v.blur = blur, v.kind = (unsigned int)(p.kind), v.glare = glareStrength_;
         [enc setVertexBytes:&v length:sizeof(v) atIndex:BufferMaterial];
         [enc setFragmentBytes:&v length:sizeof(v) atIndex:BufferMaterial];
         [enc setFragmentTexture:g.textures[p.texture] atIndex:TextureAlbedo];

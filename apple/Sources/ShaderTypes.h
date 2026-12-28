@@ -99,5 +99,5 @@ struct ScreenPictureUniforms {
     simd_float4 color;  // and strength
     float bend, blur;
     unsigned int kind;
-    float pad;
+    float glare;  // how strong it is
 };

@@ -699,9 +699,15 @@ vertex ScreenVaryings screenPictureVertex(uint vid [[vertex_id]], constant Scree
 
 static float2 mirrored(float2 at) { return 1 - abs(1 - 2 * at); }
 
+// The scene with the glare around what shines, as screenFragment shows it.
+static float3 behindGlass(texture2d<float> scene, texture2d<float> glare, float2 at, constant ScreenPictureUniforms& p) {
+    const float3 c = scene.sample(clamped, at, level(p.blur)).rgb;
+    return p.glare > 0 ? min(c + glare.sample(clamped, at, level(0)).rgb * p.glare, 1.0f) : c;
+}
+
 fragment float4 screenPictureFragment(ScreenVaryings in [[stage_in]], constant ScreenPictureUniforms& p [[buffer(BufferMaterial)]],
                                       texture2d<float> picture [[texture(TextureAlbedo)]], texture2d<float> other [[texture(TextureOther)]],
-                                      texture2d<float> scene [[texture(TextureScene)]]) {
+                                      texture2d<float> scene [[texture(TextureScene)]], texture2d<float> glare [[texture(TextureGlare)]]) {
     const float s = p.color.w;
     const float2 uv = p.rect.xy + in.uv * p.rect.zw;
     float3 c = 0;
@@ -714,7 +720,7 @@ fragment float4 screenPictureFragment(ScreenVaryings in [[stage_in]], constant S
         }
         case 1: {
             const float4 t = picture.sample(clamped, mirrored(in.uv));
-            c = (scene.sample(clamped, in.at, level(p.blur)).rgb + 0.2f) * t.rgb * p.color.rgb * 0.5f, a = smoothstep(1 - s, 1.27f - s, t.a);
+            c = (behindGlass(scene, glare, in.at, p) + 0.2f) * t.rgb * p.color.rgb * 0.5f, a = smoothstep(1 - s, 1.27f - s, t.a);
             break;
         }
         case 2: {
@@ -735,13 +741,13 @@ fragment float4 screenPictureFragment(ScreenVaryings in [[stage_in]], constant S
         }
         case 5: {
             const float4 t = picture.sample(clamped, uv);
-            c = scene.sample(clamped, in.at + (t.xy * 2 - 1) * p.bend, level(p.blur)).rgb * (p.color.rgb + t.z) + t.w;
+            c = behindGlass(scene, glare, in.at + (t.xy * 2 - 1) * p.bend, p) * (p.color.rgb + t.z) + t.w;
             a = saturate(1 - t.z * 1.65f) * s;
             break;
         }
         case 6: {
             const float4 t = picture.sample(clamped, uv);
-            c = scene.sample(clamped, in.at + (t.xy * 2 - 1) * (p.bend * t.w * s), level(p.blur)).rgb * p.color.rgb, a = saturate(t.w * s * 8);
+            c = behindGlass(scene, glare, in.at + (t.xy * 2 - 1) * (p.bend * t.w * s), p) * p.color.rgb, a = saturate(t.w * s * 8);
             break;
         }
     }

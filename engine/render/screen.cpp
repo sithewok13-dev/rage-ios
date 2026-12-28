@@ -167,8 +167,6 @@ uint32_t showAir(Scene& scene) {
             for (float k : {u, v, 1.0f, clampf((1 - r) * 3, 0, 1)}) px.push_back(uint8_t(clampf(k, 0, 1) * 255 + 0.5f));
         }
     scene.textures.push_back(makeTextureRGBA8("test air", n, n, std::move(px), false));
-    scene.environment.look.depthOfField = {0, scene.unitsPerMeter, 4 * scene.unitsPerMeter, 5};
-    for (LookArea& a : scene.environment.areas) a.look.depthOfField = scene.environment.look.depthOfField;
     return uint32_t(scene.textures.size() - 1);
 }
 
