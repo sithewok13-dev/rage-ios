@@ -158,7 +158,7 @@ public:
         if (state_ == State::None) return;
         if (state_ == State::Left) {
             if (problem_ && g.story() && !g.story()->leaving()) {
-                g.tell("This race cannot be run");
+                g.tell("This race does not work");
                 if (!race_.during.empty()) g.story()->raceOver(race_.name, kNoPlace, &g.world());
                 g.story()->endVisit();
             }

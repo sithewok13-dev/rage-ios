@@ -316,7 +316,7 @@ private:
             screen_->text = text(about ? about->text("edit.bodyText") : "", "");
             screen_->yes = "Start";
         }
-        if (leaps(g)) screen_->text += std::string(screen_->text.empty() ? "" : "\n\n") + "The arrow leads over a jump. Be fast there.";
+        if (leaps(g)) screen_->text += std::string(screen_->text.empty() ? "" : "\n\n") + "The arrow leads over a jump. Drive fast there.";
     }
 
     void music(Game& g) {

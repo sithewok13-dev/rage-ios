@@ -139,6 +139,7 @@ struct MenuRow {
     std::string title, detail, value;
     float fraction = 0;    // of a slider
     bool on = false;       // a toggle; a tick for others
+    std::string onWord = "chosen";  // what the tick means, for those who do not see it
     bool enabled = true;
     bool danger = false, primary = false;
 

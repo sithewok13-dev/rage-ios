@@ -178,7 +178,7 @@ private:
         } else if (which == "SHOWGUI_BASHTV_BONUS") {
             ContestCard c;
             c.title = "Bonus round", c.button = "Start";
-            c.text = "Each hit on the target makes one wheel stand still. A prize is yours to keep. A mutant ends the game, and then they come. The wheels turn faster each time.";
+            c.text = "Each hit on the target stops one wheel. You keep every prize. A mutant ends the game, and then the mutants come. The wheels turn faster each time.";
             const std::string onwards = self.fields.text("acceptTarget");
             open(g, std::move(c), "", [onwards](Game& to) { to.world().activateByName(onwards, to.world().player()); });
         }

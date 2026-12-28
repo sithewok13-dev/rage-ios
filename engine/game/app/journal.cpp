@@ -1,6 +1,9 @@
 #include "engine/game/app/journal.h"
 
 #include <algorithm>
+#include <cmath>
+
+#include <algorithm>
 
 namespace rage::app {
 
@@ -44,6 +47,20 @@ MapMarks readMarks(game::Game& game) {
         if (m.goal && game.guide().known()) m.way = game.guide().line();
     }
     return m;
+}
+
+std::string inWords(const MapMarks& m) {
+    if (!m.known) return {};
+    const auto where = [&](const char* what, Vec3 at) {
+        const float x = (at.x - m.player.x) / 39.37f, y = (at.y - m.player.y) / 39.37f, far = std::sqrt(x * x + y * y);
+        if (!(far >= 10)) return std::string(what) + " is right here. ";
+        static constexpr const char* kWays[] = {"east", "northeast", "north", "northwest", "west", "southwest", "south", "southeast"};
+        return std::string(what) + " is " + std::to_string(int(std::lround(std::min(far, 1e6f) / 10)) * 10) + " meters to the " + kWays[size_t(std::lround(std::atan2(y, x) / (kPi / 4)) + 8) % 8] + ". ";
+    };
+    std::string s = m.goal ? where("The next goal", m.goalAt) : std::string();
+    if (m.car) s += where("Your vehicle", m.carAt);
+    if (!s.empty()) s.pop_back();
+    return s;
 }
 
 }  // namespace rage::app

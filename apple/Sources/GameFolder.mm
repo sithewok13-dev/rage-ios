@@ -19,8 +19,8 @@
     NSURL* note = [[self documents] URLByAppendingPathComponent:@"Put the Rage folder here.txt"];
     if ([NSFileManager.defaultManager fileExistsAtPath:note.path]) return;
     NSString* text = @"Copy the folder of your own copy of RAGE (2011, for Windows) here. The folders \"base\"\n"
-                     @"and \"virtualtextures\" must be inside it. A zip of it can be put here as it is: the app\n"
-                     @"unpacks it. It sees by itself when the files are there.\n";
+                     @"and \"virtualtextures\" must be inside it. You can also put a zip of it here: the app\n"
+                     @"unpacks it. It notices when the files are here.\n";
     [text writeToURL:note atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 

@@ -139,7 +139,7 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
     }
     [self showFocus:_focus pad:NO];
 
-    self.isAccessibilityElement = w.kind == Kind::Text || forTouch(w);
+    self.isAccessibilityElement = w.kind == Kind::Text || (w.kind == Kind::Symbol && !w.text.empty()) || forTouch(w);
     NSMutableArray<NSString*>* spoken = [NSMutableArray array];
     for (const std::string* s : {&w.text, &w.detail, &w.side})
         if (!s->empty()) [spoken addObject:str(*s)];
@@ -169,7 +169,7 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
     self.layer.borderWidth = on ? 2.5 : 0;
     self.layer.borderColor = UIColor.whiteColor.CGColor;
     if (_shown.kind == Widget::Kind::Tile && !on && (_shown.chosen || (_shown.tone != Widget::Tone::Plain && _shown.tone != Widget::Tone::Dim))) {
-        self.layer.borderWidth = 2.5;
+        self.layer.borderWidth = _shown.chosen ? 4 : 2.5;
         self.layer.borderColor = colour(_shown.chosen ? Widget::Tone::Good : _shown.tone).CGColor;
     }
     const bool named = pad && !_shown.hint.empty();
@@ -253,6 +253,13 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
         std::string error;
         self->_icons = icons->open(path, error) ? icons : nullptr;
     });
+}
+
+// VoiceOver's gesture for the way back.
+- (BOOL)accessibilityPerformEscape {
+    if (!_page.find("close")) return NO;
+    _pressed.push_back("close");
+    return YES;
 }
 
 - (BOOL)showing {

@@ -72,7 +72,7 @@ TEST(a_turret_fights_for_the_player_and_can_be_taken_back) {
     in.pitch = -0.5f;
     r.run(1 / 60.0, in);
     r.run(0.1);
-    CHECK(r.hud().prompt == "Take it back");
+    CHECK(r.hud().prompt == "Pick it up");
     r.press(&GameInput::use);
     CHECK(r.logged("took back") == 1);
     r.run(0.1);

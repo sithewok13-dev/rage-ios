@@ -128,7 +128,7 @@ TEST(a_delivery_over_a_jump_says_so) {
     CHECK(text(r).find("jump") == std::string::npos);
     r.assets.roads.add({"leap", {{{1500, 0, 0}}, {{2000, 0, 0}}, {{3000, 0, 0}}}, false, 0, true});
     r.reload();
-    CHECK(text(r).find("The arrow leads over a jump. Be fast there.") != std::string::npos);
+    CHECK(text(r).find("The arrow leads over a jump. Drive fast there.") != std::string::npos);
 }
 
 TEST(a_delivery_that_is_late_can_be_tried_again_or_left) {

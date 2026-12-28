@@ -99,7 +99,7 @@ protected:
         for (const std::string& k : keys_) out.push_back({k, tabOf(k)});
         return out;
     }
-    std::string nothing(const std::string&) const override { return keys_.empty() ? "You have no vehicle to keep here." : "Nothing on this vehicle can be changed."; }
+    std::string nothing(const std::string&) const override { return keys_.empty() ? "You have no vehicle for the garage yet." : "Nothing on this vehicle can be changed."; }
 
     std::vector<Line> lines(const std::string& key) override {
         if (key != read_) read_ = key, parts_ = carParts(decls_, key);
@@ -108,7 +108,7 @@ protected:
             if (!p.standard && story_.count(p.item) <= 0) continue;
             const bool on = fitted(p);
             // Where there is only what came with it there is nothing to do either, but one sees what could be.
-            out.push_back({p.item, kindName(p.kind), p.icon, clean(text_(p.name)), p.standard ? "Standard" : "", on ? "Fitted" : "", Tone::Good, false});
+            out.push_back({p.item, kindName(p.kind), p.icon, clean(text_(p.name)), p.standard ? "Standard" : "", on ? "Installed" : "", Tone::Good, false});
         }
         return out;
     }
@@ -119,9 +119,9 @@ protected:
             a.picture = p.icon, a.title = clean(text_(p.name)), a.text = clean(text_(p.description));
             a.facts.push_back({"Part", kindName(p.kind), Tone::Plain, ""});
             const bool on = fitted(p);
-            a.actions.push_back({"fit", on ? "Fitted" : p.kind == CarPart::Kind::Paint ? "Paint it" : "Fit it", "A", !on});
+            a.actions.push_back({"fit", on ? "Installed" : p.kind == CarPart::Kind::Paint ? "Paint it" : "Install it", "A", !on});
         }
-        if (leave_ && !key.empty()) a.actions.push_back({"leave", "Drive out", "X", true});
+        if (leave_ && !key.empty()) a.actions.push_back({"leave", "Leave", "X", true});
         return a;
     }
     void act(const std::string& key, const std::string& line, const std::string& action) override {

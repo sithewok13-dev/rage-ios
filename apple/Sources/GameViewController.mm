@@ -210,7 +210,7 @@ struct SavingTo {
 
     // Automation, driven by launch arguments; see apple/README.md.
     NSArray<NSURL*>* _spareZips;  // what was in them is unpacked, and they take room
-    size_t _othersInZip;          // files in the first of them that are not of the game
+    size_t _othersInZips;         // files in them that are not of the game
     GameImport* _lookedAt;       // the folder that the panel is about, as long as that asks for something
     FolderWatch _watch;          // of it, or of the app's own
     dispatch_queue_t _watcher;   // reads it
@@ -516,7 +516,7 @@ static const char* deviceWord() {
     std::string more;
     for (const app::Question& q : app::questions())
         if (q.id == question) more = q.more;
-    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Add a line" message:str(more) preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Add a comment" message:str(more) preferredStyle:UIAlertControllerStyleAlert];
     NSString* const before = str(now->words);
     [ask addTextFieldWithConfigurationHandler:^(UITextField* field) {
         field.placeholder = @"In a few words";
@@ -868,7 +868,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 [self showPanel:@"Could not unpack a zip" body:problem];
                 [self->_panel addButton:@"Try again" primary:YES action:^{ [weak checkFolder]; }];
                 // The game may be there without it, or the zip still be on its way.
-                [self->_panel addButton:@"Go on without it" primary:NO action:^{
+                [self->_panel addButton:@"Continue without it" primary:NO action:^{
                     GameViewController* me = weak;
                     if (!me) return;
                     me->_withoutZips = YES;
@@ -881,7 +881,8 @@ static uint64_t ownState(uint64_t* bytes) {
         const uint64_t state = ownState(nullptr);
         NSURL* folder = [GameFolder find];
         NSArray<NSURL*>* const spare = [GameFolder spareZips];
-        const size_t others = spare.count ? [GameFolder othersIn:spare[0]] : 0;
+        size_t others = 0;
+        for (NSURL* zip in spare) others += [GameFolder othersIn:zip];
         std::string note;
         std::vector<LevelRegistry::Entry> levels;
         std::shared_ptr<game::Campaign> campaign;
@@ -935,7 +936,7 @@ static uint64_t ownState(uint64_t* bytes) {
             self->_storyProblem = storyProblem;
             self->_notHere = notHere;
             self->_languages = here.languages;
-            self->_spareZips = spare, self->_othersInZip = others;
+            self->_spareZips = spare, self->_othersInZips = others;
             self->_difficultyNames = names;
             if (self->_loading || self->_copying || !self->_panelBlocksPlay) return;
             [self showFolderPanel:problem titled:problemTitle];
@@ -1081,36 +1082,41 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)showNotHere:(const std::string&)map file:(const std::string&)file {
     __weak GameViewController* weak = self;
     [self showPanel:@"This place is not here yet"
-               body:[NSString stringWithFormat:@"“%s” was not copied. It is part of %s of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved and goes on afterwards.\n\nIts file is %s.",
+               body:[NSString stringWithFormat:@"“%s” was not copied. It is part of %s of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved, and you can continue afterwards.\n\nThe missing file is %s.",
                                                levelTitle(map).c_str(), game::Campaign::inFirstPart(map) ? "the first part" : "the rest", file.c_str()]];
     [_panel addButton:@"Choose the game's folder" primary:YES action:^{ [weak chooseGameFolder]; }];
     [_panel addButton:@"Menu" primary:NO action:^{ [weak checkFolder]; }];
 }
 
 // Nothing of somebody's is deleted unless all that came from it is there, to the last byte.
-- (void)deleteZip:(NSURL*)zip {
+- (void)deleteZips:(NSArray<NSURL*>*)zips {
     _copying = YES;
     NSString* const title = @"Checking the files";
-    [self showPanel:title body:@"The zip file is deleted once every file from it is checked."];
+    NSString* const note = zips.count == 1 ? @"The app deletes the zip file only if every file from it is on this device and correct." : @"The app deletes a zip file only if every file from it is on this device and correct.";
+    [self showPanel:title body:note];
     __weak GameViewController* weak = self;
     dispatch_async(_loader, ^{
         __block int shown = -1;
-        const BOOL done = [GameFolder deleteZip:zip progress:^(float share) {
-            const int percent = int(share * 100);
-            if (percent == shown) return;
-            shown = percent;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                GameViewController* me = weak;
-                if (me && me->_copying) [me->_panel setTitle:title body:[NSString stringWithFormat:@"%d %%\n\nThe zip file is deleted once every file from it is checked.", percent]];
-            });
-        }];
+        NSUInteger left = 0;
+        for (NSUInteger i = 0; i < zips.count; ++i) {
+            const BOOL done = [GameFolder deleteZip:zips[i] progress:^(float share) {
+                const int percent = int((float(i) + share) * 100 / float(zips.count));
+                if (percent == shown) return;
+                shown = percent;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    GameViewController* me = weak;
+                    if (me && me->_copying) [me->_panel setTitle:title body:[NSString stringWithFormat:@"%d %%\n\n%@", percent, note]];
+                });
+            }];
+            if (!done) ++left, [GameFolder keepZip:zips[i]];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             GameViewController* me = weak;
             if (!me) return;
             me->_copying = NO;
-            if (done) return [me checkFolder];
-            [GameFolder keepZip:zip];
-            [me showPanel:@"The zip file was not deleted" body:@"One of the files that came from it is not on this device as it should be, or the zip file could not be removed. Nothing was deleted.\n\nYou can delete the zip file yourself in the Files app."];
+            if (left == 0) return [me checkFolder];
+            [me showPanel:zips.count == 1 ? @"The zip file was not deleted" : [NSString stringWithFormat:@"%lu of %lu zip files were not deleted", (unsigned long)left, (unsigned long)zips.count]
+                     body:@"A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.\n\nYou can delete it yourself in the Files app."];
             [me->_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         });
     });
@@ -1122,21 +1128,26 @@ static uint64_t ownState(uint64_t* bytes) {
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"RageTestStuck"]) return [self offerWayOutTo:"Name of a Level" lost:2000];
     if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) return [self showNotHere:"game/wasteland2/pit" file:file.UTF8String];
     BOOL readable = !_levels.empty();
-    if (NSURL* zip = readable ? _spareZips.firstObject : nil) {
-        NSNumber* size = nil;
-        [zip getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-        [self showPanel:@"Delete the zip file?" body:str(app::zipDoneText(zip.lastPathComponent.UTF8String ?: "?", size.unsignedLongLongValue, _othersInZip))];
-        [_panel addButton:@"Keep it" primary:YES action:^{
-            [GameFolder keepZip:zip];
+    if (NSArray<NSURL*>* const zips = readable && _spareZips.count ? _spareZips : nil) {
+        unsigned long long bytes = 0;
+        for (NSURL* zip in zips) {
+            NSNumber* size = nil;
+            [zip getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+            bytes += size.unsignedLongLongValue;
+        }
+        const BOOL one = zips.count == 1;
+        [self showPanel:one ? @"Delete the zip file?" : @"Delete the zip files?" body:str(app::zipDoneText(zips.count, zips[0].lastPathComponent.UTF8String ?: "?", bytes, _othersInZips))];
+        [_panel addButton:one ? @"Keep it" : @"Keep them" primary:YES action:^{
+            for (NSURL* zip in zips) [GameFolder keepZip:zip];
             [weak checkFolder];
         }];
-        [_panel addButton:@"Delete the zip" primary:NO action:^{ [weak deleteZip:zip]; }];
+        [_panel addButton:one ? @"Delete the zip" : @"Delete the zips" primary:NO action:^{ [weak deleteZips:zips]; }];
         return;
     }
     if (!_copyLater)
         if (GameImport* copy = [GameImport unfinished]) {
-            [self showPanel:@"Go on copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is there already stays, and it goes on from there.\n\nFirst connect the drive, or make sure that the computer is awake."];
-            [_panel addButton:@"Go on" primary:YES action:^{ [weak offerCopy:copy]; }];
+            [self showPanel:@"Continue copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.\n\nFirst connect the drive, or make sure that the computer is awake."];
+            [_panel addButton:@"Continue" primary:YES action:^{ [weak offerCopy:copy]; }];
             [_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
             [_panel addButton:@"Do not ask again" primary:NO action:^{
                 [GameImport forget];
@@ -1630,7 +1641,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (!(back ? _campaign->goBack(file, error) : _campaign->resume(error, file))) {
         _level.reset();
         __weak GameViewController* weak = self;
-        [self showPanel:@"Could not go on from the saved game" body:str(error)];
+        [self showPanel:@"Could not load the saved game" body:str(error)];
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
@@ -1683,7 +1694,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self finishSaving];
     std::shared_ptr<game::Campaign> c = _campaign->trying(name, arc4random());
     if (!c) {
-        [self showPanel:@"This cannot be tried" body:@"Files that it needs are missing in your copy of the game."];
+        [self showPanel:@"This does not work yet" body:@"It needs files that are missing from your copy of the game."];
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
@@ -1718,9 +1729,9 @@ static uint64_t ownState(uint64_t* bytes) {
     [self endCampaignLevel:NO];
     _panelBlocksPlay = YES;
     __weak GameViewController* weak = self;
-    [self showPanel:what ? str(what->title) : @"" body:@"It is over. Nothing of it is saved."];
-    [_panel addButton:@"Once more" primary:YES action:^{ [weak tryOut:name]; }];
-    [_panel addButton:@"Something else" primary:NO action:^{ [weak openMenuAt:app::MenuPage::TryOut]; }];
+    [self showPanel:what ? str(what->title) : @"" body:@"That was it. Nothing from this is saved."];
+    [_panel addButton:@"Play again" primary:YES action:^{ [weak tryOut:name]; }];
+    [_panel addButton:@"Try something else" primary:NO action:^{ [weak openMenuAt:app::MenuPage::TryOut]; }];
     if (latest >= 0) [_panel addButton:@"Back to my game" primary:NO action:^{ [weak continueCampaign:latest earlier:-1]; }];
     else [_panel addButton:@"To the menu" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Game]; }];
 }
@@ -2004,7 +2015,7 @@ static uint64_t ownState(uint64_t* bytes) {
     __weak GameViewController* weak = self;
     const int slot = _slot;
     [self showPanel:@"You keep dying here"
-               body:[NSString stringWithFormat:@"If there is no way on from the last save, go back to where you came into “%@”. What you did and picked up since then is undone: %@ of play.\n\nThe menu has more ways back, and the difficulty.",
+               body:[NSString stringWithFormat:@"If you cannot get any further from the last save, go back to where you entered “%@”. You lose what you did and picked up since then: %@ of playing time.\n\nIn the menu you can also go back further, or change the difficulty.",
                                                str(place), str(app::roughTime(seconds))]];
     [_panel addButton:@"Try again" primary:YES action:^{ [weak restart]; }];
     [_panel addButton:@"Go back" primary:NO action:^{ [weak backToEntrance:0 of:slot]; }];
@@ -2027,7 +2038,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self showPanel:@"Mission complete"
                body:[NSString stringWithFormat:@"%d bandits down in %d minutes and %d seconds.", g.hud().kills, seconds / 60, seconds % 60]];
     __weak GameViewController* weak = self;
-    [_panel addButton:@"Look around" primary:NO action:^{ [weak hidePanel]; }];
+    [_panel addButton:@"Keep exploring" primary:NO action:^{ [weak hidePanel]; }];
     [_panel addButton:@"Play again" primary:NO action:^{ [weak restart]; }];
     [_panel addButton:@"Choose a place" primary:YES action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
 }
@@ -2240,7 +2251,7 @@ static uint64_t ownState(uint64_t* bytes) {
 // Its batteries may be empty in the middle of a fight.
 - (void)controllerLeft {
     if ([self gamepad]) return;  // there is another one
-    if (_usingPad) [self waitForPlayer:"The controller is gone"];
+    if (_usingPad) [self waitForPlayer:"The controller is disconnected"];
     [self setUsingPad:NO];
 }
 

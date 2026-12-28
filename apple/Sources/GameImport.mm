@@ -65,11 +65,11 @@ static NSString* told(const char* what, NSString* text) {
 }
 
 - (NSString*)look {
-    if (!_folder) return @"The app cannot reach the folder any more. Plug in the drive, or make sure that the computer is awake and in the same network. Then choose the folder again.";
+    if (!_folder) return @"The app cannot reach the folder anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then choose the folder again.";
     NSURLRelationship relation = NSURLRelationshipOther;
     [NSFileManager.defaultManager getRelationship:&relation ofDirectoryAtURL:[GameFolder documents] toItemAtURL:_folder error:nil];
     if (relation != NSURLRelationshipOther)
-        return told("it is the app's own", @"This folder already is in the app's own folder, so nothing has to be copied. To add what is missing, choose the game's folder on a drive or on your computer.");
+        return told("it is the app's own", @"This folder is already in the app's own folder, so nothing needs to be copied. To add what is missing, choose the game's folder on a drive or on your computer.");
     if (const rage::NotLoaded away = rage::notLoaded(_folder.fileSystemRepresentation); away.files) {
         rage::runlog::line("In the folder that was chosen: %zu files are not on this device, %.0f MB", away.files, double(away.bytes) / 1e6);
         return text(rage::app::notLoadedText(away.files, away.bytes));

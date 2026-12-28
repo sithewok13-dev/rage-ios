@@ -81,7 +81,7 @@ from a computer or a drive.
 | voices in another language | all that are there are taken. People and texts are in that language; with more than one it is English, and the player can choose in the settings. The archive has the texts of nine languages and the lengths of the voices of eight, in the same format; only the English voices were ever heard |
 | large letters in names | do not matter |
 | too little room | says how much is missing, and looks again when the player comes back |
-| copying by hand while the app is open | the app waits until nothing changes any more, and goes on by itself |
+| copying by hand while the app is open | the app waits until nothing changes anymore, and goes on by itself |
 | the app put away or closed in the middle | goes on where it was; a compressed file starts over |
 | a file deleted later | its places are listed under “Copy more of the game” |
 

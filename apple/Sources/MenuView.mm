@@ -117,6 +117,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         if (!_sliding && !_slider.isTracking) _slider.value = r.fraction;
         _slider.accessibilityLabel = str(r.title);
         _slider.accessibilityValue = str(r.value);
+        _slider.accessibilityHint = str(r.detail);
     }
 
     _base = r.primary ? accent() : words ? UIColor.clearColor : [UIColor colorWithWhite:1 alpha:0.06];
@@ -129,7 +130,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     self.isAccessibilityElement = r.kind != Kind::Slider;
     self.accessibilityLabel = str(r.title.empty() ? r.detail : r.title);
     self.accessibilityHint = r.title.empty() ? nil : str(r.detail);
-    self.accessibilityValue = r.value.empty() && r.on ? @"chosen" : str(r.value);
+    self.accessibilityValue = str(r.on && r.kind != Kind::Toggle && !r.onWord.empty() ? r.value.empty() ? r.onWord : r.value + ", " + r.onWord : r.value);
     self.accessibilityTraits = heading ? UIAccessibilityTraitHeader : words ? UIAccessibilityTraitStaticText : r.enabled ? UIAccessibilityTraitButton : UIAccessibilityTraitButton | UIAccessibilityTraitNotEnabled;
 }
 
@@ -174,7 +175,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         self.isAccessibilityElement = YES;
         self.accessibilityLabel = @"Map";
         _wait = label(self, font(15, false), [UIColor colorWithWhite:1 alpha:0.6]);
-        _wait.text = @"Reading the map";
+        _wait.text = @"Loading the map";
         _wait.textAlignment = NSTextAlignmentCenter;
         _picture = [UIImageView new];
         [self addSubview:_picture];
@@ -215,6 +216,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 - (void)image:(UIImage*)image map:(const AreaMap&)map marks:(const MapMarks&)marks {
     _picture.image = image;
     _map = map, _marks = marks;
+    self.accessibilityValue = str(inWords(marks));
     _shownFor = CGSizeZero;
     [self setNeedsLayout];
 }
@@ -409,6 +411,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         _shown = YES, _shownPage = _menu.page(), _shownTitle = _menu.title();
         [_list setContentOffset:CGPointMake(0, _layout.scrollTo(_menu.focus(), 0)) animated:NO];
         if (_onPage) _onPage();
+        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _title);
     } else if (_list.contentOffset.y > std::max(0.0f, _layout.listHeight - _layout.list.h) && !_list.isTracking) {
         [_list setContentOffset:CGPointMake(0, std::max(0.0f, _layout.listHeight - _layout.list.h)) animated:NO];
     }
@@ -466,6 +469,13 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 - (void)slid:(UISlider*)s {
     _rows[NSUInteger(s.tag)].sliding = NO;
     dispatch_async(dispatch_get_main_queue(), ^{ [self setNeedsLayout]; });  // onto the step it stands for
+}
+
+// VoiceOver's gesture for the way back.
+- (BOOL)accessibilityPerformEscape {
+    if (!_menu.isOpen() || (!_menu.canGoBack() && !_menu.facts().playing)) return NO;
+    [self done:_menu.back()];
+    return YES;
 }
 
 - (void)key:(MenuKey)key {

@@ -55,7 +55,7 @@ std::string otherEditionText();
 // The files with the pictures are in the folder `stray`; empty: they are nowhere.
 std::string picturesText(const std::string& stray, bool ours);
 // A zip that somebody put into the app's folder is unpacked, and takes room.
-std::string zipDoneText(const std::string& name, uint64_t bytes, size_t others);  // files in it that are not of the game
+std::string zipDoneText(size_t zips, const std::string& name, uint64_t bytes, size_t others);  // the name of the only one; files in them that are not of the game
 // One could not be unpacked, for the reason `error`.
 std::string zipFailedText(const std::string& name, const std::string& error);
 

@@ -45,7 +45,7 @@ const struct {
     {Control::Scope, "the scope button", "D-pad left"},
     {Control::Bandage, "the bandage button", "D-pad up"},
     {Control::Throw, "the throw button", "[LB]"},
-    {Control::Inventory, "the bag button", "[Options]"},
+    {Control::Inventory, "the inventory button", "[Options]"},
     {Control::Forward, "the stick", "[RT]"},
     {Control::Back, "the stick, pulled back,", "[LT]"},
     {Control::Brake, "the handbrake button", "[X]"},
@@ -76,12 +76,12 @@ const struct {
     {"new/minimap", "Follow the arrow at the top. It shows the way.", "Follow the arrow at the top. It shows the way."},
     {"new/fps/weap_switch", "Press the weapon button for the next weapon, or hold it to choose one.", "Press [RB] for the next weapon, or hold it to choose one."},
     {"new/fps/sprint", "Push the stick all the way forward to run.", "Press the left stick to run."},
-    {"new/fps/sneak", "Crouch behind low walls, and enemies do not see you. Press the crouch button.", "Crouch behind low walls, and enemies do not see you. Press [B]."},
+    {"new/fps/sneak", "Crouch behind low walls so that enemies do not see you. Press the crouch button.", "Crouch behind low walls so that enemies do not see you. Press [B]."},
     {"new/fps/zoom", "Press the aim button to aim. In the settings you choose whether to tap or to hold it.", ""},
     {"new/fps/bandage", "Press the bandage button to use a bandage.", "Press D-pad up to use a bandage."},
-    {"new/fps/grenade", "Press the throw button to throw a grenade. With the small button beside it you choose what to throw.", "Press [LB] to throw a grenade. With D-pad right you choose what to throw."},
+    {"new/fps/grenade", "Press the throw button to throw a grenade. Use the small button next to it to choose what to throw.", "Press [LB] to throw a grenade. Use D-pad right to choose what to throw."},
     {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button throws one. Shops sell more.", "You have wingsticks now. [LB] throws one. Shops sell more."},
-    {"wl1/outrigger/ammo_types", "There is stronger ammo for your pistol now. The ammo button changes from one kind to the other.", "There is stronger ammo for your pistol now. D-pad left changes from one kind to the other."},
+    {"wl1/outrigger/ammo_types", "You can now use stronger ammo in your pistol. The ammo button switches between the two kinds.", "You can now use stronger ammo in your pistol. D-pad left switches between the two kinds."},
     {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. While you aim, the scope button zooms in.", "The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in."},
 };
 // To save early and often, when the app does it by itself; a question that the settings answer; a shop on the internet.
@@ -198,7 +198,7 @@ private:
     void tellOfShield(Game& g, const char* name) {
         Hint h;
         h.name = name, h.walking = true, h.seconds = 8;
-        h.touch = h.pad = "His shield stops bullets. Go round him, or throw a grenade.";
+        h.touch = h.pad = "His shield stops bullets. Go around him, or throw a grenade.";
         want(g, std::move(h));
     }
 
