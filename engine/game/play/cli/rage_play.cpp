@@ -4717,7 +4717,10 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < car.size(); i += i + 5 < car.size() ? 4 : 1) std::printf("          the bomb car by (%.0f %.0f %.0f)\n", double(car[i].x), double(car[i].y), double(car[i].z));
         } else if (c == "things") {
             for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());
-            for (const Game::OpenJob& j : s.game->openJobs()) std::printf("          job: %s%s\n", j.title.c_str(), j.done ? ", done" : "");
+            for (const Game::OpenJob& j : s.game->openJobs()) {
+                const Story::Tally t = s.game->story() ? s.game->story()->tallyOf(j.job) : Story::Tally();
+                std::printf("          job: %s%s%s\n", j.title.c_str(), j.done ? ", done" : "", t.of > 0 ? (", " + std::to_string(t.have) + " of " + std::to_string(t.of)).c_str() : "");
+            }
         } else if (c == "expect") {
             const std::string what = word();
             if (what == "job") {

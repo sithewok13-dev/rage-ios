@@ -1947,6 +1947,17 @@ TEST(what_is_carried_is_listed_for_people) {
     CHECK(t.game().openJobs().empty() && t.game().hud().throwableKinds == 0);
 }
 
+TEST(a_job_for_several_things_says_how_many_there_are) {
+    Trip t;
+    t.rig.files["inventoryitem/inventory/parts/rag"] = "{ edit = { displayName = \"Rag\"; maxCount = 10; } }";
+    t.rig.files["job/jobs/rags"] = "{ edit = { jobNameId = \"Rags\"; jobSummaryId = \"Bring rags.\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/parts/rag\"; count = 5; } } } }";
+    CHECK(t.enter());
+    t.game().world().applyJob("jobs/rags", JobState::Accepted);
+    t.game().give("inventory/parts/rag", 3, true);
+    const std::vector<Game::OpenJob> jobs = t.game().openJobs();
+    CHECK(jobs.size() == 1 && jobs[0].text == "Bring rags.\nYou have 3 of 5.");
+}
+
 TEST(a_way_without_its_files_says_so) {
     Trip t;
     t.options.noWayTo = [](const std::string& map) { return map == "game/cave" ? Campaign::missingText("game/cave", "virtualtextures/cave.pages") : std::string(); };
