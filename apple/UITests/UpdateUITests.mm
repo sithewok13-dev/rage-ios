@@ -90,6 +90,16 @@ static const NSTimeInterval kPatience = 90;
 
 - (BOOL)leftHanded { return [[self status][@"settings"] containsString:@"left_handed 100"]; }
 
+- (NSString*)differenceOf:(NSString*)from and:(NSString*)to {
+    NSData *const a = [NSData dataWithContentsOfFile:from options:NSDataReadingMappedAlways error:nil], *const b = [NSData dataWithContentsOfFile:to options:NSDataReadingMappedAlways error:nil];
+    if (!b) return @"missing";
+    const char *const x = (const char*)a.bytes, *const y = (const char*)b.bytes;
+    const NSUInteger n = MIN(a.length, b.length);
+    NSUInteger at = 0;
+    while (at < n && x[at] == y[at]) ++at;
+    return [NSString stringWithFormat:@"%lu bytes, and %lu of the copy, the same up to %lu", (unsigned long)a.length, (unsigned long)b.length, (unsigned long)at];
+}
+
 - (void)playOn:(NSString*)name {
     [self launchTheGame];
     [self button:@"Continue"];
@@ -184,11 +194,13 @@ static const NSTimeInterval kPatience = 90;
     [self picture:@"5-the-rest"];
     [self press:all().label until:^BOOL { return !all().exists; }];
     [self button:@"New game"];
+    NSMutableArray<NSString*>* const wrong = [NSMutableArray array];
     for (NSString* name in [files subpathsAtPath:[self in:@"drive"]]) {
         NSString *const from = [[self in:@"drive"] stringByAppendingPathComponent:name], *const to = [[self in:@"own/Rage"] stringByAppendingPathComponent:name];
         // Of a folder it would say no without saying why.
-        if ([[files attributesOfItemAtPath:from error:nil].fileType isEqualToString:NSFileTypeRegular]) XCTAssertTrue([files contentsEqualAtPath:from andPath:to], @"%@ of %@", name, [files subpathsAtPath:[self in:@"own"]]);
+        if ([[files attributesOfItemAtPath:from error:nil].fileType isEqualToString:NSFileTypeRegular] && ![files contentsEqualAtPath:from andPath:to]) [wrong addObject:[NSString stringWithFormat:@"%@: %@", name, [self differenceOf:from and:to]]];
     }
+    XCTAssertEqual(wrong.count, 0u, @"%@", [wrong componentsJoinedByString:@"; "]);
     for (NSString* name in [files subpathsAtPath:[self in:@"own"]]) XCTAssertFalse([name hasSuffix:@".part"], @"%@", name);
     [_app terminate];
 
