@@ -186,6 +186,29 @@ TEST(the_arrow_leads_round_what_is_a_wall_only_for_the_player) {
     }
 }
 
+// Also in open country, where there are roads: both doors that the characters know of never open.
+TEST(the_arrow_leads_round_the_house_whose_front_door_never_opens) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.assets.roads.build({{"road", {{{-1900, -1900, 0}}, {{0, -1900, 0}}, {{1900, -1900, 0}}}}});
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, -330, 300}}, {{-20, -270, 0}, {20, 50, 300}}, {{-20, 150, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}}));
+    const auto door = [](const std::string& name, int y) { return entity(name, "idDoor_Parametric", at(0, y, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + door("front", -300) + door("back", 400);
+    CHECK(t.enter());
+    t.game().placePlayer({-500, -300, 1}, 0);
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(8);
+    const std::vector<Vec3>& line = t.game().guide().line();
+    CHECK(t.game().guide().known() && line.size() > 2);
+    for (size_t i = 1; i < line.size(); ++i)
+        if (line[i - 1].x < 0 && line[i].x >= 0) {
+            const Vec3 p = lerp(line[i - 1], line[i], -line[i - 1].x / (line[i].x - line[i - 1].x));
+            CHECK(p.y > 50 && p.y < 150);
+        }
+}
+
 // No way leads into the other room, but who walks into the trap wakes up there. One that only puts him elsewhere in his
 // own room is no use.
 TEST(the_arrow_leads_into_the_trap_that_puts_the_player_where_it_goes_on) {
@@ -1091,6 +1114,27 @@ TEST(getting_in_gives_the_next_goal_even_if_it_was_missed_before) {
         CHECK(jobs.notes() == (missed ? std::vector<std::string>{"north"} : std::vector<std::string>{}));
         t.press(&GameInput::use), in();
         CHECK(jobs.notes().size() == (missed ? 1u : 0u));
+    }
+}
+
+// Who takes one thing off that shelf gets the others too: they are gone with their layer. Another shelf stays as it is.
+TEST(what_goes_away_with_the_first_thing_taken_comes_along) {
+    for (const bool goes : {true, false}) {
+        Trip t;
+        const auto layered = [](std::string e) { return e.insert(e.find('{') + 1, " layers { \"lay/shelf\" }"); };
+        const auto thing = [&](const char* name, float x, float y, const std::string& what) { return layered(entity(name, "idProp_Moveable", at(x, y, 20) + "inventoryDecl = \"" + what + "\"; ")); };
+        t.more = entity("shelf", "idVolume_ItemGroup", at(600, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + (goes ? target("off_with_it") : "")) + thing("a", 560, 0, "ammo/a") + thing("b", 640, 40, "ammo/b") +
+                 entity("off_with_it", "idTarget_LayerChange", "layerChanges = { num = 1; item[0] = { layerDecl = \"lay/shelf\"; action = \"TARGETLAYERCHANGE_DEACTIVATE\"; } }");
+        CHECK(t.enter());
+        t.game().world().changeLayers({}, {"lay/shelf"});
+        t.rig.run(0.1);
+        const auto there = [&](const char* name) { const Entity* const e = t.game().world().find(name); return e && e->present(); };
+        CHECK(there("a") && there("b"));
+        const int a = t.game().inventory().count("ammo/a"), b = t.game().inventory().count("ammo/b");
+        t.game().placePlayer({530, 0, 0}, 0);
+        t.rig.run(0.2);
+        CHECK(!there("a") && there("b") != goes);
+        CHECK(t.game().inventory().count("ammo/a") == a + 1 && t.game().inventory().count("ammo/b") == b + (goes ? 1 : 0));
     }
 }
 
