@@ -114,7 +114,7 @@ void TriangleBvh::build(std::vector<Vec3> vertices, std::vector<uint32_t> indice
     indices_.resize(order.size() * 3);
     for (size_t i = 0; i < order.size(); ++i)
         for (int k = 0; k < 3; ++k) indices_[i * 3 + k] = indices[source[order[i]] + k];
-    nodes_.shrink_to_fit();
+    nodes_.shrink_to_fit(), vertices_.shrink_to_fit();
 }
 
 bool TriangleBvh::raycast(Vec3 o, Vec3 d, float maxDistance, RayHit* hit) const {
