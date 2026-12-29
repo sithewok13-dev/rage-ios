@@ -354,9 +354,10 @@ bool Bot::sightOf(Vec3& thing, Vec3& from) {
     NavOptions o;
     o.maxDrop = 250, o.snapDistance = 40;
     o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
+    const float below = std::min(feet.z - thing.z, -60.0f);  // up on a gallery, say, he is hit from down here
     for (float distance = 150; distance < 900; distance += 50)
         for (int i = 0; i < 32; ++i)
-            for (float up : {0.0f, 60.0f, -60.0f}) {
+            for (float up : {0.0f, 60.0f, -60.0f, below}) {
                 const float a = float(i) * kPi / 16;
                 NavPath way;
                 if (!game_.assets().nav.findPath(feet, thing + Vec3{std::cos(a) * distance, std::sin(a) * distance, up}, o, scratch_, way) || way.points.empty()) continue;
