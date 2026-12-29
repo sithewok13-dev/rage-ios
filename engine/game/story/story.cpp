@@ -741,6 +741,8 @@ bool Story::overHere() const {
     return done;
 }
 
+constexpr float kByTheMark = 300;
+const char* const kPlants = "inventory/ingredients/";
 constexpr float kBeforeGate = 300;  // from it
 
 // The main story may only have a mark in some other level. Whoever is done with a side job then needs the way out.
@@ -759,6 +761,19 @@ Objective Story::objective(World& world) {
         std::string town, name, job, state;
         std::getline(in, town), std::getline(in, name), std::getline(in, job), std::getline(in, state);
         if (state == std::string(1, char('0' + int(jobs_.state(job)))) && placeIs(world, wayOut(world, [&](const std::string& map) { return map == town; }), o)) o.personKey = name, o.job = job;
+    }
+    // Somebody wants a plant, and the one that the mark is for has been picked long ago, and sold: then the nearest that still stands.
+    if (const Field* const job = jobs_.state(o.job) == JobState::Accepted ? decls_.find("job", o.job) : nullptr; job && o.personKey.empty()) {
+        const Entity *const mark = world.get(o.entity), *const p = world.get(world.player());
+        const Vec3 from = mark ? mark->origin : p ? p->origin : Vec3{};
+        for (const Field* c : job->list("edit.completion")) {
+            const std::string item = c->text("completion") == "JOBCOMPLETE_ITEM" ? lowerName(c->text("inventoryDecl")) : "";
+            if (item.compare(0, std::strlen(kPlants), kPlants) != 0) continue;
+            const Entity* near = nullptr;
+            for (const Entity& e : world.entities())
+                if (e.className == "idProp_Flower" && e.present() && sameName(e.fields.text("inventoryDecl"), item) && (!near || lengthSq(e.origin - from) < lengthSq(near->origin - from))) near = &e;
+            if (near && (!mark || length(near->origin - from) > kByTheMark)) placeIs(world, near, o);
+        }
     }
     if (!o.hasPlace && !isOpenCountry(map_) && overHere()) {
         const Entity* out = wayOut(world, isOpenCountry);
