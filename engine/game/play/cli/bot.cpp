@@ -17,6 +17,7 @@ bool Bot::arrived(Vec3 goal, float within) const {
 }
 
 Bandit* Bot::nearest(bool seen) const {
+    if (habits.runs && !mustFight) return nullptr;
     Bandit* best = nullptr;
     float distance = 1e9f;
     const auto open = [&](Vec3 p) { return game_.solids().sees(game_.playerEye(), p) && game_.solids().shootsPast(game_.playerEye(), p); };
@@ -35,6 +36,7 @@ Bandit* Bot::nearest(bool seen) const {
 }
 
 const Target* Bot::gun() const {
+    if (habits.runs && !mustFight) return nullptr;
     const Target* best = nullptr;
     float distance = 1500;
     for (const Target* t : game_.targets()) {
@@ -86,6 +88,18 @@ int Bot::launcher(int& rounds) const {
 bool Bot::rearm(GameInput& in) {
     change_ -= kStep;
     const HudState hud = game_.hud();
+    if (habits.firstGun) {
+        const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+        for (size_t i = 0; i < all.size(); ++i) {
+            WeaponDef d;
+            if (!readWeapon(*game_.assets().decls, all[i].name, d) || d.melee) continue;
+            if (left(all[i]) <= 0) break;  // then whatever else there is, until he finds rounds for it
+            const bool holds = all[i].name == game_.inventory().heldName();
+            if (!holds && change_ <= 0) in.weapon = int(i), change_ = 1.5f;
+            if (holds && hud.clip + hud.reserve <= 0 && hud.ammoKinds > 1 && change_ <= 0 && left(all[i]) > 0) in.nextAmmo = true, change_ = 1.5f;
+            return left(all[i]) > 0;
+        }
+    }
     if (hud.clip + hud.reserve > 0) {
         // Nobody goes on with a pistol who carries a loaded machine gun. What bursts is taken for its own reasons.
         if (!person_ || change_ > 0 || (better_ -= kStep) > 0) return true;
@@ -130,7 +144,7 @@ bool Bot::find(float within, const std::vector<Vec3>& except, Vec3& at) const {
         if (e.present() && (item.rfind("ammo/", 0) == 0 || item.rfind("weapon/", 0) == 0 || item.rfind("throwable/", 0) == 0 || item.rfind("inventory/health", 0) == 0 || (person_ && item.rfind("inventory/ingredients/", 0) == 0))) look(e.origin);
     }
     for (const std::unique_ptr<Bandit>& b : game_.bandits())
-        if (const Entity* e = game_.world().get(b->entity()); e && e->present() && b->dead() && !b->searched) look(b->feet());
+        if (const Entity* e = habits.noSearch ? nullptr : game_.world().get(b->entity()); e && e->present() && b->dead() && !b->searched) look(b->feet());
     return best < within;
 }
 
@@ -666,6 +680,7 @@ bool Bot::turnsAside(Vec3& at) {
 }
 
 bool Bot::flees() {
+    if (habits.stands || (habits.runs && !mustFight)) return false;
     if (!able || hiding_) return able;
     noHide_ -= kStep;
     return noHide_ <= 0 && game_.hud().health <= (person_ ? person_->hidesAt : 55) && seenFrom(game_.playerFeet());
@@ -676,7 +691,7 @@ bool Bot::hides(GameInput& in) {
     const Vec3 feet = game_.playerFeet();
     const NavMesh& nav = game_.assets().nav;
     noHide_ -= kStep;
-    if (nav.empty()) return false;
+    if (nav.empty() || habits.stands || (habits.runs && !mustFight)) return false;
     if (!hiding_) {
         const bool empty = hud.clip <= 0 && hud.reserve > 0 && !person_;
         const float low = person_ ? person_->hidesAt : 55;
@@ -742,7 +757,7 @@ bool Bot::takesLauncher(GameInput& in, const Bandit& who) {
     const Entity* const body = game_.world().get(who.entity());
     const float health = body && body->actor ? body->actor->health : 0;
     const bool shield = knowsShields && who.behindShield(), big = person_ && health > kBig;
-    if (change_ > 0) return false;
+    if (change_ > 0 || habits.firstGun) return false;
     if (person_ && !shield && !big && health < kBig / 2) {
         // Not a rocket for each of the small ones.
         int rounds = 0;
@@ -780,6 +795,7 @@ const Target* Bot::core(const Target* gun) {
 }
 
 bool Bot::drawsLauncher(GameInput& in, float away) {
+    if (habits.firstGun) return false;
     const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
     for (size_t i = 0; i < all.size(); ++i) {
         WeaponDef d;
@@ -819,7 +835,7 @@ bool Bot::readiesBlast() {
 
 // Round him, near enough to be faster than he turns and out of reach of his kicks, until there is something to hit.
 bool Bot::outflanks(GameInput& in, const Bandit& who) {
-    if (!knowsShields || !who.behindShield()) return false;
+    if (!knowsShields || !who.behindShield() || habits.stands) return false;
     // What bursts gets him from the front.
     if (ProjectileDef what; !game_.gun().def().hitscan && readProjectile(*game_.assets().decls, game_.gun().def().projectile, what) && what.blast > 0) return false;
     // Nor while somebody else has him in sight: whoever goes round the one has the other before him.
@@ -976,7 +992,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         Vec3 at = gun ? gun->middle() : game_.solids().sees(game_.playerEye(), enemy->chest()) && game_.solids().shootsPast(game_.playerEye(), enemy->chest()) ? enemy->chest() : enemy->feet() + (enemy->eye() - enemy->feet()) * 0.88f;
         if (able && enemy && !person_) headOf(*enemy, at);
         const EntityId who = enemy ? enemy->entity() : kNoEntity;
-        const bool walks = sore_ > 0 || !person_;  // a person stands still to shoot, unless it hurts
+        const bool walks = (sore_ > 0 || !person_) && !habits.stands;  // a person stands still to shoot, unless it hurts
         if (person_) {
             if (std::exchange(aimsAt_, who) != who || watching_ <= kStep) aim_.begin(*person_);
             aim_.step(*person_, walks, kStep, rng_);
@@ -1005,7 +1021,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         if (ProjectileDef what; !gun.hitscan && readProjectile(*game_.assets().decls, gun.projectile, what) && what.blast > 0 && burstsHere(what.blastRadius)) {
             in.fire = false;
             if (change_ <= 0 && hud.ammoKinds > 1) in.nextAmmo = true, change_ = 1.5f;
-            else if (change_ <= 0) in.nextWeapon = true, change_ = 1.5f;
+            else if (change_ <= 0 && !habits.firstGun) in.nextWeapon = true, change_ = 1.5f;
         }
         if (able && enemy && takesLauncher(in, *enemy)) return in;
         if (const Entity* const e = person_ && aimedGun ? game_.world().get(aimedGun->entity()) : nullptr; e && !core && e->className != "idSplineFollower" && change_ <= 0 && length(d) < 1500 && drawsLauncher(in, length(d))) return in;
@@ -1032,6 +1048,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
             if (!floor(side * (in.right > 0 ? 1.0f : -1.0f))) in.right = 0;
             if (in.forward < 0 && !floor(ahead * -1)) in.forward = 0;
         }
+        if (habits.stands) in.right = in.forward = 0;
         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
         if (person_) in.reload = hud.reserve > 0 && !hud.reloading && (emptyFor_ > person_->emptyAfter || reloads_ > 0);
         path_.points.clear();

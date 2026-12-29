@@ -60,6 +60,15 @@ public:
     // looks for a view of those it cannot get to.
     bool able = false;
     bool thrifty = false;  // changes weapon by itself, and keeps out of what would hurt it
+    // What somebody does who plays badly in one way; see --habit.
+    struct Habits {
+        bool firstGun = false;   // the first one he got, as long as there are rounds for it
+        bool noSearch = false;   // the dead keep what they have
+        bool runs = false;       // past everybody, unless somebody has to die before it goes on
+        bool stands = false;     // where he is, as long as he shoots, and never hides
+        bool empties = false;    // keeps the trigger down at whoever he sees, wherever he looks, until nothing is left in it
+    } habits;
+    bool mustFight = true;       // for who runs: nothing leads on
     // Plays as a person does on a phone; see person.h. Then lookAround() has to be called before every step of the game.
     void beLike(const PhonePlayer& p, uint32_t seed) { person_ = p, rng_.seed(seed); }
     void lookAround();
