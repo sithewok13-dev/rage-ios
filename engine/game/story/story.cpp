@@ -673,6 +673,15 @@ bool Story::onlyHere(const World& world, const std::string& job) {
     return about.size() == 1 && levelOf(about[0]) == lowerName(world.map());
 }
 
+Story::Tally Story::tallyOf(const std::string& job) const {
+    const Field* d = jobs_.state(job) == JobState::Accepted ? decls_.find("job", job) : nullptr;
+    Tally t;
+    if (d)
+        for (const Field* c : d->list("edit.completion"))
+            if (const int n = int(clampf(float(c->number("count", 1)), 0, 1e6f)); n > 1 && t.of == 0 && c->text("completion") == "JOBCOMPLETE_ITEM") t = {std::min(n, count(c->text("inventoryDecl"))), n};
+    return t;
+}
+
 std::string Story::noteOf(const std::string& job) const {
     const JobState s = jobs_.state(job);
     std::string newest;

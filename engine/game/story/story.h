@@ -155,6 +155,11 @@ public:
     std::string followed() const;
     bool canFollow(const std::string& job) const { return !noteOf(job).empty() || silentOf(job) || !personOf(job).empty(); }
     std::set<std::string> levelsOf(const std::string& job) const;  // that it is about, as map() names them
+    // Of the first thing that a job asks for several of, once it is taken: how many the player has. `of` 0: it asks for none.
+    struct Tally {
+        int have = 0, of = 0;
+    };
+    Tally tallyOf(const std::string& job) const;
     bool onlyHere(const World& world, const std::string& job);  // whether that job is about this level and no other
     double playSeconds() const { return playSeconds_; }
 
