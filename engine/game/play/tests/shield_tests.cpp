@@ -13,6 +13,7 @@ namespace {
 struct Bearer : Rig {
     std::map<std::string, std::shared_ptr<const AnimClip>> clips;
     HitBox chest;
+    std::string more;  // of his fields
 
     Bearer() {
         const auto m = std::make_shared<CharacterModel>();
@@ -31,7 +32,7 @@ struct Bearer : Rig {
     // He stands at x = 600 and looks at the player's place.
     bool meet(GameOptions o = {}) {
         if (!start(entity("bearer", "idAI2", at(600, 0, 0) + facing(-1, 0) + "maxHealth = 100; health = 100; shieldPoints = 200; maxShieldPoints = 200; renderModelInfo = { model = \"test/bearer.md6\"; }\n"
-                                             "aiEditable = { attachment = { name = \"shield.lwo\"; damageScale = 0.25; } }\n" + carries("weapon/club")), o)) return false;
+                                             "aiEditable = { attachment = { name = \"shield.lwo\"; damageScale = 0.25; } }\n" + more + carries("weapon/club")), o)) return false;
         run(0.2);
         bandit("bearer").turnOn(*game, game->world().player());
         run(0.5);
@@ -78,6 +79,23 @@ TEST(a_blast_throws_who_has_a_shield) {
         CHECK((r.health() < 100) == behind);
         r.run(0.3);
         CHECK(!b.behindShield() && r.logged("does shield/pain/explosion/") == 1);
+    }
+}
+
+TEST(a_pulse_hurts_only_whose_fields_leave_nothing_out) {
+    // It takes the shield from everybody. Who wears powered armour, as machines, is hurt as well.
+    ProjectileDef pulse;
+    pulse.blast = 60, pulse.blastRadius = 400, pulse.blastHarm = kHarmEmp | kHarmStuns;
+    const std::pair<const char*, bool> all[] = {{"", false}, {"aiEditable = { death = { ignoreDamageType = \"DAMAGETYPE_EMP\"; } }\n", false}, {"aiEditable = { death = { ignoreDamageType = \"\"; } }\n", true}};
+    for (const auto& [fields, hurts] : all) {
+        Bearer r;
+        r.more = fields;
+        CHECK(r.meet());
+        r.go(0);
+        const Bandit& b = r.bandit("bearer");
+        r.game->explode(pulse, b.feet() + Vec3{0, 0, 40}, r.game->world().player());
+        CHECK((r.health() < 100) == hurts && b.electric() == hurts);
+        CHECK(!b.behindShield());
     }
 }
 

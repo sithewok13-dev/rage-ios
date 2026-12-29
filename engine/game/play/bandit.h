@@ -168,6 +168,7 @@ public:
     void fallOn(Game& game, Vec3 land);  // what he was about to come down on is no longer there
     bool packed() const { return pack_; }  // with the jet pack on the back
     void shortOut(Game& game);  // an electric pulse
+    bool electric() const { return electric_; }  // such a pulse hurts him: machines, and who wears powered armour
     void turnOn(Game& game, EntityId who);
     bool dropping() const { return dropping_; }
     const FighterKind* kind() const { return kind_.get(); }
@@ -423,6 +424,7 @@ private:
     float yaw_ = 0, yawBefore_ = 0, homeYaw_ = 0;
     Vec3 home_, wish_;
     float health_ = 100;
+    bool electric_ = false;
     bool heldOff_ = false;
 
     // What it knows of the player.

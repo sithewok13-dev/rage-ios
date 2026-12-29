@@ -661,6 +661,35 @@ TEST(the_objective_leads_there_and_back) {
     CHECK(o.noteKey == "#back" && o.hasPlace && o.entity == r.world->find("ann")->id);
 }
 
+TEST(whoever_leaves_without_the_next_job_is_led_back_to_who_has_it) {
+    for (const bool main : {true, false}) {
+        Rig r;
+        r.files["job/jobs/first"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; readyToTurnInMiniMapCompletionEnt = { num = 1; item[0] = \"road\"; } } }";
+        r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"), std::string("jobType = \"") + (main ? "JOBTYPE_REQUIRED" : "JOBTYPE_OPTIONAL") +
+                                                                                          "\"; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/first\"; } } ");
+        r.files["map/game/cave"] += entity("road", "idEntity", at(700, 0));
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        r.world->applyJob("jobs/first", JobState::Completed);
+        const auto on = [&](const char* map, const char* spot) {
+            r.story.goTo(map, spot);
+            r.story.leave(*r.world);
+            return r.enter();
+        };
+        CHECK(on("game/cave", "mouth"));
+        Objective o = r.story.objective(*r.world);
+        if (!main) {
+            CHECK(o.personKey.empty());
+            continue;
+        }
+        CHECK(o.job == kJob && o.personKey == "#ann" && o.hasPlace && o.entity == r.world->find("road")->id);
+        // Until he has it.
+        CHECK(on("town", "spot_b") && r.story.objective(*r.world).entity == r.world->find("ann")->id);
+        r.world->applyJob(kJob, JobState::Accepted), r.world->applyJob(kJob, JobState::Completed);
+        CHECK(on("game/cave", "mouth") && r.story.objective(*r.world).personKey.empty());
+    }
+}
+
 TEST(the_way_to_what_lies_outside) {
     Rig r;
     r.files["job/jobs/tower"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/tower\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"far_guard\"; } } }";

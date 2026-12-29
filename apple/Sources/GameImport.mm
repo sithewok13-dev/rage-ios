@@ -229,8 +229,6 @@ static void dawdle() {
     return problem;
 }
 
-- (BOOL)firstPartHolds:(const std::vector<std::string>&)maps { return rage::holdsAll(_beginning, _everything, maps); }
-
 - (NSString*)bring:(BOOL (^)(uint64_t, uint64_t))progress {
     if (_mark) [NSUserDefaults.standardUserDefaults setObject:_mark forKey:kUnfinished];
     _outOfReach = NO;

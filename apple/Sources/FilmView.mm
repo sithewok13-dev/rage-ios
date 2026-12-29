@@ -45,6 +45,8 @@ bool isReset(NSError* e) { return [e.domain isEqualToString:AVFoundationErrorDom
         _status.accessibilityIdentifier = @"film";
         [self addSubview:_status];
         NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
+        [nc addObserver:self selector:@selector(voiceOverChanged) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
+        [nc addObserver:self selector:@selector(voiceOverChanged) name:UIAccessibilitySwitchControlStatusDidChangeNotification object:nil];
         [nc addObserver:self selector:@selector(putAway) name:UIApplicationWillResignActiveNotification object:nil];
         [nc addObserver:self selector:@selector(interrupted:) name:AVAudioSessionInterruptionNotification object:nil];
         [nc addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
@@ -93,7 +95,7 @@ bool isReset(NSError* e) { return [e.domain isEqualToString:AVFoundationErrorDom
     [self showButtons:0];
     if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) [_player play];
     else [self putAway];
-    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self);
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _skip.hidden ? self : _skip);
 }
 
 - (void)makeSound {
@@ -161,9 +163,27 @@ bool isReset(NSError* e) { return [e.domain isEqualToString:AVFoundationErrorDom
     return std::isfinite(t) ? t : 0;
 }
 
+// Whoever cannot see the film, or not touch the glass where they like, has no way to bring the button: it stays for them.
+- (BOOL)keepsSkip {
+    // For the check in the simulator, where neither can be turned on.
+    static const BOOL asIf = [NSUserDefaults.standardUserDefaults boolForKey:@"RageTestVoiceOver"];
+    return asIf || UIAccessibilityIsVoiceOverRunning() || UIAccessibilityIsSwitchControlRunning();
+}
+
+- (void)voiceOverChanged {
+    if (_player && !_waiting) [self showButtons:_buttonsFor];
+}
+
+// VoiceOver's own gesture for "away with this": two fingers to and fro.
+- (BOOL)accessibilityPerformEscape {
+    if (!_player) return NO;
+    [self finish];
+    return YES;
+}
+
 - (void)showButtons:(float)seconds {
     _buttonsFor = seconds;
-    _skip.hidden = !_waiting && seconds <= 0;
+    _skip.hidden = !_waiting && seconds <= 0 && !self.keepsSkip;
     _goOn.hidden = !_waiting;
     [self paint];
 }
@@ -202,7 +222,7 @@ bool isReset(NSError* e) { return [e.domain isEqualToString:AVFoundationErrorDom
         if (key == MenuKey::Down || key == MenuKey::Left) _onSkip = NO;
         return [self paint];
     }
-    if (_skip.hidden) return [self showButtons:_shown];
+    if (_buttonsFor <= 0) return [self showButtons:_shown];  // the first press only brings it, also where it stays anyway
     if (key == MenuKey::Accept) return [self finish];
     if (key == MenuKey::Back) [self showButtons:0];
 }
