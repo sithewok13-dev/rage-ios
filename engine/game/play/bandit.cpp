@@ -19,6 +19,8 @@ constexpr float kSteady = 0.12f;                               // a marksman's s
 constexpr float kFromFar = 16000;                             // the same where the player is a marksman himself, and so are others
 constexpr float kShoutRange = 700;                            // companions within this come too
 constexpr float kPistolRange = 850, kRifleRange = 1200;       // opens fire within these
+constexpr float kGunBarred = 5;                              // seconds that he looks for a place where nothing is before his gun
+constexpr float kAnswers = 1.7f;                             // and under fire within so many times as much
 constexpr float kTooClose = 130;
 constexpr float kCoverNear = 650;                             // goes no further than this to hide
 constexpr float kGateReach = 32, kGateWait = 25;             // of a traversal to come in by; seconds until it takes another way
@@ -511,6 +513,11 @@ void Bandit::perceive(Game& game, float dt) {
     const bool news = !fighting();
     sees_ = true;
     hits_ = game.solids().shootsPast(from, target) || game.solids().shootsPast(from, middle);
+    // Who may go where he likes gets out from behind the corner first; at a post it has to do.
+    gunBarred_ = hits_ && ranged() && weapon_.hitscan && !kind_ && !turret_ && !sits_ && !holds() && !guards_ && !stays_ && !marksman() && state_ != State::Cover && !gunFree(game, target, middle);
+    gunFor_ = gunBarred_ ? gunFor_ + 0.15f : 0;
+    if (gunFor_ > kGunBarred) gunBarred_ = false;  // there is no way out from behind it
+    if (gunBarred_) hits_ = false;
     barred_ = hits_ ? 0 : barred_ + 0.15f;
     sinceSeen_ = 0;
     lastKnown_ = foe_.feet;
@@ -687,8 +694,17 @@ bool Bandit::marksman() const { return sniper_ && lookout_ > kLookout && 0.9f * 
 float Bandit::fireRange() const {
     const float most = 0.9f * weapon_.range;
     if (marksman()) return most;
-    if (weapon_.optimalMax > 0) return std::min(most, 1.55f * weapon_.optimalMax);
-    return std::min(most, weapon_.automatic ? kRifleRange : kPistolRange);
+    const float own = weapon_.optimalMax > 0 ? 1.55f * weapon_.optimalMax : weapon_.automatic ? kRifleRange : kPistolRange;
+    return std::min(most, answers_ > 0 ? kAnswers * own : own);
+}
+
+// Whether nothing is between the enemy and the gun: where it is while it aims, or where it will be once it does.
+bool Bandit::gunFree(Game& game, Vec3 target, Vec3 middle) {
+    const float yaw = yawTo(motion_.feet, target), c = std::cos(yaw), s = std::sin(yaw);
+    const bool aims = state_ == State::Shoot && inState_ > 0.3f && std::fabs(std::remainder(yaw - yaw_, 2 * kPi)) < 0.25f;
+    const Vec3 gun = aims ? muzzle() : motion_.feet + Vec3{c * 30 + s * 6, s * 30 - c * 6, eyeHeight_ * 0.78f};
+    if (!game.solids().shootsPast({motion_.feet.x, motion_.feet.y, gun.z}, gun)) return false;  // held through a wall he stands at
+    return game.solids().shootsPast(gun, target) || game.solids().shootsPast(gun, middle);
 }
 
 void Bandit::fire(Game& game, float extraSpread) {
@@ -748,7 +764,7 @@ bool Bandit::burst(Game& game, float dt) {
     const float yaw = yawTo(motion_.feet, lastKnown_);
     pause_ -= dt;
     burst_ -= dt;
-    if (pause_ > 0 || !sees_ || std::fabs(std::remainder(yaw - yaw_, 2 * kPi)) > 0.25f) return true;
+    if (pause_ > 0 || !sees_ || gunBarred_ || std::fabs(std::remainder(yaw - yaw_, 2 * kPi)) > 0.25f) return true;
     if ((burst_ <= 0 || firing_ <= 0) && !mayShoot(game)) return pause_ = 0.3f, true;
     if (burst_ <= -weapon_.pauseMax) burst_ = game.random(weapon_.burstMin, weapon_.burstMax);  // the next burst
     fire(game);
@@ -1121,6 +1137,8 @@ void Bandit::think(Game& game, float dt) {
         if (stays_ && sinceSeen_ > kLoseAfter) lastKnown_ = player, sinceSeen_ = kLoseAfter * 0.5f;
         if (sinceSeen_ > (mutant_ ? 2 * kTrail : traits_.loseAfter) || (sinceSeen_ > 3 && flat(lastKnown_ - motion_.feet) < 60)) return enter(game, State::Search);
         if (!guards_ || flat(home_ - motion_.feet) > 40) follow(game, dt, guards_ ? home_ : lastKnown_, run_);
+        // No way on and nothing to hit, but he is shot at: out of it.
+        if (answers_ > 0 && inState_ > 1 && flat(wish_) < 1 && actual_ < 5 && findCover(game)) return;
         if (voiceWait_ <= 0) {
             say(game, sinceSeen_ > 3 ? "squadEnemyTracking.enemyHiding" : "chatter.tauntChatter", 0.5f);
             voiceWait_ = game.random(6, 14);
@@ -1325,7 +1343,7 @@ void Bandit::step(Game& game, float dt) {
     if (held(game, dt)) return;
     inState_ += dt;
     voiceWait_ -= dt;
-    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, diveWait_ -= dt, shunWait_ -= dt;
+    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, answers_ -= dt, diveWait_ -= dt, shunWait_ -= dt;
     wish_ = {};
     const Entity* self = game.world().get(entity_);
     const bool carried = self && self->bindParent != kNoEntity;
@@ -1414,6 +1432,7 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
     }
     aimTime_ = 0;
     pause_ = std::max(pause_, 0.35f);
+    answers_ = kAnswersFor;
     say(game, "painAndDeath.pain", 0.7f);
     if (sits_) return;
     // Under fire a place to hide is wanted at once, and leaning out ends.
