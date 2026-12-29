@@ -214,6 +214,14 @@ std::shared_ptr<const AnimClip> Bandit::clip(const Game& game, const std::string
     return model_ && game.assets().anims ? game.assets().anims(model_->model.def, alias, variation) : nullptr;
 }
 
+std::string Bandit::facts() const {
+    char s[512];
+    std::snprintf(s, sizeof s, "%s%s%s%s%s%s%s%s%s%s grenades %d armour %d named %zu home %.0f %.0f %.0f", stateName(state_), friendly_ ? " friendly" : "", quarry_ ? " quarry" : "",
+                  blind_ ? " blind" : "", sent_ ? " sent" : "", limps_ ? " limps" : "", stowed_ ? " stowed" : "", unarmed_ ? " unarmed" : "", told_.on ? " told" : "", returns_ ? " returns" : "", grenades_,
+                  armour_.pieces(), named_.size(), double(home_.x), double(home_.y), double(home_.z));
+    return s;
+}
+
 void Bandit::play(Game& game, const std::string& alias, bool loop, float fade) {
     if (alias_ == alias && loop) return;
     std::shared_ptr<const AnimClip> c = clip(game, alias, loop ? 0 : size_t(game.rng()() % 7));

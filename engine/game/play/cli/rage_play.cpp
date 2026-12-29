@@ -17,7 +17,9 @@
 #include <memory>
 #include <random>
 #include <numeric>
+#include <iterator>
 #include <set>
+#include <sstream>
 
 #include "engine/core/memory.h"
 #include "engine/game/app/doings.h"
@@ -36,6 +38,7 @@
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/leaps.h"
+#include "engine/game/play/cli/twins.h"
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/cli/race_life.h"
 #include "engine/game/play/credits.h"
@@ -71,6 +74,11 @@ const char* kUsage =
     "  --assist DEG   aim assist\n"
     "  --clock SECONDS  as if each level had gone on for that long already\n"
     "  --no-help      none for who falls again and again in the same place\n"
+    "  --long         one long process, as the app is one: a save is only written, not read again\n"
+    "  --twins DIR    the same, and at each arrival it is tried whether the level is just the same for who loads that save;\n"
+    "                 needs --save. Where not, it is tried once more by who was there but with the game loaded: whose fault it is\n"
+    "  --twins-every SECONDS   not at the arrivals but on the way, whenever a save could be made and so much later\n"
+    "  --twins-do COMMANDS     what both of them do, in one word: \"close census wait 25\"\n"
     "  --stop         at the first failure\n"
     "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
@@ -130,6 +138,8 @@ const char* kUsage =
     "  wingsticks [SECONDS]        throw at the targets of the training as they come up\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
+    "  census                      every fighter that is up, and what he is about\n"
+    "  outandin                    leaves the level and comes back to it at once\n"
     "  emptybag                    no rounds, bandages, dollars, nothing to throw or to build with; the weapons stay\n"
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
     "  page | press ID             what an open shop shows, and its buttons\n"
@@ -1019,7 +1029,9 @@ public:
         }
     }
 
+    std::function<void()> eachStep;
     void step(GameInput in) {
+        if (eachStep) eachStep();
         getUp(in);
         if (gadgets && !within && steps % 15 == 0) within = true, puts(), within = false;
         bot->lookAround();
@@ -1447,6 +1459,11 @@ int main(int argc, char** argv) {
     Session s;
     s.gameDir = argv[1], s.level = argv[2];
     std::string saveFile;
+    // As the app does it: a save is only written, and what is in memory goes on.
+    bool lasts = false;
+#ifdef __linux__
+    Twins twins;
+#endif
     bool stop = false;
     int i = 3;
     for (; i < argc && !std::strncmp(argv[i], "--", 2); ++i) {
@@ -1465,6 +1482,15 @@ int main(int argc, char** argv) {
         else if (o == "--clock") s.options.clock = uint32_t(std::max(0, std::atoi(next())));
         else if (o == "--assist") s.options.aimAssist = radians(float(std::atof(next())));
         else if (o == "--save") saveFile = next();
+        else if (o == "--long") lasts = true;
+#ifdef __linux__
+        else if (o == "--twins") twins.dir = next(), lasts = true;
+        else if (o == "--twins-every") twins.every = std::atof(next());
+        else if (o == "--twins-do") {
+            std::istringstream in(next());
+            twins.plan.assign(std::istream_iterator<std::string>(in), {});
+        }
+#endif
         else if (o == "--stop") stop = true;
         else if (o == "--piles") s.piles = true;
         else if (o == "--log") s.log = true;
@@ -1512,6 +1538,13 @@ int main(int argc, char** argv) {
         else return std::fputs(kUsage, stderr), 2;
     }
     s.pictures = s.filmEvery > 0 || s.flashes;
+#ifdef __linux__
+    for (int k = 3; k < i; ++k) {
+        const std::string o = argv[k];
+        if (o == "--save" || o == "--twins" || o == "--twins-every" || o == "--twins-do") ++k;
+        else if (o != "--stop" && o != "--long") twins.options.push_back(o);
+    }
+#endif
     std::vector<std::string> todo(argv + i, argv + argc);
     for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || (c == "racelife" && s.memory > 0);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -1961,6 +1994,21 @@ int main(int argc, char** argv) {
         run(6, {});
     };
 
+#ifdef __linux__
+    struct Parted {};
+    if (twins.every > 0 && s.campaign) s.eachStep = [&] {
+        if (!twins.on() || s.steps < twins.next || s.game->leaving() || !s.game->calm()) return;
+        twins.next = s.steps + size_t(twins.every * kTicksPerSecond);
+        std::error_code ec;
+        std::filesystem::create_directories(twins.dir, ec);
+        const std::string own = twins.dir + "/now.sav";
+        if (std::string why; !writeSaveFile(own, s.campaign->pack(*s.game), why)) return void(std::fprintf(stderr, "%s\n", why.c_str()));
+        if (twins.part(s.gameDir, own, s.campaign->map(), s.deeds.text(), saveFile)) throw Parted();
+    };
+#endif
+#ifdef __linux__
+    for (bool over = false; !over;) try {
+#endif
     while (at < todo.size() && !(stop && failures)) {
         if (!since.empty()) since.back().second = at;
         begun = at;
@@ -4170,8 +4218,22 @@ int main(int argc, char** argv) {
             }
             if (s.piles) s.printMemory("before " + map);
             s.campaign->leave(*s.game);
+#ifdef __linux__
+            if (twins.on() && twins.every <= 0 && !saveFile.empty()) {
+                if (!s.campaign->write(s.campaign->pack(), error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+                s.assets.settle();
+                if (twins.part(s.gameDir, saveFile, s.campaign->map(), s.deeds.text(), saveFile)) {
+                    // Nothing that the test player remembers from before.
+                    s.campaign->setSaveFile(saveFile), todo = twins.plan, at = 0, s.steps = 0, stop = false, trying = false;
+                    doors.clear(), since.clear(), entered.clear(), garageKey.clear(), diedBefore = s.deaths = 0;
+                    stoodAt = {}, stoodSince = asideUntil = 0, upSince = -9, aside = 1, tries = 0;
+                    if ((twins.loads && !s.campaign->resume(error)) || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+                    continue;
+                }
+            }
+#endif
             // As if the program ended on the way.
-            if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || (!lasts && !s.campaign->resume(error)))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
         } else if (c == "restart") {
@@ -4291,6 +4353,27 @@ int main(int argc, char** argv) {
             }
             if (!s.campaign->goBack(files[which], error) || !s.begin(error, s.campaign->map() == was && which == 0)) return std::fprintf(stderr, "stuck: %s\n", error.c_str()), 1;
             std::printf("%8.2f  back from %s after %.0f s to where %s was entered after %.0f s\n", s.time(), was.c_str(), played, s.campaign->map().c_str(), s.campaign->story().playSeconds());
+        } else if (c == "census") {
+            // Everybody who may fight, for comparing.
+            int up = 0;
+            for (const auto& b : s.game->bandits()) {
+                const Entity* e = s.game->world().get(b->entity());
+                if (!e || !e->present() || b->dead()) continue;
+                const Vec3 f = b->feet();
+                std::printf("  here %s: %s at %.0f %.0f %.0f\n", e->name.c_str(), b->facts().c_str(), double(f.x), double(f.y), double(f.z)), ++up;
+            }
+            std::printf("  %d up\n", up);
+        } else if (c == "outandin") {
+            // Off to another level and at once back again, without being there.
+            if (!s.campaign || !s.game->canLeave()) {
+                fail("outandin: not now");
+                continue;
+            }
+            const std::string here = s.campaign->map(), spot = s.campaign->story().spot();
+            s.campaign->story().goTo("game/wasteland1/wasteland1_none", "");
+            s.campaign->leave(*s.game);
+            s.campaign->story().goTo(here, spot);
+            if (!s.campaign->story().goThere() || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
         } else if (c == "resume" || c == "away") {
             if (!s.campaign) {
                 fail("resume: only in the campaign");
@@ -4299,7 +4382,7 @@ int main(int argc, char** argv) {
             // The clock stands still while the next level is on its way.
             if (s.game->leaving()) {
                 s.campaign->leave(*s.game);
-                if (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error) || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+                if (!s.campaign->write(s.campaign->pack(), error) || (!lasts && !s.campaign->resume(error)) || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 continue;
             }
             const double end = s.time() + (c == "away" ? 0 : 45);
@@ -4315,6 +4398,10 @@ int main(int argc, char** argv) {
                     fail("resume: no peace for saving");
                     continue;  // the app saves nothing then
                 }
+            }
+            if (lasts) {
+                if (!s.save(error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+                continue;
             }
             const HudState was = s.game->hud();
             const Vec3 feet = s.game->playerFeet();
@@ -4892,6 +4979,18 @@ int main(int argc, char** argv) {
             return std::fputs(kUsage, stderr), 2;
         }
     }
+#ifdef __linux__
+    over = true;
+#endif
+#ifdef __linux__
+    } catch (const Parted&) {
+        s.campaign->setSaveFile(saveFile), todo = twins.plan, at = 0, s.steps = 0, stop = false, trying = false;
+        doors.clear(), since.clear(), entered.clear(), garageKey.clear(), diedBefore = s.deaths = 0;
+        stoodAt = {}, stoodSince = asideUntil = 0, upSince = -9, aside = 1, tries = 0;
+        s.eachStep = {}, s.bot = std::make_unique<Bot>(*s.game);
+        if (twins.loads && (!s.campaign->resume(error) || !s.begin(error, false))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+    }
+#endif
     s.state();
     s.saveSound();
     if (!s.deedsFile.empty()) std::ofstream(s.deedsFile) << s.deeds.text();

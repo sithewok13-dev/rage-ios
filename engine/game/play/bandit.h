@@ -163,6 +163,7 @@ public:
     BanditMemory memory();
     // `goesOn`: a save of this very moment, not a level that the player had left.
     void recall(Game& game, const BanditMemory& m, bool goesOn);
+    std::string facts() const;  // what a save or a second visit may change about it, for rage_play
 
     // See bandit_kind.cpp.
     float takes(Game& game, const HitBox* where, float damage, Vec3 from, bool blast, bool& stopped);
