@@ -360,8 +360,11 @@ public:
     // Whether this is a good moment for saving: alive, on the ground, no fight, no cinematic.
     bool calm() const;
     // Whether what is saved now is a good place to go on from for one who has to leave in the middle of a fight. The
-    // enemies will have lost sight of the player by then.
+    // enemies will have lost sight of the player by then. What is in the air is gone then, and whoever is in the air
+    // himself stands where he jumped off.
     bool canLeave() const;
+    // Of whoever is in the air: where he stood last, if that is close and still there.
+    std::optional<Vec3> stoodLast() const;
     // True once after something worth saving, as soon as it is calm, and otherwise now and then.
     bool takeSaveWish();
     void wishSave() { saveWish_ = true; }
@@ -545,6 +548,7 @@ public:
     void shotWent(Vec3 from, Vec3 to);           // tells the parts
     bool burst(const ProjectileDef& def, Vec3 at);  // what its own fx shows; false if that is nothing
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
+    void flare(EntityId object);  // that one gets brighter and goes out
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
     void leaveMark(const std::string& material, Vec3 at, float size);  // on the ground there, if there is some
@@ -684,7 +688,8 @@ private:
     void handle(const Event& e);
     void showSpawned(const Entity& e);
     void listPickup(const Entity& e);  // if it is something to take
-    void take(size_t pickup);
+    void take(size_t pickup);  // with what would go away because of it
+    bool canCarryMore(const std::string& item) const;
     void startFilm(EntityId camera, const std::string& animation);
     void stepFilm();
     void backFromFilm();
@@ -699,7 +704,7 @@ private:
     float turnScale() const;
     bool throughScope() const { return gun_.def().scoped && gun_.zoom() > 0.6f; }  // the eye is at it
     void stepParked();
-    bool settled() const;
+    bool settled(bool leaves = false) const;
     void buryDead();
     void checkpoint();
     EntityId carrierOf(EntityId part) const;
@@ -848,6 +853,9 @@ private:
     std::vector<Vec3> ride_;  // the rest of the zipline
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
+    Vec3 stood_, stoodLocal_;  // with both feet on something, and where on it
+    EntityId stoodOn_ = kNoEntity;
+    bool stoodKnown_ = false;
     Vec3 safePlace_;
     bool shutBehind_ = false;  // a door, for good; time to remember the place
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
@@ -1034,6 +1042,7 @@ private:
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
+    int lost_ = 0;  // for so many steps it has looked while there was no arrow
     LastStretch lastStretch_;
     std::vector<Vec3> overLand();
     bool straightOn();

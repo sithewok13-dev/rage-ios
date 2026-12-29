@@ -17,7 +17,7 @@ const std::vector<Question>& questions() {
         {"crowds", "Big fights", "In the original, when five or six bandits see you, how do they fire?", {"All at once", "A few at a time", kForgot}, "Do they hit you more or less often here?", {"met/crowd"}},
         {"kick", "Recoil", "When you fire a gun, how much does the view jump, compared with the original?", {"Less", "The same", "More", kForgot}, "Which gun is the most wrong?", {"met/gun"}},
         {"barrels", "Double-barreled shotgun", "In the original, what does one pull of the trigger fire?", {"One barrel", "Both barrels", kForgot}, "Anything else about this gun?", {"met/doublebarrel"}},
-        {"flying", "Shotguns and grenades", "When they kill an enemy, how far does he fly, compared with the original?", {"Not as far", "The same", "Farther", kForgot}, "Do they push you in the original, too?", {"met/blast"}},
+        {"flying", "Shotguns and grenades", "When they kill an enemy, how far do they fly, compared with the original?", {"Not as far", "The same", "Farther", kForgot}, "Do they push you in the original, too?", {"met/blast"}},
         {"wingstick", "Wingstick", "In the original, where does the wingstick come back to?", {"To where I am now", "To where I threw it from", kForgot}, "About how many out of ten break?", {"met/wingstick"}},
         {"shields", "Soldiers with a shield", "In the original, once a soldier's shield is broken, does it ever come back?", {"Yes", "No", kForgot}, "After how many seconds?", {"met/shield"}},
         {"giant", "The giant in Dead City", "Compared with the original, how long does that fight take?", {"Shorter", "The same", "Longer", kForgot}, "How many minutes, and with which weapons?", {"met/giant"}},

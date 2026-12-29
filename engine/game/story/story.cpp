@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <sstream>
 #include <tuple>
 
 #include "engine/game/story/save_file.h"
@@ -18,6 +19,7 @@ constexpr const char* kStartJob = "jobs/support/support_game_start";
 constexpr const char* kFirstTalk = "jobs/wasteland1/hagar/hidden/talk_to_dan_1";  // what the opening leaves accepted
 constexpr size_t kMaxNotices = 64;
 constexpr int kMostItems = 1000000000;
+constexpr const char* kUntold = "untold";
 constexpr const char* kTripPart = "job trip", *kCarPart = "car";  // among the extras; the car is where the campaign left it
 
 // The decl of something that can be carried: "weapon/pistol" is of the type "weapon", "inventory/..." of one of
@@ -271,7 +273,37 @@ void Story::dropLost() {
             applyLayers(jobs_.setState(job, JobState::Failed, map_));
 }
 
+// What the player was not told yet, as when a job begins on the way to another level.
+void Story::keepNotices() {
+    if (notices_.empty()) return void(extras_.erase(kUntold));
+    StateIo io;
+    uint32_t n = uint32_t(notices_.size());
+    io.io(n);
+    for (Notice& x : notices_) {
+        uint8_t kind = uint8_t(x.kind);
+        io.io(kind), io.io(x.key), io.io(x.decl), io.io(x.count);
+    }
+    extras_[kUntold] = std::move(io.bytes());
+}
+
+void Story::readNotices() {
+    notices_.clear();
+    const auto it = extras_.find(kUntold);
+    if (it == extras_.end()) return;
+    StateIo io(it->second);
+    uint32_t n = 0;
+    io.io(n);
+    for (uint32_t i = 0; i < n && !io.failed(); ++i) {
+        uint8_t kind = 0;
+        Notice x{};
+        io.io(kind), io.io(x.key), io.io(x.decl), io.io(x.count);
+        if (!io.failed() && kind <= uint8_t(Notice::Kind::Note)) x.kind = Notice::Kind(kind), notice(std::move(x));
+    }
+    extras_.erase(it);
+}
+
 void Story::keepTrip() {
+    keepNotices();
     if (!trip_ && !ahead_) return void(extras_.erase(kTripPart));
     StateIo io;
     bool on = trip_.has_value(), ahead = ahead_.has_value();
@@ -752,11 +784,26 @@ bool Story::overHere() const {
     return done;
 }
 
+constexpr float kByTheMark = 300;
+const char* const kPlants = "inventory/ingredients/";
 constexpr float kBeforeGate = 300;  // from it
 
 // The main story may only have a mark in some other level. Whoever is done with a side job then needs the way out.
 Objective Story::objective(World& world) {
     Objective o = nextGoal(world);
+    // Somebody wants a plant, and the one that the mark is for has been picked long ago, and sold: then the nearest that still stands.
+    if (const Field* const job = jobs_.state(o.job) == JobState::Accepted ? decls_.find("job", o.job) : nullptr; job && o.personKey.empty()) {
+        const Entity *const mark = world.get(o.entity), *const p = world.get(world.player());
+        const Vec3 from = mark ? mark->origin : p ? p->origin : Vec3{};
+        for (const Field* c : job->list("edit.completion")) {
+            const std::string item = c->text("completion") == "JOBCOMPLETE_ITEM" ? lowerName(c->text("inventoryDecl")) : "";
+            if (item.compare(0, std::strlen(kPlants), kPlants) != 0) continue;
+            const Entity* near = nullptr;
+            for (const Entity& e : world.entities())
+                if (e.className == "idProp_Flower" && e.present() && sameName(e.fields.text("inventoryDecl"), item) && (!near || lengthSq(e.origin - from) < lengthSq(near->origin - from))) near = &e;
+            if (near && (!mark || length(near->origin - from) > kByTheMark)) placeIs(world, near, o);
+        }
+    }
     if (!o.hasPlace && !isOpenCountry(map_) && overHere()) {
         const Entity* out = wayOut(world, isOpenCountry);
         placeIs(world, out ? out : wayOut(world, [&](const std::string& map) { return map != map_; }), o);
@@ -1609,7 +1656,7 @@ bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
     layers_ = std::move(fresh.layers_), heard_ = std::move(fresh.heard_), factions_ = std::move(fresh.factions_);
     levels_ = std::move(fresh.levels_), extras_ = std::move(fresh.extras_), resume_ = std::move(fresh.resume_);
     playSeconds_ = fresh.playSeconds_;
-    notices_.clear();
+    readNotices();
     readTrip();
     visit_.reset(), visitNext_.reset(), settled_ = false;
     if (const auto it = extras_.find(kVisit); it != extras_.end()) {

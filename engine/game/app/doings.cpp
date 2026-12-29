@@ -1,5 +1,6 @@
 #include "engine/game/app/doings.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace rage::app {
@@ -7,7 +8,13 @@ namespace rage::app {
 namespace {
 constexpr float kPlaceEvery = 5;   // seconds
 constexpr float kPlaceAfter = 40;  // units: less is standing still
+constexpr float kCountEvery = 5;   // seconds between two goals that differ in their numbers only, as with the clock of a race in them
 constexpr float kHurt = 10;        // of the health, so that a burst is not a line for each shot
+
+std::string withoutNumbers(std::string s) {
+    s.erase(std::remove_if(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; }), s.end());
+    return s;
+}
 
 std::string quoted(const std::string& s) { return " \"" + s + "\""; }
 }  // namespace
@@ -22,7 +29,7 @@ std::vector<std::string> Doings::look(const game::HudState& hud, const game::Gam
         at_ = feet, sincePlace_ = 0;
     };
     if (!known_) {
-        known_ = true, last_ = hud, before_ = in, told_ = hud.health;
+        known_ = true, last_ = hud, before_ = in, told_ = hud.health, goal_ = hud.objective, sinceGoal_ = 0;
         place();
         return out;
     }
@@ -58,7 +65,11 @@ std::vector<std::string> Doings::look(const game::HudState& hud, const game::Gam
     else if (!hud.dead && told_ - hud.health >= kHurt) say("is hurt, health " + std::to_string(int(told_ = hud.health)));
     if (!hud.dead && last_.dead) say("is up again");
     if (hud.film != last_.film) say(hud.film ? "a scene begins" : "the scene is over");
-    if (hud.objective != last_.objective) say(hud.objective.empty() ? "no goal anymore" : "new goal:" + quoted(hud.objective));
+    sinceGoal_ += dt;
+    if (hud.objective != goal_ && (sinceGoal_ >= kCountEvery || withoutNumbers(hud.objective) != withoutNumbers(goal_))) {
+        say(hud.objective.empty() ? "no goal anymore" : "new goal:" + quoted(hud.objective));
+        goal_ = hud.objective, sinceGoal_ = 0;
+    }
     if (hud.title != last_.title && !hud.title.empty()) say("message:" + quoted(hud.title));
     if (hud.offer && !last_.offer) say("is offered the job" + quoted(hud.offerTitle));
     if (hud.race.on != last_.race.on) say(hud.race.on ? "a race begins" : "the race is over");

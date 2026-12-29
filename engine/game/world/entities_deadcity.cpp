@@ -448,6 +448,14 @@ Acts wallBreaks() {
     return acts;
 }
 
+// The screens of the scanner, when what it was there for is taken. That they are to be five times as bright after three
+// seconds and to have gone out after one more is what the numbers seem to say; nobody has seen it.
+Acts screensGoOut() {
+    Acts acts;
+    for (const char* n : {"mri_screen", "mri_glowy"}) acts.push_back({0, Act::Flare, n}), acts.push_back({4, Act::Hide, n});
+    return acts;
+}
+
 }  // namespace
 
 void registerDeadCityScripts(World& w) {
@@ -484,6 +492,7 @@ void registerDeadCityScripts(World& w) {
     w.registerScript("hospital_room_light_flicker", make<FlickerLogic>());
     w.registerScript("mri_door_1", make<MriDoorLogic>());
     w.registerScript("mri_mutant_seq", make<SequenceLogic>(wallBreaks()));
+    w.registerScript("mri_room_screen_fade", make<SequenceLogic>(screensGoOut()));
 }
 
 }  // namespace rage::game

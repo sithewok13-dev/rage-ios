@@ -141,7 +141,7 @@ TEST(a_failed_mission_is_told_and_not_saved) {
     CHECK(r.game->calm() && !r.game->failed());
     r.game->world().activateByName("fail", kNoEntity);
     r.run(1);
-    CHECK(!r.game->calm() && !r.game->failed() && r.game->hud().title == "Mission failed");
+    CHECK(!r.game->calm() && !r.game->failed() && r.game->hud().title == "Job failed");
     r.run(5);
     CHECK(r.game->failed());
     std::string error;
@@ -173,7 +173,7 @@ TEST(the_health_of_a_target_is_shown) {
     r.run(0.1);
     w.damage(w.find("friend")->id, 25, kNoEntity);
     r.run(0.05);
-    CHECK(r.game->hud().objective.find("75 %") != std::string::npos);
+    CHECK(r.game->hud().objective.find("75%") != std::string::npos);
 }
 
 TEST(static_entities_are_solid) {

@@ -12,7 +12,7 @@ constexpr float kMostOnFoot = 65;  // health, for a missile and its blast togeth
 constexpr float kGravity = 1066;       // as for people
 constexpr float kPlayerWidth = 18;     // thrown things hit the player within this
 constexpr float kSteer = 3.2f;         // radians per second that a wingstick turns; more the longer it flies
-constexpr float kOutward = 1100;       // it turns back after this far if it finds nothing
+constexpr float kOutward = 1100;       // it turns back after this far if it is after nobody
 constexpr float kCatch = 55;
 constexpr float kBreaks = 0.4f;        // the chance that it does not survive hitting somebody
 constexpr float kBoltBreaks = 0.35f;   // where the data does not say
@@ -163,24 +163,85 @@ bool Projectile::step(Game& game, float dt) {
     return stepDart(game, dt);
 }
 
+Vec3 wingstickWay(Game& game, const ProjectileDef& def, Vec3 from, Vec3 look, Vec3 goal) {
+    const Vec3 right = normalize(Vec3{look.y, -look.x, 0}, {0, -1, 0});
+    constexpr float dt = 1.0f / 30;
+    const auto curve = [&](float side) { return normalize(look + right * side + Vec3{0, 0, 0.03f}); };
+    for (const Vec3 start : {curve(-0.18f), curve(0.18f), look, normalize(goal - from, look)}) {
+        Vec3 at = from, dir = start;
+        // As it will fly, see below, if the goal stays where it is; not once around him.
+        for (float age = 0; age * def.speed < std::min(def.range, length(goal - from) * 1.4f); age += dt) {
+            dir = steer(dir, normalize(goal - at, dir), (kSteer + 4 * age) * dt);
+            const Vec3 to = at + dir * (def.speed * dt);
+            TraceHit wall;
+            const Vec3 along = to - at;
+            const bool near = length(at + along * clampf(dot(goal - at, along) / std::max(1e-6f, lengthSq(along)), 0, 1) - goal) < 20;
+            if (!near && game.solids().trace(at, to, kShotContents, wall)) break;
+            if (near) return start;
+            at = to;
+        }
+    }
+    return curve(-0.18f);
+}
+
+namespace {
+
+// One step on the way home. Tighter the closer it is, or it would circle. Round to the side, not over its head or into
+// the ground. `side`: -1 to the right, 1 to the left, 0 the shorter way.
+Vec3 homeward(Vec3 dir, Vec3 to, float side, float dt) {
+    Vec3 way = normalize(to);
+    if (dot(way, dir) < -0.2f) {
+        if (side == 0) side = dir.x * way.y - dir.y * way.x < 0 ? -1.0f : 1.0f;
+        way = normalize(Vec3{-dir.y, dir.x, 0} * side, way);
+    }
+    return steer(dir, way, (kSteer * 1.6f + 400 / std::max(100.0f, length(to)) * 4) * dt);
+}
+
+}  // namespace
+
+// Turns for home, on the side where nothing is in the way. `off`: it has hit somebody and may as well fly off him.
+void Projectile::turnBack(Game& game, Vec3 home, Vec3& dir, bool off) {
+    returning_ = true;
+    constexpr float dt = 1.0f / kTicksPerSecond;  // just as it will fly, or it grazes a wall after all
+    const float speed = std::max(50.0f, length(velocity_));
+    const auto clear = [&](Vec3 way, float side) {
+        Vec3 at = at_;
+        for (float t = 0; t < 4; t += dt) {
+            if (length(home - at) < kCatch) return true;
+            way = homeward(way, home - at, side, dt);
+            const Vec3 to = at + way * (speed * dt);
+            TraceHit wall;
+            if (game.solids().trace(at, to, kShotContents, wall)) return false;
+            at = to;
+        }
+        return false;
+    };
+    const float shorter = dir.x * (home.y - at_.y) - dir.y * (home.x - at_.x) < 0 ? -1.0f : 1.0f;
+    for (const float side : {shorter, -shorter})
+        if (clear(dir, side)) return void(side_ = side);
+    side_ = 0;
+    if (!off) return;
+    const Vec3 straight = normalize(home - at_, dir), flat{-straight.y, straight.x, 0};
+    for (const float side : {-0.35f, 0.35f, 0.0f})
+        if (const Vec3 way = normalize(straight + flat * side); clear(way, 0)) return void(dir = way);
+}
+
 bool Projectile::stepWingstick(Game& game, float dt) {
     spin_ += 18 * dt;
     const bool mine = thrower_ == game.world().player();
     float speed = std::max(50.0f, length(velocity_));
     Vec3 dir = velocity_ * (1 / speed);
-    if (!returning_ && flown_ > std::min(def_.range, kOutward)) returning_ = true;
+    const Entity* const owner = game.world().get(thrower_);
+    const Vec3 home = mine ? game.playerEye() - Vec3{0, 0, 16} : owner ? owner->origin + Vec3{0, 0, 60} : at_;
+    if (!returning_ && flown_ > (target_ != kNoEntity ? def_.range : std::min(def_.range, kOutward))) turnBack(game, home, dir, false);
     if (returning_) {
-        const Entity* home = game.world().get(thrower_);
-        if (!home || age_ > 8) return game.sound(def_.breakSound, at_), gone(game);
-        const Vec3 to = (mine ? game.playerEye() - Vec3{0, 0, 16} : home->origin + Vec3{0, 0, 60}) - at_;
+        if (!owner || age_ > 8) return game.sound(def_.breakSound, at_), gone(game);
+        const Vec3 to = home - at_;
         if (length(to) < kCatch) {
             if (mine) game.caught(def_);
             return gone(game);
         }
-        // Tighter the closer it is, or it would circle. Round to the side, not over its head or into the ground.
-        Vec3 way = normalize(to);
-        if (dot(way, dir) < -0.2f) way = normalize(Vec3{-dir.y, dir.x, 0} * (dir.x * way.y - dir.y * way.x < 0 ? -1.0f : 1.0f), way);
-        dir = steer(dir, way, (kSteer * 1.6f + 400 / std::max(100.0f, length(to)) * 4) * dt);
+        dir = homeward(dir, to, side_, dt);
     } else if (target_ != kNoEntity) {
         Bandit* b = game.banditAt(target_);
         if (b && !b->dead()) dir = steer(dir, normalize((atHead_ ? b->head() : b->chest()) - at_, dir), (kSteer + 4 * age_) * dt);
@@ -206,7 +267,12 @@ bool Projectile::stepWingstick(Game& game, float dt) {
     // Its blades are wide.
     if (!who && !returning_ && target_ != kNoEntity)
         if (Bandit* b = game.banditAt(target_); b && !b->dead() && length((atHead_ ? b->head() : b->chest()) - end) < (atHead_ ? 18 : 26))
-            who = b, body.fraction = 1, body.box = atHead_ ? b->headBox() : nullptr;
+        {
+            // They meet what is there on the way to his middle: without a place it would count as a blast on all of him.
+            const Vec3 way = b->chest() - end;
+            BodyHit near;
+            who = b, body.fraction = 1, body.box = atHead_ ? b->headBox() : game.bodyOn(end, end + way * 1.2f, near, kNoEntity) == b && near.box != b->headBox() ? near.box : b->trunkBox();
+        }
     Game::TargetHit met;
     Target* const machine = mine && !returning_ ? game.targetOn(at_, end, met) : nullptr;
     if (machine && (!who || met.fraction < body.fraction)) {
@@ -236,7 +302,11 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         }
         if (target_ == kNoEntity) {
             if (game.random(0, 1) < kBreaks) return at_ = at, game.sound(def_.breakSound, at), gone(game);
-            returning_ = true;
+            // Before what is behind him gets in the way.
+            at_ = at;
+            turnBack(game, home, dir, true);
+            velocity_ = dir * speed;
+            return true;
         }
     } else if (stopped) {
         at_ = end;
@@ -452,7 +522,11 @@ bool Projectile::stepDart(Game& game, float dt) {
         if (def_.sticks) game.impact(wall, true, false), game.sound("projectile/impacts/crossbow_bolt/default", end);
         if (def_.delayed) return stick(game, end - dir * 2, wallOf), true;
         if (def_.shock.kinds) game.electrify(def_, end, thrower_);
-        if (blasts) return game.explode(def_, end + wall.normal * 6, thrower_), gone(game);
+        const bool stays = def_.sticks && !def_.item.empty() && !(def_.blast > 0);
+        if (blasts) {
+            game.explode(def_, end + wall.normal * 6, thrower_);
+            if (!stays) return gone(game);  // of an electric one the bolt is left
+        }
         if (!def_.sticks) game.impact(wall, false, true, def_.impactTable);
         else if (!def_.item.empty() && game.random(0, 1) >= def_.breaks) return stick(game, end - dir * 2, wallOf), true;
         return gone(game);

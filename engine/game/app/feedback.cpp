@@ -67,7 +67,7 @@ constexpr const char* kLogTitle = "\n---- The log, the newest at the end\n";
 }  // namespace
 
 std::string feedbackText(const FeedbackFacts& f) {
-    return "Feedback about the app " + std::string(kAppName) + "\n\nWhat happened:\n" + (f.words.empty() ? std::string("(nothing written)") : f.words) + "\n\n" + facts(f) + kLogTitle + cleaned(f.log);
+    return runlog::readable("Report about the app " + std::string(kAppName) + "\n\nWhat happened:\n" + (f.words.empty() ? std::string("(nothing written)") : f.words) + "\n\n" + facts(f) + kLogTitle + cleaned(f.log));
 }
 
 const std::vector<std::string>& reportQuestions() {
@@ -89,7 +89,7 @@ std::string reportText(const FeedbackFacts& f) {
         const size_t from = log.find('\n', log.size() - room - 1);
         log = cut + (from == std::string::npos ? std::string() : log.substr(from + 1));
     }
-    return out + kLogTitle + log + end;
+    return runlog::readable(out + kLogTitle + log + end);
 }
 
 std::string endKey(const std::string& version, const std::string& lastEnd) {

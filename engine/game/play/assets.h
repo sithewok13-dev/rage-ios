@@ -83,6 +83,7 @@ struct GameAssets {
         Vec4 tint{1, 1, 1, 1};
         bool blinks = false;  // only marks where something can be put
         bool scenery = false;  // DynamicInstance::scenery
+        double flared = -1;   // when, in seconds of the game: gets brighter and goes out
     };
     std::set<std::string> switched;             // surfaces that the level hides and shows, in lower case
     std::map<ClothShape, uint32_t> cloths;      // their meshes

@@ -550,7 +550,7 @@ static const char* deviceWord() {
 - (void)sendFeedback {
     if (self.presentedViewController) return;
     // Short, with the buttons side by side: above the keyboard of an iPhone there is little room. The menu says the rest.
-    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Send feedback"
+    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Send a report"
                                                                  message:@"What happened, or could be better?"
                                                           preferredStyle:UIAlertControllerStyleAlert];
     [ask addTextFieldWithConfigurationHandler:^(UITextField* field) { field.placeholder = @"In a few words"; }];
@@ -638,7 +638,7 @@ static const char* deviceWord() {
     f.speedsBefore = _speedsBefore;
     if (f.running.empty())  // what is wrong may have ended the app
         if (NSString* before = [NSUserDefaults.standardUserDefaults stringForKey:kRanBefore]) f.running = std::string("the time before: ") + (before.UTF8String ?: "");
-    f.log = Diagnostics.log.UTF8String ?: "";
+    f.log = Diagnostics.log;
     if (!_level) return f;
     f.place = _level->name;
     if (_level->campaign) f.place += " (" + _level->campaign->map() + (_level->campaign->keeps() ? ", story)" : ", tried)");
@@ -1257,7 +1257,7 @@ static uint64_t ownState(uint64_t* bytes) {
             last = now;
             if (now - told < 0.5) return !*stop;
             told = now;
-            NSMutableString* body = [NSMutableString stringWithFormat:@"%.0f %%, %@ of %@.", 100 * double(done) / double(std::max<uint64_t>(of, 1)), str(app::sizeText(done)), str(app::sizeText(of))];
+            NSMutableString* body = [NSMutableString stringWithFormat:@"%.0f%%, %@ of %@.", 100 * double(done) / double(std::max<uint64_t>(of, 1)), str(app::sizeText(done)), str(app::sizeText(of))];
             // As fast as so far. At the start that says nothing yet.
             if (now - begun > 10 && done) [body appendFormat:@" It takes %@ more.", str(app::roughTime(double(of - done) / double(done) * (now - begun - slept)))];
             [body appendString:@"\n\nKeep the app open, and do not lock the screen."];
@@ -1312,7 +1312,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 shown = percent;
                 dispatch_async(dispatch_get_main_queue(), ^{
                     GameViewController* me = weak;
-                    if (me && me->_copying) [me->_panel setTitle:title body:[NSString stringWithFormat:@"%d %%\n\n%@", percent, note]];
+                    if (me && me->_copying) [me->_panel setTitle:title body:[NSString stringWithFormat:@"%d%%\n\n%@", percent, note]];
                 });
             }];
             if (!done) ++left, [GameFolder keepZip:zips[i]];
@@ -1972,7 +1972,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self endCampaignLevel:NO];
     __weak GameViewController* weak = self;
     [self showPanel:@"Could not load this place" body:str(why)];
-    [_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
+    [_panel addButton:@"Send a report" primary:NO action:^{ [weak sendFeedback]; }];
     [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
 }
 
@@ -1989,7 +1989,7 @@ static uint64_t ownState(uint64_t* bytes) {
         [self loadLevel:&copy campaign:_campaign then:^{ [weak hidePanelUnlessMissing]; }];
         return;
     }
-    [self campaignFailed:"The level \"" + _campaign->map() + "\" is not in the game files."];
+    [self campaignFailed:"The place \"" + _campaign->map() + "\" is not in this copy of the game."];
 }
 
 // ---- Something to try, beside the game. Its campaign keeps nothing, see Campaign::trying.
@@ -2007,7 +2007,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self finishSaving];
     std::shared_ptr<game::Campaign> c = _campaign->trying(name, arc4random());
     if (!c) {
-        [self showPanel:@"This does not work yet" body:@"It needs files that are missing from your copy of the game."];
+        [self showPanel:@"This cannot start" body:@"It needs files that are missing from your copy of the game."];
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
@@ -2031,7 +2031,7 @@ static uint64_t ownState(uint64_t* bytes) {
         [self loadLevel:&copy campaign:c then:^{ [weak hidePanelUnlessMissing]; }];
         return;
     }
-    [self campaignFailed:"The level \"" + c->map() + "\" is not in the game files."];
+    [self campaignFailed:"The place \"" + c->map() + "\" is not in this copy of the game."];
 }
 
 - (void)tryOver {
@@ -2267,7 +2267,7 @@ static uint64_t ownState(uint64_t* bytes) {
             runlog::phase("Loading failed: " + why);
             if (campaign) return [self campaignFailed:why];
             [self showPanel:@"Could not load this place" body:str(why)];
-            [self->_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
+            [self->_panel addButton:@"Send a report" primary:NO action:^{ [weak sendFeedback]; }];
             [self->_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
         });
     });
@@ -2324,7 +2324,7 @@ static uint64_t ownState(uint64_t* bytes) {
         return [self continueCampaign:_slot earlier:-1];
     }
     std::string error;
-    if (!_level->play->start(error)) return [self showPanel:@"Could not start the mission" body:str(error)];
+    if (!_level->play->start(error)) return [self showPanel:@"Could not start this place" body:str(error)];
     [self enterLevel:_level];
     [self hidePanel];
 }
@@ -2365,8 +2365,8 @@ static uint64_t ownState(uint64_t* bytes) {
     _endShown = YES;
     game::Game& g = _level->play->game();
     const int seconds = int(g.seconds());
-    [self showPanel:@"Mission complete"
-               body:[NSString stringWithFormat:@"%d bandits down in %d minutes and %d seconds.", g.hud().kills, seconds / 60, seconds % 60]];
+    [self showPanel:@"Job complete"
+               body:[NSString stringWithFormat:@"Enemies killed: %d. Time: %d min %d s.", g.hud().kills, seconds / 60, seconds % 60]];
     __weak GameViewController* weak = self;
     [_panel addButton:@"Keep exploring" primary:NO action:^{ [weak hidePanel]; }];
     [_panel addButton:@"Play again" primary:NO action:^{ [weak restart]; }];

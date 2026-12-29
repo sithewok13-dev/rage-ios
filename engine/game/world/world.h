@@ -248,6 +248,7 @@ public:
     const std::string& stateProblem() const { return stateProblem_; }
     // Whether the level began anew although there was a state of it: who goes there for a job from a board finds it so.
     bool renewed() const { return renewed_; }
+    bool resumed() const { return options_.resume; }  // it goes on where a save was made
 
     // Creates the player, or moves it, to the named idPlayerStart and activates that start's targets.
     // An empty name picks the level's default start. kNoEntity if there is no such start.
@@ -317,6 +318,8 @@ public:
     // The player took this item: removes it, fires its targets if it wants that, and tells the item group
     // volume it lay in.
     void itemTaken(EntityId item);
+    // What lies with it in an item group that switches off the layer of what is left as soon as one thing is taken.
+    std::vector<EntityId> itemsWith(EntityId item);
 
     // ---- For entity classes and scripts.
     // Activates an entity later in this step, in the order asked.

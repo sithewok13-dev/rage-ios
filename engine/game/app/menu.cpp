@@ -44,7 +44,7 @@ MenuRow toggle(std::string title, bool on, std::function<void(Settings&, bool)> 
 MenuRow slider(std::string title, float value, float low, float high, float by, std::function<void(Settings&, float)> set, std::string detail = {}) {
     MenuRow r = row(Kind::Slider, std::move(title), std::move(detail));
     r.fraction = clampf((value - low) / (high - low), 0, 1);
-    r.value = std::to_string(int(std::lround(value * 100))) + " %";
+    r.value = std::to_string(int(std::lround(value * 100))) + "%";
     r.change = [=](Settings& s, int step) { set(s, clampf(std::round(value / by + float(step)) * by, low, high)); };
     r.slide = [=](Settings& s, float f) { set(s, clampf(std::round((low + (high - low) * clampf(f, 0, 1)) / by) * by, low, high)); };
     return r;
@@ -137,7 +137,7 @@ MenuRow Menu::entranceRow(int slot, size_t which) const {
     r.command.slot = slot, r.command.entrance = int(which), r.enabled = facts_.story;
     r.ask = "Back to where you came into “" + said.first + "”?";
     const double lost = facts_.played - s.info.playSeconds;
-    if (facts_.campaign && slot == facts_.slot && lost >= 0) r.ask += "\nWhat you did and picked up since then is undone: " + roughTime(lost) + " of play.";
+    if (facts_.campaign && slot == facts_.slot && lost >= 0) r.ask += "\nWhat you did and picked up since then is undone: " + roughTime(lost) + " of playing time.";
     r.ask += "\nYour last save is kept among the earlier saves.", r.answer = "Go back";
     return r;
 }
@@ -226,8 +226,8 @@ void Menu::build() {
                 rows_.back().command.slot = latest;
             }
         } else if (facts_.mission) {
-            add(action("Start the mission over", Do::Restart));
-            rows_.back().ask = "Start the mission over?", rows_.back().answer = "Start over";
+            add(action("Start over", Do::Restart));
+            rows_.back().ask = "Start this place over?", rows_.back().answer = "Start over";
         }
         if (facts_.story) {
             add(opens("New game", MenuPage::NewGame));
@@ -259,7 +259,7 @@ void Menu::build() {
             r.value = std::to_string(done) + " of " + std::to_string(facts_.feats.size());
             add(std::move(r));
         }
-        add(opens("Help and log", MenuPage::Help));
+        add(opens("Help", MenuPage::Help));
         if (!facts_.storyProblem.empty()) add(text("Files", facts_.storyProblem));
         break;
     }
@@ -355,7 +355,7 @@ void Menu::build() {
         title_ = "Graphics";
         const auto lighter = [](Settings& s, float v) { s.brightness = v; };
         MenuRow light = around(slider("Brightness", settings_.brightness, Settings::kDimmest, Settings::kBrightest, 0.05f, lighter,
-                                      "More makes dark places easier to see, in daylight for example. 100 % is what the game's files say"),
+                                      "More makes dark places easier to see, in daylight for example. 100% is how the makers of the game set it"),
                                settings_.brightness, Settings::kDimmest, 1, Settings::kBrightest, 0.05f, lighter);
         light.showsGame = facts_.playing;
         add(std::move(light));
@@ -372,7 +372,7 @@ void Menu::build() {
         add(toggle("Smoke and fire in the world", settings_.places, [](Settings& s, bool on) { s.places = on; }, "Everything that burns, smokes or drips all the time. Off is faster"));
         add(choice("Skip what walls hide", {"Automatic", "On", "Off"}, int(settings_.walls), [](Settings& s, int i) { s.walls = Walls(i); },
                    "It looks the same. Automatic chooses what is faster on this device"));
-        add(slider("Damage effects", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "When you are hurt: red edges, blood, blur and a heartbeat. 0 is fastest"));
+        add(slider("Damage effects", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "When you are hurt: red edges, blood, blur and a heartbeat. 0% is fastest"));
         add(toggle("Camera shake", settings_.shaking, [](Settings& s, bool on) { s.shaking = on; }, facts_.lessMotion ? "Only a little, as Reduce Motion is on in the Settings app" : "The picture shakes when something explodes or hits you"));
         add(choice("Reduce flashing", {"Automatic", "On", "Off"}, int(settings_.calm), [](Settings& s, int i) { s.calm = Calm(i); },
                    std::string("Lamps, shots and explosions flash less. Automatic follows Reduce Motion and Dim Flashing Lights in the Settings app: now ") + (facts_.lessFlashing ? "on" : "off")));
@@ -534,7 +534,7 @@ void Menu::build() {
         }
         break;
     case MenuPage::Help: {
-        title_ = "Help and log";
+        title_ = "Help";
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
         add(heading("Something is wrong?"));
         {
@@ -543,7 +543,7 @@ void Menu::build() {
             add(text("Tell us in your own words", three));
         }
         add(report());
-        add(action("Send feedback", Do::Feedback, "The same as a file, with a few words that you write here. You choose where to send it"));
+        add(action("Send a report", Do::Feedback, "The same as a file, with a few words from you. You choose where to send it"));
         add(heading("Good to know"));
         if (!news().empty()) add(opens("New in this version", MenuPage::News));
         add(text("Updating", "Install a new version over this one. Do not delete the app first: that also deletes your saved games and the game files."));
@@ -572,13 +572,16 @@ void Menu::build() {
         add(text("Stack, plus and minus, tools", "Next ammo, look closer while aiming, use the last gadget again"));
         add(heading("By touch, in a vehicle"));
         add(text("The stick", "Forward: drive. Back: brake and reverse. Left and right: steer."));
+        add(text("Crosshair, two arrows", "Fire, next weapon, if your vehicle has weapons"));
         add(text("Lightning bolt, exclamation mark, hand", "Boost, handbrake, get out"));
+        add(text("Slanted arrow, two round arrows", "Use the chosen item, such as a mine or a shield; choose another one"));
+        add(text("First-aid kit, round arrow in a circle", "Repair, back on the wheels"));
         add(heading("Controller, on foot"));
         pad("Left stick, right stick", "Move, look. Press the left one to run, the right one for a melee attack.");
         pad("[RT], [LT]", "Fire, aim");
         pad("[A], [B], [X], [Y]", "Jump, crouch, reload, use");
         pad("[RB], [LB]", "Next weapon, throw. Hold [RB] to choose a weapon, something to throw or a gadget, with the D-pad or the right stick.");
-        pad("D-pad", "Up: bandage. Down: previous weapon. Left: next ammo. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.");
+        pad("D-pad", "Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.");
         add(heading("Controller, in a vehicle"));
         pad("[RT], [LT]", "Drive; brake and reverse");
         pad("[A], [B] or [X], [Y]", "Boost, handbrake, get out");
@@ -592,7 +595,7 @@ void Menu::build() {
         title_ = "Played the original?";
         int open = 0;
         for (size_t i = 0; i < questions().size(); ++i) open += asks(i);
-        add(text("Does this play like the RAGE you remember?", "Your answers stay on this device. Nothing is sent by itself: they are added when you choose “Send feedback”."));
+        add(text("Does this play like the RAGE you remember?", "Your answers stay on this device. Nothing is sent by itself: they are added when you choose “Send a report”."));
         if (open > 0) {
             MenuRow r = nextQuestion(questions().size() - 1);
             r.title = facts_.answers.empty() ? "Start" : "Continue", r.primary = true;
@@ -604,7 +607,7 @@ void Menu::build() {
             add(text(all ? "That was all. Thank you!" : "Thank you! No more questions for now", all ? "" : "More come as you play."));
         }
         if (facts_.answers.empty()) break;
-        add(action("Send feedback", Do::Feedback, "It includes your answers, the app version, your device and the log, but not who you are. You choose where to send it"));
+        add(action("Send a report", Do::Feedback, "It includes your answers, the app version, your device and the log, but not who you are. You choose where to send it"));
         add(heading("Your answers"));
         for (size_t i = 0; i < questions().size(); ++i)
             if (const Answer* a = facts_.answers.find(questions()[i].id)) {

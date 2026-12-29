@@ -70,6 +70,8 @@ public:
             if (e.text2.empty()) return;
             if (game.people()) game.people()->announce(game.world(), self->id, e.text2, channel.empty() ? channel : channel.substr(1));
             else game.voice(e.text2, c.position, c.owner);
+        } else if (e.text == "flare") {
+            game.flare(self->id);
         } else if (e.text == "script pose" && game.people()) {
             game.people()->sendTo(self->id, e.text2);
         } else if ((e.text == "script color" || e.text == "script light") && self->className == "idLight") {

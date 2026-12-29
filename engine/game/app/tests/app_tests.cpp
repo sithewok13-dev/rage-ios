@@ -124,8 +124,38 @@ TEST(settings_come_back_as_they_were) {
 TEST(settings_survive_nonsense) {
     CHECK(Settings::parse("") == Settings());
     CHECK(Settings::parse("music\n\n = 3\nmusic x\nmusic 5y\nnews_of_a_later_version 7\n") == Settings());
-    const Settings s = Settings::parse("music 90000000000000000000\r\ntouch_speed -5\ndifficulty 900\nframes_per_second 5000\naim_assist 100000\npicture -100\nsubtitles 0");
+    const Settings s = Settings::parse("music 90000000000000000000\r\ntouch_speed -5\ndifficulty 900\nframes_per_second 5000\naim_assist 100000\npicture -100\nsubtitles 0\n");
     CHECK(s.music == 1 && s.touchSpeed == Settings::kSlowest && s.difficulty == 3 && s.framesPerSecond == 60 && s.assist == Assist::Strong && s.picture == Picture::Automatic && !s.subtitles);
+}
+
+TEST(settings_survive_being_cut_off) {
+    Settings s;
+    s.touchSpeed = 1.35f, s.leftHanded = true, s.music = 0.65f, s.brightness = 1.25f, s.difficulty = 3, s.subtitles = s.opening = false, s.textSize = TextSize::Largest;
+    const std::string all = s.text();
+    const auto lines = [](const Settings& of) {
+        std::vector<std::string> out;
+        std::istringstream in(of.text());
+        for (std::string l; std::getline(in, l);) out.push_back(l);
+        return out;
+    };
+    const std::vector<std::string> his = lines(s), usual = lines(Settings());
+    for (size_t n = all.find('\n') + 1; n < all.size(); ++n) {
+        const std::vector<std::string> now = lines(Settings::parse(std::string_view(all).substr(0, n)));
+        CHECK(now.size() == his.size());
+        // Each is what he chose or what is usual, never a third.
+        for (size_t i = 0; i < now.size() && i < his.size(); ++i) CHECK(now[i] == his[i] || now[i] == usual[i]);
+    }
+    CHECK(Settings::parse("left_handed 100").leftHanded);  // for tests of the app
+}
+
+// The first version that kept settings knew fewer of them.
+TEST(settings_of_the_first_version_can_be_read) {
+    const Settings s = Settings::parse("touch_speed 135\nstick_speed 100\naim_speed 80\ninvert_look 100\nleft_handed 0\nbutton_size 120\nvibration 0\naim_assist 300\nmusic 40\neffects 100\nvoices 100\nsubtitles 0\nframes_per_second 12000\npicture 400\nshow_frame_rate 0\ndifficulty 200\nopening 0\n");
+    CHECK_NEAR(s.touchSpeed, 1.35, 1e-5);
+    CHECK_NEAR(s.music, 0.4, 1e-5);
+    CHECK(s.invertLook && !s.vibration && s.assist == Assist::Strong && !s.subtitles && s.framesPerSecond == 120 && s.picture == Picture::Low && !s.showFrameRate && s.difficulty == 2 && !s.opening);
+    // What it did not know is as usual.
+    CHECK(s.brightness == 1 && s.detail == Detail::High && s.calm == Calm::Automatic && s.gore && s.hints && s.help && s.language == 0 && s.textSize == TextSize::Automatic && s.shaking);
 }
 
 TEST(settings_mean_something) {
@@ -1029,6 +1059,18 @@ TEST(a_report_is_ready_to_paste) {
     CHECK(feedbackText(f).size() > 2 * kMostReport && feedbackText(f).find("9 s ago: jumps") != std::string::npos);
 }
 
+// The app can only copy text that is text. One bad letter must not cost the whole report.
+TEST(a_report_survives_damaged_text) {
+    FeedbackFacts f;
+    f.about = "Version 1", f.next = "Go to \xe9 the \xe2\x80\x9cplace\xe2\x80\x9d", f.doingsThen = {"0 s ago: \xe2\x80"};
+    f.log = std::string("\x80 half a letter\nsome", 20) + '\0' + std::string("thing\n\xed\xa0\x80 \xc0\xaf \xf5\x80\x80\x80 \xf0\x9f\x98\x80\nthe last line\n");
+    for (const std::string& t : {reportText(f), feedbackText(f)}) {
+        const auto has = [&](const char* s) { return t.find(s) != std::string::npos; };
+        CHECK(has("Go to ? the \xe2\x80\x9cplace\xe2\x80\x9d") && has("0 s ago: ?") && has("? half a letter\nsome?thing\n") && has("\xf0\x9f\x98\x80\nthe last line\n"));
+        CHECK(!has("\xed\xa0\x80") && !has("\xc0") && !has("\xf5") && t.find('\0') == std::string::npos);
+    }
+}
+
 TEST(a_report_is_offered_once_for_each_end) {
     const std::string a = endKey("Version 1", "It crashed. Level: A town. After 12 s, 900 MB used."), b = endKey("Version 1", "It crashed. Level: A town. After 340 s, 1200 MB used.");
     CHECK(a == b && a != endKey("Version 1", "It crashed. Level: A cave. After 12 s, 900 MB used.") && a != endKey("Version 2", "It crashed. Level: A town. After 12 s, 900 MB used."));
@@ -1082,6 +1124,12 @@ TEST(doings_tell_the_last_half_minute) {
     CHECK(d.look(h, in, at, 0.1f) == Lines({"2 enemies fall", "dies"}));
     h.health = 100, h.dead = false, h.objective = "Go there";
     CHECK(d.look(h, in, at, 0.1f) == Lines({"is up again", "new goal: \"Go there\""}));
+    // A clock in it must not push out everything else.
+    size_t told = 0;
+    for (int i = 0; i < 200; ++i) h.objective = "Lap 1   0:" + std::to_string(100 + i), told += d.look(h, in, at, 0.1f).size();
+    CHECK(told >= 3 && told <= 5);
+    h.objective = "Lap 1   the last one";
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"new goal: \"Lap 1   the last one\""}));
     // The place now and then, and only after a change of it.
     for (int i = 0; i < 100; ++i) CHECK(d.look(h, in, at, 0.1f).empty());
     at.x = 100;
@@ -1109,7 +1157,7 @@ TEST(somebody_new_finds_out_what_to_do) {
     }
     CHECK(named);
     m.open(playing(), {}, MenuPage::Help);
-    CHECK(press(m, "Send feedback").kind == Do::Feedback);
+    CHECK(press(m, "Send a report").kind == Do::Feedback);
     press(m, "What works so far");
     CHECK(m.page() == MenuPage::Works && m.title() == "What works so far" && find(m, "The story") > 0 && m.rows().size() < 16);
 }
@@ -1142,7 +1190,7 @@ TEST(something_can_be_tried_beside_the_game) {
     // While something is tried there is nothing to save, and a way back to the game that was played last.
     f.campaign = false, f.trying = true;
     m.open(f, {});
-    for (const MenuRow& r : m.rows()) CHECK(r.title != "Save now" && r.title != "Go back to the last save" && r.title != "Start the mission over");
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Save now" && r.title != "Go back to the last save" && r.ask != "Start this place over?");
     const MenuCommand back = press(m, "Back to my game");
     CHECK(back.kind == Do::Continue && back.slot == 2 && back.earlier == -1);
     m.open(f, {});
@@ -1480,7 +1528,7 @@ TEST(players_are_asked_only_about_what_they_have_met) {
     m.open(f, {}, MenuPage::Help);
     press(m, "Played the original?");
     CHECK(m.page() == MenuPage::Questions && m.rows()[0].detail.find("Nothing is sent by itself") != std::string::npos);
-    CHECK(!shows(m, "Your answers") && !shows(m, "Send feedback") && m.rows()[size_t(find(m, "Start"))].detail == "2 questions. More come as you play");
+    CHECK(!shows(m, "Your answers") && !shows(m, "Send a report") && m.rows()[size_t(find(m, "Start"))].detail == "2 questions. More come as you play");
     press(m, "Start");
     CHECK(m.page() == MenuPage::Question && m.title() == "The giant in Dead City");
     CHECK(press(m, "Longer").kind == Do::Answer && m.page() == MenuPage::Answered && m.facts().answers.size() == 1);
@@ -1501,7 +1549,7 @@ TEST(players_are_asked_only_about_what_they_have_met) {
     press(m, "Yes");
     press(m, "Done");
     CHECK(m.page() == MenuPage::Questions && !shows(m, "Start") && !shows(m, "Continue") && find(m, "Thank you! No more questions for now") > 0);
-    CHECK(press(m, "Send feedback").kind == Do::Feedback);
+    CHECK(press(m, "Send a report").kind == Do::Feedback);
     CHECK(m.key(MenuKey::Back).kind == Do::None && m.page() == MenuPage::Help);  // one step, however many were asked
 
     // What is kept, and what is told.

@@ -106,10 +106,10 @@ NSString* deviceModel() {
     return previous_.bad() ? previous_.doings : std::vector<std::string>();
 }
 
-+ (NSString*)log {
++ (std::string)log {
+    // As it is: a crash or its older half being cut off may leave something in it that is no text, see runlog::readable.
     NSData* all = [NSData dataWithContentsOfURL:self.logFile];
-    // Its older half may have been cut off in the middle of a letter.
-    return all ? [NSString stringWithUTF8String:std::string(static_cast<const char*>(all.bytes), all.length).c_str()] ?: [[NSString alloc] initWithData:all encoding:NSISOLatin1StringEncoding] : nil;
+    return all.length ? std::string(static_cast<const char*>(all.bytes), all.length) : std::string();
 }
 
 + (void)share:(NSString*)text from:(UIViewController*)controller source:(UIView*)source {
