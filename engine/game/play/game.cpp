@@ -132,7 +132,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), shotLights_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = farBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, noBombCar_ = 0, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -185,7 +185,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
-    floorWay_ = {}, lost_ = 0, lastStretch_ = {}, straight_ = notStraight_ = false;
+    floorWay_ = {}, lost_ = 0, noWayFor_ = unreached_ = 0, wayAsked_ = false, lastStretch_ = {}, straight_ = notStraight_ = false;
     solids_->collect(*world_, assets_.shapes);
     for (const Entity& e : world_->entities())
         if (openers_.untouched(*world_, e)) solids_->stay(e.id);
@@ -1860,12 +1860,31 @@ bool Game::wakeOn(EntityId lift) {
 void Game::leaveDeadlyPlace(bool astray) {
     deadlyPlace_ = 0;
     const Vec3 bad = safePlace_;
+    // Nor to before a door that has locked behind him since: he would never get here again.
+    std::vector<Aabb> locked;
+    for (const FloorWay::Shut& door : earlier_.empty() || assets_.nav.empty() ? std::vector<FloorWay::Shut>() : locksOnTheWay().shut) locked.push_back(door.box);
+    NavScratch search;
+    const auto lockedOut = [&](Vec3 from) {
+        NavOptions how;
+        how.maxDrop = 320, how.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+        NavPath path;
+        if (locked.empty() || !assets_.nav.findPath(from, bad, how, search, path) || !path.complete) return false;  // nothing is known about it
+        how.obstacles = locked.data(), how.obstacleCount = locked.size();
+        return !assets_.nav.findPath(from, bad, how, search, path) || !path.complete;
+    };
+    const auto goTo = [&](const SafePlace& p) { safePlace_ = p.at, safeYaw_ = p.yaw, safeOn_ = p.on, safeLocal_ = p.local, log("nowhere to stand there"); };
+    std::optional<SafePlace> before;
     while (!earlier_.empty()) {
         const SafePlace p = earlier_.back();
         earlier_.pop_back();
         if (lengthSq(p.at - bad) < kEarlier * kEarlier) continue;
-        safePlace_ = p.at, safeYaw_ = p.yaw, safeOn_ = p.on, safeLocal_ = p.local;
-        return log("nowhere to stand there");
+        if (!lockedOut(p.at)) return goTo(p);
+        if (!before) before = p;
+    }
+    if (before) {
+        // Where he dies without a step of his own even that is better.
+        if (astray) return goTo(*before);
+        return log("stays where it is deadly: all before it is locked");
     }
     const Entity* start = nullptr;
     for (const Entity& e : world_->entities())

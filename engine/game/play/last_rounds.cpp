@@ -1,11 +1,14 @@
 // Nobody may be stuck for good. Some things have to be shot, such as gas behind a grille or the core of a field, and the
 // way back may be shut by then. Who comes there without a round, and has nothing to throw, is led to rounds that still
 // lie about; and if there are none within reach, some that the level had put there lie there once more. If he gets to none
-// of those either, he finds a magazine on himself. Fights are made no easier by that: it is only while the arrow leads to such a thing, and while there is nothing at all to shoot with.
+// of those either, he finds a magazine on himself. The same goes for the bomb car that alone blows up a store of bombs: his may be shot,
+// and the one that lay about have gone off in a fight. Fights are made no easier by that: it is only while the arrow leads to such a thing, and while there is nothing at all to shoot with.
 #include <algorithm>
 
 #include "engine/game/play/game.h"
 #include "engine/game/play/openers.h"
+#include "engine/game/town/crafting.h"
+#include "engine/game/town/town_part.h"
 
 namespace rage::game {
 namespace {
@@ -14,9 +17,13 @@ constexpr float kAtHand = 90;     // from there to a thing, to take it or to str
 constexpr float kHighUp = 110;    // the same, above or below the floor
 constexpr double kAnew = 3;        // seconds until it is looked for again
 constexpr double kOutOfReach = 120;  // seconds until something out of reach may be offered again: a gate may have opened
+constexpr float kWithoutCar = 10;    // seconds before a store without a bomb car until one is looked for. A guess
 constexpr size_t kLookedAt = 24;  // of the things that lie about, the nearest
 
 bool forHand(const std::string& item) { return item.compare(0, 5, "ammo/") == 0 && item.compare(0, 8, "ammo/ai/") != 0 && item.compare(0, 13, "ammo/vehicle/") != 0; }
+bool isBombCar(const std::string& item) { return lowerName(item).compare(0, 24, "vehicle/rcbombcontroller") == 0; }
+// Went to pieces, but still belongs to the level.
+bool isBroken(const Entity& e) { return e.active && e.hidden && e.className == "idProp_Breakable"; }
 
 }  // namespace
 
@@ -127,14 +134,38 @@ EntityId Game::lastRounds(const Entity& target) {
     // The ones found before, for as long as they lie there.
     if (const Entity* e = world_->get(lastRounds_); e && e->present())
         if (Pickup* p = itemOf(e->id)) {
-            if (!fits(p->item)) p->item = fit.front();
-            return e->id;
+            if (!fits(p->item) && !isBombCar(p->item)) p->item = fit.front();
+            if (fits(p->item)) return e->id;
         }
     lastRounds_ = kNoEntity;
     // Once it is over without any it starts again after a while: he may stand elsewhere by then.
     if (sought_.target != target.id || sought_.fit != fit || (sought_.over && seconds() - sought_.since > kAnew)) {
         sought_ = {};
         sought_.target = target.id, sought_.fit = std::move(fit), sought_.over = false;
+    }
+    sought_.asked = seconds();
+    return kNoEntity;
+}
+
+// `store` is blown up by nothing else. Every half second while the arrow leads there.
+EntityId Game::lastBombCar(const Entity& store) {
+    const std::string kCars[] = {"vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
+    for (const std::string& c : kCars)
+        if (inventory_.count(c) > 0) return noBombCar_ = 0, kNoEntity;
+    if (const Entity* e = world_->get(lastRounds_); e && e->present())
+        for (const Pickup& p : pickups_)
+            if (p.entity == e->id && isBombCar(p.item)) return e->id;
+    if (!playerAlive() || !playerGrounded() || (noBombCar_ += 0.5f) < kWithoutCar) return kNoEntity;
+    const Workbench bench(*assets_.decls, purseOf(*this));
+    for (const Recipe& r : bench.recipes())
+        if (isBombCar(r.makes) && bench.times(r) > 0) {
+            if (warned_.insert("bomb car").second) news("Bomb car needed", "Make one at the workbench in your inventory.", 7);
+            return kNoEntity;
+        }
+    lastRounds_ = kNoEntity;
+    if (sought_.target != store.id || (sought_.over && seconds() - sought_.since > kAnew)) {
+        sought_ = {};
+        sought_.target = store.id, sought_.fit.assign(std::begin(kCars), std::end(kCars)), sought_.over = false, sought_.car = true;
     }
     sought_.asked = seconds();
     return kNoEntity;
@@ -150,7 +181,7 @@ void Game::seekRounds() {
         const Entity* target = world_->get(s.target);
         if (!target || !target->present()) return done();
         s.round = 0;
-        if (!Openers::shot(*target)) return lineUpRounds();
+        if (s.car || !Openers::shot(*target)) return lineUpRounds();
         if (walksUpTo(target->clipBounds.valid() ? target->clipBounds.center() : target->origin, far)) return done();  // a blow does it
         return lineUpRounds();
     }
@@ -163,7 +194,13 @@ void Game::seekRounds() {
         return;
     }
     if (s.best == kNoEntity) {
-        if (++s.round <= 2) return lineUpRounds();
+        if (++s.round <= (s.car ? 1 : 2)) return lineUpRounds();
+        if (s.car) {
+            give(s.fit.front(), 1), noBombCar_ = 0;
+            log("no bomb car within reach: a last one");
+            news("One more bomb car", "There was one left in your bag.", 6);
+            return done();
+        }
         // Nothing that he could get to: then a last magazine turns up in his pockets.
         for (const Inventory::Weapon& w : inventory_.weapons()) {
             WeaponDef gun;
@@ -175,6 +212,8 @@ void Game::seekRounds() {
         return done();
     }
     lastRounds_ = s.best;
+    if (s.car) news("Bomb car needed", "One lies where the arrow leads.", 7);
+    if (isBroken(*world_->get(lastRounds_))) world_->remove(lastRounds_);
     if (!world_->get(lastRounds_)->active) {
         pickups_.erase(std::remove_if(pickups_.begin(), pickups_.end(), [&](const Pickup& p) { return p.entity == lastRounds_; }), pickups_.end());
         world_->bringBack(lastRounds_);
@@ -188,6 +227,13 @@ void Game::lineUpRounds() {
     RoundsSought& s = sought_;
     for (const Entity& e : world_->entities()) {
         const std::string item = e.fields.text("inventoryDecl");
+        if (s.car) {
+            const bool broken = isBroken(e);
+            if (!isBombCar(item) || e.actor || (s.round == 0 ? !e.present() : !broken && !e.removed) || (!e.present() && !e.targets.empty())) continue;
+            if (!broken && !e.active && !world_->canBringBack(e.id)) continue;
+            s.left.push_back({length(e.origin - motion_.feet), e.id});
+            continue;
+        }
         if (item.empty() || e.actor || !forHand(item) || e.hidden || (s.round < 2 && std::find(s.fit.begin(), s.fit.end(), lowerName(item)) == s.fit.end()) || (s.round == 0 && !e.active) || (s.round == 1 && !e.removed)) continue;
         if (!e.active && (!world_->canBringBack(e.id) || !e.targets.empty())) continue;
         s.left.push_back({length(e.origin - motion_.feet), e.id});

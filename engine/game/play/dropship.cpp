@@ -148,6 +148,13 @@ private:
         for (Man& m : s.men) io.io(m.name), io.io(m.at), io.io(m.land), io.io(m.speed), io.io(m.yaw), io.enumeration(m.how, Fall::Brake), m.from = m.at;
     }
 
+    // How loud it was when it was saved: one that has landed does not run down once more.
+    static float powerOf(const Ship& s) {
+        if (s.stage == Stage::Down) return s.orders.powerDown > 0 ? clampf(1 - s.stageFor / s.orders.powerDown, 0, 1) : 0;
+        const bool begins = s.stage == Stage::Wait || (s.stage == Stage::Arrive && !s.orders.waits);
+        return begins && s.orders.soundFade > 0 ? clampf(s.stageFor / s.orders.soundFade, 0, 1) : begins && s.stageFor == 0 ? 0.0f : 1.0f;
+    }
+
     void take(Game& g, const Entity& e) {
         for (const auto& s : ships_)
             if (s->id == e.id) return;
@@ -170,7 +177,8 @@ private:
         if (const auto it = a.props.find(s->orders.pack); it != a.props.end()) pack_ = it->second;
         if (s->stage == Stage::Wait && s->stageFor == 0) s->yaw = yawOf(e.axis);
         s->at = s->before = e.origin, s->yawBefore = s->yaw;
-        s->power = s->stage == Stage::Wait && s->stageFor == 0 ? 0.0f : 1.0f;
+        s->stageFor = std::isfinite(s->stageFor) ? std::max(0.0f, s->stageFor) : 0;
+        s->power = powerOf(*s);
         s->along = clampf(s->along, 0, 1e7f), s->speed = clampf(s->speed, 0, kMostSpeed);
         if (!isFinite(s->shift) || lengthSq(s->shift) > 1e10f) s->shift = {};
         // They start anew with the rest of the way down.

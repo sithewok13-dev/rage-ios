@@ -646,7 +646,8 @@ private:
     void arriveByCar();
     bool onFootHere() const;  // on a trip without vehicles
     void fetchCar(bool anyway = false);  // to the road near who wakes up on foot far away from it, or cannot get to it
-    void missCar();                      // watches for the latter
+    void missCar();
+    void missWay();                      // watches for the latter
     bool carInPit() const;
     bool foughtHere() const;
     // Things that the level set down leave the road from there on open for who walks, but too narrow for a vehicle.
@@ -721,6 +722,8 @@ private:
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
     bool walksUpTo(Vec3 there, float& far);
+    EntityId lastBombCar(const Entity& store);  // the same for the car that blows that up
+    float noBombCar_ = 0;
     EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp
     void seekRounds();                          // one look per step
     void lineUpRounds();
@@ -1044,7 +1047,10 @@ private:
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
-    int lost_ = 0;  // for so many steps it has looked while there was no arrow
+    int lost_ = 0;
+    bool wayAsked_ = false;  // there is something to go to
+    float unreached_ = 0;    // seconds of that with somebody who has to fall and stands where no way leads
+    float noWayFor_ = 0;     // seconds of quiet without a way there  // for so many steps it has looked while there was no arrow
     LastStretch lastStretch_;
     std::vector<Vec3> overLand();
     bool straightOn();
@@ -1114,7 +1120,7 @@ private:
         std::vector<std::pair<float, EntityId>> left;  // the nearest last
         EntityId best = kNoEntity;
         float least = 1e30f;
-        bool over = true;
+        bool over = true, car = false;  // car: a bomb car, not rounds
         double since = 0, asked = 0;  // that it is over; that they were last wanted
     } sought_;
     EntityId viewFor_ = kNoEntity;  // see viewOf
