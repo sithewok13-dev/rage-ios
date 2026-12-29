@@ -623,6 +623,11 @@ void Game::findWay() {
     std::vector<Aabb> shut;
     for (const FloorWay::Shut& l : locks.shut)
         if (l.forGood) shut.push_back(l.box);
+    // Nor does a gate open that nothing ever touches. Else the way would lead through it as soon as anything else has to be passed.
+    std::set<EntityId> untouched;
+    if (assets_.roads.empty() && !driving())
+        for (const Aabb& b : walls)
+            if (const Entity* const e = world_->get(solids_->ownerOf(b)); e && openers_.untouched(*world_, *e)) shut.push_back(b), untouched.insert(e->id);
     const size_t firm = shut.size();
     for (const auto& k : locks.keys) shut.push_back(k.first);
     const auto planPast = [&](const std::vector<Aabb>& beyond, const Vec3* from = nullptr) {
@@ -862,6 +867,7 @@ void Game::findWay() {
                 return it && ((it->className == "idProp_Breakable" && it->fields.number("health") > 0) || it->className == "idDamageableEntity");
             };
             for (const Aabb& b : closed) all.push_back({b, !opens(b) && !breaks(b), solids_->askew(solids_->ownerOf(b))});
+            for (const EntityId id : untouched) all.push_back({solids_->boxOf(id), true, solids_->askew(id, true)});
             // A gate that keeps the player out does not open for the car either, so he need not stand before it first.
             if (std::exchange(carShutFor_, o.entity) != o.entity) carShut_.clear();
             if (car)

@@ -359,6 +359,35 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
     }
 }
 
+// Straight ahead stands a gate that nothing in the level ever touches, and on the way round one that somebody opens.
+TEST(the_arrow_leads_to_the_gate_that_opens_and_not_through_a_dead_one) {
+    for (const bool dead : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 360, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 440, 0}, {20, 2000, 300}}}));
+        const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+        const auto opener = [](const std::string& name, int y, const std::string& what) {
+            return entity(name, "idTrigger", at(-400, y, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target(name + "_away")) + entity(name + "_away", "idTarget_Hide", target(what));
+        };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("ahead", -300) + gate("round", 400) + opener("far", 700, "round") + (dead ? "" : opener("near", -700, "ahead"));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        t.game().placePlayer({-700, -300, 1}, 0);
+        w.applyJob("m", JobState::Accepted);
+        bool through = false;
+        for (int n = 0; n < 24; ++n) {
+            t.rig.run(0.5);
+            const std::vector<Vec3>& line = t.game().guide().line();
+            for (size_t i = 1; i < line.size(); ++i)
+                if (line[i - 1].x < 0 && line[i].x >= 0) through |= lerp(line[i - 1], line[i], -line[i - 1].x / (line[i].x - line[i - 1].x)).y < 0;
+        }
+        CHECK(t.game().hud().way && !(through && dead));
+        CHECK(t.game().openers().untouched(w, *w.find("ahead")) == dead && !t.game().openers().untouched(w, *w.find("round")));
+    }
+}
+
 // While the gate to the hall is still shut, the only way seems to lead through a barrier that opens from its other side.
 // Once the hall is open the arrow goes there, though the barrier still stands.
 TEST(a_barrier_on_the_long_way_is_forgotten_once_the_hall_is_open) {
