@@ -67,3 +67,20 @@ TEST(one_turns_to_who_speaks) {
         else CHECK_NEAR(r.game->yaw(), std::atan2(40.0f, 90.0f), 0.05);
     }
 }
+
+// A script has the player look at somebody, once, and only who is near.
+TEST(a_script_turns_the_players_head) {
+    for (const bool near : {true, false}) {
+        Rig r;
+        r.assets.script = "void look( entity activatedEntity, entity activator ) { $camera.interactActivate( $player1, $there ); }\nvoid done( entity activatedEntity, entity activator ) { $camera.deactivate(); }";
+        CHECK(r.start(entity("world", "idWorldspawn", "") + entity("camera", "idInteractionCamera", at(20, 0, 60)) + entity("there", "idInfo", near ? at(90, 40, 60) : at(900, 400, 60)) + entity("looks", "idTarget_Count", "call = \"look\";") +
+                      entity("done", "idTarget_Count", "call = \"done\";")));
+        r.run(0.5);
+        r.game->world().activateByName("looks", r.game->world().player());
+        r.run(1);
+        CHECK_NEAR(r.game->yaw(), near ? std::atan2(40.0f, 90.0f) : 0.0f, 0.05);
+        r.game->world().activateByName("done", r.game->world().player());
+        r.run(0.2);
+        CHECK(r.logged("does not know") == 0);
+    }
+}

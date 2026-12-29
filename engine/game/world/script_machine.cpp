@@ -53,6 +53,7 @@ const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/wellspring", "swingsign"}, {"game/wasteland1/wellspring", "mover_gorilla"}, {"game/wasteland1/wellspring", "nearwell_machinemovement"},
     {"game/wasteland1/wellspring", "outsidebar_machinemovement"}, {"game/wasteland1/wellspring", "dustCyclone"},
     {"game/wasteland1/ghost_hideout", "balloon"},
+    {"game/wasteland1/scientist", "startScanCamera"}, {"game/wasteland1/scientist", "stopScanCamera"},  // while he looks him over
     {"game/tracks/dusty8", "mover_ballonBob"}, {"game/tracks/dusty8", "mover_BobOnly"},
 };
 
@@ -977,6 +978,10 @@ private:
             return tell(world, on, "fade", s, shade_), Value();
         }
         if (name == "numAIsInVolume") return Value::of(double(peopleIn(world, *e)));
+        if (name == "interactActivate" || name == "deactivate") {  // of a camera that has the player look at somebody
+            if (name == "interactActivate") world.emit(Event::Type::Signal, on, entity(a, 1), "interaction camera");
+            return {};
+        }
         if (name == "numVehiclesInVolume") {
             if (!e->clip) world.useClip(*e);
             int n = 0;
