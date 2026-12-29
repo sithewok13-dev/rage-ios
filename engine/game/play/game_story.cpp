@@ -760,6 +760,7 @@ void Game::findWay() {
         // it can, straight at it.
         if (opener) keepCount();  // the gun in the hand counts its rounds itself
         const Entity* rounds = opener && Openers::isTarget(*world_, *opener) ? world_->get(shotFor(*opener).lying) : nullptr;
+        if (rounds && !driving() && !offersRounds(*rounds)) rounds = nullptr;
         if (!rounds && opener && !driving() && (Openers::shot(*opener) || Openers::isShot(*world_, *opener))) rounds = world_->get(lastRounds(*opener));
         if (rounds) {
             // First what it is shot with.
@@ -1932,7 +1933,7 @@ Game::Shot Game::shotFor(const Entity& target) const {
                 continue;
             }
             for (const Entity& e : world_->entities())
-                if (sameName(e.fields.text("scriptObject.s_InventoryItem"), l.ammo) && e.present() && !outOfReach_.count(e.id) && world_->promptOf(e) && does(w.name, l.ammo)) {
+                if (sameName(e.fields.text("scriptObject.s_InventoryItem"), l.ammo) && e.present() && !outOfReach(e.id) && world_->promptOf(e) && does(w.name, l.ammo)) {
                     found.lying = e.id;
                     break;
                 }

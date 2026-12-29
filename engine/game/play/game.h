@@ -1063,8 +1063,10 @@ private:
     Vec3 wallAsked_{1e9f, 0, 0};  // and where one was last looked for from
     ShutRoad shutOnRoad(Vec3 from, Vec3 goal, float ahead) const;  // the first one on the road, near its beginning
     EntityId lastRounds_ = kNoEntity;
+    bool offersRounds(const Entity& rounds);
     void getsToRounds(const Entity& rounds);  // or gives up on them
-    std::set<EntityId> outOfReach_;           // rounds that he was led to and never got to
+    bool outOfReach(EntityId rounds) const;
+    std::map<EntityId, double> outOfReach_;  // rounds that he does not get to, and until when they are not asked about again
     EntityId roundsAt_ = kNoEntity;
     float roundsLeft_ = 0;
     double roundsNearer_ = 0;

@@ -515,6 +515,38 @@ TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
     CHECK(t.game().wayOpener() == w.find("gas")->id);
 }
 
+// All rounds lie behind a door that is shut just now, although somebody could open it: they are not offered at all.
+TEST(rounds_behind_a_shut_door_are_not_offered) {
+    for (const bool shut : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        // Beside the window with the gas, a room of its own at the back for the rounds.
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 60, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 60, 0}, {20, 340, 50}}, {{-20, 460, 0}, {20, 2000, 300}}, {{-820, -2000, 0}, {-800, -335, 300}}, {{-820, -265, 0}, {-800, 2000, 300}}}));
+        const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("far", "idDynamicEntity", at(0, 400, 0) + "solid = true; " + crate) +
+                 entity("near", "idDynamicEntity", at(0, -300, 0) + "solid = true; " + crate) + entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
+                 (shut ? entity("door", "idDoor_Parametric", at(-810, -300, 0) + "locked = true; playerUsable = false; " + crate) + entity("push", "idTrigger", at(-600, 400, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("door")) : "") +
+                 entity("beyond", "idProp_Moveable", at(-900, -300, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") +
+                 entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        w.applyJob("m", JobState::Accepted);
+        t.game().give("weapon/pistol", 1);
+        const auto left = [&] {
+            int n = t.game().inventory().count("ammo/a");
+            for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
+            return n;
+        };
+        if (left() > 0) t.game().spend("ammo/a", left());
+        t.game().placePlayer({-300, -300, 1}, 0);
+        bool offered = false;
+        for (int i = 0; i < 40; ++i) t.rig.run(0.5), offered |= t.game().wayOpener() == w.find("beyond")->id;
+        CHECK(offered == !shut && (left() > 0) == shut);
+    }
+}
+
 // The search takes a door for a way through, and this one stays shut.
 TEST(rounds_behind_a_door_that_stays_shut_are_given_up) {
     Trip t;
