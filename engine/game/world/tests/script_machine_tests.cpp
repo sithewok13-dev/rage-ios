@@ -51,6 +51,21 @@ TEST(a_script_opens_locks_and_shuts_doors) {
     CHECK(door(s)->locked() && !door(s)->usable());
 }
 
+// Whoever kicks a door in needs no key.
+TEST(a_script_has_a_locked_door_kicked_in) {
+    Rig r;
+    useLevelScript(r.world, "void push( entity activatedEntity, entity activator ) { $door.open( $player1 ); }\nvoid kick( entity activatedEntity, entity activator ) { $door.kickOpen( $player1, 1.0 ); }\n");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("door", "idDoor_Parametric", at(100, 0, 0) + "locked = true; playerUsable = false; close_time = 0; kick_open_sound = \"thud\";") + relay("pushes", "push") + relay("kicks", "kick")));
+    const auto door = [&] { return doorOf(r.world.find("door")); };
+    r.world.activateByName("pushes", kNoEntity);
+    r.steps(60);
+    CHECK(door()->locked() && door()->state() == DoorLogic::State::Closed);
+    r.world.activateByName("kicks", kNoEntity);
+    r.steps(60);
+    CHECK(!door()->locked() && door()->state() == DoorLogic::State::Open);
+    CHECK(scriptComplaints(r.world).empty());
+}
+
 TEST(a_script_sends_a_lift_by_speed_and_by_time) {
     Rig r;
     useLevelScript(r.world,

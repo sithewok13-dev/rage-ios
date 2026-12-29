@@ -913,6 +913,7 @@ private:
             if (name == "setLocked") d->setLocked(world, *e, number(a, 0) != 0);
             else if (name == "setPlayerUsable") d->setUsable(number(a, 0) != 0);
             else if (name == "close") d->close(world, *e);
+            else if (name == "kickOpen") d->kickOpen(world, *e, entity(a, 0));
             else d->open(world, *e, entity(a, 0));
             return {};
         }

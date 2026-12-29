@@ -679,6 +679,13 @@ void DoorLogic::open(World& world, Entity& self, EntityId by) {
     world.activateTargets(self, by);
 }
 
+void DoorLogic::kickOpen(World& world, Entity& self, EntityId by) {
+    if (state_ == State::Open || state_ == State::Opening) return;
+    if (const std::string s = self.fields.text("kick_open_sound"); !s.empty() && s != "NULL") world.emit(Type::DoorSound, self.id, by, s);
+    locked_ = false;
+    open(world, self, by);
+}
+
 void DoorLogic::swing(World& world, Entity& self, EntityId by) {
     // Guesses: the leaf reaches along +x, opens 90 degrees at 180 per second, and swings away from the user.
     const float most = float(self.fields.number("max_angle", 90)), speed = float(self.fields.number("angularspeed", 180));
