@@ -22,12 +22,12 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"If something is missing", ""},
         {"“This folder cannot be used”", "Choose the folder “RAGE” itself, the one that has “base” in it, and wait until Steam has downloaded the whole game."},
         {"The files are in iCloud", "In the Files app, touch and hold the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there."},
-        {"“This copy is not complete”", "In Steam, right-click RAGE and choose Properties, then Installed Files, then Verify integrity of game files. Then copy again. Files that are already here are not copied twice."},
+        {"“This copy of the game is not complete”", "In Steam, right-click RAGE and choose Properties, then Installed Files, then Verify integrity of game files. Then copy again. Files that are already here are not copied twice."},
         {"The game is in the wrong language", "In Steam, right-click RAGE, choose Properties, then Language, and pick another one. Wait for the download, then copy again."},
         {"A place is gray", "Its pictures are not here yet. “Copy more of the game” in the menu lists every place that is missing, with its file."},
-        {"Something else", "Choose “Copy a report” under “Help and log”, and paste it " + std::string(kWhereToWrite) + "."},
+        {"Something else", "Choose “Copy a report” under “Help”, and paste it " + std::string(kWhereToWrite) + "."},
         {"The first steps", ""},
-        {"By touch", "Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, a button with a hand appears. “Help and log” in the menu explains every button."},
+        {"By touch", "Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, a button with a hand appears. “Help” in the menu explains every button."},
         {"Where to go", "The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows."},
         {"Saving", "The game saves by itself. You can keep three separate games."},
         {"Can't get any further?", "In the menu, choose “Stuck? Back to the start of this place”. You lose what you did since you got there. The menu asks first, and shows how much playing time that is."},
@@ -39,7 +39,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"Before the prison", "Stock up on ammo in Wellspring. The next shop is a long way off, in Subway Town."},
         {"Short of money?", "Side jobs pay, 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing."},
         {"Armored enemies", "Keep Steel, Feltrite and AV2x ammo for them. It does twice the damage to armor."},
-        {"Energy cores", "One EMP grenade only switches a core off for a few seconds. Throw two in a row, close to it."},
+        {"Energy cores", "Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds."},
     };
 }
 
@@ -57,8 +57,8 @@ std::vector<GuidePart> whatWorks() {
         {"Older devices", "The app needs iOS 15 or later. We have tried it from iOS 16.4 on, but only in a simulator on a computer."},
         {"Long sessions", "We have tried only one real iPhone so far. If yours gets hot or slow, choose lower effects in the settings, under Graphics."},
         {"The two movies", "The movies at the start and the end play only if you convert them on a computer first."},
-        {"Other versions", "We use the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try."},
-        {"Feel", "Some rules are not written in the game's files, so we had to guess them. If something feels wrong, tell us: “Help and log”, then “Copy a report”."},
+        {"Other versions", "We tried it with the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try."},
+        {"Feel", "Some rules are not written in the game's files, so we had to guess them. If something feels wrong, tell us: “Help”, then “Copy a report”."},
     };
 }
 

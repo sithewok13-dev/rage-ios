@@ -61,7 +61,7 @@ class LevelPart : public GamePart {
                     a.health = kAtLeast * a.maxHealth;
                 }
                 const int percent = int(std::ceil(100 * clampf(a.health / std::max(1.f, a.maxHealth), 0, 1)));
-                health_ += (health_.empty() ? "" : "\n") + std::string("Health of the target: ") + std::to_string(percent) + " %";
+                health_ += (health_.empty() ? "" : "\n") + std::string("Health of the target: ") + std::to_string(percent) + "%";
             }
         }
         const Vec3 before = std::exchange(feet_, game.playerFeet());
@@ -94,7 +94,7 @@ class LevelPart : public GamePart {
     void hud(const Game&, HudState& h) override {
         h.fade = std::max(h.fade, shade_);
         if (failing_) {
-            h.title = "Mission failed", h.text = "You go back to the last save.";
+            h.title = "Job failed", h.text = "You go back to the last save.";
             h.fade = std::max(h.fade, clampf((failedFor_ - 2) / 2.5f, 0, 0.85f));
             return;
         }
