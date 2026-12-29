@@ -2253,6 +2253,11 @@ void Game::tracer(Vec3 from, Vec3 to, Vec4 tint, float width) {
     if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, width, tint});
 }
 
+void Game::flare(EntityId object) {
+    for (auto& [id, o] : objects_)
+        if (id == object) o.flared = seconds();
+}
+
 void Game::glow(Vec3 at, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Glow, at, {}, 0, seconds, size, tint}); }
 
 void Game::puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Puff, at, drift, 0, seconds, size, tint}); }
@@ -2466,6 +2471,10 @@ void Game::drawAll(DynamicFrame& frame) {
         if (!e.present() || (e.className == "idRegimeTile" && !e.fields.boolean("damageable") && lengthSq(e.origin - motion_.feet) > kPanelsSeen * kPanelsSeen)) continue;
         Vec4& tint = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale)).tint;
         tint = object.tint;
+        if (object.flared >= 0) {
+            const float t = float(seconds() - object.flared), k = t < 3 ? 1 + 4 * t / 3 : std::max(0.0f, 5 * (4 - t));
+            tint = {tint.x * k, tint.y * k, tint.z * k, tint.w};
+        }
         if (object.blinks && !(e.logic && e.logic->idle())) {
             const float glow = 0.5f + 0.5f * std::sin(float(std::fmod(seconds(), 60.0)) * 2 * kPi);
             tint = {tint.x * (0.4f + 2.6f * glow), tint.y * (0.4f + 1.8f * glow), tint.z * (0.4f + 0.6f * glow), tint.w};

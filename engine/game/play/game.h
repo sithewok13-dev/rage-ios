@@ -535,6 +535,7 @@ public:
     void shotWent(Vec3 from, Vec3 to);           // tells the parts
     bool burst(const ProjectileDef& def, Vec3 at);  // what its own fx shows; false if that is nothing
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
+    void flare(EntityId object);  // that one gets brighter and goes out
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
     void leaveMark(const std::string& material, Vec3 at, float size);  // on the ground there, if there is some
