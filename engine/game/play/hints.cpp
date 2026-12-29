@@ -34,6 +34,7 @@ constexpr float kDry = 20;
 // Where a job leads to there is no shop. Who sets out with few bandages, or little ammo, hears of it:
 // before the long fights while he is still where a shop is, else when he comes out into the open or to the place itself.
 constexpr const char* kBandages = "inventory/health/bandages";
+constexpr const char *kLockHint = "lock_grinder", *kGrinder = "inventory/lockgrinder";  // the data speaks of a menu that is called something else here
 constexpr const char* kSuppliesHint = "own/few_bandages/";
 constexpr struct {
     const char *job, *town;
@@ -216,6 +217,8 @@ private:
         const std::string name = lowerName(wanted);
         Hint h;
         if (name.empty() || seen_.count(name) || !readHint(g.assets(), name, h)) return;
+        if (name == kLockHint)
+            if (const std::string how = howToMake(g, kGrinder, false); !how.empty()) h.touch = "This lock needs a lock grinder. " + how, h.pad = "This lock needs a lock grinder. " + howToMake(g, kGrinder, true);
         want(g, std::move(h));
     }
     void want(Game& g, Hint h) {

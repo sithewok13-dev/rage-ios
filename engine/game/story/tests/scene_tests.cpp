@@ -8,6 +8,7 @@
 #include <string>
 
 #include "engine/game/story/people.h"
+#include "engine/game/world/entities.h"
 #include "engine/game/world/entities_common2.h"
 
 using namespace rage;
@@ -241,6 +242,26 @@ TEST(walking_there) {
     r.seconds(6);
     CHECK(r.set("end") && length(r.ann().feet() - Vec3{100, 300, 0}) < 21);
     CHECK(length(r.world->find("ann")->origin - r.ann().feet()) < 1);
+}
+
+// She opens the door on her way, unless it is locked: then the scene goes on all the same.
+TEST(walking_through_a_door) {
+    for (const bool locked : {false, true}) {
+        Rig r(counter("end") + entity("spot2", "idInfo", at(100, 400)) + entity("door", "idDoor_Parametric", at(70, 200) + (locked ? "locked = true;" : "")) + entity("beside", "idDoor_Parametric", at(220, 200)) +
+              scene("play", "ann", {{"MoveToEntity", {text("spot2"), "", wide(20), "", ""}}, {"Trigger", {text("end")}}}));
+        CHECK(r.enter());
+        const DoorLogic* const door = doorOf(r.world->find("door"));
+        r.start("play");
+        bool through = false;
+        for (int i = 0; i < 100 && !through; ++i) {
+            r.seconds(0.1f);
+            through = r.ann().feet().y > 200;
+            if (through) CHECK((door->state() == DoorLogic::State::Open) == !locked);
+        }
+        CHECK(through && doorOf(r.world->find("beside"))->state() == DoorLogic::State::Closed);
+        r.seconds(6);
+        CHECK(r.set("end"));
+    }
 }
 
 TEST(a_loudspeaker_has_a_subtitle) {

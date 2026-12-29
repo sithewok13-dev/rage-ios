@@ -90,6 +90,7 @@ public:
     void state(StateIo& io) override;
 
     void open(World& world, Entity& self, EntityId by);  // away from `by`; does nothing while locked
+    void kickOpen(World& world, Entity& self, EntityId by);  // the same, whether it is locked or not
     void close(World& world, Entity& self);
     void setLocked(World& world, Entity& self, bool locked);
     bool locked() const { return locked_; }

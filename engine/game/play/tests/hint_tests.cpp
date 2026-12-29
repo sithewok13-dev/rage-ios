@@ -366,3 +366,24 @@ TEST(somebody_hurt_hears_of_bandages) {
     r.run(1);
     CHECK(r.shown() == "Press the bandage button (first-aid kit) to use a bandage.");
 }
+
+// The data sends him to a menu that has another name here.
+TEST(who_faces_a_lock_hears_how_to_make_what_it_takes) {
+    for (const int bag : {0, 1, 2}) {  // no plan; a part is missing; all there
+        School r;
+        r.files["tutorialevent/lock_grinder"] = "{ edit = { bodyText = \"#str_short\"; } }";
+        r.files["inventoryitem/inventory/recipes/lockgrinder"] = "{ edit = { recipe = \"lockgrinder\"; } }";
+        r.files["inventoryitem/inventory/ingredients/gear"] = "{ edit = { displayName = \"#str_head\"; } }";
+        r.files["recipe/lockgrinder"] = "{ edit = { produces = \"inventory/lockgrinder\"; ingredients = { num = 1; item[0] = { inventoryDecl = \"inventory/ingredients/gear\"; } } } }";
+        CHECK(r.start(entity("lock", "idTarget_TutorialGui", at(0, 0, 0) + "declTutorial = \"lock_grinder\";\n")));
+        if (bag > 0) r.game->give("inventory/recipes/lockgrinder", 1, true);
+        if (bag > 1) r.game->give("inventory/ingredients/gear", 1, true);
+        r.run(1);
+        r.tell("lock");
+        r.run(0.2);
+        CHECK((r.shown() == "A word.") == (bag == 0));
+        CHECK((r.shown().find("You still need Title.") != std::string::npos) == (bag == 1));
+        CHECK((r.shown().find("open the inventory (bag)") != std::string::npos) == (bag == 2));
+        CHECK((r.game->hud().hintPad.find("[Options]") != std::string::npos) == (bag == 2));
+    }
+}

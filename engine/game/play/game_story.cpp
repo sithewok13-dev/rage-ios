@@ -7,6 +7,7 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
 #include "engine/game/town/goods.h"
+#include "engine/game/town/town_part.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -1930,7 +1931,7 @@ void Game::lookForGates(const std::vector<Aabb>& closed) {
 }
 
 EntityId Game::openerOf(const Entity& door) const {
-    if (const EntityId lock = lockOn(door); lock != kNoEntity) return lock;
+    if (const EntityId lock = lockOn(door, true); lock != kNoEntity) return lock;
     const auto behind = behindIt_.find(door.id);
     return openers_.find(*world_, door, door.id == openedFor_ ? openedFrom_ : motion_.feet, behind == behindIt_.end() ? std::set<EntityId>() : behind->second);
 }
@@ -1969,8 +1970,8 @@ Game::Shot Game::shotFor(const Entity& target) const {
     return found;
 }
 
-EntityId Game::lockOn(const Entity& door) const {
-    return Openers::lockOn(*world_, door, [&](const std::string& item) { return inventory_.count(item) > 0; });
+EntityId Game::lockOn(const Entity& door, bool orMakes) const {
+    return Openers::lockOn(*world_, door, [&](const std::string& item) { return inventory_.count(item) > 0 || (orMakes && canMake(*this, item)); });
 }
 
 bool Game::burns(const Entity& e) {
@@ -2030,7 +2031,7 @@ Game::Locks Game::locksOnTheWay() {
         if (d->state() == DoorLogic::State::Open) out.open.insert(out.open.end(), pieces.begin(), pieces.end());
         if (d->state() != DoorLogic::State::Closed || opensByHand(*world_, e, *d)) continue;
         const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
-        const bool never = key == kNoEntity && forGood(e, *d) && lockOn(e) == kNoEntity;
+        const bool never = key == kNoEntity && forGood(e, *d) && lockOn(e, true) == kNoEntity;
         for (const Aabb& box : pieces)
             if (key != kNoEntity) out.keys.push_back({box, key});
             else out.shut.push_back({box, never}), out.doors.push_back(e.id);
