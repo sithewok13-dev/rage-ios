@@ -25,7 +25,7 @@ constexpr NSUInteger kUniformStride = 512;
 enum { UniformsWorld = 0, UniformsViewModel = 1, UniformsFeedback = 2, UniformsCount = 3 };
 static_assert(sizeof(FrameUniforms) <= kUniformStride, "uniform blocks would overlap");
 
-// What the shader reads per vertex: rage::Vertex without the tangent, which nothing uses yet.
+// What the shader reads per vertex: rage::Vertex without the tangent, of which only plants use anything.
 struct GpuVertex {
     Vec3 position;
     Vec2 uv;
@@ -38,7 +38,7 @@ GpuVertex pack(const Vertex& v) {
     GpuVertex g;
     g.position = v.position, g.uv = v.uv;
     auto n = [](float f) { return int8_t(clampf(f, -1, 1) * 127 + (f < 0 ? -0.5f : 0.5f)); };
-    g.normal[0] = n(v.normal.x), g.normal[1] = n(v.normal.y), g.normal[2] = n(v.normal.z), g.normal[3] = 0;
+    g.normal[0] = n(v.normal.x), g.normal[1] = n(v.normal.y), g.normal[2] = n(v.normal.z), g.normal[3] = n(v.tangent.x);
     memcpy(g.color, v.color, 4);
     return g;
 }
@@ -875,10 +875,10 @@ struct MetalRenderer::Pass {
             const Vec2 shift = shiftNow(m, r.time_);
             u.shift[0] = shift.x, u.shift[1] = shift.y;
             u.baseColor = v4(colorNow(m, r.time_, r.quality_.calm)), u.virtualRect = v4(m.virtualRect);
-            u.reflection = v4(screenColor(m.reflection), m.water), u.mirror = v4(screenColor(m.mirror));
+            u.reflection = v4(screenColor(m.reflection), m.water), u.mirror = v4(screenColor(m.mirror)), u.grazing = v4(m.grazing), u.grazingShine = v4(m.grazingShine);
             u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.litByVertex = m.litByVertex ? 1 : 0, u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
-            u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
+            u.softDepth = m.softDepth, u.sways = m.sways, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
             u.shines = m.glare == Glare::Particle ? r.particlesShine_ : m.glare == Glare::Light ? 1 : 0, u.softEdge = softEdge ? 1 : 0;
             if (isVirtual) {
                 const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);
@@ -1117,13 +1117,14 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     throwLights(g.thrown, dynamic, look, quality_, cam.time, viewProjection_, cam.eye, cam.fovY, thrown_);
     // It needs a way to the screen that is not tried before the picture itself has been seen to work.
     const bool way = glarePipeline_ && screenPipeline_ && screenPicturePipeline_ && !shared_->screenFailed && (twoPasses_ || shared_->onePassWorked);
-    glareStrength_ = quality_.glare && way && glareInView(g) ? glareStrength(look) : 0;
+    glareStrength_ = quality_.glare && way && glareInView(g) ? glareStrength(look) * quality_.extras : 0;
     particlesShine_ = clampf(look.glareOfParticles, 0, 8);
     focus_ = focusTerms(look, quality_.focus && way && focusPipeline_, uint32_t(height)), nearPlane_ = cam.nearPlane;
     u.fogColor = v4(f.look.fogColor, f.look.exposure);
     u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
     const GradingTerms& t = f.grading;
     u.shadow = v4(t.shadow, t.desaturate), u.midtone = v4(t.midtone), u.highlight = v4(t.highlight);
+    u.less = v4(f.less), u.wind = quality_.wind();
     u.bend = v4(t.bend, t.from), u.bendGain = v4(t.bendGain, f.bend);
     u.dodge = v4(t.dodge), u.burn = v4(t.burn), u.burnOffset = v4(t.burnOffset), u.toe = v4(t.toe, kToeTo);
     u.gain = v4(t.gain), u.under = v4(f.under, kUnderGlow);
@@ -1144,6 +1145,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
         if (!aroundBefore_) aroundBefore_ = around_;
         u.around = simd_make_float4(float(all[look.around].first), share < 1 ? float(all[look.aroundBefore].first) : 0, share, 0);
     }
+    u.around.w = clampf(quality_.extras, 0, 1);
     u.derivativeScale = 1;
     uint8_t* uniforms = static_cast<uint8_t*>(slot.uniforms.contents);
     memcpy(uniforms + UniformsWorld * kUniformStride, &u, sizeof(u));

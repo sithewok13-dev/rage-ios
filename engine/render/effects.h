@@ -125,6 +125,10 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
 // then where it was at the start: whatever a shader does with the time has to go round a whole number of times in it.
 constexpr double kPictureSeconds = 1000;
 inline float pictureTime(double seconds) { return float(std::fmod(seconds, kPictureSeconds)); }
+// Where the wind moves a point of a plant, along x and y: 1 is Material::sways. The game's data says how far each kind of
+// plant sways, as a share of its height; that this is from one side to the other, how fast and in what way is a guess.
+// Shaders.metal does the same.
+Vec2 swayNow(Vec3 at, float time);
 
 // The colour of a water surface seen from `eye`, alpha in w. The same steps as waterFragment() in Shaders.metal.
 struct WaterPlace {
@@ -135,8 +139,8 @@ struct WaterPlace {
     // The texture there; `repeats`: how many of it there are where the mesh has one.
     std::function<Vec4(Vec2 uv, Vec2 repeats)> texture;
 };
-// `mirrors`: it shows what is around it, if the material says what; else only the mean colour of that.
-Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place = {}, bool mirrors = true);
+// `mirrors`: how much it shows what is around it, if the material says what; the rest is the mean colour of that.
+Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place = {}, float mirrors = 1);
 
 // A small arrangement of all of this near a place, for tests and pictures.
 void showEffects(DynamicFrame& frame, Vec3 at, float unitsPerMeter);

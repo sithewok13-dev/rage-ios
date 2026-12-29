@@ -68,6 +68,7 @@ bool parseLook(std::string_view text, Look& look, std::vector<std::string>& pare
         else if (key == "glarescale") look.glare = clampf(v[0], 0, 8);
         else if (key == "glareprescale") look.glareOfParticles = clampf(v[0], 0, 8);
         else if (key == "depthoffield" && v.size() >= 4) look.depthOfField = {std::max(0.0f, v[0]), std::max(0.0f, v[1]), std::max(0.0f, v[2]), clampf(v[3], 0, 5)};
+        else if (key == "depthbasedcolorgrading") look.gradedLess = clampf(v[0], 0, 8);
         else if (key == "cbshadow") g.shadow = all;
         else if (key == "cbmidtone") g.midtone = all;
         else if (key == "cbhighlight") g.highlight = all;

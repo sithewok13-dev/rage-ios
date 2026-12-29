@@ -388,6 +388,31 @@ TEST(the_arrow_leads_to_the_gate_that_opens_and_not_through_a_dead_one) {
     }
 }
 
+// Four walls without a door that nothing ever moves, too high to jump over. He is let out, but not where a script may open them.
+TEST(who_is_shut_in_by_what_never_moves_is_let_out) {
+    for (const bool opens : {false, true}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        const auto was = t.rig.assets.shapes;
+        t.rig.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+            return name == "test/pit" ? makeShape(boxes({{{-200, -200, 0}, {200, -190, 200}}, {{-200, 190, 0}, {200, 200, 200}}, {{-200, -200, 0}, {-190, 200, 200}}, {{190, -200, 0}, {200, 200, 200}}})) : was(name);
+        };
+        const auto part = [](const std::string& name, const std::string& model, int x) { return entity(name, "idDynamicEntity", at(x, 0, 0) + "solid = true; clipModelInfo = { clipModelName = \"" + model + "\"; }"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + part("walls", "test/pit", -500) + part("thin", "test/leaf", 900) + (opens ? entity("away", "idTarget_Hide", target("walls")) : "");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        CHECK(t.game().solids().stays(w.find("walls")->id) == !opens && !t.game().solids().stays(w.find("thin")->id));
+        t.game().placePlayer({-350, 0, 1}, 0);
+        w.applyJob("m", JobState::Accepted);
+        t.rig.run(20);
+        CHECK(t.game().playerFeet().x < -310);
+        t.rig.run(50);
+        CHECK((t.game().playerFeet().x > -300) == !opens);
+    }
+}
+
 // While the gate to the hall is still shut, the only way seems to lead through a barrier that opens from its other side.
 // Once the hall is open the arrow goes there, though the barrier still stands.
 TEST(a_barrier_on_the_long_way_is_forgotten_once_the_hall_is_open) {
@@ -499,6 +524,75 @@ TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
         CHECK(left() > 0 && left() <= t.game().gun().def().clipSize && t.rig.logged("a last magazine") == 1);
         CHECK(t.game().wayOpener() == w.find("gas")->id);
     }
+}
+
+// All rounds lie behind a door that is shut just now, although somebody could open it: they are not offered at all.
+TEST(rounds_behind_a_shut_door_are_not_offered) {
+    enum { Shut, Open, Padlock };  // that one he can grind open
+    for (const int how : {Shut, Open, Padlock}) {
+        const bool shut = how == Shut;
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        // Beside the window with the gas, a room of its own at the back for the rounds.
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 60, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 60, 0}, {20, 340, 50}}, {{-20, 460, 0}, {20, 2000, 300}}, {{-820, -2000, 0}, {-800, -335, 300}}, {{-820, -265, 0}, {-800, 2000, 300}}}));
+        const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("far", "idDynamicEntity", at(0, 400, 0) + "solid = true; " + crate) +
+                 entity("near", "idDynamicEntity", at(0, -300, 0) + "solid = true; " + crate) + entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
+                 (how != Open ? entity("door", "idDoor_Parametric", at(-810, -300, 0) + "locked = true; playerUsable = false; " + crate) + entity("push", "idTrigger", at(-600, 400, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("door")) : "") +
+                 (how == Padlock ? entity("lock", "idProp_LockGrinder", at(-770, -300, 50) + target("door")) : "") +
+                 entity("beyond", "idProp_Moveable", at(-900, -300, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") +
+                 entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        w.applyJob("m", JobState::Accepted);
+        t.game().give("weapon/pistol", 1);
+        if (how == Padlock) t.game().give("inventory/lockgrinder", 1);
+        const auto left = [&] {
+            int n = t.game().inventory().count("ammo/a");
+            for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
+            return n;
+        };
+        if (left() > 0) t.game().spend("ammo/a", left());
+        t.game().placePlayer({-300, -300, 1}, 0);
+        bool offered = false;
+        for (int i = 0; i < 40; ++i) t.rig.run(0.5), offered |= t.game().wayOpener() == w.find("beyond")->id;
+        CHECK(offered == !shut && (left() > 0) == shut);
+        // The arrow leads to the lock, before which he may take his time.
+        if (how == Padlock) t.game().placePlayer({-700, -300, 1}, 0), t.rig.run(70);
+        CHECK(how != Padlock || (left() == 0 && t.game().wayOpener() == w.find("lock")->id && t.rig.logged("never gets to") == 0));
+    }
+}
+
+// The search takes a door for a way through, and this one stays shut.
+TEST(rounds_behind_a_door_that_stays_shut_are_given_up) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 60, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 60, 0}, {20, 340, 50}}, {{-20, 460, 0}, {20, 2000, 300}}}));
+    const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; }";
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("far", "idDynamicEntity", at(0, 400, 0) + "solid = true; " + crate) +
+             entity("near", "idDynamicEntity", at(0, -300, 0) + "solid = true; " + crate) + entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
+             entity("here", "idProp_Moveable", at(-900, 0, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") +
+             entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
+    CHECK(t.enter());
+    World& w = t.game().world();
+    w.applyJob("m", JobState::Accepted);
+    t.game().give("weapon/pistol", 1);
+    const auto left = [&] {
+        int n = t.game().inventory().count("ammo/a");
+        for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
+        return n;
+    };
+    if (left() > 0) t.game().spend("ammo/a", left());
+    t.game().placePlayer({-300, 200, 1}, 0);
+    t.rig.run(20);
+    CHECK(t.game().wayOpener() == w.find("here")->id && left() == 0);
+    t.rig.run(60);  // he never moves, as if it were shut
+    CHECK(t.rig.logged("never gets to these rounds") == 1 && t.rig.logged("a last magazine") == 1 && left() > 0);
+    CHECK(t.game().wayOpener() == w.find("gas")->id);
 }
 
 // A machine shows what it has made while its hatch is still shut. What stands about does not matter, nor what holds the thing.

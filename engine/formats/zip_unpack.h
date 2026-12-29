@@ -24,7 +24,7 @@ struct GameZip {
 GameZip lookIntoZip(const std::string& zipPath, const std::string& outDir);
 
 // Writes the files of the game that are needed below the folder `outDir`, each to where it belongs, whatever folders
-// they are in. True only when all of them are there, complete and with the right checksum: then the zip can go. Files
+// they are in. True only when all of them are there, complete and with the right checksum: then the zip can go. One that is damaged does not keep the others back. Files
 // appear under their final name only once complete and checked. An interrupted run can be repeated and goes on where it
 // was, in the middle of a file too if that is not compressed. Nothing is written unless there is room for all that is
 // missing; `room` is for tests. `progress` gets the share done, 0 to 1, and stops it by false.

@@ -215,6 +215,37 @@ TEST(a_zip_that_is_no_use_says_why) {
     CHECK(taken > 0);  // dates and the like do not matter
 }
 
+TEST(a_damaged_file_in_a_zip_keeps_nothing_else_back) {
+    for (const By by : {By::Us, By::Windows}) {
+        const Folder f;
+        const std::string text = longText().substr(0, 5000), good = makeZip({{"base/english.streamed", text}, {"base/streamed.resources", text}, {"virtualtextures/a.pages", "pictures"}}, by), out = (f.path / "out").string();
+        std::string bad = good, error;
+        const size_t at = bad.find("base/streamed.resources") + 23 + 900;
+        bad[at] = char(bad[at] ^ 0x55);
+        CHECK(!unpackGameZip(f.put("a.zip", bad), out, error) && error.find("damaged") != std::string::npos);
+        CHECK(f.read("out/base/english.streamed") == text && f.read("out/virtualtextures/a.pages") == "pictures" && f.count("out") == 2 && lookIntoZip((f.path / "a.zip").string(), out).left == 5000 && !isUnpacked((f.path / "a.zip").string(), out));
+        CHECK(unpackGameZip(f.put("a.zip", good), out, error) && f.read("out/base/streamed.resources") == text);
+        // One of several parts.
+        bad = good, bad[bad.rfind("PK\5\6") + 4] = 2;
+        CHECK(lookIntoZip(f.put("a.zip", bad), out).error.find("several parts") != std::string::npos);
+    }
+}
+
+// Whoever made the zip had only the beginning of them.
+TEST(pictures_that_are_whole_here_stay) {
+    const Folder f;
+    const auto pages = [](size_t size) {
+        std::string s = "\x04\x99\x33\x77";
+        s.append(20, 'p').append(num(64, 8)).append(size - 32, 'x');
+        return s;
+    };
+    std::string error;
+    std::vector<Item> half(1);
+    half[0].name = "virtualtextures/a.pages", half[0].data = pages(40);
+    f.put("out/virtualtextures/a.pages", pages(64));
+    CHECK(unpackGameZip(f.put("a.zip", makeZip(half, By::Windows)), (f.path / "out").string(), error) && f.read("out/virtualtextures/a.pages") == pages(64) && f.count("out") == 1);
+}
+
 TEST(a_stream_is_unpacked_in_pieces) {
     const std::string text = longText(), packed = deflated(text);
     const auto run = [&](const std::string& in, uint64_t size, size_t most, std::string& out) {

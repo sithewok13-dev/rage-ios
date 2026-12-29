@@ -50,6 +50,16 @@ void eachFile(const std::string& folder, const std::function<void(const fs::dire
     }
 }
 
+// From iOS 17 on, one that is only in iCloud looks as if it were there, with its full size.
+bool isAway(const fs::directory_entry& e) {
+#ifdef SF_DATALESS
+    struct stat s;
+    return lstat(e.path().c_str(), &s) == 0 && (s.st_flags & SF_DATALESS);
+#else
+    return e.path().empty();
+#endif
+}
+
 }  // namespace
 
 std::string realPath(const std::string& folder, const std::string& path) {
@@ -105,10 +115,8 @@ NotLoaded notLoaded(const std::string& folder) {
             if (const std::string real = name.substr(1, name.size() - 8); !placeInGame(real).empty() || endsWith(lowered(real), ".zip")) ++out.files;
             return;
         }
-#ifdef SF_DATALESS
-        struct stat s;
-        if ((!placeInGame(name).empty() || endsWith(lowered(name), ".zip")) && lstat(e.path().c_str(), &s) == 0 && (s.st_flags & SF_DATALESS)) ++out.files, out.bytes += uint64_t(s.st_size);
-#endif
+        std::error_code ec;
+        if ((!placeInGame(name).empty() || endsWith(lowered(name), ".zip")) && isAway(e)) ++out.files, out.bytes += e.file_size(ec);
     });
     return out;
 }
@@ -136,7 +144,7 @@ uint64_t folderState(const std::string& folder, uint64_t* bytes) {
         if (placeInGame(name).empty() && !endsWith(lowered(name), ".zip") && !endsWith(name, ".icloud")) return;
         const uint64_t size = e.file_size(ec);
         // In whatever order they come.
-        state += std::hash<std::string>()(e.path().string() + " " + std::to_string(ec ? 0 : size));
+        state += std::hash<std::string>()(e.path().string() + " " + std::to_string(ec ? 0 : size) + (isAway(e) ? " away" : ""));
         if (!ec) sum += size;
     });
     if (bytes) *bytes = sum;
