@@ -68,13 +68,23 @@ FinishTerms finishTerms(const Look& look, const RenderQuality& quality) {
     FinishTerms f{look, gradingTerms(look.grading, look.exposure), {}, quality.fog && look.fogDensity > 0, quality.grading};
     f.bend = bendOf(look.exposure, f.grading.from);
     f.under = applyGrading({kUnderGlow, kUnderGlow, kUnderGlow}, f.grading);
+    if (const Vec4& d = look.depthOfField; d.w * look.gradedLess > 0)
+        f.less = {d.y, d.y > d.x ? 1 / (d.y - d.x) : 0, d.z > d.y ? 1 / (d.z - d.y) : 0, d.w * look.gradedLess};
     return f;
 }
 
 Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f) {
     c = bent(c * f.look.exposure, Vec3{1, 1, 1} * f.bend, f.grading.from);
     if (f.fog && !sky) c = lerp(f.look.fogColor * (1 - glow), c, fogLeft(f.look, depth));
-    if (f.graded) c = applyGrading(c + Vec3{1, 1, 1} * (kUnderGlow * glow), f.grading) - f.under * glow;
+    if (f.graded) {
+        const Vec3 one{1, 1, 1}, all = vmin(vmax(c + one * (kUnderGlow * glow), {}), one);
+        c = applyGrading(all, f.grading) - f.under * glow;
+        if (f.less.w > 0) {  // the same, but for the grey
+            const float gray = all.x * 0.33f + all.y * 0.59f + all.z * 0.11f, away = depth - f.less.x;
+            const float share = std::min(clampf(away < 0 ? -away * f.less.y : away * f.less.z, 0, 1) * f.less.w, 1.0f);
+            c = lerp(c, lerp(all, {gray, gray, gray}, f.grading.desaturate) - one * (kUnderGlow * glow), share);
+        }
+    }
     return vmin(vmax(c, {}), {1, 1, 1});
 }
 
@@ -93,7 +103,7 @@ Look mix(const Look& a, const Look& b, float t) {
     // The distances of one that blurs nothing say nothing.
     const Vec4 &p = a.depthOfField, &q = b.depthOfField;
     r.depthOfField = p.w <= 0 ? q : q.w <= 0 ? p : p * (1 - t) + q * t;
-    r.depthOfField.w = lerpf(p.w, q.w, t);
+    r.depthOfField.w = lerpf(p.w, q.w, t), r.gradedLess = lerpf(a.gradedLess, b.gradedLess, t);
     r.around = b.around, r.aroundBefore = a.around, r.aroundShare = t;
     Grading& g = r.grading;
     const Grading &x = a.grading, &y = b.grading;
@@ -160,7 +170,7 @@ RenderQuality RenderQuality::of(EffectLevel level) {
     q.particles = level == EffectLevel::Medium ? 250 : 100;
     q.particleSize = level == EffectLevel::Medium ? 0.8f : 0.5f;
     q.marks = level == EffectLevel::Medium ? 48 : 24;
-    if (level == EffectLevel::Low) q.shadows = false, q.grading = false, q.glare = false, q.thrown = false, q.reflections = false, q.softSmoke = false;
+    if (level == EffectLevel::Low) q.shadows = false, q.sways = false, q.grading = false, q.glare = false, q.thrown = false, q.reflections = false, q.softSmoke = false;
     return q;
 }
 

@@ -510,7 +510,14 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
 
 // ---- Water --------------------------------------------------------------------------------------
 
-Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place, bool mirrors) {
+Vec2 swayNow(Vec3 at, float time) {
+    const float t = time * (2 * kPi / float(kPictureSeconds)), along = at.x * 0.011f + at.y * 0.007f;
+    const float gust = 0.6f + 0.4f * std::sin(t * 70 - along * 0.3f);
+    const float a = std::sin(t * 310 - along) * 0.35f * gust, b = std::sin(t * 790 - along * 2.3f) * 0.15f * gust;
+    return {a * 0.8f - b * 0.6f, a * 0.6f + b * 0.8f};
+}
+
+Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place, float mirrors) {
     // Direction, waves per ripple length, height of the slope, and how often it comes by in kPictureSeconds. Must match Shaders.metal.
     static const float waves[4][5] = {{0.80f, 0.60f, 1.00f, 0.100f, 175}, {-0.55f, 0.84f, 1.73f, 0.090f, 255},
                                       {0.25f, -0.97f, 3.10f, 0.085f, 366}, {-0.92f, -0.39f, 5.30f, 0.070f, 493}};
@@ -553,7 +560,8 @@ Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, fl
     const Vec4 below = screenColor(m.baseColor);
     // The side of a wave that leans away from the eye shows more of what is above, the near side less.
     const float relief = clampf(1 - 0.8f * (gx * v.x + gy * v.y), 0.4f, 2);
-    const Vec3 shown = mirrors && m.waterAround < env.around.size() ? lookAround(env.around[m.waterAround], n * (2 * dot(n, v)) - v, m.waterRough) : screenColor(m.reflection) * (0.75f + 0.5f * up);
+    Vec3 shown = screenColor(m.reflection) * (0.75f + 0.5f * up);
+    if (mirrors > 0 && m.waterAround < env.around.size()) shown = lerp(shown, lookAround(env.around[m.waterAround], n * (2 * dot(n, v)) - v, m.waterRough), std::min(mirrors, 1.0f));
     Vec3 c = lerp({below.x, below.y, below.z}, shown, mirror) * relief + env.sunColor * glint;
     // Foam is as bright as what is around it.
     c = lerp(c, screenColor(m.reflection) * white, foam);

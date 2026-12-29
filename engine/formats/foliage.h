@@ -25,6 +25,7 @@ struct FoliageType {
     uint32_t name = 0;  // index into FoliageFile::names
     float width = 0, height = 0;                  // units
     float widthVariation = 0, heightVariation = 0;  // share, up and down
+    float sway = 0;          // share of the height; see swayNow()
     bool mirrored = false;   // half of them
     bool crossed = false;    // otherwise the game turns them to the viewer
 };

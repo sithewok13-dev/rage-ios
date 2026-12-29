@@ -68,6 +68,10 @@ Vec3 reflection(const Environment& env, const Look& look, const Vec4& shine, Vec
     return reflectionOfLit(env, look, shine, ray, leaning(shine, normal, along, up)) * (2 / std::max(look.exposure, 0.05f));
 }
 
+float grazingShare(const Material& m, Vec3 ray, Vec3 facing) {
+    return m.grazing.w > 0 ? clampf((m.grazing.w - std::fabs(dot(facing, normalize(ray)))) / m.grazing.w, 0, 1) : 0;
+}
+
 Vec3 reflectionOfGlass(const Environment& env, const Look& look, const Material& glass, Vec3 picture, Vec3 ray, Vec3 n) {
     const Vec3 light = reflectionOfLit(env, look, {0.5f, 0.5f, 1, 1}, ray, n), all = lerp(Vec3{1, 1, 1}, picture, glass.mirror.w);
     const Vec4 c = screenColor(glass.mirror);

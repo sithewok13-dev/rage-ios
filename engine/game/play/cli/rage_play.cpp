@@ -40,6 +40,7 @@
 #include "engine/game/world/job_board.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
+#include "engine/render/resolution_scaler.h"
 #include "engine/render/preview/flash_meter.h"
 #include "engine/render/preview/software_renderer.h"
 
@@ -82,6 +83,8 @@ const char* kUsage =
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
+    "  --warm N       pictures as on a device that has too much to do: 1 without the extra effects, 2 to 5 smaller as well and\n"
+    "                 from 3 on with the least of all effects; 6 that at full size, as when it is hot but keeps up\n"
     "  --haze         hot air and blasts bend what is behind them, which the app does not do yet\n"
     "  --focus        what is far is blurred as the level says; the same\n"
     "  --effects L    low, medium or high: the switch in the settings\n"
@@ -338,6 +341,22 @@ double atWork() {
     timespec t{};
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return double(t.tv_sec) * 1e3 + double(t.tv_nsec) / 1e6;
+}
+
+// As a display shows a smaller picture.
+Image stretched(const Image& from, uint32_t width, uint32_t height) {
+    const auto mixed = [](float a, float b, float t) { return a + (b - a) * t; };
+    Image to;
+    to.width = width, to.height = height, to.rgba.resize(size_t(width) * height * 4);
+    for (uint32_t y = 0; y < height; ++y)
+        for (uint32_t x = 0; x < width; ++x) {
+            const float u = std::clamp((float(x) + 0.5f) * float(from.width) / float(width) - 0.5f, 0.0f, float(from.width - 1)), v = std::clamp((float(y) + 0.5f) * float(from.height) / float(height) - 0.5f, 0.0f, float(from.height - 1));
+            const uint32_t x0 = uint32_t(u), y0 = uint32_t(v), x1 = std::min(x0 + 1, from.width - 1), y1 = std::min(y0 + 1, from.height - 1);
+            const auto at = [&](uint32_t i, uint32_t k, size_t c) { return float(from.rgba[(size_t(k) * from.width + i) * 4 + c]); };
+            for (size_t c = 0; c < 4; ++c)
+                to.rgba[(size_t(y) * width + x) * 4 + c] = uint8_t(mixed(mixed(at(x0, y0, c), at(x1, y0, c), u - float(x0)), mixed(at(x0, y1, c), at(x1, y1, c), u - float(x0)), v - float(y0)) + 0.5f);
+        }
+    return to;
 }
 
 class Session {
@@ -1084,6 +1103,7 @@ public:
     float turned = 0, lightLow = 0, lightHigh = 0, flashMost = 0, faintMost = 0;
     int flashSeconds = 0, faintSeconds = 0;
     bool flashes = false, calm = false, haze = false, focus = false;
+    int warm = 0;  // see --warm
 
     Image paint(const GameView& v, const DynamicFrame& frame, double time, uint32_t w, uint32_t h, RenderStats& r) {
         RenderParams p;
@@ -1116,7 +1136,8 @@ public:
         game->draw(frame);
         if (from) frame.viewModel.clear();
         RenderParams p;
-        p.width = width, p.height = height;
+        const float scale = ResolutionScaler::kSteps[warm < 1 || warm > 5 ? 0 : warm - 1];
+        p.width = std::max(16u, uint32_t(std::lround(float(width) * scale))), p.height = std::max(16u, uint32_t(std::lround(float(height) * scale)));
         p.threads = 2;
         p.eye = v.eye;
         p.view = viewMatrix(v);
@@ -1130,7 +1151,8 @@ public:
         draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(width) / float(height), p.nearPlane) * p.view, p.eye);
         const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
-        p.quality = quality, p.quality.calm = calm, p.quality.focus = focus;
+        // The same as the app's updateResolution: ResolutionScaler::effectShare() goes with the size.
+        p.quality = quality.with(warm > 2 && warm < 6 ? 1 - 0.2f * float(warm - 2) : 1).spared(warm > 0, warm > 2), p.quality.calm = calm, p.quality.focus = focus && warm == 0;
         RenderStats r;
         if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
@@ -1148,6 +1170,7 @@ public:
         if (fade > 0)
             for (size_t i = 0; i < image.rgba.size(); ++i)
                 if (i % 4 != 3) image.rgba[i] = uint8_t(float(image.rgba[i]) * (1 - fade));
+        if (image.width != width || image.height != height) image = stretched(image, width, height);
         const std::string path = out + "/" + name + ".png";
         if (!writePng(path, image)) std::printf("could not write %s\n", path.c_str());
     }
@@ -1401,6 +1424,7 @@ int main(int argc, char** argv) {
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--calm") s.calm = true;
+        else if (o == "--warm") s.warm = std::clamp(std::atoi(next()), 0, 6);
         else if (o == "--haze") s.haze = true;
         else if (o == "--focus") s.focus = true;
         else if (o == "--effects") {
