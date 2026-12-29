@@ -15,6 +15,7 @@ constexpr float kHangs = 0.12f;        // seconds a dead body may be off the gro
 constexpr float kSunk = 90;            // below the floor at the end of a clip
 constexpr float kLanding = 96, kLandingAside = 24, kFarDown = 150;  // how far from the floor a way in may end
 constexpr float kGoneAfter = 25, kGoneFrom = 500;  // seconds and distance
+constexpr float kViewHalf = 0.9f;                  // radians to each side that the player may see
 
 Vec3 turned(Vec3 v, float yaw) {
     const float c = std::cos(yaw), s = std::sin(yaw);
@@ -207,8 +208,13 @@ void Bandit::fall(Game& game, float dt) {
     dead_ += dt;
     if (doll_.active() || player_.finished()) hushClip(game);
     if (gone_) return;
-    // Those the data have fade away do so when nobody is near.
-    if (fades_ > 0 && dead_ > kGoneAfter && length(game.playerEye() - motion_.feet) > kGoneFrom) {
+    // Those the data have fade away do so when nobody is near, nor looks at them.
+    const Vec3 off = motion_.feet + Vec3{0, 0, 20} - game.playerEye();
+    if (fades_ > 0 && dead_ > kGoneAfter && length(off) > kGoneFrom) {
+        const bool turned = std::fabs(std::remainder(std::atan2(off.y, off.x) - game.yaw(), 2 * kPi)) > kViewHalf;
+        if (!turned && game.solids().sees(game.playerEye(), game.playerEye() + off)) dead_ = kGoneAfter - 0.5f;  // looks again a little later
+    }
+    if (fades_ > 0 && dead_ > kGoneAfter && length(off) > kGoneFrom) {
         gone_ = searched = true;
         doll_ = Ragdoll();
         return;

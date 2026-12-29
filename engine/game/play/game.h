@@ -916,7 +916,7 @@ private:
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     VainTries tries_;            // to get on, on foot in open country
-    WallBefore wallBefore_, gapBefore_;
+    WallBefore wallBefore_, gapBefore_, farBefore_;
     std::vector<Vec3> beyondGap_;  // the road near, if there is one before it and nothing leads straight past it
     std::optional<Vec3> obstacle_;  // that it leads round
     ArrowSway sway_;
@@ -924,6 +924,7 @@ private:
     int missed_ = 0;  // how often he has tried for long
     void watchArrow();
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
+    bool downMountain_ = false;  // or a long way down to another road: the nearest one draws him back to the cliff
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
     bool stirred_ = false;  // has walked or jumped since he is back

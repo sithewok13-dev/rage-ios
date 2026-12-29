@@ -75,9 +75,8 @@ inline void writePlayableGame(const std::filesystem::path& root) {
         file(std::string("maps/") + map + ".entities",
              "Version 3\nentity {\nentityDef start {\nclass = \"idPlayerStart\";\nedit = {\nspawnPosition = { x = 2000; y = 2000; z = 1; }\n}\n}\n}\n");
         put("virtualtextures/" + name + ".pages", text(pagesFile()));
-        file(std::string("generated/buildgame/") + map + ".mapresources", levelList({name}));
+        file(std::string("generated/buildgame/") + map + ".mapresources", name == "dusty8" ? levelList({name, "dirttrack_terrain"}) : levelList({name}));  // a track has its ground in a file of its own
     }
-    // The track has its ground in a file of its own.
     for (const char* const more : {"_vmtr", "dirttrack_terrain"}) put(std::string("virtualtextures/") + more + ".pages", text(pagesFile()));
     put("base/streamed.resources", "sounds");
     put("base/english.streamed", "voices");

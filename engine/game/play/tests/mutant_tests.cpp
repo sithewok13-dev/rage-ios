@@ -763,10 +763,12 @@ TEST(the_dead_fall_down_even_if_their_clip_leaves_them_standing) {
     r.run(7);
     CHECK(m.ragdoll().resting());
     CHECK(height(m.ragdoll()) < 226);
-    // Nobody looks for it here, so it goes away after a while.
+    // It goes away after a while, but not as long as somebody looks at it, even from afar.
     r.game->placePlayer({-1000, 0, 5}, 0);
-    CHECK(!m.gone());
     r.run(20);
+    CHECK(!m.gone());
+    r.game->placePlayer({-1000, 0, 5}, kPi);
+    r.run(1);
     CHECK(m.gone());
     DynamicFrame frame;
     m.draw(frame, *r.game, 0.5f);

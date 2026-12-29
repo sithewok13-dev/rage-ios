@@ -62,6 +62,7 @@ namespace {
 
 constexpr size_t kMegabyte = 1 << 20;
 constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages are given up
+constexpr bool kPagesComeBack = false;             // off until it has once been seen to run: they stay few until the next level
 constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
 constexpr double kLogEvery = 30;                   // seconds
 constexpr double kQuiet = 0.8;                     // seconds, see waitForPlayer
@@ -1229,7 +1230,7 @@ static uint64_t ownState(uint64_t* bytes) {
             told = now;
             NSMutableString* body = [NSMutableString stringWithFormat:@"%.0f %%, %@ of %@.", 100 * double(done) / double(std::max<uint64_t>(of, 1)), str(app::sizeText(done)), str(app::sizeText(of))];
             // As fast as so far. At the start that says nothing yet.
-            if (now - begun > 10 && done) [body appendFormat:@" It takes %s more.", app::roughTime(double(of - done) / double(done) * (now - begun - slept)).c_str()];
+            if (now - begun > 10 && done) [body appendFormat:@" It takes %@ more.", str(app::roughTime(double(of - done) / double(done) * (now - begun - slept)))];
             [body appendString:@"\n\nKeep the app open, and do not lock the screen."];
             dispatch_async(dispatch_get_main_queue(), ^{
                 GameViewController* me = weak;
@@ -1259,8 +1260,8 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)showNotHere:(const std::string&)map file:(const std::string&)file {
     __weak GameViewController* weak = self;
     [self showPanel:@"This place is not here yet"
-               body:[NSString stringWithFormat:@"“%s” was not copied. It is part of %s of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved, and you can continue afterwards.\n\nThe missing file is %s.",
-                                               levelTitle(map).c_str(), game::Campaign::inFirstPart(map) ? "the first part" : "the rest", file.c_str()]];
+               body:[NSString stringWithFormat:@"“%@” was not copied. It is part of %@ of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved, and you can continue afterwards.\n\nThe missing file is %@.",
+                                               str(levelTitle(map)), game::Campaign::inFirstPart(map) ? @"the first part" : @"the rest", str(file)]];
     [_panel addButton:@"Choose the game's folder" primary:YES action:^{ [weak chooseGameFolder]; }];
     [_panel addButton:@"Menu" primary:NO action:^{ [weak checkFolder]; }];
 }
@@ -1293,7 +1294,7 @@ static uint64_t ownState(uint64_t* bytes) {
             me->_copying = NO;
             if (left == 0) return [me checkFolder];
             [me showPanel:zips.count == 1 ? @"The zip file was not deleted" : [NSString stringWithFormat:@"%lu of %lu zip files were not deleted", (unsigned long)left, (unsigned long)zips.count]
-                     body:[NSString stringWithFormat:@"A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.\n\nYou can delete it yourself in the Files app: open %s.", app::appFolder(deviceWord()).c_str()]];
+                     body:[NSString stringWithFormat:@"A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.\n\nYou can delete it yourself in the Files app: open %@.", str(app::appFolder(deviceWord()))]];
             [me->_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         });
     });
@@ -1338,6 +1339,7 @@ static uint64_t ownState(uint64_t* bytes) {
             [self refreshMenuUnasked];
         } else {
             [self openMenuAt:app::MenuPage::Game];
+            [_menuView settle];
         }
         return;
     }
@@ -2753,7 +2755,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // Before iOS says anything: its warning can come too late.
         const size_t left = [Diagnostics bytesFree];
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
-        else [self takePagesBack:left];
+        else if (kPagesComeBack) [self takePagesBack:left];
         if (counts) [self watchRun];
         [self updateSleep];
         if (now - _watchTime > 4) _watchTime = now, [self watchFolder];
@@ -2828,7 +2830,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
-        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting), @"pausedBy" : @(app::pauseText(_pausedBy)),
+        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"cancelledBy" : PressLog.shared.why ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting), @"pausedBy" : @(app::pauseText(_pausedBy)),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
         // What was asked for, what the system says, and what may be in the way of going dark.

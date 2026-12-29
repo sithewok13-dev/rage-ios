@@ -11,6 +11,7 @@
     UIScrollView* _scroll;
     NSMutableArray<void (^)(void)>* _actions;
     NSInteger _focus;
+    CFTimeInterval _from;  // before that, no touch and no key
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -113,6 +114,7 @@
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
     if (!self.hidden) [PressLog.shared came:event];
+    if (event && CACurrentMediaTime() < _from) return self;
     return [super hitTest:point withEvent:event];
 }
 
@@ -127,6 +129,7 @@
     for (UIView* v in _buttons.arrangedSubviews.copy) [v removeFromSuperview];
     [_actions removeAllObjects];
     _focus = 0;
+    _from = CACurrentMediaTime() + kSettle;
 }
 
 - (void)addButton:(NSString*)title primary:(BOOL)primary action:(void (^)(void))action {
@@ -164,7 +167,7 @@
 - (void)key:(rage::app::MenuKey)key {
     using rage::app::MenuKey;
     const NSInteger n = NSInteger(_actions.count);
-    if (n == 0) return;
+    if (n == 0 || CACurrentMediaTime() < _from) return;
     // Up and down read on where the text is longer than the panel.
     const CGFloat most = std::max<CGFloat>(0, _scroll.contentSize.height - _scroll.bounds.size.height);
     if (most > 1 && (key == MenuKey::Up || key == MenuKey::Down)) {
