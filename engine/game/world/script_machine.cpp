@@ -32,6 +32,7 @@ const char* const kMaps[] = {
 const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/wasteland1", "large_regime_door"},  // the gate before the prison, and its console
     {"game/wasteland1/wasteland1", "usePrisonGateGui"},
+    {"game/wasteland1/wasteland1", "drop_ship_spawner"},  // the Authority comes to the Ark once the drive is found
     // The second visit to the Dead City, with the Authority in it. The rest there has a logic of its own.
     {"game/wasteland1/deadcity1", "disableBackgroundGunFire"}, {"game/wasteland1/deadcity1", "music_level_1"},
     {"game/wasteland1/deadcity1", "music_level_2"}, {"game/wasteland1/deadcity1", "music_level_3"},
@@ -64,6 +65,7 @@ constexpr float kSound = 2;           // guess: the same for a sound
 constexpr double kLongest = 60;       // guess: nobody waits longer than that for a sound to end
 constexpr float kUnheard = 0.25f;     // seconds until an order counts as one that nobody carries out
 constexpr float kHeeds = 700;         // guess: how near the player is when somebody whose script waits for that takes notice
+constexpr float kVehicle = 80;        // half of how long and wide one is; half of that high
 constexpr float kGesture = 3;         // guess: how long an animation is that a script waits for
 
 struct Frame {
@@ -974,6 +976,12 @@ private:
             return tell(world, on, "fade", s, shade_), Value();
         }
         if (name == "numAIsInVolume") return Value::of(double(peopleIn(world, *e)));
+        if (name == "numVehiclesInVolume") {
+            if (!e->clip) world.useClip(*e);
+            int n = 0;
+            for (const Vec3 at : world.vehicles()) n += e->clip && e->clip->touches(e->origin, e->axis, {at - Vec3{kVehicle, kVehicle, kVehicle / 2}, at + Vec3{kVehicle, kVehicle, kVehicle / 2}});
+            return Value::of(double(n));
+        }
         // Joints go by their names; where they are is a guess from the height.
         if (name == "getJointHandle") return Value::of(text(a, 0));
         if (name == "getJointPos") {

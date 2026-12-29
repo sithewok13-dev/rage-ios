@@ -200,6 +200,20 @@ TEST(a_script_waits_for_the_player_and_knows_where_they_are) {
     CHECK(scriptComplaints(r.world).empty());
 }
 
+TEST(a_script_counts_vehicles_where_it_needs_the_room) {
+    Rig r;
+    float n = -1;
+    useLevelScript(r.world, "float n;\nvoid look( entity activatedEntity, entity activator ) { n = $room.numVehiclesInVolume(); }");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("room", "idVolume", at(500, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }") + entity("asks", "idTarget_Count", "repeat = true; " + calls("look"))));
+    const auto ask = [&] { return r.world.activateByName("asks", kNoEntity), r.steps(2), n = scriptGlobal(r.world, "n").asNumber(); };
+    CHECK(ask() == 0);
+    Vec3 car{500, 60, 20};
+    r.world.setVehicles([&] { return std::vector<Vec3>{car}; });
+    CHECK(ask() == 1);
+    car.x = 900;
+    CHECK(ask() == 0 && scriptComplaints(r.world).empty());
+}
+
 TEST(of_some_levels_only_parts_of_the_script_are_run) {
     Rig r;
     useLevelScript(r.world,
