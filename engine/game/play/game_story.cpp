@@ -1872,9 +1872,12 @@ EntityId Game::leverOnTheWay(std::optional<Vec3>& onto) const {
     for (const World::Passage& p : world_->passages()) {
         const Entity* lever = world_->get(p.lever);
         if (!lever || !lever->present() || (lever->className != "idProp_Zipline" && !world_->promptOf(*lever))) continue;
-        for (const auto& [here, there] : {std::pair{p.a, p.b}, std::pair{p.b, p.a}})
-            for (size_t i = 0; i + 1 < line.size() && near(motion_.feet, here, p.radius); ++i)
-                if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius)) {  // the line leaves out what one need not walk to
+        for (const auto& [here, there] : {std::pair{p.a, p.b}, std::pair{p.b, p.a}}) {
+            // One that is away is called from beside it, and not from under it.
+            const Entity* const away = world_->get(p.floor);
+            const bool calls = away && std::fabs(away->origin.z - here.z) > 60 && near(motion_.feet, {gripOf(*lever).x, gripOf(*lever).y, here.z}, kTakeReach);
+            for (size_t i = 0; i + 1 < line.size() && (calls || near(motion_.feet, here, p.radius)); ++i)
+                if ((near(line[i], here, p.radius) || (calls && i == 0)) && near(line[i + 1], there, 2 * p.radius)) {  // the line leaves out what one need not walk to
                     // On the edge beside it one can reach the switch, too, and is left behind.
                     if (const Entity* lift = world_->get(p.floor); lift && std::fabs(lift->origin.z - here.z) < 30) {
                         EntityId on = solids_->under(tuning_.capsule, motion_.feet);
@@ -1891,6 +1894,7 @@ EntityId Game::leverOnTheWay(std::optional<Vec3>& onto) const {
                     const bool beside = lift && std::fabs(lift->origin.z - here.z) < 30 && deck.valid() && (grip.x < deck.min.x || grip.x > deck.max.x || grip.y < deck.min.y || grip.y > deck.max.y);
                     if (const float up = std::fabs(grip.z - motion_.feet.z - 50) + (beside ? 1000 : 0); up < height) best = p.lever, height = up;
                 }
+        }
     }
     if (best != kNoEntity) onto.reset();
     return best;

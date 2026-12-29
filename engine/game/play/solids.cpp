@@ -450,6 +450,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         i.solid = !obstacle;
         i.moves = mover, i.still = ground;
         i.pushes = mover && !e.fields.boolean("noPush", true);
+        i.crushes = !e.fields.text("crushDamage").empty();
         place(i, e);
         if (!door && !obstacle && !still && isLowRamp(*i.shape, i.origin, i.axis, i.box) && onFloor(i.box)) {
             ramps.push_back(i.box);
@@ -614,6 +615,7 @@ bool LevelSolids::carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) co
 bool LevelSolids::pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, EntityId* pressed) const {
     constexpr float kLeap = 60;  // as above
     const float slack = 0.02f * c.radius;
+    const Item* above = nullptr;
     for (const Item& i : items_) {
         if (!i.moved || !i.pushes || !i.present || !i.solid || !i.box.overlaps(capsuleBox(c, feet, 0))) continue;
         float in = 0, was = 0, down = 0;
@@ -631,10 +633,39 @@ bool LevelSolids::pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self
         Contact k;
         const Query q(*this, mover, self);
         const float before = q.deepest(c, feet, slack, k) ? k.depth : slack;
-        if (q.deepest(c, there, std::max(before, 0.1f * c.radius), k)) continue;
+        if (q.deepest(c, there, std::max(before, 0.1f * c.radius), k)) {
+            if (down > 0.7f && there.z < feet.z && !i.crushes) above = &i;
+            continue;
+        }
         return to = there, true;
     }
+    return above && besideOf(*above, mover, c, feet, self, to);
+}
+
+// For whoever is under a lift that comes down: it would press him through the floor, and out of the level.
+bool LevelSolids::besideOf(const Item& i, Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const {
+    constexpr int kTurns = 16;
+    const Query q(*this, mover, self);
+    const Capsule thin{0.3f * c.radius, c.height};
+    for (float away = 0.5f * c.radius; away <= 12 * c.radius; away += 0.5f * c.radius)
+        for (int n = 0; n < kTurns; ++n) {
+            const float a = 2 * kPi * float(n) / kTurns;
+            const Vec3 at = feet + Vec3{std::cos(a) * away, std::sin(a) * away, 0.03f * c.radius};
+            const bool clear = at.x + c.radius < i.box.min.x || at.x - c.radius > i.box.max.x || at.y + c.radius < i.box.min.y || at.y - c.radius > i.box.max.y;
+            Contact k;
+            if (!clear || q.deepest(c, at, 0.05f * c.radius, k) || !q.support(thin, at, 0.3f * c.radius, 0.7f)) continue;
+            if (!walled(mover, c, feet, at)) return to = at, true;
+        }
     return false;
+}
+
+// Whether a wall of the level is between two places: on the other side of it he may fall out of the level.
+bool LevelSolids::walled(Mover mover, const Capsule& c, Vec3 a, Vec3 b) const {
+    const auto wall = [&](float h) {
+        TraceHit hit;
+        return traceSegment(world_.model(), a + Vec3{0, 0, h}, b + Vec3{0, 0, h}, uint32_t(kContentsSolid) | (mover == Mover::Player ? uint32_t(kContentsPlayerClip) : 0u), hit);
+    };
+    return wall(0.5f * c.height) || wall(0.85f * c.height);
 }
 
 bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, bool* stuck) const {
@@ -654,10 +685,7 @@ bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId s
             const float a = 2 * kPi * float(i) / kTurns;
             const Vec3 at = feet + Vec3{std::cos(a) * away, std::sin(a) * away, 0.03f * c.radius};
             if (q.deepest(c, at, 0.05f * c.radius, k) || !q.support(thin, at, 0.3f * c.radius, 0.7f)) continue;
-            // Not on the other side of a wall, from where he may fall out of the level.
-            TraceHit hit;
-            const auto wall = [&](float h) { return traceSegment(world_.model(), feet + Vec3{0, 0, h}, at + Vec3{0, 0, h}, uint32_t(kContentsSolid) | (mover == Mover::Player ? uint32_t(kContentsPlayerClip) : 0u), hit); };
-            if (wall(0.5f * c.height) || wall(0.85f * c.height)) continue;
+            if (walled(mover, c, feet, at)) continue;
             const bool same = under(thin, at) == on;
             if (!same && found) continue;
             to = at, found = true;

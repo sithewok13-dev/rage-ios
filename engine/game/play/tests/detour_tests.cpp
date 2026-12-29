@@ -161,6 +161,31 @@ TEST(first_onto_the_lift_and_then_to_its_switch) {
     CHECK(r.game->wayLever() == w.find("handle")->id && !r.game->wayOnto());
 }
 
+// It is up there: whoever stood under it was led to and fro between its middle and the lever beside it, and it came down on him.
+TEST(a_lift_that_is_away_is_called_from_beside_it) {
+    Rig r({{{270, -400, 200}, {900, 400, 300}}});
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) { return name == "test/lift" ? makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}}})) : was(name); };
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    class Classes : public Goal {
+    public:
+        Classes() : Goal({600, 0, 300}) {}
+        void classes(World& w) override { w.registerClass("idTestHandle", [] { return std::make_unique<Handle>(); }); }
+    };
+    o.part = [] { return std::make_unique<Classes>(); };
+    CHECK(r.start(entity("lift", "idMover", at(200, 0, 300) + "clipModelInfo = { clipModelName = \"test/lift\"; }") + entity("handle", "idTestHandle", at(60, 40, 60)), o));
+    World& w = r.game->world();
+    w.passages().push_back({{200, 0, 0}, {200, 0, 300}, 70, w.find("handle")->id, false, w.find("lift")->id});
+    for (const float x : {200.0f, 140.0f, 110.0f, 60.0f}) {
+        r.game->placePlayer({x, 0, 1}, 0);
+        r.run(1);
+        CHECK(r.game->wayLever() == w.find("handle")->id && !r.game->wayOnto());
+    }
+}
+
 // The lift is down there, and its lever with it: who came back at the upper end could only fall down the shaft again.
 TEST(who_falls_down_a_shaft_comes_back_on_the_lift_that_left_him) {
     for (const bool aboard : {true, false}) {
