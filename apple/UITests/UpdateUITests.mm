@@ -123,15 +123,21 @@ static const NSTimeInterval kPatience = 90;
     [NSThread sleepForTimeInterval:3];
     [_app terminate];
 
-    // A copy that is broken off at a few percent.
-    [self launchTheCopy:@"0.3"];
+    // A copy that is broken off after a few of its 900 MB. The old version only knows YES: three seconds for each MB.
+    [self launchTheCopy:@"YES"];
     [self press:@"Choose the game's folder" until:^BOOL { return self->_app.buttons[@"Copy everything"].exists; }];
     [self press:@"Copy everything" until:^BOOL { return self->_app.staticTexts[@"Copying your game"].exists; }];
-    XCTAssertTrue([[_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label MATCHES '(?s)([2-9]|[1-8][0-9]) %.*'"]].firstMatch waitForExistenceWithTimeout:kPatience]);
+    // What is on the disk counts, not what the app says.
+    unsigned long long (^const half)(void) = ^{
+        unsigned long long n = 0;
+        for (NSString* name in [files subpathsAtPath:[self in:@"own"]])
+            if ([name hasSuffix:@".part"]) n += [files attributesOfItemAtPath:[[self in:@"own"] stringByAppendingPathComponent:name] error:nil].fileSize;
+        return n;
+    };
+    XCTAssertTrue([self comes:^BOOL { return half() >= 8000000; }], @"%llu: %@", half(), [files subpathsAtPath:[self in:@"own"]]);
+    [self picture:@"0-half-a-copy"];
     [_app terminate];
-    BOOL half = NO;
-    for (NSString* name in [files subpathsAtPath:[self in:@"own"]]) half = half || [name hasSuffix:@".part"];
-    XCTAssertTrue(half, @"%@", [files subpathsAtPath:[self in:@"own"]]);
+    XCTAssertTrue(half() >= 8000000 && half() < 100000000, @"%llu", half());
 }
 
 - (void)testAfter {
