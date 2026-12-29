@@ -63,7 +63,14 @@ void Watcher::hear(Game& game, const std::string& line) {
             One& one = of(*b);
             one.seen = visible(game, b->chest());
             if (!open(b->eye()) && !open(b->chest())) tell(game, *b, one, "shoots through", "away " + number(length(b->feet() - game.playerFeet())));
-            else if (!open(b->barrel())) tell(game, *b, one, "barrel in a wall", "away " + number(length(b->feet() - game.playerFeet())));
+            else if (const Vec3 tip = b->barrel(); !open(tip)) {
+                // Either the gun itself sticks in something, or what he looks over is in front of it.
+                const Vec3 body = {b->feet().x, b->feet().y, tip.z};
+                const float away = length(b->feet() - game.playerFeet());
+                TraceHit hit;
+                if (game.solids().trace(body, tip, kShotContents, hit)) tell(game, *b, one, "barrel in a wall", "deep " + number(length(tip - hit.position)) + ", gun " + number(length(tip - body)) + ", away " + number(away));
+                else if (game.solids().trace(tip, mine[1], kShotContents, hit)) tell(game, *b, one, "barrel behind an edge", "wall after " + number(length(hit.position - tip)) + ", away " + number(away));
+            }
         }
         return;
     }
@@ -132,6 +139,14 @@ void Watcher::step(Game& game) {
         if (!begun || !free || dark) {
             one.feet = one.stoodAt = feet, one.yaw = b.yaw(), one.stood = now, one.slid = one.walled = one.noFloor = -1, one.slide = one.fell = 0;
             continue;
+        }
+        if (one.seen && steps_ % 12 == 0 && !b.weapon().melee && (s == Bandit::State::Shoot || s == Bandit::State::Own || s == Bandit::State::Cover)) {
+            const Vec3 tip = b.barrel(), body = {feet.x, feet.y, tip.z};
+            TraceHit hit;
+            const float deep = game.solids().trace(body, tip, kShotContents, hit) ? length(tip - hit.position) : 0;
+            if (deep < 6) one.stuck = -1;
+            else if (one.stuck < 0) one.stuck = now;
+            else if (now > one.stuck + 0.5) tell(game, b, one, "gun stuck in something", "deep " + number(deep) + ", gun " + number(length(tip - body)) + ", away " + number(length(feet - game.playerFeet())));
         }
         const float way = level(moved);
         if (length(moved) > 60) tell(game, b, one, "jumps to another place", "by " + number(length(moved)));

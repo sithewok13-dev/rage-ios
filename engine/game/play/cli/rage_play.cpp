@@ -35,6 +35,7 @@
 #include "engine/game/play/cli/courier.h"
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/watcher.h"
+#include "engine/game/play/cli/leaps.h"
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/cli/gun_table.h"
 #include "engine/game/play/cli/race_life.h"
@@ -135,6 +136,7 @@ const char* kUsage =
     "  page | press ID             what an open shop shows, and its buttons\n"
     "  trade                       buy one of everything in the shop that is open, sell what can be sold, and check it\n"
     "  outfit                      make bandages, go to whoever sells things here and stockup, as a careful player\n"
+    "  shops                       the same, only with --person\n"
     "  stockup                     in the open shop: sell the junk, buy a gun for the rounds in the bag, then what is short\n"
     "  bench [RECIPE TIMES]        open the workbench and make one of everything, or one thing that often\n"
     "  reach                       fail for all of an open screen that a controller cannot get to\n"
@@ -173,6 +175,11 @@ const char* kUsage =
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
     "  foot ENTITY|X,Y,Z [N [1]]   looks for a way with the player's own movement, jumps included, in N thousand places,\n"
     "                              walks it and takes what is there; 1: through narrow gaps as well\n"
+    "  leaps [N [WIDE [FILE.txt]]] from all the floor he can walk to, in N thousand places: which jumps lead through something\n"
+    "                              solid, and into which places no wider than WIDE one gets but not out again; FILE: more\n"
+    "                              places where he can stand, x y z each\n"
+    "  escape FX FY FZ HOW YAW X0 Y0 Z0 X1 Y1 Z1 [S]   makes that jump of leaps (HOW there: is put there), and then whether he gets out of the box by\n"
+    "                              pressing everything for S seconds\n"
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
     "  fetch S                     the bot walks up to what the arrow leads to, opens what is over it and takes it\n"
     "  walk ENTITY|X,Y,Z [SECONDS] on foot along the roads and paths of an open level\n"
@@ -336,6 +343,8 @@ const char* const kTown[] = {
     "wait", "1", "try", "pull", "msf_func_mover_panel_1", "wait", "20", "take", "prop_pickup_jobitems_feltrite_sample_2", "wait", "1", "state",
     "arrow", "600", "state", "travel", "game/wasteland1/wellspring", "wait", "1", "state", "resume", "arrow", "100", "talk", "60", "answer", "yes", "talk", "60",
     "state", "resume",
+    // The Dead City is next, and there are rounds in the bag for guns that are sold here.
+    "try", "shops",
     "arrow", "100", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "900", "state",
     "resume", "pull", "func_mover_kvasir_intercomm_brush", "wait", "40", "state", "arrow", "100", "travel", "game/wasteland1/scientist", "wait", "1", "state", "resume",
     "go", "triggers_trigger_approached_kvasir", "40", "wait", "25", "pull", "func_mover_placeforfeltrite", "wait", "95", "talk", "60", "talk", "60", "answer", "yes",
@@ -2309,7 +2318,8 @@ int main(int argc, char** argv) {
                 if (gone <= 0 || dollars <= 0) fail("trade " + row.id + ": nothing for it, or it is still there");
                 if (const auto it = cost.find(row.id); it != cost.end() && dollars > it->second * gone + 0.01) fail("trade " + row.id + ": sells for more than it costs");
             }
-        } else if (c == "outfit") {
+        } else if (c == "outfit" || c == "shops") {
+            if (c == "shops" && !s.person) continue;  // the short way through the first hour stays as it is
             const auto have = [&](const std::string& item) { return s.game->inventory().count(item); };
             if (have("inventory/recipes/bandages") > 0 && !s.game->screen()) {
                 s.game->openWorkbench();
@@ -3029,6 +3039,105 @@ int main(int argc, char** argv) {
             }
             const Vec3 feet = s.game->playerFeet();
             std::printf("%8.2f  foot %s: at (%.0f %.0f %.0f), %s\n", s.time(), name.c_str(), double(feet.x), double(feet.y), double(feet.z), lies() ? "it is still there" : "taken");
+        } else if (c == "leaps") {
+            const size_t most = size_t(number(200)) * 1000;
+            const float wide = float(number(700));
+            const LevelSolids::Query solid(s.game->solids(), Mover::Player, s.game->world().player(), true, false);
+            OnFoot::Rules r;
+            r.tuning.capsule.radius = 16, r.tuning.capsule.height = r.standHeight = 88, r.crouchHeight = 50;
+            r.tuning.stepHeight = 20, r.tuning.gravity = 1066, r.tuning.walkSpeed = 200, r.cell = 30;
+            Leaps leaps(r, solid, [&](Vec3 a, Vec3 b) {
+                TraceHit hit;
+                return s.game->solids().trace(a, b, kContentsSolid | kContentsPlayerClip, hit);
+            });
+            leaps.seed(s.game->playerFeet());
+            const NavMesh& nav = s.assets.nav;
+            // Only where he gets to on foot from here, once all doors are open. Some of the floor is for bandits alone.
+            NavOptions o;
+            o.maxDrop = 320, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+            std::vector<Vec3> stood{s.game->playerFeet()};
+            if (at < todo.size() && todo[at].find(".txt") != std::string::npos) {
+                std::ifstream in(word());
+                for (Vec3 p; in >> p.x >> p.y >> p.z;) stood.push_back(p);
+            }
+            std::vector<bool> reached(nav.areaCount(), false);
+            for (const Vec3 p : stood) {
+                const NavHit here = nav.nearest(p);
+                if (!here || reached[here.area]) continue;
+                const std::vector<bool> more = nav.reach(here.area, o);
+                for (size_t i = 0; i < more.size() && i < reached.size(); ++i) reached[i] = reached[i] || more[i];
+            }
+            for (uint32_t a = 1; a < nav.areaCount(); ++a) {
+                if (!reached[a]) continue;
+                Vec3 middle{};
+                for (size_t i = 0; i < nav.cornerCount(a); ++i) middle += nav.corner(a, i) * (1 / float(nav.cornerCount(a)));
+                if (nav.cornerCount(a)) leaps.seed(middle + Vec3{0, 0, 4});
+            }
+            const size_t seeds = leaps.places();
+            const bool all = leaps.search(most);
+            const auto how = [](const OnFoot::Step& b) { return std::string(b.jump ? b.sprint ? "sprint and jump" : "jump" : b.crouch ? "crouch" : "walk") + " " + std::to_string(int(std::lround(b.yaw * 180 / kPi))); };
+            std::printf("  leaps %s: %zu places from %zu, %s, %zu through something\n", s.game->world().map().c_str(), leaps.places(), seeds, all ? "all" : "NOT ALL", leaps.through().size());
+            std::set<std::array<int, 3>> told;
+            for (const Leaps::Through& t : leaps.through())
+                if (told.insert({int(std::floor(t.after.x / 60)), int(std::floor(t.after.y / 60)), int(std::floor(t.after.z / 60))}).second)
+                    std::printf("  through: from (%.0f %.0f %.0f) %s, at (%.1f %.1f %.1f) to (%.1f %.1f %.1f), stands at (%.0f %.0f %.0f)\n", double(t.from.x), double(t.from.y), double(t.from.z), how(t.by).c_str(), double(t.before.x), double(t.before.y), double(t.before.z),
+                                double(t.after.x), double(t.after.y), double(t.after.z), double(t.end.x), double(t.end.y), double(t.end.z));
+            for (const Leaps::Trap& t : leaps.traps(wide)) {
+                std::printf("  trap: (%.0f %.0f %.0f) to (%.0f %.0f %.0f), %zu places, %zu ways in, from (%.0f %.0f %.0f) %s to (%.0f %.0f %.0f)", double(t.box.min.x), double(t.box.min.y), double(t.box.min.z), double(t.box.max.x), double(t.box.max.y), double(t.box.max.z), t.places, t.ways, double(t.from.x),
+                            double(t.from.y), double(t.from.z), how(t.by).c_str(), double(t.end.x), double(t.end.y), double(t.end.z));
+                std::printf(" | way (%.0f %.0f %.0f)", double(t.begins.x), double(t.begins.y), double(t.begins.z));
+                for (const OnFoot::Step& w : t.way) std::printf(", %s to (%.0f %.0f %.0f)", how(w).c_str(), double(w.end.x), double(w.end.y), double(w.end.z));
+                int near = 0;
+                for (const Entity& e : s.game->world().entities()) {
+                    const Vec3 o = e.origin;
+                    if (!e.present() || o.x < t.box.min.x - 110 || o.x > t.box.max.x + 110 || o.y < t.box.min.y - 110 || o.y > t.box.max.y + 110 || o.z < t.box.min.z - 60 || o.z > t.box.max.z + 130) continue;
+                    if (e.className.find("Static") != std::string::npos || e.className.find("Light") != std::string::npos || e.className.find("light") != std::string::npos || e.className.find("Emitter") != std::string::npos) continue;
+                    if (near++ < 6) std::printf("%s%s", near == 1 ? " | " : ", ", e.name.c_str());
+                }
+                std::printf("\n");
+            }
+            std::fflush(stdout);
+        } else if (c == "escape") {
+            Vec3 from, lo, hi;
+            for (int i = 0; i < 3; ++i) from[i] = number(0);
+            const std::string how = word();
+            const float yaw = radians(number(0));
+            for (int i = 0; i < 3; ++i) lo[i] = number(0);
+            for (int i = 0; i < 3; ++i) hi[i] = number(0);
+            const double most = double(number(60));
+            const auto inside = [&] {
+                const Vec3 p = s.game->playerFeet();
+                return p.x > lo.x - 40 && p.x < hi.x + 40 && p.y > lo.y - 40 && p.y < hi.y + 40 && p.z > lo.z - 30 && p.z < hi.z + 60;
+            };
+            std::mt19937 roll(7);
+            bool in = false;
+            // Nobody jumps exactly like that: some tries, each a little different.
+            for (int n = 0; n < 12 && !in; ++n) {
+                s.game->placePlayer(from, yaw), run(0.1f, {});
+                const float off = n ? (float(roll() % 200) / 100 - 1) * 0.12f : 0;
+                bool lands = how == "there";
+                for (int k = 0; k < 150; ++k) {
+                    const float height = s.game->playerFeet().z;
+                    GameInput go;
+                    go.yaw = std::remainder(yaw + off - s.game->yaw(), 2 * kPi), go.forward = lands ? 0.0f : 1.0f;
+                    go.jump = how != "walk" && how != "crouch" && k == 0, go.sprint = how == "sprint", go.crouch = how == "crouch";
+                    s.step(go);
+                    lands |= k > 12 && std::fabs(s.game->playerFeet().z - height) < 0.3f;
+                }
+                in = inside();
+            }
+            const Vec3 at = s.game->playerFeet();
+            const double began = s.time();
+            GameInput now;
+            float turn = 0;
+            for (int k = 0; in && inside() && s.time() < began + most; ++k) {
+                if (k % 45 == 0) turn = float(roll() % 628) / 100, now.sprint = roll() % 2, now.crouch = roll() % 4 == 0;
+                now.yaw = std::remainder(turn - s.game->yaw(), 2 * kPi), now.forward = 1, now.jump = k % 20 == 0;
+                s.step(now);
+            }
+            const Vec3 end = s.game->playerFeet();
+            std::printf("  escape (%.0f %.0f %.0f): %s, from (%.0f %.0f %.0f) to (%.0f %.0f %.0f) after %.1f s\n", double(lo.x), double(lo.y), double(lo.z), !in ? "does not get in" : inside() ? "CAUGHT" : "out", double(at.x), double(at.y), double(at.z), double(end.x), double(end.y), double(end.z), s.time() - began);
+            std::fflush(stdout);
         } else if (c == "take") {
             const std::string name = word();
             const auto there = [&] {

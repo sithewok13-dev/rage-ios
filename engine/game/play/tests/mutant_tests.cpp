@@ -411,6 +411,19 @@ TEST(a_move_that_goes_too_far_down_ends_on_the_ground) {
     CHECK_NEAR(r.bandit("m").feet().z, 0, 3);
 }
 
+// The floor there is higher than the clip says: he gets up to it on the way, and is not set up onto it in one step.
+TEST(a_move_that_ends_below_the_floor_rises_to_it_on_the_way) {
+    MutantRig r({{{-280, -600, 0}, {400, 600, 80}}});
+    r.clip("over/up", 40, [](float t) { return Vec3{160 * t, 0, 5 * t}; });
+    CHECK(r.start(entity("way", "idInfoTraversal", at(-340, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classB = true;\n") +
+                  r.mutant("m", {-600, 100, 0}, "movement = { useTraversalClassB = true; } spawnSettings = { initialState = \"AIOVERRIDE_FORCE_MOVE_TO_TRAVERSAL\"; }", 1)));
+    r.send("m");
+    float most = 0, before = r.bandit("m").feet().z;
+    for (int i = 0; i < 300; ++i) r.run(1.0 / 60), most = std::max(most, std::fabs(r.bandit("m").feet().z - before)), before = r.bandit("m").feet().z;
+    CHECK(r.logged("traverse m climbrail128 of way") == 1);
+    CHECK(before > 75 && most < 12);
+}
+
 TEST(who_falls_out_of_the_level_is_dead) {
     MutantRig r;
     CHECK(r.start(r.mutant("m", {9000, 0, 0}, kAware, 1) + r.mutant("here", {-600, 0, 0}, "", 1)));

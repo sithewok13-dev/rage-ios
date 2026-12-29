@@ -453,20 +453,32 @@ void Game::stepHall(float wish) {
     log("nothing leads out of that hall: back up");
 }
 
+// Whoever has crawled in below something cannot stand. Taken to stand there he would be in it, and be pushed out through it.
+bool Game::standsAt(const SolidQuery& solid, Vec3 at) const {
+    Contact c;
+    return !solid.deepest({tuning_.capsule.radius, kStandHeight}, at, 3, c);
+}
+
 void Game::stepWedged(float wish) {
     Wedged& w = wedged_;
     if (length(motion_.feet - w.at) > kWedgeWide) return void((w.at = motion_.feet, w.tried = 0, w.search.drop()));
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_, false);
     if (w.search.state() != WedgeSearch::State::Searching) {
         if (wish < 0.5f || !motion_.canJump() || (w.tried += kStep) < kTriesInGap) return;
         w.tried = -kTriesInGap;  // before it is looked at again
         if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return;
+        w.low = crouching_ && !standsAt(solid, motion_.feet);
         MotionTuning t = tuning_;
-        t.capsule.height = kStandHeight;
-        w.search.begin(motion_, {t, kSprintSpeed, kCrouchSpeed, std::sqrt(2 * kGravity * kJumpHeight), kCrouchHeight});
+        t.capsule.height = w.low ? kCrouchHeight : kStandHeight;
+        w.search.begin(motion_, {t, w.low ? kCrouchSpeed : kSprintSpeed, kCrouchSpeed, w.low ? 0 : std::sqrt(2 * kGravity * kJumpHeight), kCrouchHeight});
     }
-    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_, false);
     if (w.search.step(solid) != WedgeSearch::State::Pit) return;
     w.search.drop();
+    // Where he can get up in there he may jump out as well.
+    for (int i = 0; w.low && i < 25; ++i) {
+        const Aabb& b = w.search.reached();
+        if (standsAt(solid, {b.min.x + (b.max.x - b.min.x) * float(i % 5) / 4, b.min.y + (b.max.y - b.min.y) * float(i / 5) / 4, b.min.z + 2})) return;
+    }
     if (!nothingHelps(w.search.reached(), 20)) return;
     // The nearest floor that one sees from over there, and that he has room on.
     const Vec3 here = motion_.feet;
