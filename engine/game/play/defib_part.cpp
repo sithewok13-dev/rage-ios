@@ -18,7 +18,7 @@ constexpr float kSecond = 1.0f / kTicksPerSecond / kSlow;  // of the player's ti
 constexpr float kFull = 100;                        // of the charge that one time takes
 constexpr float kFall = 0.7f, kFirstFall = 3.0f;    // until the arrows come; the first time there is something to read
 constexpr float kArrows = 8, kHolding = 4;          // seconds for each part; the sound that goes with it lasts ten
-constexpr float kHold = 0.9f;                       // both hands down for so long
+constexpr float kHold = 0.9f;                       // both hands down for so long; whoever has only one: twice that
 constexpr int kPairs = 3;
 constexpr float kQuick = 2.5f;                      // whoever needs no longer gets all of the health
 constexpr float kLeast = 0.25f, kForError = 0.12f;  // of the health: at least, and less for each wrong way
@@ -104,7 +104,7 @@ class DefibPart : public GamePart {
             }
             break;
         case Stage::Hold:
-            hold_ = in.riseHold ? hold_ + kSecond : std::max(0.0f, hold_ - 2 * kSecond);
+            hold_ = in.riseHold ? hold_ + kSecond : in.riseHalf ? hold_ + kSecond / 2 : std::max(0.0f, hold_ - 2 * kSecond);
             if (hold_ >= kHold) rise(g);
             else if (left_ <= 0) miss(g);
             break;
@@ -126,7 +126,7 @@ class DefibPart : public GamePart {
         r.pair = pair_, r.pairs = kPairs;
         r.time = clampf(left_ / whole_, 0, 1), r.hold = clampf(hold_ / kHold, 0, 1);
         h.title = "Defibrillator";
-        if (stage_ == Stage::Hold) h.text = "Hold with both thumbs", h.textPad = "Hold both triggers";
+        if (stage_ == Stage::Hold) h.text = "Hold with both thumbs, or longer with one", h.textPad = "Hold both triggers, or one for longer";
         else h.text = "Swipe with both thumbs the way the arrows point", h.textPad = "Push both sticks the way the arrows point";
         if (stage_ == Stage::Fall && first_) {
             for (std::string* t : {&h.text, &h.textPad}) *t = "Your suit can bring you back. " + *t + (t == &h.text ? ", then hold both." : ", then hold both triggers.") + " The faster you are, the more health you get.";

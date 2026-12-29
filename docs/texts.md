@@ -353,13 +353,13 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 2376: Keep exploring
 - 2378: Play again
 - 2379: Choose a place
-- 2552: Walk
-- 2552: Fly
-- 2553: Up
-- 2553: Jump
-- 2850: %.0f fps   frame %.1f ms   gpu %.1f ms %@ %zu of %zu parts, %.1fk triangles
-- 2853: %.0f fps   worst frame %.0f ms   cpu %.1f ms   gpu %.1f ms %@, at most %.0f MB
-- 2862: Saved
+- 2553: Walk
+- 2553: Fly
+- 2554: Up
+- 2554: Jump
+- 2851: %.0f fps   frame %.1f ms   gpu %.1f ms %@ %zu of %zu parts, %.1fk triangles
+- 2854: %.0f fps   worst frame %.0f ms   cpu %.1f ms   gpu %.1f ms %@, at most %.0f MB
+- 2863: Saved
 
 ## The menu, with settings and help
 
@@ -1274,8 +1274,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 **engine/game/play/defib_part.cpp**
 
 - 128: Defibrillator
-- 129: Hold with both thumbs
-- 129: Hold both triggers
+- 129: Hold with both thumbs, or longer with one
+- 129: Hold both triggers, or one for longer
 - 130: Swipe with both thumbs the way the arrows point
 - 130: Push both sticks the way the arrows point
 - 132: Your suit can bring you back.

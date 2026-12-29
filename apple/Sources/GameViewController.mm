@@ -2401,12 +2401,13 @@ static uint64_t ownState(uint64_t* bytes) {
     if (_controls.stickHidden != (_usingPad || rise.on)) _controls.stickHidden = _usingPad || rise.on;  // it would lie under an arrow
     if (rise.on) {
         // Fallen, with the defibrillator to get up again: nothing else counts.
-        in.riseLeft = touch.takeSwipe(0), in.riseRight = touch.takeSwipe(1), in.riseHold = touch.bothDown();
+        in.riseLeft = touch.takeSwipe(0), in.riseRight = touch.takeSwipe(1), in.riseHold = touch.bothDown(), in.riseHalf = touch.oneDown();
         if (GCExtendedGamepad* pad = [self gamepad]) {
             const uint8_t l = fourWay({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.6f), r = fourWay({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.6f);
             if (l) in.riseLeft = l;
             if (r) in.riseRight = r;
             in.riseHold |= pad.leftTrigger.value > 0.4f && pad.rightTrigger.value > 0.4f;
+            in.riseHalf |= pad.leftTrigger.value > 0.4f || pad.rightTrigger.value > 0.4f;
             if (l || r || pad.leftTrigger.value > 0.4f || pad.rightTrigger.value > 0.4f) [self setUsingPad:YES];
             const BOOL menu = pad.buttonMenu.isPressed;
             if (menu && !_padMenuWasDown) [self openMenu];
@@ -2520,7 +2521,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (g.accept || g.decline) _preview.offer = false;
     if (game::HudState::Rise& r = _preview.rise; r.on) {
         r.leftDone |= g.riseLeft == r.left, r.rightDone |= g.riseRight == r.right;
-        if (r.arrows && r.leftDone && r.rightDone) r.arrows = false, r.holding = true, r.hold = 0.4f, _preview.text = "Hold with both thumbs", _preview.textPad = "Hold both triggers";
+        if (r.arrows && r.leftDone && r.rightDone) r.arrows = false, r.holding = true, r.hold = 0.4f, _preview.text = "Hold with both thumbs, or longer with one", _preview.textPad = "Hold both triggers, or one for longer";
     }
     _previewBefore = g;
     MoveInput in;

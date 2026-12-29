@@ -62,6 +62,7 @@ struct GameInput {
     // While HudState::rise is on: which way each thumb or stick went, 1 up, 2 right, 3 down, 4 left, and that both hold on.
     uint8_t riseLeft = 0, riseRight = 0;
     bool riseHold = false;
+    bool riseHalf = false;         // only one of them: that takes twice as long
     // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
     float throttle = 0;            // 1 ahead, -1 brakes and backwards
     bool boost = false, handbrake = false, recover = false;
