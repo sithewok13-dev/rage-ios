@@ -36,6 +36,17 @@ class Game;
 
 enum class MindControl : uint8_t { Led, Rage, None };
 
+// See bandit_memory.cpp.
+struct BanditMemory {
+    Vec3 home, known;  // its post, and where it last knew the player to be
+    float homeYaw = 0, limp = 1;
+    bool sent = false, awake = false, hunts = false, drawn = false;
+    int32_t grenades = 0;
+    std::string limping;
+    std::vector<uint8_t> armour;
+    void io(StateIo& io);
+};
+
 class Bandit {
 public:
     enum class State : uint8_t { Idle, Enter, Notice, Chase, Shoot, Strike, Throw, Cover, Search, Traverse, React, Own, Dead };
@@ -122,7 +133,7 @@ public:
     bool dead() const { return state_ == State::Dead; }
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
     bool mutant() const { return mutant_; }
-    bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
+    bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < kGivesUpSaving; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
     const HitBox* headBox() const;  // null: its model has none
@@ -149,6 +160,9 @@ public:
     }
     void missed(Game& game, Vec3 from, Vec3 to);  // a shot of the player's went that way
     bool searched = false;  // the player took what the body had
+    BanditMemory memory();
+    // `goesOn`: a save of this very moment, not a level that the player had left.
+    void recall(Game& game, const BanditMemory& m, bool goesOn);
 
     // See bandit_kind.cpp.
     float takes(Game& game, const HitBox* where, float damage, Vec3 from, bool blast, bool& stopped);
@@ -177,6 +191,8 @@ public:
     const Armour& armour() const { return armour_; }
 
 private:
+    bool bound(Game& game) const;
+    static constexpr float kGivesUpSaving = 3;  // seconds without a sight of the player after which the game may be saved
     bool held(Game& game, float dt);  // the step of one that is shocked or controlled. False: it is neither
     const char* shockDeath(const Game& game) const;
     float shock_ = 0, leadYaw_ = 0;
@@ -390,6 +406,7 @@ private:
     std::string group_;
     bool alertAtOnce_ = false, returns_ = true;
     std::string cameBy_;  // the way in that his own list names
+    bool huntsOn_ = false;  // did so when the game was saved, and will again
     bool sent_ = false;  // after the player, by the mission; does not give up for good
     float eyeHeight_ = 90;
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player

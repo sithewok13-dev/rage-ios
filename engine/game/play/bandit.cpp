@@ -240,6 +240,7 @@ void Bandit::enter(Game& game, State s) {
     if (state_ == State::Dead || (told_.on && !heeds(game, s))) return;
     if (state_ == State::Enter && s != State::Enter) game.silence(uint64_t(entity_));  // the zipline's hum
     const bool fought = fighting();
+    huntsOn_ = false;
     state_ = s;
     inState_ = 0;
     path_.points.clear();
@@ -1066,6 +1067,11 @@ void Bandit::think(Game& game, float dt) {
         if (sent_ && inState_ > kSetOutAgain && game.playerAlive()) {
             lastKnown_ = game.playerFeet(), sinceSeen_ = 0;
             return enter(game, State::Chase);
+        }
+        if (huntsOn_) {
+            turnTo(yawTo(motion_.feet, lastKnown_), dt * 0.4f);
+            if (inState_ > kSetOutAgain && game.playerAlive()) sinceSeen_ = kGivesUpSaving, enter(game, State::Chase);
+            break;
         }
         if (patrol_.empty()) {
             if (wander(game, dt)) break;

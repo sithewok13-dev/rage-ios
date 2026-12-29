@@ -248,6 +248,7 @@ public:
     const std::string& stateProblem() const { return stateProblem_; }
     // Whether the level began anew although there was a state of it: who goes there for a job from a board finds it so.
     bool renewed() const { return renewed_; }
+    bool resumed() const { return options_.resume; }  // it goes on where a save was made
 
     // Creates the player, or moves it, to the named idPlayerStart and activates that start's targets.
     // An empty name picks the level's default start. kNoEntity if there is no such start.
