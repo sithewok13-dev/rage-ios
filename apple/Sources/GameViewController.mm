@@ -1492,9 +1492,10 @@ static uint64_t ownState(uint64_t* bytes) {
     if (!_savingTo) [self finishSaving], _menuSlots = [self readSlots];  // or their numbers change under the menu
     f.slots = _menuSlots;
     f.lastSlot = [self lastSlot];
-    const auto tell = [&](const game::SaveInfo& info) {
+    const auto tell = [&](const app::SaveSlot& s) {
+        const game::SaveInfo& info = s.info;
         std::pair<std::string, std::string> of{[self titleOf:info.map], app::playedFor(info.playSeconds)};
-        const std::string job = _campaign ? _campaign->text(info.jobKey) : "";
+        const std::string job = s.over ? "the end of the story" : _campaign ? _campaign->text(info.jobKey) : "";
         if (!job.empty()) of.first += ": " + job;
         NSString* when = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:NSTimeInterval(info.savedAt)]
                                                         dateStyle:NSDateFormatterMediumStyle
@@ -1503,9 +1504,9 @@ static uint64_t ownState(uint64_t* bytes) {
         return of;
     };
     for (size_t i = 0; i < f.slots.size(); ++i) {
-        if (f.slots[i].good) std::tie(f.slotTitle[i], f.slotDetail[i]) = tell(f.slots[i].info);
-        for (const app::SaveSlot& e : f.slots[i].earlier) f.earlier[i].push_back(tell(e.info));
-        for (const app::SaveSlot& e : f.slots[i].entrances) f.entrances[i].push_back(e.good ? tell(e.info) : std::pair<std::string, std::string>());
+        if (f.slots[i].good) std::tie(f.slotTitle[i], f.slotDetail[i]) = tell(f.slots[i]);
+        for (const app::SaveSlot& e : f.slots[i].earlier) f.earlier[i].push_back(tell(e));
+        for (const app::SaveSlot& e : f.slots[i].entrances) f.entrances[i].push_back(e.good ? tell(e) : std::pair<std::string, std::string>());
     }
     for (size_t i = 0; i < f.difficulties.size(); ++i)
         if (!_difficultyNames[i].empty()) f.difficulties[i] = _difficultyNames[i];
