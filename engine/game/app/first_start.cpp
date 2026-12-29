@@ -103,7 +103,7 @@ std::string addFilesText(const std::string& device) {
            "Put the game's folder on a drive, or share it from your computer, so that the Files app shows it. Then choose it here: open the folder and tap “Open” at the top. A zip of it is fine too: choose the folder it is in. "
            "The app copies what it needs: about 9 GB to begin with, or 15 GB for everything. From a drive that takes a few minutes, "
            "over a slow network up to an hour. You see the size and the time before it starts.\n\n"
-           "Or copy the folder by hand: in the Files app, open On My " + device + ", then " + kAppName + ", and put it there. "
+           "Or copy the folder by hand: in the Files app, open " + appFolder(device) + " (the folder of this app), and put it there. "
            "The folders “base” and “virtualtextures” must be inside it. You can also put a zip there; the app unpacks it.\n\n"
            "Until then you can walk around in a small test level.";
 }

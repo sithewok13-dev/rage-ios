@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "engine/game/play/car_combat.h"
+#include "engine/game/play/car_gadgets.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/race/race_driver.h"
@@ -172,6 +173,44 @@ struct Track : Rig {
     std::string more;  // another level than the track
 };
 
+constexpr const char *kShield = "vehicle/quickuse/shield", *kMine = "vehicle/quickuse/stickybomb", *kBombs = "vehicle/quickuse/roverbomb";
+
+// The rally, or the race without weapons, with things to use on the way.
+struct Handed : Track {
+    explicit Handed(const std::string& items, const char* race = "races/ring/rally") {
+        std::string& f = files[std::string("race/") + race];
+        const size_t old = f.find(" raceItemInfo");
+        if (old != std::string::npos) f = f.substr(0, old) + " raceCertificateRewards = { certificateType = \"" + kMoney + "\"; } } }";
+        f.insert(f.find("numOpponents"), "raceItemInfo = { " + items + " } ");
+        files["vehiclequickuseitem/vehicle/quickuse/shield"] = "{ edit = { displayName = \"shield\"; } }";
+        files["vehiclequickuseitem/vehicle/quickuse/stickybomb"] = "{ edit = { displayName = \"mine\"; weaponDecl = \"weapon/vehicle/drop\"; } }";
+        files["vehiclequickuseitem/vehicle/quickuse/roverbomb"] = "{ edit = { displayName = \"bombs\"; } }";
+        files["vehicleweapon/weapon/vehicle/drop"] = "{ edit = { initialAmmoDecl = \"ammo/vehicle/drop\"; } }";
+        files["ammo/ammo/vehicle/drop"] = "{ edit = { projectileDecl = \"drop\"; } }";
+        files["projectile/drop"] = files["projectile/projectile/vehicle/rcbomb"] = "{ edit = { hitscan = false; damageDecl = \"v\"; splashDamageDecl = \"s\"; } }";
+        files["damage/s"] = "{ edit = { maxDamage = 200; radius = 400; } }";
+        auto toy = std::make_shared<GameAssets::Car>();
+        toy->spec = onWheels("vehicle/special/rcbombcar");
+        assets.bombCars["vehicle/special/rcbombcar"] = toy;
+        CHECK(go(race));
+    }
+    void begin() {
+        for (int i = 0; i < 30 * 60 && Race::of(*game)->phase() != Race::State::Running; ++i) run(1 / 60.0);
+    }
+    void press(bool next = false) {
+        GameInput in;
+        (next ? in.nextThrowable : in.throwItem) = true;
+        run(0.05, in);
+        run(0.05);
+    }
+    int left(size_t who, const char* item) { return CarGadgets::of(*game)->left(who, item); }
+    Vehicle& mine() { return game->car()->vehicle; }
+    Vehicle& other() { return CarCombat::of(*game)->racers()[0].car->vehicle; }
+};
+std::string handed(const char* item, int count, bool playerOnly = false) {
+    return std::string("{ declItem = \"") + item + "\"; itemCount = " + std::to_string(count) + ";" + (playerOnly ? " playerOnly = true;" : "") + " }";
+}
+
 RacePath ring(float from, float to, float radius = kRing) {
     RacePath p;
     for (int i = 0; i <= 12; ++i) {
@@ -283,6 +322,96 @@ TEST(a_wreck_in_a_rally_drives_on) {
     CHECK(t.game->world().player() == me && t.story->count("ammo/vehicle/b") == 0);
 }
 
+// What a race hands out has nothing to do with what the player owns, and is there again when he starts again.
+TEST(a_race_hands_out_what_can_be_used_in_it) {
+    Handed t("num = 4; item[0] = " + handed(kMine, 2) + " item[1] = " + handed("vehicle/quickuse/repairbot", 3) + " item[2] = " + handed(kShield, 1, true) + " item[3] = " + handed("vehicle/quickuse/monsterbasher", 6));
+    Race* race = Race::of(*t.game);
+    CHECK(race && race->race().repairs == 3 && race->race().items.size() == 3);
+    t.story->give(kMine, 7);
+    CHECK(t.left(0, kMine) == 2 && t.left(0, kShield) == 1 && t.left(1, kMine) == 2 && t.left(1, kShield) == 0 && t.left(0, "vehicle/quickuse/monsterbasher") == 0 && t.left(2, kMine) == 0);
+    CHECK(t.game->hud().throwableKinds == 2);
+    t.press();  // not before the start
+    CHECK(t.left(0, kMine) == 2 && t.left(0, kShield) == 1);
+    t.begin();
+    t.run(0.1);
+    if (t.game->hud().throwable != "mine") t.press(true);
+    CHECK(t.game->hud().throwable == "mine" && t.game->hud().throwables == 2);
+    t.press();
+    CHECK(t.left(0, kMine) == 1 && t.story->count(kMine) == 7);
+    t.run(1);
+    t.press();
+    CHECK(t.left(0, kMine) == 0 && t.game->hud().throwable == "shield" && t.game->hud().throwableKinds == 1 && t.story->count(kMine) == 7);
+    race->restart(*t.game);
+    CHECK(t.left(0, kMine) == 2 && t.game->hud().throwableKinds == 2);
+}
+
+TEST(a_mine_in_a_race_is_for_whoever_did_not_lay_it) {
+    // Without any weapons, as in the first races against others.
+    Handed t("num = 1; item[0] = " + handed(kMine, 2, true), "races/ring/many");
+    CarCombat* cars = CarCombat::of(*t.game);
+    CHECK(cars->racers().size() == 2 && t.game->hud().vehicleWeapons == 0);
+    t.begin();
+    t.run(0.2);
+    const float whole = cars->health(0);
+    t.mine().place(onRing(90, 1500), 0);
+    t.press();
+    t.run(1.5);
+    CHECK(t.logged("explosion of drop") == 0 && cars->health(1) == 1);
+    const Vec3 at = t.mine().position() - t.mine().forward() * 85;
+    CHECK(t.mine().place(onRing(200), 0));
+    CHECK(t.other().place(at, 0));
+    t.run(0.3);
+    CHECK(t.logged("explosion of drop") == 1 && cars->health(1) < 0.8f && cars->health(0) == whole);
+}
+
+TEST(the_others_in_a_race_use_theirs) {
+    Handed t("num = 2; item[0] = " + handed(kMine, 1) + " item[1] = " + handed(kShield, 1));
+    CarCombat* cars = CarCombat::of(*t.game);
+    t.begin();
+    // Close behind him.
+    for (int i = 0; i < 40 * 60 && t.left(1, kMine) == 1; ++i) {
+        const Vehicle& o = t.other();
+        t.mine().place(o.position() - o.forward() * 700, o.yaw());
+        t.run(1 / 60.0);
+    }
+    CHECK(t.left(1, kMine) == 0);
+    const Vec3 at = t.other().position() - t.other().forward() * 85;
+    t.run(1);
+    CHECK(t.logged("explosion of drop") == 0);  // not under him
+    const float before = cars->health(0);
+    t.mine().place(at + Vec3{220, 0, 0}, 0);
+    t.run(0.1);
+    t.mine().place(at + Vec3{100, 0, 0}, 0);
+    t.run(0.3);
+    CHECK(t.logged("explosion of drop") == 1 && cars->health(0) < before && cars->health(1) == 1);
+    // Hit once, he does not let it happen again.
+    const auto hit = [&](float damage) {
+        ProjectileDef p;
+        p.blast = damage, p.blastRadius = 300;
+        t.game->explode(p, t.other().middle() + Vec3{0, 0, 20}, t.game->world().player());
+        t.run(0.1);
+    };
+    for (int i = 0; i < 20 && t.left(1, kShield) == 1 && !cars->wrecked(1); ++i) hit(60);
+    CHECK(t.left(1, kShield) == 0 && !cars->wrecked(1));
+    const float then = cars->health(1);
+    hit(1e5f);
+    CHECK(cars->health(1) == then && !cars->wrecked(1));
+    for (int i = 0; i < 22; ++i) t.other().place(onRing(250), 0), t.run(0.5);  // before he wins
+    hit(1e5f);
+    CHECK(cars->wrecked(1));
+}
+
+TEST(bombs_in_a_race_go_after_the_others) {
+    Handed t("num = 1; item[0] = " + handed(kBombs, 1, true));
+    CarCombat* cars = CarCombat::of(*t.game);
+    t.begin();
+    t.run(0.2);
+    CHECK(t.game->hud().throwable == "bombs");
+    t.press();
+    for (int i = 0; i < 40 && t.logged("explosion of projectile/vehicle/rcbomb") == 0; ++i) t.run(0.5);
+    CHECK(t.logged("explosion of projectile/vehicle/rcbomb") > 0 && (cars->health(1) < 1 || t.logged("is a wreck") > 0) && t.game->playerAlive());
+}
+
 TEST(races_are_listed_as_the_player_gets_to_them) {
     Track t;
     std::vector<RaceEntry> all = raceList(*t.assets.decls, *t.story, {"one", "two", "job", "none"});
@@ -343,6 +472,27 @@ TEST(a_time_trial_from_the_lights_to_the_prize) {
     CHECK(race->phase() == Race::State::Left);
     CHECK(t.story->leaving() && t.leave() && t.story->map() == "game/home" && !t.story->visiting());
     CHECK(t.story->spot() == "gate" && t.story->count(kMoney) == 15);
+}
+
+// How long that takes says the level for each, and where it says nothing it is always the same.
+TEST(fuel_for_the_boost_comes_back_in_its_time) {
+    struct {
+        const char* fields;
+        float least, most;
+    } const all[] = {{"", 17, 19}, {"minRespawnDelay = 6; maxRespawnDelay = 9;", 5.5f, 9.5f}, {"minRespawnDelay = 25; maxRespawnDelay = 25;", 24, 26}, {"minRespawnDelay = 30;", 29, 31}};
+    for (const auto& one : all) {
+        Track t;
+        t.more = track() + entity("can", "idProp_Boost", at(int(onRing(120).x), int(onRing(120).y), 10) + one.fields);
+        CHECK(t.go("races/ring/trial"));
+        t.run(6);
+        t.game->car()->vehicle.place(onRing(120), 0);
+        t.run(0.5);
+        CHECK(t.logged("boost crate") == 1);
+        t.run(double(one.least) - 0.5);
+        CHECK(t.logged("boost crate") == 1);
+        t.run(double(one.most - one.least) + 0.2);
+        CHECK(t.logged("boost crate") == 2);
+    }
 }
 
 // A job begins a race that no list has, up a road to a flag and back again, once.

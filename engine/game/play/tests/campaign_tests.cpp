@@ -359,6 +359,35 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
     }
 }
 
+// Straight ahead stands a gate that nothing in the level ever touches, and on the way round one that somebody opens.
+TEST(the_arrow_leads_to_the_gate_that_opens_and_not_through_a_dead_one) {
+    for (const bool dead : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 360, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 440, 0}, {20, 2000, 300}}}));
+        const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+        const auto opener = [](const std::string& name, int y, const std::string& what) {
+            return entity(name, "idTrigger", at(-400, y, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target(name + "_away")) + entity(name + "_away", "idTarget_Hide", target(what));
+        };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("ahead", -300) + gate("round", 400) + opener("far", 700, "round") + (dead ? "" : opener("near", -700, "ahead"));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        t.game().placePlayer({-700, -300, 1}, 0);
+        w.applyJob("m", JobState::Accepted);
+        bool through = false;
+        for (int n = 0; n < 24; ++n) {
+            t.rig.run(0.5);
+            const std::vector<Vec3>& line = t.game().guide().line();
+            for (size_t i = 1; i < line.size(); ++i)
+                if (line[i - 1].x < 0 && line[i].x >= 0) through |= lerp(line[i - 1], line[i], -line[i - 1].x / (line[i].x - line[i - 1].x)).y < 0;
+        }
+        CHECK(t.game().hud().way && !(through && dead));
+        CHECK(t.game().openers().untouched(w, *w.find("ahead")) == dead && !t.game().openers().untouched(w, *w.find("round")));
+    }
+}
+
 // While the gate to the hall is still shut, the only way seems to lead through a barrier that opens from its other side.
 // Once the hall is open the arrow goes there, though the barrier still stands.
 TEST(a_barrier_on_the_long_way_is_forgotten_once_the_hall_is_open) {
@@ -926,7 +955,41 @@ TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
             t.press(&GameInput::recover);
         }
         CHECK((v.position().x > 1200) == (!thing || stays));
+        const std::vector<std::string>& log = t.rig.log;
+        CHECK(std::any_of(log.begin(), log.end(), [](const std::string& l) { return l.find("too narrow for a vehicle") != std::string::npos; }) == stays);
     }
+}
+
+// The road comes down from a hill to them, and he is put back to somewhere up there: he still comes out behind them.
+TEST(who_gets_stuck_below_a_hill_comes_out_behind_the_narrow_place) {
+    Trip t;
+    std::vector<Box> level{{{-14000, -5000, -50}, {14000, 5000, 0}}, {{1000, -180, 0}, {1400, -160, 300}}, {{1000, 160, 0}, {1400, 180, 300}}, {{-14000, -1000, 0}, {450, 1000, 260}}};
+    for (int i = 1; i < 65; ++i) level.push_back({{449, -1000, 0}, {450 + float(i) * 8, 1000, 260 - float(i) * 4}});
+    t.rig.assets.solids.build(boxes(level));
+    const auto was = t.rig.assets.shapes;
+    t.rig.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/bar" ? makeShape(boxes({{{-15, -65, 0}, {15, 65, 100}}})) : was(name); };
+    t.rig.assets.nav = floorTo(12500);
+    t.rig.assets.roads.build({{"road", {{{-6000, 0, 260}}, {{450, 0, 260}}, {{970, 0, 0}}, {{5000, 0, 0}}, {{12000, 0, 0}}}}});
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.more = entity("goal", "idInfo", at(12000, 0, 0));
+    for (const int side : {-1, 1}) t.more += entity(side < 0 ? "right" : "left", "idDynamicEntity", at(1200, float(side) * 95, 0) + "clipModelInfo = { clipModelName = \"test/bar\"; }");
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.campaign.story().give(kKey, 1);
+    Vehicle& v = t.game().car()->vehicle;
+    CHECK(v.moveTo({-600, 0, 260}, 0));
+    t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+    t.press(&GameInput::use);
+    t.rig.run(1);
+    CHECK(t.game().driving());
+    for (int i = 0; i < 3; ++i) {
+        CHECK(v.position().x < 1200);
+        t.rig.run(8, forward());
+        CHECK(v.position().x > 1000 && v.position().x < 1200);
+        t.press(&GameInput::recover);
+    }
+    CHECK(v.position().x > 1200);
 }
 
 // Saved when one who has to live had next to nothing left: he gets a chance. Not so one who is to be beaten, nor any
@@ -1186,6 +1249,29 @@ TEST(where_the_road_winds_the_arrow_leads_to_the_vehicle) {
         const Vec3 car = t.game().car()->vehicle.position();
         CHECK(!t.game().guide().line().empty() && (length(t.game().guide().line().back() - car) < 100) == winds);
     }
+}
+
+// The way to the vehicle turned out longer than it had seemed, so on foot after all. From further back it seems short again.
+TEST(the_arrow_does_not_change_its_mind_about_the_vehicle_for_ever) {
+    Trip t;
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{-6300, 0, 0}}, {{-6300, 4800, -1000}}, {{-300, 4800, -2000}}}}});
+    t.more = entity("goal", "idInfo", at(-300, 4800, -2000));
+    t.campaign.story().give(kKey, 1);
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    const Vec3 car = t.game().car()->vehicle.position();
+    const auto leadsToIt = [&](Vec3 from) {
+        t.game().placePlayer(from, 0), t.rig.run(1);
+        CHECK(t.game().hud().way && !t.game().guide().line().empty());
+        return length(t.game().guide().line().back() - car) < 100;
+    };
+    const Vec3 far{3000, -14000, 0}, half{-6300, 4800, -1000};
+    CHECK(leadsToIt(far) && !leadsToIt(half) && !leadsToIt(far));
+    // Another goal, or a drive in between, and it is asked afresh.
+    t.game().world().setTransform(t.game().world().find("goal")->id, {-300, 4900, -2000}, Axis());
+    CHECK(leadsToIt(far));
 }
 
 TEST(the_arrow_waits_while_somebody_near_fights_the_player) {

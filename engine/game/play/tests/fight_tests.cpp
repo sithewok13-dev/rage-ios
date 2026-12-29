@@ -244,3 +244,18 @@ TEST(who_is_to_notice_nobody_waits_until_he_is_hit_or_touched_or_hears_something
         CHECK(r.bandit("man").fighting() == !how.empty());
     }
 }
+
+TEST(the_motor_of_a_mounted_gun_stops_with_its_gunner) {
+    GunRig r;
+    std::string level = GunRig::level();
+    level.replace(level.find("gunnerStartingHitPoints"), 0, "startTurretSound = \"motor_on\"; endTurretSound = \"motor_off\"; ");
+    CHECK(r.start(level));
+    r.game->world().activateByName("fall", r.game->world().player());
+    Sounding s;
+    for (int i = 0; i < 1800 && !s.of("motor_on"); ++i) r.run(1 / 60.0), s.hear(*r.game);
+    CHECK(s.of("motor_on") == 1 && r.gunner());
+    if (!r.gunner()) return;
+    r.game->world().damage(r.gunner()->id, 1000, r.game->world().player());
+    r.run(0.2), s.hear(*r.game);
+    CHECK(s.of("motor_on") == 0);
+}

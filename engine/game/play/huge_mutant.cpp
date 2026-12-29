@@ -398,7 +398,7 @@ private:
 
     void die(Game& g, EntityId by) {
         World& w = g.world();
-        g.silence(uint64_t(self_) | kLaserSound);
+        g.silence(uint64_t(self_) | kLaserSound), g.silence(uint64_t(self_));
         g.log("the giant is dead");
         go(g, State::Dying, "death");
         if (const Entity* e = w.get(self_))

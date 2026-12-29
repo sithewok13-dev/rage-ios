@@ -1242,8 +1242,28 @@ void Bandit::animate(Game& game, float dt) {
     feelTrunk();
 }
 
+// Into, on and out of one motion are named alike: "shootinto", "shootcycle", "shootout".
+static bool sameMotion(const std::string& a, const std::string& b) {
+    const size_t slash = a.rfind('/') + 1;  // 0 without one
+    return a.compare(0, slash + 5, b, 0, slash + 5) == 0;
+}
+
+void Bandit::hushClip(Game& game) {
+    if (hums_.empty()) return;
+    hums_.clear();
+    game.silence(uint64_t(entity_));
+}
+
+// Nothing in the data says when it ends: with the next one of its type, as the motor of a minigun that stops takes the place
+// of the one that runs, or with the motion.
+void Bandit::hum(Game& game, const std::string& type) {
+    if (type == humType_) hushClip(game);
+    hums_ = player_.clip()->name(), humType_ = type;
+}
+
 void Bandit::events(Game& game) {
     if (!player_.clip()) return;
+    if (!hums_.empty() && !sameMotion(hums_, player_.clip()->name())) hushClip(game);
     const AnimEvents* list = model_->model.def.eventsOf(player_.clip()->name());
     if (!list) return;
     for (const AnimEvent* e : eventsBetween(*list, player_.previousFrame(), player_.frame())) {
@@ -1269,10 +1289,12 @@ void Bandit::events(Game& game) {
             // Tools hang at the hip; what they fight with, at the shoulder.
             if (e->parameters[0].second == "holster_shoulder") unarmed_ = false;
         } else if (e->type == "ae_soundItem" && !e->parameters.empty()) {
+            hum(game, e->type);
             game.sound(e->parameters[0].second, chest(), uint64_t(entity_), "item");
         } else if (state_ == State::Own && (e->type == "ae_aIFireWeapon" || e->type == "ae_launchItem")) {
             ++shotsNow_;
         } else if (e->type.compare(0, 8, "ae_sound") == 0 && e->parameters.size() == 1) {
+            hum(game, e->type);
             game.sound(e->parameters[0].second, chest(), uint64_t(entity_));
         }
     }
@@ -1436,6 +1458,7 @@ void Bandit::die(Game& game, Vec3 from) {
     const float a = std::remainder(yawTo(motion_.feet, from) - yaw_, 2 * kPi);
     const char* side = std::fabs(a) < 0.8f ? "front" : std::fabs(a) > 2.35f ? "back" : a > 0 ? "left" : "right";
     enter(game, State::Dead);
+    hushClip(game);
     errand_.reset();
     if (stands_) sits_ = stands_ = false;
     say(game, "painAndDeath.death");

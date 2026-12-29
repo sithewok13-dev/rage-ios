@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 29, 2026",
          {
+             "Crates are solid, and you can smash them. In Jackal Canyon, bombs hang from balloons.",
+             "Races hand out mines, shields and repairs, and boost refills come back at each race's own pace.",
+             "Bandits call out where they see you, and if the game pauses by itself, the menu says why.",
+             "Lights keep their glow behind raindrops and blood, and sounds stop when they should.",
+             "The arrow no longer points through a closed gate, and more places where you could get stuck are fixed.",
+         }},
+        {1259,
+         "December 29, 2026",
+         {
              "The app is now called Serenity Now, also in the Files app. Your game and your saves are still there.",
              "Bandits shout where you are, dodge when you aim at them, lose their nerve, and come around the side.",
              "People are easier to hear over a fight, and wingsticks can take heads off.",
