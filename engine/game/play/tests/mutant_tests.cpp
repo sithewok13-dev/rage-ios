@@ -773,6 +773,27 @@ TEST(the_dead_fall_down_even_if_their_clip_leaves_them_standing) {
     CHECK(frame.world.empty());
 }
 
+// Dark clothes are lit more, as long as somebody is a danger, and that does not end from one picture to the next.
+TEST(who_wears_dark_things_is_lit_more_until_dead) {
+    CHECK(darkness(-1) == 0 && darkness(0) == 1 && darkness(0.08f) == 1 && darkness(0.3f) == 0);
+    CHECK(darkness(0.12f) > 0.2f && darkness(0.12f) < 0.5f);
+    MutantRig r;
+    CHECK(r.start(r.mutant("m", {400, 0, 5}, "")));
+    r.body->mesh = 3, r.body->dark = 0.8f;
+    r.run(0.1);
+    const auto foe = [&] {
+        DynamicFrame frame;
+        r.bandit("m").draw(frame, *r.game, 0.5f);
+        return frame.world.empty() ? -1.0f : frame.world[0].foe;
+    };
+    CHECK_NEAR(foe(), 0.8f, 1e-4);
+    r.game->world().damage(r.bandit("m").entity(), 1000, r.game->world().player());
+    r.run(0.5);
+    CHECK(foe() > 0.2f && foe() < 0.6f);
+    r.run(0.7);
+    CHECK_NEAR(foe(), 0, 1e-4);
+}
+
 // Struck down in the middle of his swing, which must not keep him from anything afterwards.
 TEST(a_heavy_comes_again_after_the_player_fell) {
     MutantRig r({{{-800, -3000, 0}, {-780, 3000, 300}}});

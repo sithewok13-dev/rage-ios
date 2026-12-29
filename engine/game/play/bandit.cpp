@@ -1306,6 +1306,9 @@ void Bandit::events(Game& game) {
 }
 
 void Bandit::step(Game& game, float dt) {
+    // Only what one sees. In a second to and from that, or whoever falls would go dark all at once.
+    const float light = !friendly_ && !dead() ? 1.0f : 0.0f;
+    foeLight_ = foeLight_ < 0 ? light : foeLight_ + clampf(light - foeLight_, -dt, dt);
     if (sits_) {
         inState_ += dt;
         player_.update(dt);
@@ -1683,7 +1686,7 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
         }
         frame.pose(body, cut.data(), cut.size());
     }
-    body.hidden = bareParts();
+    body.hidden = bareParts(), body.foe = std::max(0.0f, foeLight_) * model_->dark;
     if (!wounds_.empty() && model_->wounded != kNone) {
         body.firstWound = uint32_t(frame.wounds.size()), body.woundCount = uint32_t(wounds_.size());
         frame.wounds.insert(frame.wounds.end(), wounds_.begin(), wounds_.end());
