@@ -156,6 +156,7 @@ struct Look {
     float fogStart = 0, fogEnd = 1e6f;
     float glare = 0.3f;               // around what shines: engine/render/glare.h
     float glareOfParticles = 1;       // how much of the light of particles goes into it
+    float glareOfSky = 1;             // and of the light of skies that have a picture for it
     float blendTime = 2.2f;           // seconds, when coming in from another one
     // What surfaces reflect: of Environment::around. While one look goes over to another there are two of them.
     uint32_t around = kNone, aroundBefore = kNone;
@@ -346,8 +347,9 @@ public:
 // ---- Materials ------------------------------------------------------------------------------
 
 enum class AlphaMode : uint8_t { Opaque, Mask, Blend };
-// Whether a surface shines, so that there is glare around it (engine/render/glare.h). Blend only.
-enum class Glare : uint8_t { None, Light, Particle };
+// Whether a surface shines, so that there is glare around it (engine/render/glare.h). Blend only. Sky: what is seen of it
+// is another surface, this one is only its light for the glare.
+enum class Glare : uint8_t { None, Light, Particle, Sky };
 
 // What of a material changes with the time: signs that scroll, lamps that blink, clouds.
 class PictureUse;  // engine/render/cutout.h

@@ -383,6 +383,11 @@ private:
                 if (clear) made.baseColor = {0, 0, 0, 1};
                 if (!sky) setMotion(look.material, decl);
                 if (stage && *stage == "skydrawandscroll") look.glow = cloudMaterial(name, decl.image("transmap"), decl, "cloudscale", "");
+                // Some skies have a second picture, of what is bright in them, that is drawn only for the glare.
+                if (const std::string* add = decl.program("addprogram"); sky && look.glow == kNone && add && *add == "skyadd" && decl.image("transmap")) {
+                    look.glow = imageMaterial(name + " light", *decl.image("transmap"), SurfaceBlend::Add, false, m.twoSided, true);
+                    if (look.glow != kNone) scene_.materials[look.glow].glare = Glare::Sky;
+                }
                 look.kind = SurfaceLook::Kind::Plain;
                 look.vertexColor = !sky && !startsWith(*image, "_video");  // which is black on some screens
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;

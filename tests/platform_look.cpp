@@ -710,6 +710,19 @@ TEST(what_shines_has_glare_around_it) {
     // Particles by their own share, and none where the quality does not allow it.
     s.materials[1].glare = Glare::Particle, s.environment.look.glareOfParticles = 0;
     CHECK(renderSoftware(s, p).rgba == without.rgba);
+    // Of a sky only its light, not itself.
+    s.materials[1].glare = Glare::Sky, s.environment.look.glareOfSky = 0;
+    CHECK(renderSoftware(s, p).pixel(32, 32)[0] == 0);
+    s.environment.look.glareOfSky = 1, s.environment.look.glare = 0;
+    CHECK(renderSoftware(s, p).pixel(32, 32)[0] == 0);
+    s.environment.look.glare = 0.5f;
+    s.materials[0].baseColor = {0.05f, 0.05f, 0.05f, 1};  // what is seen of it
+    const Image plain = renderSoftware(s, p);  // too little to see
+    CHECK(plain.pixel(32, 32)[0] == plain.pixel(1, 1)[0]);
+    s.environment.look.glareOfSky = 3;
+    const Image shining = renderSoftware(s, p);
+    CHECK(shining.pixel(32, 24)[0] > plain.pixel(32, 24)[0] && shining.pixel(32, 32)[0] > plain.pixel(32, 32)[0] && shining.pixel(1, 1)[0] == plain.pixel(1, 1)[0]);
+    s.materials[0].baseColor = {0, 0, 0, 1};
     s.materials[1].glare = Glare::Light, p.quality = RenderQuality::of(EffectLevel::Low), p.quality.grading = true;
     CHECK(renderSoftware(s, p).rgba == without.rgba);
     // Something in front of it hides it.
