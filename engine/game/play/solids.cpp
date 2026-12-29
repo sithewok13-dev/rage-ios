@@ -465,6 +465,16 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     follow(level);
 }
 
+void LevelSolids::stay(EntityId entity) {
+    constexpr float kBroad = 64;
+    for (Item& i : items_)
+        if (i.entity == entity && !i.piece && !i.deck && !i.shape->mesh.empty() && std::min(i.box.max.x - i.box.min.x, i.box.max.y - i.box.min.y) > kBroad) i.stays = true, listed_ = false;
+}
+
+bool LevelSolids::stays(EntityId entity) const {
+    return std::any_of(items_.begin(), items_.end(), [&](const Item& i) { return i.entity == entity && i.stays; });
+}
+
 std::vector<EntityId> LevelSolids::leftStanding(const World& level) const {
     std::vector<EntityId> out;
     for (const Item& i : items_) {
@@ -541,12 +551,12 @@ void LevelSolids::follow(const World& level) {
     ladders_ = world_.ladders();
     std::vector<EntityId> stands;
     for (const Item& i : items_)
-        if (i.present && (i.still || i.rests) && i.solid) stands.push_back(i.entity);
+        if (i.present && (i.still || i.rests || i.stays) && i.solid) stands.push_back(i.entity);
     if (stands != stands_) {
         stands_ = std::move(stands), ++standingChanges_;
         standing_.clear();
         for (const Item& i : items_)
-            if (i.present && (i.still || i.rests) && i.solid) standing_.push_back({i.shape, i.origin, i.axis, i.box});
+            if (i.present && (i.still || i.rests || i.stays) && i.solid) standing_.push_back({i.shape, i.origin, i.axis, i.box});
     }
     for (const Item& i : items_) {
         if (!i.present) continue;

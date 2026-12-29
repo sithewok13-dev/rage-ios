@@ -627,8 +627,6 @@ TEST(sizes_and_times_are_said_roughly) {
     CHECK(sizeText(0) == "1 MB" && sizeText(34'800'000) == "35 MB" && sizeText(1'208'000'000) == "1.2 GB");
     CHECK(roughTime(5) == "less than a minute" && roughTime(59) == "about a minute" && roughTime(61) == "about 2 minutes" && roughTime(23 * 60) == "about 25 minutes");
     CHECK(roughTime(3600) == "about an hour" && roughTime(95 * 60) == "about 1½ hours" && roughTime(3 * 3600) == "about 3 hours" && roughTime(1e12) == "several days" && roughTime(NAN) == "several days");
-    CHECK(copyFailedText("a cannot be read to its end").find("still connected") != std::string::npos);
-    CHECK(copyFailedText("a cannot be written; is the disk full?").find("free space") != std::string::npos);
     CHECK(addFilesText("iPad").find("On My iPad") != std::string::npos);
 }
 
@@ -683,7 +681,7 @@ TEST(half_a_copy_is_told_in_words) {
     CHECK(s.find("/private") == std::string::npos && s.find("base/gameresources.resources") != std::string::npos && s.find("the copy stopped too early") != std::string::npos);
     CHECK(unreadableText("/x", "/x/base/a: b", false).find("Verify integrity") != std::string::npos);
     CHECK(nothingInItText().find("“base”") != std::string::npos);
-    CHECK(copyFailedText("a cannot be read to its end").find("screen is locked") != std::string::npos);
+    CHECK(unreadableText("/x", "/x/base/a: not a resource archive", false).find("PlayStation") != std::string::npos && unreadableText("/x", "/x/base/a: not a resource archive", true).find("copies the damaged file again") != std::string::npos);
     CopyFacts f;
     f.all = 9'000'000'000, f.room = 60'000'000'000, f.files = 54;
     f.missing = {"virtualtextures/sewer_level_02.pages"};
@@ -692,6 +690,24 @@ TEST(half_a_copy_is_told_in_words) {
     f.missing.push_back("virtualtextures/well.pages"), f.partly = {"virtualtextures/well.pages"};
     o = copyOffer(f);
     CHECK(!o.whole && o.everything && o.title.find("not complete") != std::string::npos && o.body.find("1 of the 54 files") == 0 && o.body.find("well.pages (only a part of it)") != std::string::npos);
+}
+
+// Each says what to do now, and that nothing is lost.
+TEST(a_copy_that_broke_off_says_what_to_do) {
+    const std::string read = "virtualtextures/full.pages cannot be read to its end";
+    CHECK(copyEnd(read, true) == CopyEnd::Unreadable && copyEnd(read, false) == CopyEnd::OutOfReach);
+    CHECK(copyEnd("a.pages was not copied right, and has to be read again from its beginning", true) == CopyEnd::Unreadable && copyEnd("the zip file: it could not be opened", true) == CopyEnd::Unreadable);
+    // What comes first is this device: the drive may have been pulled out since.
+    for (const char* full : {"a.pages cannot be written; is the disk full?", "a.pages cannot be written: the disk is almost full", "there is not enough free space: 3 MB more are needed", "the zip file: its files could not be written; is the device full?"})
+        CHECK(copyEnd(full, true) == CopyEnd::Full && copyEnd(full, false) == CopyEnd::Full);
+    CHECK(copyEnd("the zip file: it is damaged; make it or download it again", true) == CopyEnd::DamagedZip && copyEnd("a.pages was not copied, as asked", true) == CopyEnd::Other && copyEnd("", true) == CopyEnd::Other);
+    for (const char* error : {"a.pages cannot be read", "a.pages cannot be written; is the disk full?", "it is damaged", "something", ""})
+        for (const bool reachable : {true, false}) {
+            const std::string s = copyFailedText(error, reachable, "iPad");
+            CHECK(s.find("“Try again”") != std::string::npos && s.find("stays") != std::string::npos && s.size() < 520 && s.back() == '.');
+        }
+    CHECK(copyFailedText("a.pages cannot be written; is the disk full?", true, "iPad").find("iPad Storage") != std::string::npos);
+    CHECK(noAnswerText(25).find("25 seconds") != std::string::npos && zipFailedText("a.zip", "it is damaged; make it or download it again").find("same place") != std::string::npos);
 }
 
 TEST(other_ways_to_bring_the_game_are_told_in_words) {

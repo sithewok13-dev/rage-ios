@@ -157,6 +157,10 @@ public:
     const std::vector<Aabb>& obstacles(Mover mover = Mover::Character) const { return obstacles_[size_t(mover)]; }
     // Only what stands still by nature. What a machine moves, as the blades of a fan, lets one pass sooner than a wall does.
     const std::vector<Aabb>& walls() const { return walls_; }
+    // What nothing in the level ever touches is as good as its ground, if one can stand on it. Not a grille, whose holes a
+    // ray goes through.
+    void stay(EntityId entity);
+    bool stays(EntityId entity) const;
     const std::vector<Standing>& standing() const { return standing_; }
     // A large platform and what is fixed to it count as such, too, as long as it does not move.
     void walkedOn(const World& level, EntityId platform);
@@ -176,7 +180,7 @@ private:
         Vec3 origin;
         Axis axis;
         Aabb box;  // in the world
-        bool present = false, blocksPaths = false, solid = true, moves = false, still = false, seeksEnds = false, piece = false, changed = false, deck = false, rests = false;
+        bool present = false, blocksPaths = false, solid = true, moves = false, still = false, seeksEnds = false, piece = false, changed = false, deck = false, rests = false, stays = false;
         bool pushes = false;  // takes along who is in its way; others go through him
         bool moved = false;  // in the last step, from here:
         Vec3 oldOrigin;

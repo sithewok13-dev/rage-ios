@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 29, 2026",
          {
+             "Plants sway in the wind, shadows are softer, and gun edges and faraway colors look closer to the original.",
+             "Losing a Mutant Bash TV show that you had won before no longer locks you in the studio.",
+             "The game needs less memory, which helps most in races and on older iPhones.",
+             "If a copy of your game files stops, the app says why and continues where it was. In films, Skip always comes.",
+             "The fallen slab in the Dead City no longer traps you, and the arrow only leads to ammo you can reach.",
+         }},
+        {1310,
+         "December 29, 2026",
+         {
              "Crates are solid, and you can smash them. In Jackal Canyon, bombs hang from balloons.",
              "Races hand out mines, shields and repairs, and boost refills come back at each race's own pace.",
              "Bandits call out where they see you, and if the game pauses by itself, the menu says why.",

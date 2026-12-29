@@ -112,6 +112,10 @@ std::string unreadableText(const std::string& root, const std::string& error, bo
     std::string what = error;
     // Where that is on a device tells nobody anything.
     for (size_t at; !root.empty() && (at = what.find(root)) != std::string::npos;) what.erase(at, root.size() + (what.size() > at + root.size() && what[at + root.size()] == '/' ? 1 : 0));
+    // Neither this one nor one of which only the beginning is there.
+    if (what.find("not a resource archive") != std::string::npos)
+        return "The game is " + std::string(ours ? "on this device" : "in this folder") + ", but the app does not know one of its main files. Either that is damaged, or this is the game for a PlayStation or an Xbox. The app needs RAGE from 2011 for Windows, for example from Steam.\n\n" +
+               (ours ? "If it is that version, choose its folder on the drive or the computer: the app copies the damaged file again." : "If it is that version, wait until it is copied or downloaded. If that is done, repair it. " + std::string(kRepair)) + "\n\nWhat was found: " + what;
     std::string s = ours ? "The game is on this device, but one of its main files is not complete. Most likely the copy stopped too early.\n\nIf it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: the app copies the damaged files again."
                          : std::string("The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.\n\nWait until that is done, then check again. If it was already done, you can repair the game. ") + kRepair;
     return s + "\n\nWhat was found: " + what;
@@ -183,16 +187,48 @@ std::string zipDoneText(size_t zips, const std::string& name, uint64_t bytes, si
 
 std::string zipFailedText(const std::string& name, const std::string& error) {
     std::string s = "“" + name + "”: " + error + ".";
-    if (error.find("free space") != std::string::npos)
+    if (error.find("damaged;") != std::string::npos) s += "\n\nPut the new one in the same place. Everything else in this one is unpacked, and the zip file was not changed.";
+    if (error.find("free space") != std::string::npos || error.find("full") != std::string::npos)
         s += "\n\nThe zip and the unpacked game must fit on this device at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.";
     return s;
 }
 
-std::string copyFailedText(const std::string& error) {
-    std::string s = "What was copied so far stays, and the copy continues from there. This happens when the screen is locked, another app is opened, or the drive is pulled out.";
-    if (error.find("read") != std::string::npos) s += " Make sure that the drive or the computer with the game is still connected and awake.";
-    if (error.find("written") != std::string::npos || error.find("space") != std::string::npos) s += " Make sure that there is enough free space on this device.";
-    return s + "\n\nWhat happened: " + error;
+std::string outOfReachText() {
+    return "The app cannot reach the folder with the game anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then tap “Try again”.\n\n"
+           "What is already copied stays. If it still does not work, open the folder in the Files app once, or choose it again here.";
+}
+
+std::string noAnswerText(int seconds) {
+    return "The drive or the computer has not answered for " + std::to_string(seconds) + " seconds. Make sure that it is connected and awake.\n\nThe copy goes on by itself as soon as it answers. If you stop it, what is already here stays.";
+}
+
+CopyEnd copyEnd(const std::string& error, bool reachable) {
+    // Not in the name of the file that it begins with.
+    const size_t from = std::min(error.find(' '), error.size());
+    const auto says = [&](const char* word) { return error.find(word, from) != std::string::npos; };
+    // This device first: the drive has nothing to do with that.
+    if (says("full") || says("free space")) return CopyEnd::Full;
+    if (!reachable) return CopyEnd::OutOfReach;
+    if (says("damaged")) return CopyEnd::DamagedZip;
+    if (says("read") || says("not be opened")) return CopyEnd::Unreadable;
+    return CopyEnd::Other;
+}
+
+std::string copyFailedText(const std::string& error, bool reachable, const std::string& device) {
+    std::string s;
+    switch (copyEnd(error, reachable)) {
+    case CopyEnd::OutOfReach: return outOfReachText();
+    case CopyEnd::Full:
+        return "There is no more free space on this " + device + ". Large apps and videos are listed in the Settings app under General, " + device + " Storage. Delete what you do not need, then tap “Try again”: the app says how much is still missing.\n\n"
+               "What is already copied stays, and the copy continues from there.";
+    case CopyEnd::DamagedZip:
+        return "The zip file is damaged, so not everything in it could be unpacked. Make the zip or download it again, and put it in the same place. Then tap “Try again”.\n\nWhat was unpacked is fine and stays. The app did not change the zip file.";
+    case CopyEnd::Unreadable:
+        s = "Everything else that could be read is copied and stays, but not this. Tap “Try again”. If it stops here once more, the file on the drive or the computer is damaged. Then copy the game there again, or repair it. " + std::string(kRepair);
+        break;
+    case CopyEnd::Other: s = "What was copied so far stays, and the copy continues from there. Tap “Try again”."; break;
+    }
+    return s + "\n\nWhat happened: " + error + (!error.empty() && error.back() == '.' ? "" : ".");
 }
 
 }  // namespace rage::app
