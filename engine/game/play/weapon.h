@@ -90,12 +90,14 @@ struct WeaponDef {
     struct Kick {
         float pitch = radians(2.0f), pitchVaries = 0, yaw = 0;
         float up = radians(10.0f), back = radians(20.0f), side = radians(10.0f), sideBack = radians(20.0f);
+        float hold = 0;           // seconds that it stays up there
         bool oneWay = false;      // to the same side each time
     } kick;
     float assistRange = 1088;     // of the help with aiming
     std::string impactTable;      // what its shots leave, see impacts.h
     std::string fx;               // what is seen when it fires,
     int ammoKind = 0;             // by the number of the round
+    int tracerEvery = 0;          // one of so many shots can be seen on its way; 0: none
     int lowAmmo = 0;              // from this many rounds in the clip on every shot sounds of it
     std::string lowAmmoSound;
     bool throwsWhileReloading = true;

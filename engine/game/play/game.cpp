@@ -208,7 +208,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     ticks_ = 0, roomAgain_ = 0, rest_ = 0, ahead_ = 1;
     rising(false, 1);
     kicking_ = sprints_ = false, healWait_ = sprintWait_ = 0;
-    pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
+    pitch_ = kick_ = kickYaw_ = kickHold_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = inRow_ = abyss_ = sameAbyss_ = 0, stirred_ = false, landed_ = -10, earlier_.clear();
     fall_ = {}, wedged_ = {}, niche_ = {}, offLift_ = {}, begins_ = true;

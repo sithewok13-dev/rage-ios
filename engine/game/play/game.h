@@ -777,7 +777,7 @@ private:
     MotionTuning tuning_;
     Vec3 before_;
     float eyeBefore_ = 0;
-    float yaw_ = 0, pitch_ = 0, kick_ = 0, kickYaw_ = 0, kickTo_ = 0, kickYawTo_ = 0;
+    float yaw_ = 0, pitch_ = 0, kick_ = 0, kickYaw_ = 0, kickTo_ = 0, kickYawTo_ = 0, kickHold_ = 0;
     bool kicking_ = false;
     float eyeHeight_ = 0, standEye_ = 0, crouchEye_ = 0;
     bool crouching_ = false, jumpHeld_ = false, useHeld_ = false, healHeld_ = false, fireHeld_ = false;

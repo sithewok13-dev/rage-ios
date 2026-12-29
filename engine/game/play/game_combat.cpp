@@ -734,6 +734,8 @@ void Game::fireGun() {
         glow(end - dir * 4, 26, {0.35f, 0.75f, 1, 0.9f}, 0.16f);
     } else if (w.boltAction) {
         tracer(side + dir * 40, end, {0.9f, 0.9f, 0.95f, 0.35f}, 1.2f);
+    } else if (w.tracerEvery > 0 && shots_ % uint32_t(w.tracerEvery) == 0) {
+        tracer(side + dir * 40, end);
     }
 }
 
@@ -1136,7 +1138,9 @@ void Game::animateHands(float dt) {
         const WeaponDef::Kick& k = gun_.def().kick;
         kick_ = std::min(kickTo_, kick_ + k.up * dt);
         kickYaw_ += clampf(kickYawTo_ - kickYaw_, -k.side * dt, k.side * dt);
-        if (kick_ >= kickTo_) kicking_ = false;
+        if (kick_ >= kickTo_) kicking_ = false, kickHold_ = k.hold;
+    } else if (kickHold_ > 0) {
+        kickHold_ -= dt;
     } else {
         kick_ = std::max(0.0f, kick_ - gun_.def().kick.back * dt);
         kickYaw_ -= clampf(kickYaw_, -gun_.def().kick.sideBack * dt, gun_.def().kick.sideBack * dt);
