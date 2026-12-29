@@ -735,6 +735,18 @@ TEST(little_makes_way_for_shouts) {
     w.run(0.6);
     CHECK_NEAR(loop() / before, 0.355, 0.05);  // 9 dB
     CHECK_NEAR(tone(w.run(0.2).l, 1000, 48000) / roars, 0.708, 0.06);  // half of 9 dB, and it had stepped back by half of 3
+    // Beside an order the roar steps back as far as all else.
+    w.sounds.stopAll(0.05f);
+    w.run(2);
+    PlayOptions order = at({50, 0, 0});
+    order.task = true;
+    w.sounds.play("loop", at({90, 0, 0}));
+    w.sounds.play("vo/ai/roar", at({50, 0, 0}));
+    w.sounds.play("high", order);
+    w.run(0.6);
+    const double all = loop() / before;
+    CHECK(all < 0.33);
+    CHECK_NEAR(tone(w.run(0.2).l, 1000, 48000) / roars * 0.841 / all, 1, 0.12);  // `roars` had stepped back by 1.5 dB
 }
 
 TEST(silent_sounds_keep_time) {
@@ -773,20 +785,20 @@ TEST(pause_fade_groups_occlusion) {
     w.sounds.setOcclusionTest([&](Vec3, Vec3) { return ++tests, 1.0f; });
     w.run(1.0);
     CHECK(tests > 0 && rms(w.run(0.2).l) / full < 0.3);
-    // Of the words of a loudspeaker less is lost.
+    // Of the words of a loudspeaker less is lost, and of an order.
     w.source->clips["words.wav"] = sine(1500, 1600, 0.1);
     w.source->decls["sound words"] = "{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
-    double heard[2];
-    for (const bool speaker : {false, true}) {
+    double heard[3];
+    for (const int who : {0, 1, 2}) {
         w.sounds.stopAll();
         w.run(0.3);
         PlayOptions o = at({50, 0, 0});
-        o.loudspeaker = speaker;
+        o.loudspeaker = who == 1, o.task = who == 2;
         w.sounds.play("words", o);
         w.run(0.5);
-        heard[speaker] = rms(w.run(0.2).l);
+        heard[who] = rms(w.run(0.2).l);
     }
-    CHECK(heard[1] > heard[0] * 1.7);
+    CHECK(heard[1] > heard[0] * 1.7 && heard[2] > heard[0] * 1.7);
 }
 
 TEST(clicks_around_a_sound) {
