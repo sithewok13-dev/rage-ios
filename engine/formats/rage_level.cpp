@@ -174,9 +174,6 @@ public:
         Material m;
         m.name = "plants";
         m.unlit = true, m.twoSided = true;
-        // Their colours go up to twice the picture. In the corners there would be no room for that.
-        const float twice = srgbToLinear(2.0f);
-        m.baseColor = {twice, twice, twice, 1};
         m.alphaMode = AlphaMode::Mask, m.alphaCutoff = 0.4f;
         m.softEdge = true;  // cut hard, thin leaves would vanish in the distance or run together
         m.albedoTexture = pack(std::move(t), "plants", [formats = formats_](const Texture& x) { return compressTexture(x, true, formats); });
@@ -303,7 +300,7 @@ private:
                 look.kind = SurfaceLook::Kind::Plain;
                 look.mapped = true;
                 look.mapping = decl.mapping;
-                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add, state.blend != SurfaceBlend::Add);  // holograms, the shine on an eye
+                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add, state.blend != SurfaceBlend::Add, state.blend != SurfaceBlend::Add ? grazingOf(decl) : Grazing{});  // holograms, the shine on an eye
                 if (look.material == kNone) {
                     ++report_.missingTextures;
                     m.baseColor = {0.3f, 0.3f, 0.3f, 1};
@@ -430,14 +427,29 @@ private:
         return Glare::None;
     }
 
+    // Material::grazing and grazingShine; all 0 without.
+    using Grazing = std::array<float, 7>;
+    static Grazing grazingOf(const MaterialDecl& decl) {
+        Grazing g{};
+        float v[4];
+        if (!decl.constant("viewgraze", v) || !(v[0] > 0)) return g;
+        g[3] = clampf(v[0], 0.01f, 4);
+        if (decl.constant("grazingdiffusecolor", v))
+            for (size_t i = 0; i < 3; ++i) g[i] = clampf(v[i], 0, 4);
+        if (decl.constant("grazingspecularcolor", v))
+            for (size_t i = 0; i < 3; ++i) g[4 + i] = clampf(v[i], 0, 4);
+        return g;
+    }
+
     // The material for everything that shows pages of one file in the same way, or kNone without the file.
-    // Surfaces of the level (`baked`) are already lit.
-    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false, bool reflects = false) {
+    // Surfaces of the level (`baked`) are already lit, and shown as they are stored: only what is not baked is doubled
+    // (LightField::scale).
+    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false, bool reflects = false, const Grazing& grazing = {}) {
         const auto source = std::make_tuple(file, baked, masked);
         auto known = sources_.find(source);
         if (known == sources_.end()) {
             PageFileSource::Options o;
-            o.masked = masked, o.doubled = baked, o.formats = formats_;
+            o.masked = masked, o.formats = formats_;
             auto pages = std::make_shared<PageFileSource>(game_.virtualTexturePath(file, ".pages"), o);
             uint32_t index = kNone;
             if (pages->usable()) {
@@ -454,7 +466,7 @@ private:
         }
         if (known->second == kNone) return kNone;
         if (reflects) pageFiles_[known->second]->setShines();
-        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows, reflects));
+        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows, reflects, grazing));
         if (fresh) {
             Material m;
             m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "") + (glows ? " added" : "");
@@ -463,6 +475,7 @@ private:
             m.glow = glows ? 1 : 0, m.glare = glows ? Glare::Light : Glare::None;
             m.twoSided = twoSided;
             m.virtualTexture = known->second, m.reflects = reflects;
+            m.grazing = {grazing[0], grazing[1], grazing[2], grazing[3]}, m.grazingShine = {grazing[4], grazing[5], grazing[6]};
             it->second = addMaterial(m);
         }
         return it->second;
@@ -726,7 +739,7 @@ private:
     RageLevelReport& report_;
     RenderProgSet programs_;
     std::map<std::tuple<std::string, bool, bool>, uint32_t> sources_;     // to Scene::virtualTextures
-    std::map<std::tuple<uint32_t, bool, bool, bool>, uint32_t> pageMaterials_;
+    std::map<std::tuple<uint32_t, bool, bool, bool, Grazing>, uint32_t> pageMaterials_;
     std::map<uint32_t, std::shared_ptr<PageFileSource>> pageFiles_;  // by virtual texture
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
@@ -1149,6 +1162,12 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const 
         squares[{int(std::floor(p.position[0] / square)), int(std::floor(p.position[1] / square))}].push_back(i);
     }
     size_t count = 0;
+    float most = 0;  // units that anything sways
+    for (const FoliagePlant& p : file.plants) {
+        const FoliageType& t = file.types[p.type];
+        most = std::max(most, t.sway * t.height * (1 + t.heightVariation));
+    }
+    scene.materials[material].sways = most;
     for (auto& s : squares) {
         auto tall = [&](uint32_t i) { return file.types[file.plants[i].type].height >= kTallPlant; };
         std::stable_partition(s.second.begin(), s.second.end(), tall);
@@ -1176,9 +1195,9 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const 
                         const float right = part.x + (c & 1 ? part.z : 0), down = part.y + (c & 2 ? part.w : 0);  // in the picture
                         Vertex v;
                         v.position = at + side * ((flip ? 1 - right : right) * 2 - 1) + up * (height * (1 - down));
-                        v.normal = up, v.tangent = {1, 0, 0, 1};
+                        v.normal = up, v.tangent = {most > 0 ? t.sway * height * (1 - down) / most : 0, 0, 0, 1};
                         v.uv = {rect.x + rect.z * right, rect.y + rect.w * down};
-                        for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
+                        for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];
                         m.vertices.push_back(v);
                     }
                     for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);

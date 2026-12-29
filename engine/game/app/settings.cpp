@@ -35,6 +35,7 @@ void each(S& s, F&& f) {
     f("hints", s.hints, 0, 1);
     f("help_when_stuck", s.help, 0, 1);
     f("frames_per_second", s.framesPerSecond, 30, 120);
+    f("brightness", s.brightness, Settings::kDimmest, Settings::kBrightest);
     f("picture", s.picture, 0, float(int(Picture::Count) - 1));
     f("picture_detail", s.detail, 0, float(int(Detail::Count) - 1));
     f("show_frame_rate", s.showFrameRate, 0, 1);

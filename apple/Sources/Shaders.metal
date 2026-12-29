@@ -6,7 +6,7 @@ using namespace metal;
 struct VertexData {
     packed_float3 position;
     packed_float2 uv;
-    packed_char4 normal;  // -127..127
+    packed_char4 normal;  // -127..127; w: how much of MaterialUniforms::sways
     packed_uchar4 color;
 };
 
@@ -46,6 +46,7 @@ static half3 finishColor(half3 c, float depth, half glow, float sky, constant Fr
     if (frame.fog.w > 0.5f) {
         c = saturate(c + half(frame.under.w) * glow);
         c = mix(c, half3(dot(c, half3(0.33h, 0.59h, 0.11h))), half(frame.shadow.w));
+        const half3 plain = c - half(frame.under.w) * glow;
         half3 u = 1 - c;
         c += c * u * (half3(frame.shadow.xyz) * u + half3(frame.midtone.xyz) + half3(frame.highlight.xyz) * c);
         c = bent(c * half3(frame.dodge.xyz), half3(frame.bend.xyz), frame);
@@ -53,7 +54,16 @@ static half3 finishColor(half3 c, float depth, half glow, float sky, constant Fr
         const half3 below = max(half(frame.toe.w) - c, half3(0.0h));
         c = max(c + below - below / (1 + below * half3(frame.toe.xyz)), half3(0.0h));
         c = max(bent(c * half3(frame.gain.xyz), half3(frame.bendGain.xyz), frame), half3(0.0h));
-        c = saturate(c - half3(frame.under.xyz) * glow);
+        c -= half3(frame.under.xyz) * glow;
+        if (frame.less.w > 0) {
+            const float away = depth - frame.less.x;
+            c = mix(c, plain, half(min(saturate(away < 0 ? -away * frame.less.y : away * frame.less.z) * frame.less.w, 1.0f)));
+        }
+    }
+    if (frame.lift != 1.0f) {  // the player's brightness
+        const half lift = half(frame.lift), under = 0.1h * glow;  // kUnderLift
+        c = saturate(c + under);
+        c = c / (lift + c * (1 - lift)) - under / (lift + under * (1 - lift));
     }
     return saturate(c);
 }
@@ -86,6 +96,14 @@ static float3 lightOn(float3 n, const device InstanceUniforms& inst, float3 toSu
     return light + float3(inst.normal0.w, inst.normal1.w, inst.normal2.w) * max(0.0f, dot(n, toSun) - 0.2f);
 }
 
+// swayNow() in engine/render/effects.cpp
+static float2 sway(float2 at, float time) {
+    const float t = time * (6.2831853f / 1000), along = at.x * 0.011f + at.y * 0.007f;
+    const float gust = 0.6f + 0.4f * sin(t * 70 - along * 0.3f);
+    const float a = sin(t * 310 - along) * 0.35f * gust, b = sin(t * 790 - along * 2.3f) * 0.15f * gust;
+    return {a * 0.8f - b * 0.6f, a * 0.6f + b * 0.8f};
+}
+
 vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                             const device VertexData* vertices [[buffer(BufferVertices)]],
                             constant FrameUniforms& frame [[buffer(BufferFrame)]],
@@ -98,6 +116,7 @@ vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     float4 p = float4(float3(v.position), 1);
     float3 n = float3(char4(v.normal).xyz);
     if (skinned) pose(skin[vid], joints + inst.firstJoint * 3, p, n);
+    if (mat.sways > 0) p.xy += sway(p.xy, frame.eye.w) * (mat.sways * frame.wind * max(0.0f, float(char4(v.normal).w) / 127));
     Varyings out;
     float4 at = inst.model * p;
     out.position = frame.viewProjection * at;
@@ -260,7 +279,12 @@ static ScenePixel reflecting(ReflectVaryings in, bool front, constant FrameUnifo
         const float rough = floor(clamp((1 - float(shine.b)) * 4, 0.0f, 3.0f));
         half3 light = around.sample(cube, d, level(max(rough - frame.around.x, 0.0f))).rgb;
         if (frame.around.z < 1) light = mix(before.sample(cube, d, level(max(rough - frame.around.y, 0.0f))).rgb, light, half(frame.around.z));
-        more = light * shine.a;
+        half3 much = half3(shine.a);
+        if (mat.grazing.w > 0 && (mat.lit > 0.5f || mat.litByVertex > 0.5f)) {  // grazingShare()
+            const half side = half(saturate((mat.grazing.w - abs(dot(n, normalize(in.ray)))) / mat.grazing.w) * frame.around.w);
+            much = mix(much, half3(mat.grazingShine.xyz), side), c.rgb = mix(c.rgb, half3(mat.grazing.xyz), side);
+        }
+        more = light * much * half(frame.around.w);
     }
     // reflectionOfLit() and reflection()
     if (mat.lit > 0.5f) c.rgb = (c.rgb + more) * in.color.rgb * half3(lightOn(n, instances[in.instance], frame.toSun.xyz));
@@ -296,7 +320,7 @@ fragment half4 mirrorFragment(ReflectVaryings in [[stage_in]], bool front [[fron
     const float3 n = normalize(in.normal) * (front ? 1 : -1), d = in.ray - n * (2 * dot(in.ray, n));
     half3 light = around.sample(cube, d, level(0)).rgb;
     if (frame.around.z < 1) light = mix(before.sample(cube, d, level(0)).rgb, light, half(frame.around.z));
-    light *= half3(mat.mirror.xyz) * mix(half3(1), picture.sample(repeating, in.uv).rgb, half(mat.mirror.w));
+    light *= half(frame.around.w) * half3(mat.mirror.xyz) * mix(half3(1), picture.sample(repeating, in.uv).rgb, half(mat.mirror.w));
     return half4(finishColor(light, in.depth, 1, 0, frame), 0);
 }
 
@@ -820,7 +844,7 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
     float glint = pow(saturate(dot(n, normalize(v + frame.toSun.xyz))), 300.0f) * calm;
     float up = saturate(2 * dot(n, v) * n.z - v.z);
     float3 shown = mat.reflection.xyz * (0.75f + 0.5f * up);
-    if (mat.waterLevel >= 0) shown = float3(around.sample(cube, n * (2 * dot(n, v)) - v, level(mat.waterLevel)).rgb);
+    if (mat.waterLevel >= 0) shown = mix(shown, float3(around.sample(cube, n * (2 * dot(n, v)) - v, level(mat.waterLevel)).rgb), frame.around.w);
     float3 c = mix(mat.baseColor.xyz, shown, mirror) * clamp(1 - 0.8f * dot(slope, v.xy), 0.4f, 2.0f) + frame.sunColor.xyz * glint;
     c = mix(c, mat.reflection.xyz * white, foam);
     float a = saturate(mat.baseColor.w + (1 - mat.baseColor.w) * mirror + glint + foam) * float(in.masks.a);

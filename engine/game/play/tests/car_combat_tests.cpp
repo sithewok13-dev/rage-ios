@@ -124,9 +124,14 @@ TEST(cars_and_people_have_shadows_in_the_sun) {
                     ++shades;
                     const Vec3 car = r.game->car()->vehicle.position();
                     CHECK(s.position.x < car.x - 10 && s.position.x > car.x - 80 && std::fabs(s.position.z) < 2);  // away from the sun
-                    CHECK(s.over && s.color.w > 0.3f && s.color.w <= 0.76f && s.size > 80 && s.size < 200);
+                    CHECK(s.over && s.color.w > 0.3f && s.color.w <= 0.501f && s.size > 80 && s.size < 200);
                 }
             CHECK(shades == (sun == 1 ? 1 : 0));
+            // With the one under the car, too, half of the light is left.
+            float left = 1;
+            for (const Sprite& s : frame.sprites)
+                if (s.shadow) left *= 1 - s.color.w;
+            CHECK(left > 0.499f && left < 0.7f);
         }
 }
 

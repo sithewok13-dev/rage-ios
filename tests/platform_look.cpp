@@ -130,6 +130,41 @@ TEST(grading_steps) {
     for (int i = 0; i < 3; ++i) CHECK(wild[i] >= 0 && wild[i] <= 1);
 }
 
+TEST(brightness_lifts_the_dark_end_most) {
+    CHECK(liftOf(1) == 1 && liftOf(0) == 1 && liftOf(-3) == 1 && liftOf(9) == liftOf(kBrightest) && liftOf(0.1f) == liftOf(kDimmest));
+    Look l;
+    l.exposure = 1.3f, l.fogDensity = 0.001f, l.fogColor = {0.2f, 0.3f, 0.4f}, l.grading.dodge = {0.2f, 0.1f, 0}, l.grading.burn = {0.9f, 0.95f, 1};
+    const auto with = [&](float brightness, bool graded) {
+        RenderQuality q;
+        q.brightness = brightness, q.grading = graded;
+        return finishTerms(l, q);
+    };
+    for (bool graded : {true, false}) {
+        const FinishTerms usual = with(1, graded), more = with(1.5f, graded), less = with(0.7f, graded);
+        float a = -1, b = -1;
+        for (float v = 0; v <= 1; v += 0.05f)
+            for (float glow : {0.0f, 1.0f}) {
+                const Vec3 c{v, v, v}, now = finishColor(c, 50, glow, false, usual), up = finishColor(c, 50, glow, false, more), down = finishColor(c, 50, glow, false, less);
+                for (int i = 0; i < 3; ++i) CHECK(up[i] >= 0 && up[i] <= 1 && down[i] >= 0 && down[i] <= 1);
+                if (glow > 0) continue;
+                for (int i = 0; i < 3; ++i) CHECK(up[i] >= now[i] && down[i] <= now[i]);
+                CHECK(up.x >= a && down.x >= b);
+                a = up.x, b = down.x;
+            }
+        // Light of which there is none adds nothing.
+        for (const FinishTerms* f : {&more, &less}) CHECK(near(finishColor({}, 50, 1, false, *f), finishColor({}, 50, 1, false, usual), 1e-3f));
+    }
+    const float up = liftOf(1.5f), down = liftOf(0.7f);
+    CHECK_NEAR(lifted({0.25f, 0, 1}, up).x, std::pow(0.25f, 1 / 1.5f), 1e-4);
+    CHECK_NEAR(lifted({0.25f, 0, 1}, down).x, std::pow(0.25f, 1 / 0.7f), 1e-4);
+    CHECK(lifted({0, 0, 1}, up).x == 0 && lifted({0, 0, 1}, up).z == 1 && lifted({0, 0, 1}, down).z == 1);
+    CHECK(lifted({0.05f, 0.9f, 0}, up).x / 0.05f > 1.7f && lifted({0.05f, 0.9f, 0}, up).y / 0.9f < 1.1f);
+    // Not where the device decides: as warm as it may be, what the player chose stays.
+    RenderQuality q;
+    q.brightness = 1.3f;
+    CHECK(q.spared(true, true).with(0.5f).brightness == 1.3f);
+}
+
 TEST(what_only_adds_light_brings_neither_fog_nor_grey) {
     Look l;
     l.fogDensity = 0.01f, l.fogColor = {0.5f, 0.6f, 0.7f}, l.grading.screen = {0.3f, 0.3f, 0.3f};
@@ -934,6 +969,51 @@ TEST(materials_move_with_the_time) {
     CHECK(seen.blended.size() == 2 && list.items()[seen.blended[0]].material == 1);
 }
 
+TEST(plants_sway_in_the_wind) {
+    // Never further than the data says, coming back, and going on where the time begins again.
+    float most = 0;
+    Vec2 mean;
+    for (int i = 0; i < 1000; ++i) {
+        const Vec2 by = swayNow({300, -200, 5}, float(i) * 0.1f);
+        most = std::max(most, std::hypot(by.x, by.y)), mean.x += by.x / 1000, mean.y += by.y / 1000;
+    }
+    CHECK(most > 0.3f && most <= 0.5f && std::hypot(mean.x, mean.y) < 0.03f);
+    const Vec2 a = swayNow({9000, 100, 0}, 0), b = swayNow({9000, 100, 0}, float(kPictureSeconds));
+    CHECK(std::hypot(a.x - b.x, a.y - b.y) < 0.02f);
+    Scene s = makeTestLevel();
+    RenderParams p;
+    p.width = 96, p.height = 64, p.supersample = 1;
+    p.eye = {24, 21, 1.2f}, p.view = viewFromAngles(p.eye, radians(90), 0);  // at the fence
+    const auto at = [&](float time) { return p.time = time, renderSoftware(s, p).rgba; };
+    const auto one = at(1), other = at(2);
+    CHECK(one != other);
+    p.quality.extras = 0;
+    CHECK(at(1) == at(2));  // on a warm phone
+    p.quality.extras = 1, p.quality.sways = false;
+    const auto still = at(1);
+    CHECK(still == at(2) && still != one);
+    CHECK(!RenderQuality::of(EffectLevel::Low).sways && !RenderQuality().spared(true, true).sways && RenderQuality::of(EffectLevel::Medium).sways);
+}
+
+TEST(what_is_far_is_graded_less) {
+    Look look;
+    look.grading.desaturate = 0.5f, look.grading.multiply = {0.5f, 1, 0.5f};
+    look.depthOfField = {0, 100, 300, 0.5f};
+    const Vec3 c{0.4f, 0.2f, 0.6f};
+    const Vec3 whole = finishColor(c, 200, 0, false, finishTerms(look, {}));
+    look.gradedLess = 1;
+    const FinishTerms f = finishTerms(look, {});
+    const float gray = 0.4f * 0.33f + 0.2f * 0.59f + 0.6f * 0.11f;
+    const Vec3 plain = lerp(c, {gray, gray, gray}, 0.5f);
+    CHECK(length(finishColor(c, 100, 0, false, f) - whole) < 1e-5f);
+    CHECK(length(finishColor(c, 200, 0, false, f) - lerp(whole, plain, 0.25f)) < 1e-5f);
+    CHECK(length(finishColor(c, 9000, 0, false, f) - lerp(whole, plain, 0.5f)) < 1e-5f && length(finishColor(c, 0, 0, false, f) - lerp(whole, plain, 0.5f)) < 1e-5f);
+    look.gradedLess = 8;
+    CHECK(length(finishColor(c, 9000, 0, false, finishTerms(look, {})) - plain) < 1e-5f);
+    CHECK(length(finishColor({}, 9000, 1, false, f)) < 0.05f);  // light that is only added does not become grey
+    CHECK(mix(Look(), look, 0.5f).gradedLess == 4);
+}
+
 TEST(surfaces_reflect_what_is_around) {
     // Six faces of one colour each, and a second level that is black.
     Surroundings all;
@@ -977,6 +1057,7 @@ TEST(drops_of_water_show_what_is_around_them) {
 
 TEST(the_panel_of_the_test_level_reflects) {
     Scene s = makeTestLevel();
+    for (Material& m : s.materials) m.grazing = {};  // the box has some; see below
     RenderParams p;
     p.width = 64, p.height = 48, p.supersample = 1;
     p.eye = {9.5f, 7.5f, 1.9f};
@@ -996,6 +1077,24 @@ TEST(the_panel_of_the_test_level_reflects) {
     size_t up = 0, down = 0;
     for (size_t i = 0; i < plain.rgba.size(); ++i) up += leaning.rgba[i] > plain.rgba[i] + 4, down += leaning.rgba[i] + 4 < plain.rgba[i];
     CHECK(up > 500 && down > 20);
+    // Its colour changes towards the sides, but not that of the panel, which is not lit.
+    for (Material& m : s.materials)
+        if (m.reflects && !m.unlit) m.grazing = {0, 0, 0, 1.5f};
+    const Image edged = renderSoftware(s, p);
+    size_t darker2 = 0, brighter2 = 0;
+    for (size_t i = 0; i < edged.rgba.size(); ++i) darker2 += edged.rgba[i] + 8 < leaning.rgba[i], brighter2 += edged.rgba[i] > leaning.rgba[i];
+    CHECK(darker2 > 200 && brighter2 == 0);
+    for (Material& m : s.materials) m.grazing = {};
+    p.eye = {9.5f, 7.5f, 1.9f}, p.view = viewFromAngles(p.eye, radians(90), 0);
+    const Image panel = renderSoftware(s, p);
+    for (Material& m : s.materials)
+        if (m.reflects && m.unlit) m.grazing = {0, 0, 0, 1.5f};
+    CHECK(renderSoftware(s, p).rgba == panel.rgba);
+    Material m;
+    CHECK(grazingShare(m, {0, 5, 0}, {1, 0, 0}) == 0);
+    m.grazing.w = 0.5f;
+    CHECK(grazingShare(m, {0, 5, 0}, {1, 0, 0}) == 1 && grazingShare(m, {-5, 0, 0}, {1, 0, 0}) == 0);
+    CHECK_NEAR(grazingShare(m, {-0.25f, std::sqrt(1 - 0.0625f), 0}, {1, 0, 0}), 0.5f, 1e-5f);
 }
 
 TEST(glass_shows_what_is_around_it) {
