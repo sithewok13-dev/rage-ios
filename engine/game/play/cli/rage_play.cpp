@@ -1730,6 +1730,12 @@ int main(int argc, char** argv) {
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
         const Vec3 feet = s.game->playerFeet();
+        // He may have pressed the button beside a mounted gun. There he only sits, so he gets up once nobody comes any more.
+        if (s.game->hud().prompt == "Leave the gun" && (!fight || !s.bot->nearest(true))) {
+            GameInput up;
+            up.use = int(s.time() * 5) % 2 == 0;
+            return s.step(up);
+        }
         // On a lift under way.
         if (way.line().empty() && !s.game->driving() && !s.game->assets().nav.empty()) return s.step({});
         // By a lever or a zipline it goes on, and onto a lift.
