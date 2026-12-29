@@ -34,6 +34,9 @@ const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/wasteland1", "usePrisonGateGui"},
     {"game/wasteland1/wasteland1", "drop_ship_spawner"},  // the Authority comes to the Ark once the drive is found
     {"game/wasteland1/wasteland1", "randomSpawn"},  // some run across the tracks during races
+    // main() has the calm music of these begin at once.
+    {"game/wasteland1/deadcity1", "main"}, {"game/wasteland1/deadcity2", "main"}, {"game/wasteland1/dam_facility", "main"},
+    {"game/wasteland1/dam_facility", "music_level_1"}, {"game/wasteland1/dam_facility", "music_level_2"}, {"game/wasteland1/dam_facility", "music_level_3"},
     // The second visit to the Dead City, with the Authority in it. The rest there has a logic of its own.
     {"game/wasteland1/deadcity1", "disableBackgroundGunFire"}, {"game/wasteland1/deadcity1", "music_level_1"},
     {"game/wasteland1/deadcity1", "music_level_2"}, {"game/wasteland1/deadcity1", "music_level_3"},
@@ -142,6 +145,7 @@ public:
         std::shared_ptr<const Program> program;
         Machine* machine = nullptr;
         bool whole = true;  // otherwise only what is called
+        bool begins = true;  // main() is run
     };
 
     explicit Machine(std::shared_ptr<Link> link) : link_(std::move(link)), p_(*link_->program) { link_->machine = this; }
@@ -239,7 +243,7 @@ public:
     void tick(World& world, Entity&) override {
         if (!ran_) {
             ran_ = true;
-            if (const int f = p_.function("main"); f >= 0 && link_->whole) spawnThread(world, f, kNoEntity, {});
+            if (const int f = p_.function("main"); f >= 0 && link_->begins) spawnThread(world, f, kNoEntity, {});
         }
         for (auto& [id, m] : motions_)
             if (Entity* e = world.get(id); e && e->active && (m.moving() || m.turning())) m.tick(world, *e);
@@ -1160,6 +1164,7 @@ std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_vi
     link->program = program, link->whole = parts.empty();
     world.registerClass("idWorldspawn", [link] { return std::make_unique<Machine>(link); });
     const auto wanted = [&](const std::string& name) { return parts.empty() || std::any_of(parts.begin(), parts.end(), [&](const std::string& p) { return sameName(p, name); }); };
+    link->begins = wanted("main");
     for (const Program::Object& o : program->objects())
         if (wanted(o.name)) world.registerScript(o.name, [link] { return std::make_unique<Scripted>(link, ""); });
     for (const Program::Function& f : program->functions())

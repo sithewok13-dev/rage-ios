@@ -227,6 +227,18 @@ TEST(of_some_levels_only_parts_of_the_script_are_run) {
     CHECK(scriptGlobal(r.world, "n").asNumber() == 1 && !r.world.find("clip")->present());
 }
 
+TEST(what_a_part_of_a_script_begins_with_is_run_if_asked_for) {
+    for (const bool asked : {false, true}) {
+        Rig r;
+        useLevelScript(r.world, "float n;\nvoid calm() { n = n + 1; }\nvoid main() { calm(); }\n", asked ? std::vector<std::string>{"calm", "main"} : std::vector<std::string>{"calm"});
+        CHECK(r.load(entity("world", "idWorldspawn", "") + entity("again", "idTarget_Count", "call = \"calm\";")));
+        r.steps(3);
+        CHECK(scriptGlobal(r.world, "n").asNumber() == (asked ? 1 : 0));
+        r.world.activateByName("again", kNoEntity), r.steps(3);
+        CHECK(scriptGlobal(r.world, "n").asNumber() == (asked ? 2 : 1));
+    }
+}
+
 TEST(arriving_opens_a_gate_but_never_closes_it) {
     Rig r;
     useLevelScript(r.world, "object gate { boolean doorIsClosed; void onTrigger( entity activator ); };\nvoid gate::onTrigger( entity activator ) { doorIsClosed = !doorIsClosed; }\n");
