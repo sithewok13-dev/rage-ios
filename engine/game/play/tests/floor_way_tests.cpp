@@ -171,6 +171,21 @@ TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {
     CHECK(lengthOf(in.way.way({-600, 0, 0})) > 800);
 }
 
+TEST(who_stands_behind_a_counter_is_not_reached_through_the_wall_behind_him) {
+    // The wall is no more than opaque and shut for the player, the counter only shut for him. The door is far to the right.
+    for (const bool door : {true, false}) {
+        std::vector<Box> level{{{-900, -900, -50}, {900, 900, 0}}, {{-900, 200, 0}, {door ? 700.0f : 900.0f, 210, 200}, kContentsOpaque | kContentsPlayerClip}};
+        for (const Aabb& side : {Aabb{{-110, -110, 0}, {-100, 110, 200}}, Aabb{{100, -110, 0}, {110, 110, 200}}, Aabb{{-110, -110, 0}, {110, -100, 200}}, Aabb{{-110, 100, 0}, {110, 110, 200}}})
+            level.push_back({side.min, side.max, kContentsPlayerClip});
+        Ground g(level);
+        g.way.seek(g.world, {0, 0, 0}, {}, {}, FloorWay::To::Near);
+        for (int i = 0; i < 2000 && g.way.seeking(); ++i) g.way.step({0, 500, 0}, 600);
+        const std::vector<Vec3> w = g.way.way({0, 500, 0});
+        // Where there is none he is at least led up to the wall.
+        CHECK(w.size() > 1 && (door ? lengthOf(w) > 1300 && w[w.size() - 2].y < 200 : lengthOf(w) < 700));
+    }
+}
+
 TEST(a_long_drop_is_only_taken_downwards) {
     Ground g({{{-600, -600, -50}, {0, 600, 0}}, {{0, -600, -50}, {600, 600, 500}}});
     const Vec3 low{-300, 0, 0}, high{300, 0, 500};

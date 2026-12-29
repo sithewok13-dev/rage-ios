@@ -237,6 +237,8 @@ SoftwarePages::SoftwarePages(const Scene& scene, unsigned threads) : streamer_(s
 SoftwarePages::~SoftwarePages() = default;
 
 void SoftwarePages::update(const PageStreamer::View& view, const std::vector<PagePlan::Dynamic>& dynamic, size_t most) {
+    // As large as the pools are now: shrink() and grow() change that.
+    for (size_t p = 0; p < tiles_.size(); ++p) tiles_[p].resize(streamer_.pools()[p].capacity);
     streamer_.setView(view, dynamic);
     std::vector<PageStreamer::Upload> uploads;
     std::vector<PageStreamer::TableChange> changes;
@@ -336,8 +338,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     // Everything in drawing order.
     std::vector<Part> parts;
     std::vector<std::unique_ptr<PlaceLight>> still(s.instances.size()), moved(p.dynamic ? p.dynamic->world.size() + p.dynamic->viewModel.size() : 0);
-    auto light = [&](std::unique_ptr<PlaceLight>& known, Vec3 at, bool moves, bool held, bool portrait = false) {
-        if (!known) known = std::make_unique<PlaceLight>(moves ? lightOnMoving(s.light.get(), s.environment, at, held, length(at - p.eye), portrait) : lightAt(s.light.get(), s.environment, at));
+    auto light = [&](std::unique_ptr<PlaceLight>& known, Vec3 at, bool moves, bool held, const DynamicInstance* i = nullptr) {
+        if (!known) known = std::make_unique<PlaceLight>(moves ? lightOnMoving(s.light.get(), s.environment, at, held, length(at - p.eye), i && i->portrait, i && i->scenery ? kLeastLightOfScenery : kLeastLight) : lightAt(s.light.get(), s.environment, at));
         return known.get();
     };
     size_t calls = 0, submitted = 0;
@@ -352,7 +354,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         const DynamicInstance& i = DynamicDraws::instance(*p.dynamic, d.instance);
         parts.push_back({d.mesh, d.material, d.firstIndex, d.indexCount, d.mirrored, i.transform,
                          d.skinned ? &p.dynamic->joints[i.firstJoint] : nullptr, screenColor(i.tint), view,
-                         s.materials[d.material].unlit ? nullptr : light(moved[d.instance], view ? p.eye : moving.middles[d.instance], true, view, DynamicDraws::instance(*p.dynamic, d.instance).portrait), d.wounds ? &i : nullptr});
+                         s.materials[d.material].unlit ? nullptr : light(moved[d.instance], view ? p.eye : moving.middles[d.instance], true, view, &i), d.wounds ? &i : nullptr});
         submitted += d.indexCount / 3, ++calls;
     };
     for (size_t k = 0; k < visible.solid.size(); ++k) {

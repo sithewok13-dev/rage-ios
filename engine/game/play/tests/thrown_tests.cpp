@@ -84,3 +84,24 @@ TEST(a_bump_or_a_seat_in_a_vehicle_throws_nobody) {
     held.ram(900);
     CHECK(held.game->driving() && held.logged("thrown off the vehicle") == 0);
 }
+
+// Whoever gives a task by radio would else be left behind with the place that the level gives the voice.
+TEST(a_radio_comes_along_in_the_car) {
+    Rail r(0);
+    const auto cue = [&](bool everywhere) {
+        r.game->takeSounds();
+        r.game->tell("somebody/line", {-9000, 0, 0}, 7, everywhere);
+        const auto s = r.game->takeSounds();
+        CHECK(s.size() == 1);
+        return s.empty() ? SoundCue() : s.back();
+    };
+    CHECK(r.game->driving());
+    SoundCue c = cue(true);
+    CHECK(!c.positioned && c.task && c.owner == 7);
+    c = cue(false);
+    CHECK(c.positioned && !c.task);
+    r.ram(900);
+    CHECK(!r.game->driving());
+    c = cue(true);
+    CHECK(c.positioned && c.task && c.position.x == -9000);
+}

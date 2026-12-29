@@ -241,6 +241,7 @@ jobs:
             docs="$(xcrun simctl get_app_container "$id" com.chihuahua2.rage data)/Documents" || docs=
             for f in "Rage log.txt" status.json; do if [ -e "$docs/$f" ]; then cp "$docs/$f" "looks/$device/"; fi; done
             find ~/Library/Logs/DiagnosticReports -name 'Rage*' -newer stand_in_game -exec cp {} "looks/$device/" \; || true
+            grep -hE "Room for pages|Copying the pages|cancelled" "looks/$device/Rage log.txt" | tail -30 || true
             if [ -e "looks/$device/look-failed.png" ]; then
               echo "== the app's log on $device"; tail -60 "looks/$device/Rage log.txt" || true
               echo "== crashes on $device"; find "looks/$device" -name 'Rage*.ips' -exec head -c 6000 {} \;

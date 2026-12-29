@@ -53,6 +53,7 @@ struct Rig {
     std::unique_ptr<People> people;
     Listener who;
     std::vector<std::string> cues, signals;
+    int tasks = 0;
     bool bodies = false;  // without bones, but they have poses
     const AnimatedModel* body = nullptr;  // of "guys/ann.md6"
 
@@ -88,7 +89,7 @@ struct Rig {
                 if (e.type == Event::Type::Signal) signals.push_back(e.text2);
             story.handle(events);
             for (const SpeechCue& c : people->takeCues())
-                if (!c.sample.empty()) cues.push_back(c.sample);  // the rest say that somebody is quiet
+                if (!c.sample.empty()) cues.push_back(c.sample), tasks += c.task;  // the rest say that somebody is quiet
         }
     }
     void start(const char* name) { world->activate(world->find(name)->id, world->player()); }
@@ -264,10 +265,27 @@ TEST(a_line_that_the_level_gives_to_somebody_is_his) {
     r.people->announce(*r.world, r.world->find("line")->id, r.world->find("ann")->id);
     CHECK(r.ann().talking() && r.people->subtitle().text == "#vo/his" && r.people->subtitle().speaker == "#ann");
     r.seconds(1.1);
-    CHECK(!r.ann().talking() && r.people->subtitle().text.empty() && r.cues.size() == 1);
+    CHECK(!r.ann().talking() && r.people->subtitle().text.empty() && r.cues.size() == 1 && r.tasks == 1);
     // Without anybody there it is only heard.
     r.people->announce(*r.world, r.world->find("line")->id, r.world->find("line")->id);
     CHECK(!r.ann().talking() && r.people->subtitle().speaker == "#radio");
+}
+
+TEST(who_fights_speaks_from_where_he_is) {
+    Rig r(entity("bob", "idAI2", at(700, 30) + "npcName = \"#bob\";") + entity("line", "idTarget_PlayVoiceOver", at(-3000, 0) + "voiceOver = \"vo/his\"; targets = { num = 1; item[0] = \"bob\"; }"));
+    CHECK(r.enter(false));
+    const EntityId line = r.world->find("line")->id, bob = r.world->find("bob")->id;
+    const auto said = [&](EntityId by) {
+        r.people->takeCues();
+        r.people->announce(*r.world, line, by);
+        const std::vector<SpeechCue> c = r.people->takeCues();
+        CHECK(c.size() == 1);
+        return c.empty() ? 0.0f : c[0].mouth.x;
+    };
+    CHECK(said(bob) == 700 && r.people->subtitle().speaker == "#bob");
+    CHECK(said(line) == -3000);
+    r.world->find("bob")->actor->dead = true;
+    CHECK(said(bob) == -3000);
 }
 
 namespace {

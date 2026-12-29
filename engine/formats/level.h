@@ -90,7 +90,9 @@ bool parseProc(std::string_view text, ProcFile& out, std::string& error);
 struct AmbientGrid {
     static constexpr uint16_t kLeaf = 0x8000;      // the rest indexes samples
     std::vector<std::array<uint16_t, 8>> nodes;    // root is 0
-    std::vector<std::array<uint8_t, 24>> samples;  // contents not worked out
+    // Six colours of three bytes, for normals along +x, -x, +y, -y, +z, -z, then where it was taken: x, y, z as big-endian
+    // int16. There are only a few hundred in a level. Times two, they light a loose thing as its baked twin is lit.
+    std::vector<std::array<uint8_t, 24>> samples;
 };
 bool parseAmbient(const uint8_t* data, size_t size, AmbientGrid& out, std::string& error);
 

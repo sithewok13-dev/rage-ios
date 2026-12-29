@@ -47,6 +47,7 @@
 #include "engine/game/story/save_history.h"
 #include "engine/render/effects.h"
 #include "engine/render/frame_times.h"
+#include "engine/render/page_room.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/wall_switch.h"
 #include "engine/render/run_log.h"
@@ -61,7 +62,6 @@ namespace {
 
 constexpr size_t kMegabyte = 1 << 20;
 constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages are given up
-constexpr size_t kSmallestPool = 24 * kMegabyte;   // for pages
 constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
 constexpr double kLogEvery = 30;                   // seconds
 constexpr double kQuiet = 0.8;                     // seconds, see waitForPlayer
@@ -200,6 +200,7 @@ struct SavingTo {
     BOOL _calm;  // less flashing, see Settings::isCalm
     WallSwitch _walls;
     CFTimeInterval _poolTime, _logTime;
+    PageRoom _pageRoom;
     double _logWorst, _logFrames;
     RunReport _report;
     BOOL _reported;   // the frame before counted for it
@@ -693,16 +694,35 @@ static const char* heatName() {
         _giveUpLater = YES;  // iOS lets nobody use the GPU there
         return;
     }
-    size_t now = 0;
-    for (const PagePool& p : _level->gpu->streamer->pools()) now += p.bytes();
-    const size_t wanted = std::max(kSmallestPool, now * 3 / 5), left = [Diagnostics bytesFree];
-    if (wanted >= now) return;
+    const size_t now = [self bytesOfPages], wanted = _pageRoom.cut(CACurrentMediaTime(), now), left = [Diagnostics bytesFree];
+    if (!wanted) return;
     // Copying needs both for a moment.
     const bool keep = left == 0 || left > wanted + 48 * kMegabyte;
     _poolTime = CACurrentMediaTime();
     if (_renderer->shrinkPages(_level->gpu, wanted, keep))
         runlog::line("Room for pages cut from %zu to %zu MB, %s, %zu MB free before", now / kMegabyte, wanted / kMegabyte,
                      keep ? "keeping what fits" : "starting empty", left / kMegabyte);
+}
+
+- (size_t)bytesOfPages {
+    size_t n = 0;
+    if (_level && _level->gpu && _level->gpu->streamer)
+        for (const PagePool& p : _level->gpu->streamer->pools()) n += p.bytes();
+    return n;
+}
+
+// And back, step by step, once there is plenty of memory for a good while.
+- (void)takePagesBack:(size_t)left {
+    if (!_level || !_level->gpu || !_level->gpu->streamer || !_renderer || _inBackground) return;
+    if (const size_t wanted = _pageRoom.more(CACurrentMediaTime(), [self bytesOfPages], left)) [self growPages:wanted free:left];
+}
+
+- (void)growPages:(size_t)wanted free:(size_t)left {
+    const size_t now = [self bytesOfPages];
+    const CFTimeInterval from = CACurrentMediaTime();
+    if (_renderer->growPages(_level->gpu, wanted, ^(double gpuMs) { runlog::line("Copying the pages took the GPU %.1f ms", gpuMs); }))
+        runlog::line("Room for pages back from %zu to %zu MB in %.1f ms, %zu MB free before", now / kMegabyte, [self bytesOfPages] / kMegabyte,
+                     (CACurrentMediaTime() - from) * 1000, left / kMegabyte);
 }
 
 // ---- Size of the picture --------------------------------------------------------------------
@@ -1654,7 +1674,13 @@ static uint64_t ownState(uint64_t* bytes) {
     PlaySession& play = *_level->play;
     __weak GameViewController* weak = self;
     if ([what isEqualToString:@"memory"]) {
+        const size_t pages = [self bytesOfPages];
         [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];
+        // The simulator does not say how much memory is free, so nothing would ever come back.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            GameViewController* me = weak;
+            if (me && me->_level && me->_level->gpu && me->_renderer && pages > [me bytesOfPages]) [me growPages:pages free:0];
+        });
     } else if ([what isEqualToString:@"controller"]) {
         return [self pretendController];
     } else if ([what isEqualToString:@"call"] || [what isEqualToString:@"alarm"]) {
@@ -2216,6 +2242,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self updateResolution];
     _report.begin(level->name, [self runState]);
     _reported = NO;
+    _pageRoom.begin([self bytesOfPages]);
     if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
     _endShown = _endFilmed = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset(), _doings.reset(), _doingsKept.clear();
@@ -2727,6 +2754,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // Before iOS says anything: its warning can come too late.
         const size_t left = [Diagnostics bytesFree];
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
+        else [self takePagesBack:left];
         if (counts) [self watchRun];
         [self updateSleep];
         if (now - _watchTime > 4) _watchTime = now, [self watchFolder];
