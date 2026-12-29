@@ -46,6 +46,7 @@ const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/deadcity2", "removeHospitalExtras"}, {"game/wasteland1/deadcity2", "slums_sniper_mutant_1"},
     {"game/wasteland1/deadcity2", "slums_sniper_mutant_2"}, {"game/wasteland1/deadcity2", "locked_door"},
     {"game/wasteland1/dam_facility", "setGuysOnFire"},
+    {"game/wasteland1/wellspring", "resistanceOpen"},  // the door of the bar, for who leaves it with him
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
