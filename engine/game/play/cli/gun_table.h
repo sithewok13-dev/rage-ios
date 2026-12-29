@@ -7,5 +7,7 @@ namespace rage::game {
 
 // Whoever stands there must be left alone meanwhile.
 void printGunTable(Game& game);
+// The same for what is on vehicles: what the triggers do when they are held, and how the shots scatter.
+void printCarGunTable(DeclLibrary& decls);
 
 }  // namespace rage::game

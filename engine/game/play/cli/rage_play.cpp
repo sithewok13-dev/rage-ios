@@ -220,6 +220,7 @@ const char* kUsage =
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
+    "  carguntable                 the same for the guns and rockets of vehicles\n"
     "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
     "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
     "                              with --memory the system wants some back at the worst moments\n"
@@ -4186,6 +4187,8 @@ int main(int argc, char** argv) {
             std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "guntable") {
             printGunTable(*s.game);
+        } else if (c == "carguntable") {
+            printCarGunTable(*s.assets.decls);
         } else if (c == "racelife") {
             const std::string name = word();
             RaceLife life;

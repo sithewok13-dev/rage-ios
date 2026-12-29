@@ -635,7 +635,7 @@ private:
                 const Entity* e = g.world().get(c.entity);
                 if (e) g.sound(e->fields.text("sound_pickup"), i == 0 ? g.playerEye() : c.at);
                 g.world().setHidden(c.entity, true);
-                if (i == 0) g.log(c.ammo.empty() ? "boost crate" : "ammunition crate: " + c.ammo);
+                if (i == 0) g.log(c.ammo.empty() ? "boost crate" : "ammunition crate: " + std::to_string(c.rounds) + " " + c.ammo);
                 break;
             }
         }

@@ -2,6 +2,10 @@
 
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <random>
+
+#include "engine/game/vehicle/vehicle_combat.h"
 
 namespace rage::game {
 namespace {
@@ -135,6 +139,40 @@ private:
 };
 
 }  // namespace
+
+void printCarGunTable(DeclLibrary& decls) {
+    constexpr int kSeconds = 24;
+    std::mt19937 rng(1);
+    for (const char* car : {"vehicle/class2/upgrades/machine_guns", "vehicle/class2/upgrades/rocket_launchers", "vehicle/class3/cuprino_orange", "vehicle/class3/monarch_player", "vehicle/class2/race_buggy", "vehicle/class2/ai/race_buggy",
+                            "vehicle/class2/ghostbuggy", "vehicle/class2/gearheadsbuggy_saw", "vehicle/class2/wasted_eggbuggy_hstripe", "vehicle/class2/wasted/headlight_buggy_unclesam_rl", "vehicle/class2/scorcher_scarab_wing", "vehicle/scorcher/machine_gun_1",
+                            "vehicle/scorcher/rocket_launcher_1", "vehicle/wasted/machine_gun_1", "vehicle/regime/predator"}) {
+        std::map<int, std::vector<VehicleWeaponDef>> slots;
+        VehicleWeaponDef w;
+        for (const std::string& n : startingWeapons(decls, car))
+            if (readVehicleWeapon(decls, n, w)) slots[w.slot].push_back(w);
+            else std::printf("CARGUN %s: %s does not shoot\n", car, n.c_str());
+        if (slots.empty()) std::printf("CARGUN %s: nothing\n", car);
+        for (const auto& [slot, guns] : slots) {
+            std::vector<const VehicleWeaponDef*> all;
+            for (const VehicleWeaponDef& g : guns) all.push_back(&g);
+            VehicleTrigger trigger;
+            trigger.reset(all);
+            int shots = 0, first = -1, last = 0;
+            for (int n = 0; n < kSeconds * 60; ++n)
+                if (trigger.step(kTick, true, -1).weapon >= 0) ++shots, last = n, first = first < 0 ? n : first;
+            const VehicleWeaponDef& g = guns.front();
+            double sum = 0, most = 0;
+            for (int n = 0; n < 4000; ++n) {
+                const double off = std::acos(clampf(dot(spreadDirection({1, 0, 0}, g.spread, rng), Vec3{1, 0, 0}), -1, 1)) * 180 / kPi;
+                sum += off, most = std::max(most, off);
+            }
+            const float each = shots > 1 ? float(last - first) / 60 / float(shots - 1) : 0;
+            std::printf("CARGUN %s slot %d: %zu x %s; every %.4f s, data %.4f, reload %.1f after %d; scatter %.2f, %.2f at most; hit %.0f to %.0f, near %.0f within %.1f m, %.0f a second; speed %.0f; lock %.2f s, to the side %.0f, up %.0f\n", car, slot, guns.size(), g.name.c_str() + 15, double(each),
+                        double(g.interval), double(g.reload), g.clipSize, sum / 4000, most, double(g.damageLeast), double(g.damage), double(g.blast), double(g.blastRadius / kMetre), double(each > 0 ? (g.damage + g.blast) / each : 0), double(g.missile ? g.speed : 0), double(g.lockSeconds),
+                        double(g.unlockYaw * 180 / kPi), double(g.maxPitch * 180 / kPi));
+        }
+    }
+}
 
 void printGunTable(Game& game) {
     Bench bench(game);
