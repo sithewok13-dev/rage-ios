@@ -20,6 +20,7 @@
 #include <set>
 
 #include "engine/core/memory.h"
+#include "engine/game/app/doings.h"
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/town/shop.h"
@@ -89,6 +90,7 @@ const char* kUsage =
     "  --gadgets      the bot puts out sentry bots and turrets in a fight, and makes more of them from the parts it finds\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
     "  --knows-shields  the bot goes round who has a shield, or throws what bursts, before it has learnt that by falling\n"
+    "  --doings       tells what a report from the app would tell of what the player does\n"
     "  --person       the bot plays as slowly and unsteadily as somebody on a phone (guesses, see person.h), with the\n"
     "                 aim assist of the app; it is --able and --thrifty then, and gets up badly\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
@@ -664,6 +666,11 @@ public:
         system.setReport(table.empty() ? nullptr : &fates[assets.map]);
     }
 
+    // --doings: what the report about something that went wrong would tell of the last half minute.
+    bool doingsToo = false;
+    app::Doings doings;
+    const void* doingsOf = nullptr;
+
     // --falls-behind: once for each thing of a level that shuts near him he falls soon after, until he is back at some earlier
     // place. Whatever that is, he must get on from there.
     bool fallsBehind = false;
@@ -921,6 +928,10 @@ public:
         const bool alive = game->playerAlive();
         const double before = time();
         game->step(in);
+        if (doingsToo) {
+            if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
+            for (const std::string& d : doings.look(game->hud(), in, game->playerFeet(), 1.0f / kTicksPerSecond)) std::printf("%8.2f  doing: %s\n", time(), d.c_str());
+        }
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = time() > before ? 0 : still + 1;
         credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
@@ -1295,6 +1306,7 @@ int main(int argc, char** argv) {
             s.deeds = Deeds::parse(std::string(std::istreambuf_iterator<char>(in), {}));
         }
         else if (o == "--files") s.files = true;
+        else if (o == "--doings") s.doingsToo = true;
         else if (o == "--wary") s.wary = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;

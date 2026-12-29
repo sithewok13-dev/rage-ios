@@ -10,6 +10,7 @@
 #include "engine/formats/game_files.h"
 #include "engine/game/app/app_name.h"
 #include "engine/game/app/arms_focus.h"
+#include "engine/game/app/doings.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
 #include "engine/game/app/first_start.h"
@@ -961,6 +962,100 @@ TEST(feedback_says_what_is_needed_and_not_who) {
     CHECK(has("Settings: ") && !has("as usual"));
     f.settings = {}, f.words = {}, f.place = "A town";
     CHECK(feedbackText(f).find("Settings: as usual") != std::string::npos && feedbackText(f).find("(nothing written)") != std::string::npos && feedbackText(f).find("Place: A town") != std::string::npos);
+}
+
+TEST(a_report_is_ready_to_paste) {
+    FeedbackFacts f;
+    f.about = "Version 1, iPhone15,2, iOS 26.0", f.heat = "serious", f.difficulty = "Hard";
+    f.place = "A town (game/town, story)", f.where = "1 2 3, facing 90";
+    f.lastEnd = "It crashed.";
+    f.doings = {"9 s ago: jumps", "2 s ago: opens ~/Documents/Ann's/x"}, f.doingsThen = {"0 s ago: fires"};
+    for (int i = 0; i < 100; ++i) f.log += "line " + std::to_string(i) + " of /Volumes/Ann Example/holiday.zip\n";
+    std::string t = reportText(f);
+    size_t at = 0;
+    // In the order in which it is read.
+    for (const char* s : {"1. Where were you?\n\n", "2. What happened?\n\n", "3. What did you expect?\n\n", "```\nApp and device: Version 1, iPhone15,2", "Heat: serious\n", "Place: A town", "Position: 1 2 3", "Difficulty: Hard\n",
+                          "Last time: It crashed.\n", "\nThe last half minute:\n  9 s ago: jumps\n  2 s ago: opens …\n", "before the app ended last time:\n  0 s ago: fires\n", "The log, the newest at the end\nline 0 of …\n", "line 99 of …\n```\n"}) {
+        const size_t found = t.find(s, at);
+        CHECK(found != std::string::npos);
+        if (found != std::string::npos) at = found;
+    }
+    CHECK(t.find("Ann") == std::string::npos && t.find("holiday") == std::string::npos && t.find("left out") == std::string::npos);
+    // Too long for one message: the oldest of the log goes, whole lines of it.
+    f.log.clear();
+    for (int i = 0; i < 20000; ++i) f.log += "line " + std::to_string(i) + "\n";
+    t = reportText(f);
+    CHECK(t.size() <= kMostReport && t.size() > kMostReport - 20);
+    CHECK(t.find("(older lines are left out)\nline ") != std::string::npos && t.find("line 19999\n```\n") != std::string::npos && t.find("line 5\n") == std::string::npos);
+    f.log = std::string(2 * kMostReport, 'x');
+    CHECK(reportText(f).size() <= kMostReport);
+    CHECK(feedbackText(f).size() > 2 * kMostReport && feedbackText(f).find("9 s ago: jumps") != std::string::npos);
+}
+
+TEST(a_report_is_offered_once_for_each_end) {
+    const std::string a = endKey("Version 1", "It crashed. Level: A town. After 12 s, 900 MB used."), b = endKey("Version 1", "It crashed. Level: A town. After 340 s, 1200 MB used.");
+    CHECK(a == b && a != endKey("Version 1", "It crashed. Level: A cave. After 12 s, 900 MB used.") && a != endKey("Version 2", "It crashed. Level: A town. After 12 s, 900 MB used."));
+    Menu m;
+    MenuFacts f = playing();
+    f.playing = f.mission = f.campaign = false;
+    f.notice = endedText();
+    m.open(f, {});
+    // What most came for stays the first.
+    CHECK(m.rows()[0].title == "Continue" && m.rows()[1].title == endedText() && m.rows()[2].title == "Copy a report" && m.rows()[2].value.empty());
+    CHECK(m.press(2).kind == Do::CopyReport && m.page() == MenuPage::Game);
+    f.reportCopied = true;
+    m.update(f);
+    CHECK(m.rows()[2].value == "Copied" && m.rows()[2].detail.find("paste it") != std::string::npos);
+    f.playing = true;
+    m.open(f, {});
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy a report");
+    m.open(f, {}, MenuPage::Help);
+    const int at = find(m, "Copy a report");
+    CHECK(at > 1 && at < 5 && m.rows()[size_t(at - 1)].detail == "Where were you? What happened? What did you expect?");
+    CHECK(m.press(at).kind == Do::CopyReport);
+}
+
+TEST(doings_tell_the_last_half_minute) {
+    Doings d;
+    game::HudState h;
+    game::GameInput in;
+    Vec3 at{10, 20, 30};
+    h.weapon = "Pistol";
+    using Lines = std::vector<std::string>;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"at 10 20 30"}));
+    in.fire = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"fires \"Pistol\""}));
+    CHECK(d.look(h, in, at, 0.1f).empty());  // held
+    in = {}, in.use = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"presses use, with nothing there"}));
+    in = {}, h.prompt = "Open";
+    CHECK(d.look(h, in, at, 0.1f).empty());
+    in.use = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"presses use: \"Open\""}));
+    in = {}, h.driving = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"gets into a vehicle"}));
+    // Small harm adds up, and is told once.
+    h.health = 95;
+    CHECK(d.look(h, in, at, 0.1f).empty());
+    h.health = 88;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"is hurt, health 88"}));
+    h.health = 100;
+    CHECK(d.look(h, in, at, 0.1f).empty());
+    h.health = 0, h.dead = true, h.kills = 2;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"2 enemies fall", "dies"}));
+    h.health = 100, h.dead = false, h.objective = "Go there";
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"is up again", "new goal: \"Go there\""}));
+    // The place now and then, and only after a change of it.
+    for (int i = 0; i < 100; ++i) CHECK(d.look(h, in, at, 0.1f).empty());
+    at.x = 100;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"at 100 20 30"}));
+    h.offer = true, h.offerTitle = "A job";
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"is offered the job \"A job\""}));
+    in.accept = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"takes the job \"A job\""}));
+    // After another level nothing of the one before is compared.
+    d.reset();
+    CHECK(d.look(game::HudState(), {}, at, 0.1f) == Lines({"at 100 20 30"}));
 }
 
 TEST(somebody_new_finds_out_what_to_do) {

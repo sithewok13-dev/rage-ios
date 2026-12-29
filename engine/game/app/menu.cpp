@@ -5,6 +5,7 @@
 
 #include "engine/formats/game_files.h"
 #include "engine/game/app/app_name.h"
+#include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/guide.h"
 #include "engine/game/app/news.h"
@@ -147,6 +148,14 @@ const char* pauseText(Pause why) {
 }
 
 // The rows of the page on top, with the focus on one that can have it.
+MenuRow Menu::report() const {
+    MenuRow r = action("Copy a report", MenuCommand::Kind::CopyReport,
+                       facts_.reportCopied ? "Now paste it where you write to us, and answer the three questions at the top"
+                                           : "App version, device, your place in the game, what you did last and the log, but not who you are");
+    if (facts_.reportCopied) r.value = "Copied";
+    return r;
+}
+
 void Menu::build() {
     rows_.clear();
     const Place place = stack_.back();
@@ -167,6 +176,7 @@ void Menu::build() {
             add(opens("New in this version", MenuPage::News));
             rows_.back().detail = "The app was updated. Your saved games are still here";
         }
+        if (!facts_.notice.empty() && !facts_.playing) add(text(facts_.notice)), add(report());
         if (facts_.race) {
             add(action("Start the race over", Do::RaceAgain));
             add(action("Leave the race", Do::LeaveRace));
@@ -232,10 +242,6 @@ void Menu::build() {
             add(std::move(r));
         }
         add(opens("Help and log", MenuPage::Help));
-        if (!facts_.notice.empty()) {
-            add(text(facts_.notice));
-            add(action("Send feedback", Do::Feedback));
-        }
         if (!facts_.storyProblem.empty()) add(text("Files", facts_.storyProblem));
         break;
     }
@@ -506,11 +512,19 @@ void Menu::build() {
     case MenuPage::Help: {
         title_ = "Help and log";
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
+        add(heading("Something is wrong?"));
+        {
+            std::string three;
+            for (const std::string& q : reportQuestions()) three += (three.empty() ? "" : " ") + q;
+            add(text("Tell us in your own words", three));
+        }
+        add(report());
+        add(action("Send feedback", Do::Feedback, "The same as a file, with a few words that you write here. You choose where to send it"));
+        add(heading("Good to know"));
         if (!news().empty()) add(opens("New in this version", MenuPage::News));
         add(text("Updating", "Install a new version over this one. Do not delete the app first: that also deletes your saved games and the game files."));
         add(opens("What works so far", MenuPage::Works));
         add(opens("Getting started", MenuPage::Guide));
-        add(action("Send feedback", Do::Feedback, "It includes what you write, the app version, your device, your place in the game and the log, but not who you are. You choose where to send it"));
         if (!facts_.met.empty() || !facts_.answers.empty()) {
             add(opens("Played the original?", MenuPage::Questions));
             rows_.back().detail = "Help us with a few questions";

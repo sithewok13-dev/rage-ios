@@ -48,6 +48,7 @@ struct MenuCommand {
         Workbench,    // to make things
         RaceAgain, LeaveRace,
         Feedback, Measurements,
+        CopyReport,   // what is needed when something is wrong, to be pasted
         CheckFiles,   // look again for the game's files
         CopyVersion,
         NewsRead,     // the page of them was opened
@@ -120,7 +121,8 @@ struct MenuFacts {
     int displayRate = 60;    // what the display can do
     std::vector<std::string> languages;  // whose voices are there
     bool controller = false; // one is connected
-    std::string notice;      // on the first page: how the app ended last time
+    std::string notice;      // on the first page: that the app ended badly last time; with it a report is offered
+    bool reportCopied = false;  // since the menu was opened
     std::vector<std::pair<std::string, std::string>> credits;  // a part and who did it; without the second: a headline
     struct Feat {
         std::string title, text;
@@ -201,6 +203,7 @@ private:
     void moveFocus(int by);
     MenuRow entranceRow(int slot, size_t which) const;
     bool asks(size_t question) const;       // it can be asked, and was not answered
+    MenuRow report() const;
     MenuRow nextQuestion(size_t after) const;
 
     bool open_ = false;
