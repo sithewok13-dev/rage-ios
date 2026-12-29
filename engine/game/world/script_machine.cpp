@@ -982,6 +982,9 @@ private:
             if (name == "interactActivate") world.emit(Event::Type::Signal, on, entity(a, 1), "interaction camera");
             return {};
         }
+        if (name == "isEntityInVolume") return Value::of(touch(world, *e, world.get(entity(a, 0))));
+        // Things to take can be taken from the first, for they lie where one gets to only by the way that allows it.
+        if (name == "setUsable" && e->className.rfind("idProp_", 0) == 0) return {};
         if (name == "numVehiclesInVolume") {
             if (!e->clip) world.useClip(*e);
             int n = 0;
