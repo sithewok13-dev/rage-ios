@@ -221,6 +221,7 @@ const char* kUsage =
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
     "  throwbench                  throws what is chosen at whoever is there, from 3 to 45 m and with the eyes beside him\n"
+    "  bagtable                    all else in the bag: what it does, costs and is made of\n"
     "  carguntable                 the same for the guns and rockets of vehicles\n"
     "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
     "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
@@ -4267,6 +4268,8 @@ int main(int argc, char** argv) {
             printGunTable(*s.game);
         } else if (c == "throwbench") {
             throwBench(s);
+        } else if (c == "bagtable") {
+            printBagTable(*s.game);
         } else if (c == "carguntable") {
             printCarGunTable(*s.assets.decls);
         } else if (c == "racelife") {
