@@ -1001,6 +1001,7 @@ private:
     float sinceSave_ = 0, health_ = 0;  // health_: brought along; 0 for all of it
     bool acceptHeld_ = false, recoverHeld_ = false;
     bool wayKnown_ = false, wayToCar_ = false;
+    uint64_t hollow_ = 0;  // since when he is in the hollow of something that never moves, and nothing leads out
     EntityId carLeftFor_ = kNoEntity;  // on foot to this goal after all, half way to the vehicle
     Vec3 carLeftGoal_, carLeftAt_;
     Vec3 way_, wayTo_;  // where to head for now, and in the end

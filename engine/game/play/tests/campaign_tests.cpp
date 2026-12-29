@@ -388,6 +388,31 @@ TEST(the_arrow_leads_to_the_gate_that_opens_and_not_through_a_dead_one) {
     }
 }
 
+// Four walls without a door that nothing ever moves, too high to jump over. He is let out, but not where a script may open them.
+TEST(who_is_shut_in_by_what_never_moves_is_let_out) {
+    for (const bool opens : {false, true}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        const auto was = t.rig.assets.shapes;
+        t.rig.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+            return name == "test/pit" ? makeShape(boxes({{{-200, -200, 0}, {200, -190, 200}}, {{-200, 190, 0}, {200, 200, 200}}, {{-200, -200, 0}, {-190, 200, 200}}, {{190, -200, 0}, {200, 200, 200}}})) : was(name);
+        };
+        const auto part = [](const std::string& name, const std::string& model, int x) { return entity(name, "idDynamicEntity", at(x, 0, 0) + "solid = true; clipModelInfo = { clipModelName = \"" + model + "\"; }"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + part("walls", "test/pit", -500) + part("thin", "test/leaf", 900) + (opens ? entity("away", "idTarget_Hide", target("walls")) : "");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        CHECK(t.game().solids().stays(w.find("walls")->id) == !opens && !t.game().solids().stays(w.find("thin")->id));
+        t.game().placePlayer({-350, 0, 1}, 0);
+        w.applyJob("m", JobState::Accepted);
+        t.rig.run(20);
+        CHECK(t.game().playerFeet().x < -310);
+        t.rig.run(50);
+        CHECK((t.game().playerFeet().x > -300) == !opens);
+    }
+}
+
 // While the gate to the hall is still shut, the only way seems to lead through a barrier that opens from its other side.
 // Once the hall is open the arrow goes there, though the barrier still stands.
 TEST(a_barrier_on_the_long_way_is_forgotten_once_the_hall_is_open) {
