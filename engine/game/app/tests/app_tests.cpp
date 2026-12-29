@@ -1157,7 +1157,7 @@ TEST(somebody_new_finds_out_what_to_do) {
     }
     CHECK(named);
     m.open(playing(), {}, MenuPage::Help);
-    CHECK(press(m, "Send feedback").kind == Do::Feedback);
+    CHECK(press(m, "Send a report").kind == Do::Feedback);
     press(m, "What works so far");
     CHECK(m.page() == MenuPage::Works && m.title() == "What works so far" && find(m, "The story") > 0 && m.rows().size() < 16);
 }
@@ -1190,7 +1190,7 @@ TEST(something_can_be_tried_beside_the_game) {
     // While something is tried there is nothing to save, and a way back to the game that was played last.
     f.campaign = false, f.trying = true;
     m.open(f, {});
-    for (const MenuRow& r : m.rows()) CHECK(r.title != "Save now" && r.title != "Go back to the last save" && r.title != "Start the mission over");
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Save now" && r.title != "Go back to the last save" && r.ask != "Start this place over?");
     const MenuCommand back = press(m, "Back to my game");
     CHECK(back.kind == Do::Continue && back.slot == 2 && back.earlier == -1);
     m.open(f, {});
@@ -1528,7 +1528,7 @@ TEST(players_are_asked_only_about_what_they_have_met) {
     m.open(f, {}, MenuPage::Help);
     press(m, "Played the original?");
     CHECK(m.page() == MenuPage::Questions && m.rows()[0].detail.find("Nothing is sent by itself") != std::string::npos);
-    CHECK(!shows(m, "Your answers") && !shows(m, "Send feedback") && m.rows()[size_t(find(m, "Start"))].detail == "2 questions. More come as you play");
+    CHECK(!shows(m, "Your answers") && !shows(m, "Send a report") && m.rows()[size_t(find(m, "Start"))].detail == "2 questions. More come as you play");
     press(m, "Start");
     CHECK(m.page() == MenuPage::Question && m.title() == "The giant in Dead City");
     CHECK(press(m, "Longer").kind == Do::Answer && m.page() == MenuPage::Answered && m.facts().answers.size() == 1);
@@ -1549,7 +1549,7 @@ TEST(players_are_asked_only_about_what_they_have_met) {
     press(m, "Yes");
     press(m, "Done");
     CHECK(m.page() == MenuPage::Questions && !shows(m, "Start") && !shows(m, "Continue") && find(m, "Thank you! No more questions for now") > 0);
-    CHECK(press(m, "Send feedback").kind == Do::Feedback);
+    CHECK(press(m, "Send a report").kind == Do::Feedback);
     CHECK(m.key(MenuKey::Back).kind == Do::None && m.page() == MenuPage::Help);  // one step, however many were asked
 
     // What is kept, and what is told.

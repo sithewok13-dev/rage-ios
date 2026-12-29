@@ -50,7 +50,7 @@ std::vector<uint8_t> packSave(const std::vector<uint8_t>& bytes) {
 }
 
 bool unpackSave(const std::vector<uint8_t>& file, std::vector<uint8_t>& bytes, std::string& error) {
-    if (file.size() < kHeader || std::memcmp(file.data(), kMagic, 4) != 0) return error = "this is not a save", false;
+    if (file.size() < kHeader || std::memcmp(file.data(), kMagic, 4) != 0) return error = "this is not a saved game", false;
     StateIo io(file.data() + 4, kHeader - 4);
     uint32_t version = 0;
     uint64_t size = 0, sum = 0;
@@ -97,7 +97,7 @@ bool readSaveFile(const std::string& path, std::vector<uint8_t>& bytes, std::str
     uint8_t block[65536];
     while (const size_t n = std::fread(block, 1, sizeof block, f.get())) {
         file.insert(file.end(), block, block + n);
-        if (file.size() > kMost) return error = "this is not a save", false;
+        if (file.size() > kMost) return error = "this is not a saved game", false;
     }
     if (std::ferror(f.get())) return error = reason("cannot read", path), false;
     return unpackSave(file, bytes, error);

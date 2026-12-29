@@ -532,7 +532,7 @@ void Game::stepNiche(float wish) {
         if (solid.deepest({tuning_.capsule.radius, kStandHeight}, out, 1, c)) return;
         placePlayer(out, yaw_);
         fade_ = 1;
-        message({}, "Only crouching gets you out of there", 4);
+        message({}, "Crouch to get out of there", 4);
         return log("only crouching leads out of that niche: put outside");
     }
     if (w.search.state() != WedgeSearch::State::Pit) return;
@@ -2141,7 +2141,7 @@ void Game::handle(const Event& e) {
             if (e.text != mission_) break;
             complete_ = true;
             if (phase_ == Phase::Playing) phase_ = Phase::Complete;
-            message("Mission complete", assets_.strings.get(jobs_->jobName(e.text)), 12);
+            message("Job complete", assets_.strings.get(jobs_->jobName(e.text)), 12);
             sound("ui/event/job_readytoturnin", playerEye());
         } else if (JobState(int(e.value)) == JobState::Accepted && mission_.empty()) {
             mission_ = e.text;

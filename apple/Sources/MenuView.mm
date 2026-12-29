@@ -130,8 +130,11 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 
     self.isAccessibilityElement = r.kind != Kind::Slider;
     self.accessibilityLabel = str(r.title.empty() ? r.detail : r.title);
-    self.accessibilityHint = r.title.empty() ? nil : str(r.detail);
-    self.accessibilityValue = str(r.on && r.kind != Kind::Toggle && !r.onWord.empty() ? r.value.empty() ? r.onWord : r.value + ", " + r.onWord : r.value);
+    std::string value = r.on && r.kind != Kind::Toggle && !r.onWord.empty() ? r.value.empty() ? r.onWord : r.value + ", " + r.onWord : r.value;
+    // What is there to be read is no hint: those come late, and many have them turned off.
+    if (words && !r.title.empty() && !r.detail.empty()) value += (value.empty() ? "" : ". ") + r.detail;
+    self.accessibilityHint = words || r.title.empty() ? nil : str(r.detail);
+    self.accessibilityValue = str(value);
     self.accessibilityTraits = heading ? UIAccessibilityTraitHeader : words ? UIAccessibilityTraitStaticText : r.enabled ? UIAccessibilityTraitButton : UIAccessibilityTraitButton | UIAccessibilityTraitNotEnabled;
 }
 
@@ -550,6 +553,17 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     _rows[NSUInteger(s.tag)].sliding = NO;
     if (_alone) [self aside:nil];
     dispatch_async(dispatch_get_main_queue(), ^{ [self setNeedsLayout]; });  // onto the step it stands for
+}
+
+// The order for VoiceOver. By where they are, the tabs on the left would come in between the rows.
+- (NSArray*)accessibilityElements {
+    NSMutableArray* all = [NSMutableArray arrayWithObject:_title];
+    if (!_back.hidden) [all addObject:_back];
+    for (UIButton* b in _tabs)
+        if (!b.hidden) [all addObject:b];
+    [all addObject:_pane.hidden ? _list : _pane];
+    if (!_close.hidden) [all addObject:_close];
+    return all;
 }
 
 // VoiceOver's gesture for the way back.
