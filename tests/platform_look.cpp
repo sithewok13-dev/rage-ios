@@ -836,7 +836,7 @@ TEST(a_shot_lights_the_wall) {
     look.fogColor = {1, 1, 1};
     DynamicFrame f;
     const auto light = [&](float away, bool calm = false) {
-        f.shines = {{p.eye + Vec3{away, 0, 0}, 2, {0.8f, 0.8f, 0.8f}, 3}};
+        f.shines.clear(), f.shines.push_back({p.eye + Vec3{away, 0, 0}, 2, {0.8f, 0.8f, 0.8f}, 3});
         RenderQuality q = p.quality;
         q.calm = calm;
         std::vector<ThrownDraw> out;
