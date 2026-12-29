@@ -84,7 +84,7 @@ public:
             one.car = std::make_unique<Game::Car>(*kind->second, g.assets().solids.model());
             one.car->driven = one.car->started = true;
             // Where each stands counts by the one line in a rally, so nobody has a way of his own there.
-            RaceLine own = rally() ? course_.line : findLap(course_.paths, course_.stops, g.rng()() | 1);
+            RaceLine own = rally() ? course_.line : findLap(course_.paths, course_.stops, uint32_t(g.rng()() | 1));
             const float side = (seed % 2 ? 1.0f : -1.0f) * g.random(0.2f, 0.9f);
             one.driver = RaceDriver(own.empty() ? course_.line : std::move(own), side, g.random(kWorst, kBest) * course_.difficulty);
             rivals_.push_back(std::move(one));
