@@ -261,6 +261,18 @@ TEST(streamer_fetches_everything_before_the_first_picture) {
         CHECK(pages == b.s.stats().loaded && pages == a.s.stats().loaded && two->reads == one->reads);
         CHECK(b.s.stats().waiting == 0 && !b.s.fetch(least));
     }
+    // Damaged pages are counted and do not hold it up, not even when all of them are.
+    for (bool all : {false, true}) {
+        std::shared_ptr<FakePages> source;
+        const Scene scene = floorScene(32, 64, &source);
+        source->fault = [all](uint32_t level, uint32_t x, uint32_t) { return !all && (level || x % 2) ? FakePages::Fine : x % 4 ? FakePages::Throws : FakePages::Missing; };
+        Client c(scene, size_t(64) << 20);
+        c.s.setView(above(10, 10, 2));
+        size_t pages = 0;
+        while (c.s.fetch(32)) pages += c.take(64);
+        c.checkTables();
+        CHECK(c.s.stats().failed > 0 && pages == c.s.stats().loaded && (pages == 0) == all);
+    }
 }
 
 TEST(streamer_reads_every_page_once_while_plans_change) {
