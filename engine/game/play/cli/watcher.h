@@ -39,7 +39,7 @@ private:
     std::map<std::string, std::map<std::string, int>> says_;  // by event: in what state
     std::vector<double> lay_;
     double down_ = -9, since_ = 0, seconds_ = 0, seconds1_ = 0;
-    int clip_ = 0, steps_ = 0, bodiesLeft_ = 0;
+    int clip_ = 0, steps_ = 0;
 };
 
 }  // namespace rage::game
