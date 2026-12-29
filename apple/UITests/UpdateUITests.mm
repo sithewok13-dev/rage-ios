@@ -109,9 +109,17 @@ static const NSTimeInterval kPatience = 90;
     if (!_here) return;
     NSFileManager* const files = NSFileManager.defaultManager;
     XCTAssertTrue([files createDirectoryAtPath:[self in:@"own"] withIntermediateDirectories:YES attributes:nil error:nil] && [files copyItemAtPath:[self in:@"playable"] toPath:[self in:@"drive"] error:nil]);
-    // As long as a real one, so that the copy is broken off in the middle of it. It takes no room on the drive.
+    // As long as a real one, so that the copy is broken off in the middle of it. Each piece is different, or one in the wrong
+    // place would not be noticed.
     NSFileHandle* const large = [NSFileHandle fileHandleForWritingAtPath:[self in:@"drive/virtualtextures/wellspring.pages"]];
-    XCTAssertTrue(large && [large truncateAtOffset:900000000 error:nil] && [large closeAndReturnError:nil]);
+    XCTAssertTrue(large && [large seekToEndReturningOffset:nil error:nil]);
+    NSMutableData* const piece = [NSMutableData dataWithLength:1000000];
+    arc4random_buf(piece.mutableBytes, piece.length);
+    for (uint32_t i = 0; i < 900; ++i) {
+        [piece replaceBytesInRange:NSMakeRange(i, sizeof(i)) withBytes:&i];
+        XCTAssertTrue([large writeData:piece error:nil]);
+    }
+    XCTAssertTrue([large closeAndReturnError:nil]);
 
     // A game of one's own, a setting, and away.
     [self launchTheGame];
@@ -178,9 +186,9 @@ static const NSTimeInterval kPatience = 90;
     [self button:@"New game"];
     for (NSString* name in [files subpathsAtPath:[self in:@"drive"]]) {
         NSString *const from = [[self in:@"drive"] stringByAppendingPathComponent:name], *const to = [[self in:@"own/Rage"] stringByAppendingPathComponent:name];
-        if ([files fileExistsAtPath:to]) XCTAssertTrue([files contentsEqualAtPath:from andPath:to], @"%@", name);
+        // Of a folder it would say no without saying why.
+        if ([[files attributesOfItemAtPath:from error:nil].fileType isEqualToString:NSFileTypeRegular]) XCTAssertTrue([files contentsEqualAtPath:from andPath:to], @"%@ of %@", name, [files subpathsAtPath:[self in:@"own"]]);
     }
-    XCTAssertTrue([files contentsEqualAtPath:[self in:@"drive/virtualtextures/wellspring.pages"] andPath:[self in:@"own/Rage/virtualtextures/wellspring.pages"]]);
     for (NSString* name in [files subpathsAtPath:[self in:@"own"]]) XCTAssertFalse([name hasSuffix:@".part"], @"%@", name);
     [_app terminate];
 
