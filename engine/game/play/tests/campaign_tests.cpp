@@ -522,7 +522,9 @@ TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
 
 // All rounds lie behind a door that is shut just now, although somebody could open it: they are not offered at all.
 TEST(rounds_behind_a_shut_door_are_not_offered) {
-    for (const bool shut : {true, false}) {
+    enum { Shut, Open, Padlock };  // that one he can grind open
+    for (const int how : {Shut, Open, Padlock}) {
+        const bool shut = how == Shut;
         Trip t;
         twoRooms(t.rig.assets.nav);
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
@@ -532,13 +534,15 @@ TEST(rounds_behind_a_shut_door_are_not_offered) {
         const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; }";
         t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("far", "idDynamicEntity", at(0, 400, 0) + "solid = true; " + crate) +
                  entity("near", "idDynamicEntity", at(0, -300, 0) + "solid = true; " + crate) + entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
-                 (shut ? entity("door", "idDoor_Parametric", at(-810, -300, 0) + "locked = true; playerUsable = false; " + crate) + entity("push", "idTrigger", at(-600, 400, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("door")) : "") +
+                 (how != Open ? entity("door", "idDoor_Parametric", at(-810, -300, 0) + "locked = true; playerUsable = false; " + crate) + entity("push", "idTrigger", at(-600, 400, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("door")) : "") +
+                 (how == Padlock ? entity("lock", "idProp_LockGrinder", at(-770, -300, 50) + target("door")) : "") +
                  entity("beyond", "idProp_Moveable", at(-900, -300, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") +
                  entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
         CHECK(t.enter());
         World& w = t.game().world();
         w.applyJob("m", JobState::Accepted);
         t.game().give("weapon/pistol", 1);
+        if (how == Padlock) t.game().give("inventory/lockgrinder", 1);
         const auto left = [&] {
             int n = t.game().inventory().count("ammo/a");
             for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;

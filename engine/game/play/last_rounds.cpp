@@ -20,7 +20,7 @@ bool forHand(const std::string& item) { return item.compare(0, 5, "ammo/") == 0 
 
 }  // namespace
 
-// On the floor, and not through anything that is solid for the player or shut just now, whoever may open it.
+// On the floor, and not through anything that is solid for the player or shut just now, unless he has the tool for its lock.
 bool Game::walksUpTo(Vec3 there, float& far) {
     NavOptions o;
     o.snapDistance = 100, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
@@ -28,7 +28,14 @@ bool Game::walksUpTo(Vec3 there, float& far) {
     // Without those that the player touches, or no way would lead out of them.
     const Aabb body{motion_.feet - Vec3{20, 20, 0}, motion_.feet + Vec3{20, 20, 80}};
     boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [&](const Aabb& b) { return b.overlaps(body); }), boxes.end());
-    const Locks locks = locksOnTheWay();
+    Locks locks = locksOnTheWay();
+    std::map<EntityId, bool> grinds;  // a door may have several pieces
+    for (size_t i = locks.shut.size(); i-- > 0;) {
+        const Entity* const door = world_->get(locks.doors[i]);
+        const auto [it, fresh] = grinds.try_emplace(locks.doors[i], false);
+        if (fresh) it->second = door && door->className == "idDoor_Parametric" && lockOn(*door) != kNoEntity;
+        if (it->second) locks.shut.erase(locks.shut.begin() + std::ptrdiff_t(i)), locks.doors.erase(locks.doors.begin() + std::ptrdiff_t(i));
+    }
     for (const FloorWay::Shut& s : locks.shut) boxes.push_back(s.box);
     for (const auto& k : locks.keys) boxes.push_back(k.first);
     o.obstacles = boxes.data(), o.obstacleCount = boxes.size();
