@@ -7,6 +7,12 @@ const std::vector<News>& news() {
         {0,
          "December 29, 2026",
          {
+             "A new game that starts with the opening no longer gets stuck at Dan's ATV.",
+             "Already stuck there? Get off the ATV and on again, and the mission goes on.",
+         }},
+        {1446,
+         "December 29, 2026",
+         {
              "A window in the Dead City no longer drops you into a booth with no way out.",
              "Enemies fire back or hide when you shoot from far away, and bodies no longer vanish while you look at them.",
              "Setting out with few bandages or little ammo? The game tells you once, before the long fights.",
