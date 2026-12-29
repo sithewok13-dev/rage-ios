@@ -27,7 +27,7 @@ public:
 
     enum class To {
         There,
-        Near,  // or only to the fence round it
+        Near,  // or only to the fence round it, best where one sees it from
         ByCar  // the bomb car does the rest: the way ends where only that gets on
     };
 
@@ -85,6 +85,7 @@ private:
 
     float cast(Vec3 from, Vec3 to, float* up = nullptr, bool car = false) const;  // how far, 0 to 1
     bool clear(Vec3 from, Vec3 to, bool car = false) const { return cast(from, to, nullptr, car) >= 1; }
+    bool sees(Vec3 from, Vec3 to) const;
     bool stands(Vec3 feet, bool car = false) const;
     bool passes(Vec3 from, Vec3 to, bool car = false, How how = How::Upright) const;
     float barred(Vec3 from, Vec3 to, bool car = false) const;  // what going there costs more
@@ -102,7 +103,7 @@ private:
     bool slopes_ = false;  // whether that counts between two places as well, as on open ground
     const SolidWorld* world_ = nullptr;
     Vec3 goal_, from_;
-    bool wide_ = false;
+    int wide_ = 0;  // how often the place where the way may end has been made wider
     size_t leapt_ = 0, crawled_ = 0;  // for so many of the cells that has been asked
     To to_ = To::There;
     Links links_;
