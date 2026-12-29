@@ -122,7 +122,7 @@ static const NSTimeInterval kPatience = 90;
     [button tap];
     if ([self within:20 comes:came]) return;
     if (button.exists && button.isHittable && !came()) {
-        [self note:[NSString stringWithFormat:@"LOST TAP on \"%@\", pressing it again; before that %@", name, [self statusNow][@"presses"]]];
+        [self note:[NSString stringWithFormat:@"LOST TAP on \"%@\", pressing it again; before that %@; %@", name, [self statusNow][@"presses"], [self statusNow][@"cancelledBy"]]];
         [button tap];
     }
     XCTAssertTrue([self within:kPatience comes:came], @"\"%@\" was pressed, and nothing came of it; the app %@; %@", name, [self stateOfTheApp], [self statusNow][@"presses"]);
@@ -580,6 +580,20 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([_app.buttons[@"Second weapon"] waitForExistenceWithTimeout:kPatience]);
     [NSThread sleepForTimeInterval:3];
     [self screenshot:@"look-pad-weapons"];
+
+    // To the brightness and up and down again: the menu steps aside meanwhile, and comes back with the focus where it was.
+    [self launch:[pad arrayByAddingObjectsFromArray:@[ @"-RagePadKeys", @"previous,down,down,accept,right,right,right,left,left,left" ]]];
+    [self openMenu];
+    // Away with all else is the status too, so what is seen counts.
+    XCUIElement* const slider = _app.sliders[@"Brightness"];
+    XCTAssertTrue([slider waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([self within:20 comes:^BOOL { return !self->_app.buttons[@"Back"].exists || !self->_app.buttons[@"Back"].isHittable; }]);
+    [self screenshot:@"look-pad-brightness"];
+    XCTAssertTrue(slider.exists);
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"settings"] containsString:@"brightness 100\n"]; }]);
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return self->_app.buttons[@"Back"].exists && self->_app.buttons[@"Back"].isHittable; }]);
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-pad-brightness-after"];
 
     // The dialog is opened by hand, and answered by the controller.
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKeys", @"dialog,accept,sheet,back" ]];
