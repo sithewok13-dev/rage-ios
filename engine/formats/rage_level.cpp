@@ -174,9 +174,6 @@ public:
         Material m;
         m.name = "plants";
         m.unlit = true, m.twoSided = true;
-        // Their colours go up to twice the picture. In the corners there would be no room for that.
-        const float twice = srgbToLinear(2.0f);
-        m.baseColor = {twice, twice, twice, 1};
         m.alphaMode = AlphaMode::Mask, m.alphaCutoff = 0.4f;
         m.softEdge = true;  // cut hard, thin leaves would vanish in the distance or run together
         m.albedoTexture = pack(std::move(t), "plants", [formats = formats_](const Texture& x) { return compressTexture(x, true, formats); });
@@ -445,13 +442,14 @@ private:
     }
 
     // The material for everything that shows pages of one file in the same way, or kNone without the file.
-    // Surfaces of the level (`baked`) are already lit.
+    // Surfaces of the level (`baked`) are already lit, and shown as they are stored: only what is not baked is doubled
+    // (LightField::scale).
     uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false, bool reflects = false, const Grazing& grazing = {}) {
         const auto source = std::make_tuple(file, baked, masked);
         auto known = sources_.find(source);
         if (known == sources_.end()) {
             PageFileSource::Options o;
-            o.masked = masked, o.doubled = baked, o.formats = formats_;
+            o.masked = masked, o.formats = formats_;
             auto pages = std::make_shared<PageFileSource>(game_.virtualTexturePath(file, ".pages"), o);
             uint32_t index = kNone;
             if (pages->usable()) {
@@ -1199,7 +1197,7 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const 
                         v.position = at + side * ((flip ? 1 - right : right) * 2 - 1) + up * (height * (1 - down));
                         v.normal = up, v.tangent = {most > 0 ? t.sway * height * (1 - down) / most : 0, 0, 0, 1};
                         v.uv = {rect.x + rect.z * right, rect.y + rect.w * down};
-                        for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
+                        for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];
                         m.vertices.push_back(v);
                     }
                     for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
