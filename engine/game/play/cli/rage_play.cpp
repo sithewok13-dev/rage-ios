@@ -886,7 +886,9 @@ public:
         return true;
     }
     // A bolt for somebody who has not noticed him.
+    bool atStand = false;  // the rifle is what he has been given for this
     bool stalks() {
+        if (atStand) return false;
         if (!game->deeds() || game->deeds()->count("RAGE_STAT_STEALTH_KILLS_CROSSBOW") >= 10 || own("weapon/crossbow") <= 0 || own("ammo/crossbow/steeltip") <= 0) return false;
         const Bandit* aim = nullptr;
         float best = 1500;
@@ -2644,14 +2646,17 @@ int main(int argc, char** argv) {
             const JobTrip* trip = s.campaign ? s.campaign->story().trip() : nullptr;
             const std::string job = trip ? trip->job : "";
             double busy = 0;
-            bool pressed = false;
+            bool pressed = false, first = true;
+            s.atStand = true;
             while (before(end) && !(trip && s.game->story()->jobs().state(job) != JobState::Accepted)) {
                 // Whoever has come up to the stand is a matter for another weapon.
                 const Bandit* b = s.bot->nearest(true);
                 const bool near = b && length(b->feet() - s.game->playerFeet()) < 500 && s.game->inventory().count(close);
-                if (near != pressed && s.time() > busy) pressed = near, busy = s.time() + 2, s.game->selectWeapon(near ? close : far);
+                // He may have come with another in his hands.
+                if ((near != pressed || first) && s.time() > busy) first = false, pressed = near, busy = s.time() + 2, s.game->selectWeapon(near ? close : far);
                 s.step(pressed ? s.bot->stay() : s.bot->fromStand());
             }
+            s.atStand = false;
         } else if (c == "shot") {
             s.shot(word());
         } else if (c == "sweep") {
@@ -2890,11 +2895,20 @@ int main(int argc, char** argv) {
                 // It may stand some way off.
                 const Vec3 car = s.game->car()->vehicle.position();
                 const auto far = [&](Vec3 q) { return length(Vec3{q.x - s.game->playerFeet().x, q.y - s.game->playerFeet().y, 0}); };
-                if (const double late = s.time() + 90; far(car) > 250 && far(car) < 8000) {
+                if (const double late = s.time() + 60 + far(car) / 100; far(car) > 250 && far(car) < 25000) {
                     std::vector<RoadPoint> way = s.assets.roads.route(s.game->playerFeet(), car, RoadNetwork::Use::Walk);
                     way.push_back({car, 200});
-                    for (const RoadPoint& r : way)
-                        while (far(r.position) > 60 && far(car) > 150 && before(late) && s.game->playerAlive()) s.step(s.bot->straight(r.position));
+                    double closer = s.time();  // when he last was, to the next place on it
+                    for (const RoadPoint& r : way) {
+                        float least = 1e9f;
+                        while (far(r.position) > 60 && far(car) > 150 && before(late) && s.game->playerAlive() && s.time() < closer + 6) {
+                            if (far(r.position) < least - 20) least = far(r.position), closer = s.time();
+                            s.step(s.bot->straight(r.position));
+                        }
+                        if (s.time() < closer + 6) closer = s.time();
+                    }
+                    // Straight on there was something in the way: round it then.
+                    while (far(car) > 150 && s.time() < late + 60 && s.game->playerAlive()) s.step(s.bot->toward(car, false));
                 }
             }
             const double end = s.time() + 10;
