@@ -23,6 +23,8 @@ public:
         size_t places = 0, ways = 0;  // the latter: into it
         Vec3 from, end;               // one of them
         OnFoot::Step by;
+        std::vector<OnFoot::Step> way;  // to `from`, from a place that was given
+        Vec3 begins;
     };
     using Solid = std::function<bool(Vec3 from, Vec3 to)>;  // whether something is between them
 
@@ -50,6 +52,7 @@ public:
                 const bool went = go(n, by);
                 if (how == 0) free = went && length(n.m.feet - nodes_[next_].m.feet) > r_.run * r_.tick * float(r_.ticks) * 0.8f && n.m.feet.z > nodes_[next_].m.feet.z - 30;
                 if (!went) continue;
+                n.before = int(next_), n.by = by;
                 const size_t to = add(n);
                 if (to != next_) edges_.push_back({uint32_t(next_), uint32_t(to), by});
             }
@@ -102,7 +105,7 @@ public:
             if (part[e.from] == part[e.to]) continue;
             open[size_t(part[e.from])] = 1;
             Trap& t = all[size_t(part[e.to])];
-            if (!t.ways++) t.from = nodes_[e.from].m.feet, t.end = nodes_[e.to].m.feet, t.by = e.by;
+            if (!t.ways++) t.from = nodes_[e.from].m.feet, t.end = nodes_[e.to].m.feet, t.by = e.by, comes(e.from, t);
         }
         std::vector<Trap> out;
         for (size_t i = 0; i < all.size(); ++i)
@@ -114,12 +117,19 @@ private:
     struct Node {
         CharacterMotion m;
         bool crouched = false;
+        int before = -1;  // and by what he came from there
+        OnFoot::Step by;
     };
     struct Edge {
         uint32_t from, to;
         OnFoot::Step by;
     };
 
+    void comes(size_t n, Trap& t) const {
+        for (; nodes_[n].before >= 0; n = size_t(nodes_[n].before)) t.way.push_back(nodes_[n].by);
+        std::reverse(t.way.begin(), t.way.end());
+        t.begins = nodes_[n].m.feet;
+    }
     uint64_t key(const Node& n) const {
         const auto cell = [](float v, float size) { return uint64_t(int64_t(std::floor(v / size)) & 0xfffff); };
         return cell(n.m.feet.x, r_.cell) << 41 | cell(n.m.feet.y, r_.cell) << 21 | cell(n.m.feet.z, 20) << 1 | uint64_t(n.crouched);

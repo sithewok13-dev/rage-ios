@@ -173,8 +173,9 @@ const char* kUsage =
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
     "  foot ENTITY|X,Y,Z [N [1]]   looks for a way with the player's own movement, jumps included, in N thousand places,\n"
     "                              walks it and takes what is there; 1: through narrow gaps as well\n"
-    "  leaps [N [WIDE]]            from all the floor he can walk to, in N thousand places: which jumps lead through something\n"
-    "                              solid, and into which places no wider than WIDE one gets but not out again\n"
+    "  leaps [N [WIDE [FILE.txt]]] from all the floor he can walk to, in N thousand places: which jumps lead through something\n"
+    "                              solid, and into which places no wider than WIDE one gets but not out again; FILE: more\n"
+    "                              places where he can stand, x y z each\n"
     "  escape FX FY FZ HOW YAW X0 Y0 Z0 X1 Y1 Z1 [S]   makes that jump of leaps (HOW there: is put there), and then whether he gets out of the box by\n"
     "                              pressing everything for S seconds\n"
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
@@ -2937,8 +2938,18 @@ int main(int argc, char** argv) {
             // Only where he gets to on foot from here, once all doors are open. Some of the floor is for bandits alone.
             NavOptions o;
             o.maxDrop = 320, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
-            const NavHit here = nav.nearest(s.game->playerFeet());
-            const std::vector<bool> reached = here ? nav.reach(here.area, o) : std::vector<bool>(nav.areaCount(), true);
+            std::vector<Vec3> stood{s.game->playerFeet()};
+            if (at < todo.size() && todo[at].find(".txt") != std::string::npos) {
+                std::ifstream in(word());
+                for (Vec3 p; in >> p.x >> p.y >> p.z;) stood.push_back(p);
+            }
+            std::vector<bool> reached(nav.areaCount(), false);
+            for (const Vec3 p : stood) {
+                const NavHit here = nav.nearest(p);
+                if (!here || reached[here.area]) continue;
+                const std::vector<bool> more = nav.reach(here.area, o);
+                for (size_t i = 0; i < more.size() && i < reached.size(); ++i) reached[i] = reached[i] || more[i];
+            }
             for (uint32_t a = 1; a < nav.areaCount(); ++a) {
                 if (!reached[a]) continue;
                 Vec3 middle{};
@@ -2957,6 +2968,8 @@ int main(int argc, char** argv) {
             for (const Leaps::Trap& t : leaps.traps(wide)) {
                 std::printf("  trap: (%.0f %.0f %.0f) to (%.0f %.0f %.0f), %zu places, %zu ways in, from (%.0f %.0f %.0f) %s to (%.0f %.0f %.0f)", double(t.box.min.x), double(t.box.min.y), double(t.box.min.z), double(t.box.max.x), double(t.box.max.y), double(t.box.max.z), t.places, t.ways, double(t.from.x),
                             double(t.from.y), double(t.from.z), how(t.by).c_str(), double(t.end.x), double(t.end.y), double(t.end.z));
+                std::printf(" | way (%.0f %.0f %.0f)", double(t.begins.x), double(t.begins.y), double(t.begins.z));
+                for (const OnFoot::Step& w : t.way) std::printf(", %s to (%.0f %.0f %.0f)", how(w).c_str(), double(w.end.x), double(w.end.y), double(w.end.z));
                 int near = 0;
                 for (const Entity& e : s.game->world().entities()) {
                     const Vec3 o = e.origin;
