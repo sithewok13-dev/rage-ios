@@ -351,6 +351,19 @@ class ClearGateLogic : public EntityLogic {
     }
 };
 
+// removeMutant: who has crossed the track goes away. Who is run over on it lies there for a moment.
+class RunnerGoneLogic : public EntityLogic {
+    void called(World& world, Entity& self, EntityId who) override {
+        const Entity* e = world.get(who);
+        if (!e || !e->actor || e->actor->kind != ActorKind::Ai) return;
+        if (e->actor->dead) world.afterScript(self, 6, 0, who);
+        else world.remove(who);
+    }
+    void timer(World& world, Entity&, int, EntityId who) override {
+        if (const Entity* e = world.get(who); e && e->active && e->actor && e->actor->dead) world.remove(who);
+    }
+};
+
 template <class T, class... Args>
 World::Factory make(Args... args) {
     return [=] { return std::make_unique<T>(args...); };
@@ -379,6 +392,7 @@ void registerScriptObjects(World& w) {
                                                      {8, Act::Fire, "target_show_fireworks_mutant_3"},
                                                      {8, Act::Fire, "target_job_signalling"}});
     });
+    w.registerScript("removeMutant", make<RunnerGoneLogic>());
     w.registerScript("switch_single_use", make<SingleSwitchLogic>());
     const auto sequence = [&](const char* name, Acts acts) { w.registerScript(name, make<SequenceLogic>(std::move(acts))); };
     sequence("radio_dish_rotate", {{0, Act::Sound, "radio_tower_dish", "machinery/motors_and_servos/8s_commtower_rotation"}, {0, Act::Turn, "radio_tower_dish", "", 8, 0, 110, 0}});

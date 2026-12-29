@@ -7,6 +7,7 @@
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/race/race_driver.h"
 #include "engine/game/race/race_part.h"
+#include "engine/game/world/entities_spawn.h"
 #include "engine/game/race/race_screens.h"
 #include "engine/game/story/story.h"
 
@@ -592,6 +593,45 @@ TEST(a_race_against_others) {
     CHECK(race->phase() == Race::State::Over && race->racers()[0].finished > 0);
     const int place = race->racers()[0].place, won[] = {15, 10, 5};
     CHECK(place >= 1 && place <= 3 && t.story->count(kMoney) == won[place - 1] && t.story->count("inventory/cup") == (place == 1 ? 1 : 0));
+}
+
+// Those of the war stay away from a race, but not those whom the track sends across the road.
+TEST(who_belongs_to_the_track_runs_across_it) {
+    Track t;
+    t.files["maps/test/runner"] = "{ class = \"idAI2\"; expandInheritance = false; edit = { health = 50; factionType = \"FACTIONTYPE_MUTANT\"; } }";
+    const auto hole = [](const char* name, const char* layer) {
+        std::string e = entity(name, "idTarget_Spawn", at(9000, 9000, 0) + "spawnEditable = { maxCount = 0; } entityDefs = { num = 1; item[0] = { name = \"runner\"; text = \"generated/maps/test/runner.decl\"; } }");
+        return e.insert(e.find('{') + 1, std::string(" layers { \"") + layer + "\" } ");
+    };
+    t.more = track() + hole("of_track", "lay/ring\" \"layer/race/ring") + hole("of_war", "lay/ring") + entity("gone", "idTarget_Count", "call = \"removeMutant\"; repeat = true;");
+    CHECK(t.go("races/ring/many"));
+    World& w = t.game->world();
+    const auto there = [&](EntityId id) { return w.get(id) && w.get(id)->active; };
+    w.activateByName("of_war", w.player());
+    t.run(0.2);
+    CHECK(lastSpawned(w, w.find("of_war")->id) == kNoEntity);
+    w.activateByName("of_track", w.player());
+    t.run(0.2);
+    const EntityId runner = lastSpawned(w, w.find("of_track")->id);
+    CHECK(runner != kNoEntity && there(runner));
+    // At the other side he goes away; nobody else does.
+    w.activateByName("gone", w.player());
+    t.run(0.2);
+    CHECK(there(runner) && there(w.player()));
+    w.activateByName("gone", runner);
+    t.run(0.2);
+    CHECK(!there(runner));
+    // Run over he lies there for a moment.
+    w.activateByName("of_track", w.player());
+    t.run(0.2);
+    const EntityId second = lastSpawned(w, w.find("of_track")->id);
+    CHECK(second != kNoEntity && second != runner);
+    w.damage(second, 1000, w.player());
+    w.activateByName("gone", second);
+    t.run(3);
+    CHECK(there(second));
+    t.run(5);
+    CHECK(!there(second));
 }
 
 TEST(a_level_without_its_race_sends_the_player_home) {

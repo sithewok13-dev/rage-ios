@@ -33,6 +33,7 @@ const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/wasteland1", "large_regime_door"},  // the gate before the prison, and its console
     {"game/wasteland1/wasteland1", "usePrisonGateGui"},
     {"game/wasteland1/wasteland1", "drop_ship_spawner"},  // the Authority comes to the Ark once the drive is found
+    {"game/wasteland1/wasteland1", "randomSpawn"},  // some run across the tracks during races
     // The second visit to the Dead City, with the Authority in it. The rest there has a logic of its own.
     {"game/wasteland1/deadcity1", "disableBackgroundGunFire"}, {"game/wasteland1/deadcity1", "music_level_1"},
     {"game/wasteland1/deadcity1", "music_level_2"}, {"game/wasteland1/deadcity1", "music_level_3"},
