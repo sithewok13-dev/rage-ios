@@ -561,6 +561,7 @@ void Menu::build() {
         if (!facts_.credits.empty()) add(opens("Credits", MenuPage::Credits));
         if (!facts_.help.empty()) add(text("Files", facts_.help));
         const auto pad = [&](const char* buttons, const char* what) { add(text(padWords(buttons, facts_.pad), padWords(what, facts_.pad))); };
+        add(text("Playing with one hand", "One hand is enough. Easy is the best choice for that."));
         add(heading("By touch, on foot"));
         add(text("Left thumb, right thumb", "Walk, look around. Push the stick all the way forward to run."));
         add(text("Crosshair, magnifying glass", "Fire, aim"));
