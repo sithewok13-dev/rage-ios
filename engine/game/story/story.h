@@ -148,6 +148,7 @@ public:
     std::vector<Notice> takeNotices() { return std::exchange(notices_, {}); }
     Objective objective(World& world);
     // Nothing leads to that way out but through this door, which nobody can open: another one is shown as long as that is so.
+    // Without a door: no way leads back up to it from where the player has got to.
     void exitIsBarred(EntityId exit, EntityId door) { barred_[exit] = door; }
     // Of several jobs under way the player may pick the one that the objective is about; "" leaves it to the story. It
     // holds until that job is over. Only what has a note says where to go, or names somebody to talk to.

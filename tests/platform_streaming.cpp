@@ -15,6 +15,7 @@
 #include "engine/render/simplify.h"
 #include "engine/render/wounds.h"
 #include "engine/scene/test_level.h"
+#include "engine/scene/surface_brightness.h"
 #include "tests/check.h"
 
 using namespace rage;
@@ -182,6 +183,43 @@ bool isColor(const Image& i, uint32_t x, uint32_t y, int r, int g, int b) {
 }
 
 }  // namespace
+
+TEST(a_surface_has_a_brightness_of_its_own) {
+    std::shared_ptr<FakePages> pages;
+    Scene s = floorScene(8, 80, &pages);
+    const auto shade = [](int level, float x, float y) { return (float(FakePages::red(level)) * 0.3f + x * 7 * 0.59f + y * 7 * 0.11f) / 255; };
+    {
+        // All of it on one page of the coarsest level.
+        SurfaceBrightness b(s);
+        CHECK_NEAR(b.of(s.meshes[0]), shade(3, 0, 0), 1e-3);
+        CHECK(pages->reads == 1);
+        b.of(s.meshes[0]);
+        CHECK(pages->reads == 1);
+    }
+    {
+        // One that has a quarter of the texture for itself: the lower right one.
+        Scene part = s;
+        part.materials[0].virtualRect = {0.5f, 0.5f, 0.5f, 0.5f};
+        SurfaceBrightness b(part);
+        CHECK_NEAR(b.of(part.meshes[0]), shade(2, 1, 1), 1e-3);
+        // Without that page there is the next one.
+        pages->fault = [](uint32_t level, uint32_t, uint32_t) { return level == 2 ? FakePages::Missing : FakePages::Fine; };
+        CHECK_NEAR(SurfaceBrightness(part).of(part.meshes[0]), shade(3, 0, 0), 1e-3);
+        pages->fault = [](uint32_t, uint32_t, uint32_t) { return FakePages::Missing; };
+        CHECK(SurfaceBrightness(part).of(part.meshes[0]) < 0);
+    }
+    // Damaged ones, and one that has no such texture.
+    for (const auto bad : {FakePages::Throws, FakePages::Truncated}) {
+        pages->fault = [bad](uint32_t, uint32_t, uint32_t) { return bad; };
+        CHECK(SurfaceBrightness(s).of(s.meshes[0]) < 0);
+    }
+    pages->fault = nullptr;
+    s.meshes[0].indices[0] = 1u << 30, s.meshes[0].vertices[1].uv.x = NAN;
+    CHECK(SurfaceBrightness(s).of(s.meshes[0]) > 0);
+    s.materials[0].virtualTexture = kNone;
+    CHECK(SurfaceBrightness(s).of(s.meshes[0]) < 0);
+    CHECK(SurfaceBrightness(s).of(Mesh()) < 0);
+}
 
 TEST(etc2_blocks) {
     std::mt19937 random(5);

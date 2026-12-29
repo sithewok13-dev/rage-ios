@@ -643,7 +643,7 @@ void People::enter(World& world) {
         if (isFriendly(e)) people_.emplace_back().entity_ = e.id;
 }
 
-void People::cue(const Person& p, const std::string& sample) { cues_.push_back({p.entity_, sample, p.head(), p.why_ != Person::Reason::Greeting && p.why_ != Person::Reason::Bye}); }
+void People::cue(const Person& p, const std::string& sample) { cues_.push_back({p.entity_, sample, p.head(), p.why_ != Person::Reason::Greeting && p.why_ != Person::Reason::Bye, kNoEntity}); }
 
 Person* People::find(EntityId entity) {
     for (Person& p : people_)

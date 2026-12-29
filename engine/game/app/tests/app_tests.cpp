@@ -1434,6 +1434,24 @@ TEST(haptics_follow_the_display) {
     CHECK(h.update(s, dt).empty());
 }
 
+TEST(guns_feel_as_their_data_says) {
+    const auto shot = [](game::WeaponDef::Rumble r) {
+        Haptics h;
+        game::HudState s;
+        s.clip = 20, s.rumble = r;
+        h.update(s, 0.1f);
+        --s.clip;
+        const std::vector<Haptic> felt = h.update(s, 0.1f);
+        CHECK(felt.size() == 1);
+        return felt.empty() ? Haptic{Haptic::Kind::Notice} : felt[0];
+    };
+    const Haptic quick = shot({0.6f, 0.025f, 0.25f, 0.1f}), heavy = shot({1, 0.1f, 0.9f, 0.25f}), unknown = shot({});
+    CHECK(quick.strength < 0.5f && !quick.dull && quick.rumble.fast == 0.6f);
+    CHECK(heavy.strength > 0.8f && heavy.strength <= 1 && heavy.dull);
+    CHECK(shot({1, 1, 1, 1}).strength == 1);
+    CHECK(unknown.strength > 0.2f && unknown.rumble.fast == 0 && !unknown.dull);
+}
+
 TEST(haptics_tell_a_wall_from_the_brakes) {
     using Kind = Haptic::Kind;
     Haptics h;

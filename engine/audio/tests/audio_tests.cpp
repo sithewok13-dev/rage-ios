@@ -960,6 +960,31 @@ TEST(loudspeakers_say_what_they_are_told) {
     CHECK(e.say("horn", "long.wav") == 0);
 }
 
+TEST(words_out_of_a_loudspeaker_reach_as_far_as_it_says) {
+    World w;
+    w.source->clips["words.wav"] = sine(1500, 48000, 0.1);
+    w.source->decls["sound words"] = "{ edit = { parms = { minDistance = 100; maxDistance = 400; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
+    w.source->decls["voiceover line"] = "{ edit = { tracks = { num = 1; item[0] = \"words\"; } } }";
+    const auto one = [](const char* name, const char* parms) {
+        return std::string("entity { entityDef ") + name + " { class = \"idSound\"; edit = { waitForTrigger = true; voiceOver = \"line\"; spawnPosition = { x = 3000; y = 0; z = 0; } " + parms + " } } }\n";
+    };
+    Decl d;
+    std::string error;
+    CHECK(d.parse(one("pa", "parms = { groups = \"SSG_SFX\"; soundShaderFlags = \"SSF_GLOBAL\"; }") + one("far", "parms = { maxDistance = 9000; }") +
+                      one("near", "parms = { volume = { min = -1; max = -1; } }") + one("plain", ""), error));
+    SoundEmitters e(w.sounds);
+    CHECK(e.load(d) == 4);
+    SoundHandle h = 0;
+    CHECK(e.speak("pa", "words", h) && h != 0 && e.handle("pa") == h);
+    w.run(0.2);
+    CHECK(rms(w.run(0.2).l) > 0.03);  // as if it were beside him
+    CHECK(e.stop("pa"));
+    CHECK(e.speak("far", "words", h) && h != 0);
+    CHECK(e.speak("near", "words", h) && h == 0);  // its reach is that of the recording, and he is not within it
+    CHECK(!e.speak("plain", "words", h) && !e.speak("nobody", "words", h));
+    e.setActiveLayers([](std::string_view) { return true; });
+}
+
 TEST(scripts_switch_loudspeakers_and_fade_them) {
     World w;
     Decl d;

@@ -90,6 +90,7 @@ public:
     void state(StateIo& io) override;
 
     void open(World& world, Entity& self, EntityId by);  // away from `by`; does nothing while locked
+    void kickOpen(World& world, Entity& self, EntityId by);  // the same, whether it is locked or not
     void close(World& world, Entity& self);
     void setLocked(World& world, Entity& self, bool locked);
     bool locked() const { return locked_; }
@@ -116,6 +117,7 @@ private:
 // These return null if the entity has another class or is not active.
 MoverLogic* moverOf(Entity* e);
 DoorLogic* doorOf(Entity* e);
+std::string doorLeaf(const Entity& e);  // model of what swings: "door", not what stands around it
 // Where charges are to be laid, whatever comes next: more of them to take, a place for one, or the plunger. Null if this
 // level has none.
 const Entity* nextForCharges(World& world, Vec3 from);

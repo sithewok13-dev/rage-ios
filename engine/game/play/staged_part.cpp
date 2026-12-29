@@ -66,6 +66,15 @@ class StagedPart : public GamePart {
     void event(Game& g, const Event& e) override {
         // Some settlers come with a layer.
         if (const Entity* const fresh = e.type == Event::Type::Spawned ? g.world().get(e.entity) : nullptr) look(g, *fresh);
+        // A script switches one on: for whoever is near it is as if he began to speak.
+        if (const Entity* const camera = e.type == Event::Type::Signal && e.text == "interaction camera" ? g.world().get(e.entity) : nullptr) {
+            const Entity* const at = g.world().get(e.other);
+            if (!at || lengthSq(at->origin - g.playerFeet()) > kNear * kNear || g.senses().shaking() < 1) return;
+            const auto same = std::find_if(cameras_.begin(), cameras_.end(), [&](const Camera& c) { return c.settler == camera->id; });
+            Camera& c = same != cameras_.end() ? *same : (cameras_.push_back({camera->id, at->id, at->origin, 0, false}), cameras_.back());
+            c.turning = kTurns;
+            return;
+        }
         const Entity* const self = e.type == Event::Type::Signal && e.text == kFires ? g.world().get(e.entity) : nullptr;
         if (!self) return;
         std::vector<Vec3> at;
@@ -115,7 +124,7 @@ class StagedPart : public GamePart {
                 c.turning = 0;
                 continue;
             }
-            const Person* const face = g.people()->find(c.at);
+            const Person* const face = g.people() ? g.people()->find(c.at) : nullptr;
             const Vec3 d = (face ? face->head() : c.place) - g.playerEye();
             if (d.x * d.x + d.y * d.y < 1) continue;
             const float most = kFastest / kTicksPerSecond, ease = kEases / kTicksPerSecond;

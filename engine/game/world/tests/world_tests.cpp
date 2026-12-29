@@ -603,6 +603,25 @@ void disturb(Rig& r, int n) {
 }
 }  // namespace
 
+// Dan's table: the rounds beside the gun are not what the goal is about.
+TEST(a_group_with_a_gun_in_it_waits_for_the_gun) {
+    for (const int kind : {0, 1, 2}) {  // the rounds first; the gun first; he has such a gun
+        Rig r;
+        r.world.setPlayerQuery({[&](const std::string& item) { return kind == 2 && item == "weapon/pistol" ? 1 : 0; }, [](const std::string&) { return 0; }});
+        CHECK(r.load(entity("table", "idVolume_ItemGroup", at(0, 0, 0) + kBox + targets({"hit"})) + entity("hit", "idTarget_Count", "call = \"hit\";") +
+                     entity("gun", "idProp_Moveable", at(10, 0, 50) + "inventoryDecl = \"weapon/Pistol\";") + entity("rounds", "idProp_Moveable", at(-10, 0, 50) + "inventoryDecl = \"ammo/pistol\";")));
+        r.world.spawnPlayer();
+        r.world.itemTaken(r.world.find(kind == 1 ? "gun" : "rounds")->id);
+        r.steps(1);
+        r.take();
+        CHECK(r.count(Type::ScriptCall, "hit") == (kind == 0 ? 0 : 1));
+        if (kind == 0) r.world.itemTaken(r.world.find("gun")->id);
+        r.steps(1);
+        r.take();
+        CHECK(r.count(Type::ScriptCall, "hit") == (kind == 0 ? 1 : 0));
+    }
+}
+
 TEST(the_dead_of_a_group_count_when_their_bodies_are_gone) {
     const std::string guard = "aiEditable = { groupName = \"Yard\"; }";
     const std::string level = entity("ann", "idAI2", guard) + entity("bob", "idAI2", guard) + entity("cat", "idAI2", guard) +

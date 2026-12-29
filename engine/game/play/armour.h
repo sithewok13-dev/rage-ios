@@ -46,6 +46,8 @@ public:
     bool carried = false;
     float shield() const { return shield_; }
     float shieldMost() const { return most_; }
+    // Whether the lights of the suit say so: its model's alpha is 0 for those who never have one.
+    bool showsShield() const { return lit_ && (most_ <= 0 || shield_ > 0); }
     void setShield(float points) { shield_ = most_ > 0 ? std::min(std::max(points, 0.0f), most_) : 0; }
     Blow block(float damage);
 
@@ -64,6 +66,7 @@ private:
 
     std::vector<Zone> zones_;
     float shield_ = 0, most_ = 0, bleed_ = 0.5f;
+    bool lit_ = true;
     float carry_ = 1;  // of the damage to a carried shield
     uint32_t version_ = 0;
 };

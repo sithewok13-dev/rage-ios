@@ -150,6 +150,8 @@ bool Story::entered(World& world, std::string* problem) {
     if (problem) *problem = world.stateProblem();
     places_.clear(), placeAsked_.clear();  // other layers may be on this time
     barred_.clear(), wayOut_ = kNoEntity;
+    // Of the level before, where the same numbers meant others. After loading there is none of it either.
+    metGuide_.reset(), leftGuide_ = 0, foeAt_ = kNoEntity, foeSince_ = 0;
     world.setPlayerQuery(query());
     // A save whose level has changed since brings the player to where that level is entered.
     const bool there = !resume_.empty() && world.stateProblem().empty() && world.player() != kNoEntity;
@@ -1237,6 +1239,7 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     const Entity* player = world.get(world.player());
     const auto barred = [&](const Entity& exit) {
         const auto it = barred_.find(exit.id);
+        if (it != barred_.end() && it->second == kNoEntity) return true;
         const Entity* door = it == barred_.end() ? nullptr : world.get(it->second);
         const DoorLogic* d = door && door->present() ? dynamic_cast<const DoorLogic*>(door->logic.get()) : nullptr;
         return d && d->locked() && d->state() == DoorLogic::State::Closed;

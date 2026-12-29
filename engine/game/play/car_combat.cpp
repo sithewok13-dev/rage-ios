@@ -856,6 +856,7 @@ private:
 
     void bullet(Game& g, const VehicleWeaponDef& w, Vec3 from, Vec3 way, EntityId by, float scale, bool shown) {
         const Vec3 dir = spreadDirection(way, w.spread, g.rng()), end = from + dir * std::min(w.range, 12000.0f);
+        const float amount = w.damageLeast < w.damage ? g.random(w.damageLeast, w.damage) : w.damage;
         TraceHit wall;
         const bool stopped = g.solids().trace(from, end, kShotContents, wall);
         Vec3 stop = stopped ? wall.position : end;
@@ -867,10 +868,10 @@ private:
             GamePart* p = g.partOn(from, stop, along);
             if (p && (!who || along < body.fraction)) {
                 stop = lerp(from, stop, along);
-                p->struck(g, stop, dir, w.damage, by);
+                p->struck(g, stop, dir, amount, by);
             } else if (who) {
                 stop = lerp(from, stop, body.fraction);
-                g.strikeBody(*who, body.box, w.damage, stop, dir, by);
+                g.strikeBody(*who, body.box, amount, stop, dir, by);
             } else if (stopped) {
                 g.impact(wall, g.random(0, 1) < 0.7f);
             }
@@ -878,14 +879,14 @@ private:
             float along = 1;
             if (const int who = racing_ ? racerOn(g, from, stop, by, along) : -1; who >= 0) {
                 stop = lerp(from, stop, along);
-                if (who == 0) g.hurtPlayer(w.damage * scale, from, by);
-                else hurtRacer(g, size_t(who) - 1, stop, w.damage * scale, by);
+                if (who == 0) g.hurtPlayer(amount * scale, from, by);
+                else hurtRacer(g, size_t(who) - 1, stop, amount * scale, by);
             } else if (const Game::Car* car = g.driving() ? g.car() : nullptr; car && segmentHits(car->vehicle, from, stop, along)) {
                 stop = lerp(from, stop, along);
-                g.hurtPlayer(w.damage * scale, from, by);
+                g.hurtPlayer(amount * scale, from, by);
             } else if (!car && g.playerOn(from, stop, 17, &along)) {
                 stop = from + dir * along;
-                hurtWalker(g, w.damage * scale * kOnFoot, from, by);
+                hurtWalker(g, amount * scale * kOnFoot, from, by);
             } else if (stopped && length(stop - player_) < 3000) {
                 g.impact(wall, g.random(0, 1) < 0.7f);
             }

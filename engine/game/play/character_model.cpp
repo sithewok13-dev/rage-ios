@@ -1,6 +1,7 @@
 #include "engine/game/play/character_model.h"
 
 #include "engine/game/world/fields.h"
+#include "engine/scene/light_field.h"
 
 namespace rage::game {
 
@@ -141,6 +142,15 @@ void findDeathClips(CharacterModel& m, const AnimSource& anims) {
     const float limit = found.empty() ? 0 : std::max(30.0f, found.front().first + 4);
     for (auto& [top, clip] : found)
         (top <= limit ? m.deaths : m.falls).push_back(std::move(clip));
+}
+
+// Of a surface times the least light on it: what the darkest soldiers need. Who is paler gets there with less.
+constexpr float kSeenBrightness = 0.054f;
+
+float darkness(float brightness) {
+    if (brightness < 0) return 0;
+    const float least = kSeenBrightness / std::max(brightness, 0.01f);
+    return clampf((least - kLeastLight) / (kLeastLightOfFoe - kLeastLight), 0, 1);
 }
 
 void splitPieces(CharacterModel& m, const std::vector<std::string>& surfaces) {

@@ -249,6 +249,7 @@ private:
     void lob(Game& game, float spread);
     void ownBlow(Game& game, const KindOrder& o);
     uint64_t bareParts();
+    void drawLaser(DynamicFrame& frame, const Game& game, const Mat4& gun);
     void drawShield(DynamicFrame& frame, const Game& game, const Mat4& at);
     void enter(Game& game, State s);
     bool heeds(Game& game, State s);  // whether orders let it go over to that
@@ -531,6 +532,7 @@ private:
     std::vector<EntityId> named_;  // see goesFor
     const Entity* namedFoe(Game& game) const;  // the one it fights, if that is one of them and no fighter
     bool friendly_ = false, quarry_ = false;
+    float foeLight_ = -1;  // DynamicInstance::foe; below 0: not known yet
     bool quarryOf(Game& game) const;
     Target* machineOf(Game& game) const;  // foe_.machine if it is still there
     uint32_t sidesSeen_ = 0;  // Allegiance::version() when that was so

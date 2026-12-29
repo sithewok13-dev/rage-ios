@@ -11,7 +11,7 @@ struct Feel {
 };
 Feel feel(Haptic::Kind kind) {
     switch (kind) {
-    case Haptic::Kind::Shot: return {0.55f, 0.75f, 0};
+    case Haptic::Kind::Shot: return {1, 0.75f, 0};
     case Haptic::Kind::Hit: return {0.35f, 0.9f, 0};
     case Haptic::Kind::Kill: return {0.8f, 0.6f, 0.08f};
     case Haptic::Kind::Hurt: return {0.9f, 0.25f, 0.12f};
@@ -50,14 +50,14 @@ Feel feel(Haptic::Kind kind) {
     const Feel f = feel(haptic.kind);
     const float strength = rage::clampf(f.strength * haptic.strength, 0, 1);
     if (strength <= 0) return;
-    if (controller && [self shake:controller strength:strength feel:f]) return;
+    if (controller && [self shake:controller strength:strength feel:f rumble:haptic.rumble]) return;
     if (controller) return;  // the phone lies somewhere else
-    UIImpactFeedbackGenerator* g = f.sharpness > 0.5f ? _sharp : _dull;
+    UIImpactFeedbackGenerator* g = f.sharpness > 0.5f && !haptic.dull ? _sharp : _dull;
     [g impactOccurredWithIntensity:strength];
     [g prepare];
 }
 
-- (BOOL)shake:(GCController*)controller strength:(float)strength feel:(Feel)f {
+- (BOOL)shake:(GCController*)controller strength:(float)strength feel:(Feel)f rumble:(const rage::game::WeaponDef::Rumble&)r {
     if (controller != _controller) {
         [_engine stopWithCompletionHandler:nil];
         _controller = controller;
@@ -69,13 +69,24 @@ Feel feel(Haptic::Kind kind) {
     if (!_engine) return NO;
     NSError* error = nil;
     if (![_engine startAndReturnError:&error]) return NO;
-    NSArray<CHHapticEventParameter*>* how = @[
-        [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticIntensity value:strength],
-        [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticSharpness value:f.sharpness],
-    ];
+    const auto parameters = [](float intensity, float sharpness) {
+        return @[
+            [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticIntensity value:intensity],
+            [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticSharpness value:sharpness],
+        ];
+    };
+    NSArray<CHHapticEventParameter*>* how = parameters(strength, f.sharpness);
     CHHapticEvent* event = f.seconds > 0 ? [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous parameters:how relativeTime:0 duration:f.seconds]
                                          : [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticTransient parameters:how relativeTime:0];
-    CHHapticPattern* pattern = [[CHHapticPattern alloc] initWithEvents:@[ event ] parameters:@[] error:&error];
+    NSMutableArray<CHHapticEvent*>* events = [NSMutableArray new];
+    // A sharp one is for the light motor, a dull one for the heavy one.
+    const auto add = [&](float intensity, float sharpness, float seconds) {
+        if (intensity > 0 && seconds > 0)
+            [events addObject:[[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous parameters:parameters(intensity, sharpness) relativeTime:0 duration:seconds]];
+    };
+    add(r.fast, 1, r.fastSeconds), add(r.slow, 0, r.slowSeconds);
+    if (!events.count) [events addObject:event];
+    CHHapticPattern* pattern = [[CHHapticPattern alloc] initWithEvents:events parameters:@[] error:&error];
     id<CHHapticPatternPlayer> player = pattern ? [_engine createPlayerWithPattern:pattern error:&error] : nil;
     return player && [player startAtTime:0 error:&error];
 }
