@@ -191,6 +191,7 @@ private:
     float groupGain_[size_t(SoundGroup::Count)];
     float worldDb_ = 0;
     float yieldDb_ = 0;  // how much all else is turned down while somebody speaks
+    float shoutsDb_ = 0; // and what enemies shout
     SoundHandle lastHandle_ = 0;
     bool paused_ = false, suspended_ = false;
     Stats stats_;
