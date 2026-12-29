@@ -664,6 +664,52 @@ bool MetalRenderer::shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t b
     return true;
 }
 
+bool MetalRenderer::growPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, void (^done)(double gpuMs)) {
+    GpuScene& g = *scene;
+    {
+        std::lock_guard<std::mutex> lock(backgroundLock_);
+        if (background_) return false;
+    }
+    if (!g.streamer) return false;
+    const std::vector<PagePool> to = g.streamer->grown(bytes);
+    if (to.size() != g.pagePools.size()) return false;  // empty: nothing gets larger, or not now
+    // First all that is needed: with less than that everything stays as it is.
+    std::vector<id<MTLTexture>> pages(to.size()), shines(to.size());
+    for (size_t i = 0; i < to.size(); ++i) {
+        if (!g.pagePools[i]) return false;  // lost for want of memory: streamPages() sees to that
+        // Where shrinking got no smaller one, the old one may have enough layers.
+        if (g.pagePools[i].arrayLength < to[i].layers && !(pages[i] = makePool(to[i]))) return false;
+        if (g.shinePools[i] && g.shinePools[i].arrayLength < to[i].layers && !(shines[i] = makeShinePool(to[i]))) return false;
+    }
+    if (!g.streamer->grow(to)) return false;
+    id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+    for (size_t i = 0; i < to.size(); ++i)
+        for (const bool shine : {false, true}) {
+            id<MTLTexture> larger = shine ? shines[i] : pages[i];
+            id<MTLTexture> __strong& now = shine ? g.shinePools[i] : g.pagePools[i];
+            if (!larger) continue;
+            [blit copyFromTexture:now
+                      sourceSlice:0
+                      sourceLevel:0
+                        toTexture:larger
+                 destinationSlice:0
+                 destinationLevel:0
+                       sliceCount:now.arrayLength
+                       levelCount:now.mipmapLevelCount];
+            g.bytes = g.bytes - now.allocatedSize + larger.allocatedSize;
+            now = larger;
+        }
+    [blit endEncoding];
+    auto shared = scene;
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
+        if (c.status == MTLCommandBufferStatusError) shared->pagesLost = true;
+        else if (done) done((c.GPUEndTime - c.GPUStartTime) * 1000);
+    }];
+    [cmd commit];  // before the next frame, which goes to the same queue
+    return true;
+}
+
 // Makes the textures of pools that have none. False if there is no memory for one.
 bool MetalRenderer::fillPools(GpuScene& g) {
     for (size_t i = 0; i < g.pagePools.size(); ++i) {

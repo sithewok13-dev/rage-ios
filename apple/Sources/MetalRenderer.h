@@ -147,6 +147,10 @@ public:
     // still fits stays, but for a moment old and new textures exist together. False if nothing could be freed, which
     // is always so in the background: it takes the GPU.
     bool shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, bool keep);
+    // Main thread. The way back, up to `bytes`: for a moment old and new textures exist together. False if nothing
+    // changes, as for want of memory, while the streamer makes a plan, or in the background. `done` is told on another
+    // thread how long the GPU took to copy, in ms.
+    bool growPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, void (^done)(double gpuMs));
 
     // Main thread. iOS refuses GPU work of apps in the background, so uploads wait until this is over.
     void setInBackground(bool background);
