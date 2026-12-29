@@ -80,6 +80,8 @@ constexpr float kBody = 16;               // half of somebody who climbs
 const Vec3 kBeforePanel{112, -69, -69}, kFallen{10, -35, -1176};  // from the panel of a lift to where one stands, and where it comes down
 constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
+constexpr float kUnreached = 20;                        // seconds below such a one until a last magazine turns up. A guess
+constexpr float kBeforeLock = 200, kSaysLocked = 70;    // units; seconds before a door that stays locked, which may only wait for something. Guesses
 constexpr float kSaysNoWay = 20, kSaysNoWayAgain = 160;  // seconds without an arrow, though there is something to go to. Guesses
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
 constexpr float kWallAhead = 600, kWallSame = 60, kWallHigh = 120, kWaist = 50;
@@ -2143,9 +2145,16 @@ void Game::watchArrow() {
 // Every half second. Somewhere that nobody was meant to get to there may be no way on at all, and then no arrow comes. That there is
 // something in the menu for it is said once all has been looked through and it has been quiet for a while.
 void Game::missWay() {
-    if (wayKnown_ || !wayAsked_ || options_.story->visiting()) return void(noWayFor_ = 0);
-    if (driving() || climbing_ || !playerAlive() || !playerGrounded() || floorWay_.seeking() || phase_ != Phase::Playing || foughtHere()) return;
-    if ((noWayFor_ += 0.5f) < kSaysNoWay) return;
+    // Somebody has to fall first, and stands where no way leads to him: up on a gallery, say. Fists do nothing there.
+    if (!wayMan() || guide_.known()) unreached_ = 0;
+    else if (playerAlive() && (unreached_ += 0.5f) >= kUnreached) unreached_ = 0, lastMagazine();
+    // Or he stands before a door that has locked for good, and the arrow only leads up to it.
+    const Entity* const door = wayKnown_ && wayOpener_ == kNoEntity && wayKey_ == kNoEntity && !wayMan() ? world_->get(wayDoor_) : nullptr;
+    const DoorLogic* const lock = door && door->present() ? doorOf(world_->get(wayDoor_)) : nullptr;
+    const bool before = lock && lock->locked() && lockOn(*door) == kNoEntity && length(door->origin - motion_.feet) < kBeforeLock;
+    if ((wayKnown_ && !before) || !wayAsked_ || options_.story->visiting()) return void(noWayFor_ = std::min(noWayFor_, 0.0f));
+    if (driving() || climbing_ || !playerAlive() || !playerGrounded() || (floorWay_.seeking() && !before) || phase_ != Phase::Playing || foughtHere()) return;
+    if ((noWayFor_ += 0.5f) < (before ? kSaysLocked : kSaysNoWay)) return;
     noWayFor_ = -kSaysNoWayAgain;
     news("No way on from here?", "The menu has “Stuck? Back to the start of this place”.", 9);
     log("no way on from here: tells of the menu");

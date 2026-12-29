@@ -184,7 +184,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
-    floorWay_ = {}, lost_ = 0, lastStretch_ = {}, straight_ = notStraight_ = false;
+    floorWay_ = {}, lost_ = 0, noWayFor_ = unreached_ = 0, wayAsked_ = false, lastStretch_ = {}, straight_ = notStraight_ = false;
     solids_->collect(*world_, assets_.shapes);
     for (const Entity& e : world_->entities())
         if (openers_.untouched(*world_, e)) solids_->stay(e.id);

@@ -835,6 +835,7 @@ TEST(whoever_is_shut_out_by_a_door_gets_back_there) {
         t.rig.run(130, forward());
         CHECK((t.game().playerFeet().x > 0) == (how == 0));
         CHECK(t.rig.logged("shut out of where he has been") == (how == 0 ? 1 : 0));
+        CHECK(t.rig.logged("no way on from here") == (how == 1 ? 1 : 0));  // told of the menu, if nothing else helps
     }
 }
 
@@ -1590,6 +1591,22 @@ TEST(the_arrow_names_the_man_the_door_waits_for) {
         const HudState h = t.game().hud();
         CHECK(t.game().guide().known() == leads && h.way == (near || leads) && h.wayName == (h.way ? "Enemy above" : "") && !waits && marks() == int(h.way));
         if (leads) CHECK(h.wayMeters > 20);
+        // Without a round left nobody gets at him up there: then there is one more magazine, but not where a way leads to him.
+        t.game().give("weapon/pistol", 1), t.game().give("ammo/a", 3), t.rig.run(2);
+        const auto left = [&] {
+            int n = t.game().inventory().count("ammo/a");
+            for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
+            return n;
+        };
+        const auto heals = [&](float s) {
+            for (float f = 0; f < s; f += 0.5f) t.game().world().get(t.game().world().player())->actor->health = 100, t.rig.run(0.5);
+        };
+        heals(30);
+        CHECK(t.rig.logged("a last magazine") == 0);
+        t.game().spend("ammo/a", left());
+        CHECK(left() == 0);
+        heals(30);
+        CHECK(t.rig.logged("a last magazine") == (near ? 1 : 0) && (left() > 0) == near);
         t.game().world().damage(t.game().world().find("raider")->id, 500, t.game().world().player());
         t.rig.run(1);
         CHECK(!t.game().wayMan() && t.game().hud().wayName.empty() && marks() == 0);

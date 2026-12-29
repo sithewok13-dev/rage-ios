@@ -1020,6 +1020,7 @@ private:
     FloorWay floorWay_;
     int lost_ = 0;
     bool wayAsked_ = false;  // there is something to go to
+    float unreached_ = 0;    // seconds of that with somebody who has to fall and stands where no way leads
     float noWayFor_ = 0;     // seconds of quiet without a way there  // for so many steps it has looked while there was no arrow
     LastStretch lastStretch_;
     std::vector<Vec3> overLand();
