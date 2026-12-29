@@ -306,7 +306,9 @@ GameInput Bot::reach(Vec3 thing) {
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     // Straight above him nobody has to look at it.
     const bool under = flat(d) < 25 && there && length(game_.gripOf(*there) - thing) < 5;
-    if (under || turnedTo(0.03f)) in.use = int(time() * 5) % 2 == 0;
+    // The button is for what is on offer, and that may be a gun to sit down at beside the thing.
+    const bool gun = there && there->className == "idProp_WeaponStatic" && length(game_.gripOf(*there) - thing) >= 5 && length(there->origin - thing) >= 5;
+    if ((under || turnedTo(0.03f)) && !gun) in.use = int(time() * 5) % 2 == 0;
     return in;
 }
 

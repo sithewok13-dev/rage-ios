@@ -1403,12 +1403,13 @@ TEST(the_arrow_waits_while_somebody_near_fights_the_player) {
 }
 
 // The door opens once he is dead, who stands on a gallery that nobody gets up to. The arrow stays on him as long as he can be
-// hit from here, says where he is, and does not fade because of him.
+// hit from here, says where he is, and does not fade because of him. From further away it leads to below him, if anything does.
 TEST(the_arrow_names_the_man_the_door_waits_for) {
-    for (const float x : {-300.f, -950.f}) {
-        const bool near = x > -500;
+    for (const int which : {0, 1, 2}) {
+        const float x = which == 0 ? -300.f : -950.f;
+        const bool near = which == 0, leads = which == 2;
         Trip t;
-        twoRooms(t.rig.assets.nav, false);
+        twoRooms(t.rig.assets.nav, leads);
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"count\"; } }";
         t.rig.assets.effects.glow = 7;
@@ -1426,7 +1427,8 @@ TEST(the_arrow_names_the_man_the_door_waits_for) {
         bool waits = false;
         for (int i = 0; i < 80; ++i) t.rig.run(0.1), waits |= t.game().hud().wayWaits;
         const HudState h = t.game().hud();
-        CHECK(!t.game().guide().known() && h.way == near && h.wayName == (near ? "Enemy above" : "") && !waits && marks() == int(near));
+        CHECK(t.game().guide().known() == leads && h.way == (near || leads) && h.wayName == (h.way ? "Enemy above" : "") && !waits && marks() == int(h.way));
+        if (leads) CHECK(h.wayMeters > 20);
         t.game().world().damage(t.game().world().find("raider")->id, 500, t.game().world().player());
         t.rig.run(1);
         CHECK(!t.game().wayMan() && t.game().hud().wayName.empty() && marks() == 0);
@@ -1636,6 +1638,36 @@ TEST(before_a_shut_gate_the_arrow_leads_back_to_the_vehicle_if_another_road_gets
         t.rig.run(3);
         const std::vector<Vec3>& line = t.game().guide().line();
         CHECK(!line.empty() && (length(line.back() - t.game().car()->vehicle.position()) < 100) == lift);
+    }
+}
+
+// High up: the road is right below the cliff, and the only way down begins far along its edge.
+TEST(from_a_mountain_the_arrow_leads_down_where_one_can_walk) {
+    for (const bool stairs : {true, false}) {
+        Trip t;
+        std::vector<Box> ground{{{-9000, -9000, -700}, {9000, 9000, -600}}, {{-9000, -9000, -600}, {9000, 1000, 0}}};
+        for (int i = 1; stairs && i < 30; ++i) ground.push_back({{-5000, 940 + 60.0f * float(i), -600}, {-4000, 1000 + 60.0f * float(i), -20.0f * float(i)}});
+        t.rig.assets.solids.build(boxes(ground));
+        t.rig.assets.roads.build({{"road", {{{-6000, 3200, -600}}, {{0, 1300, -600}}, {{6000, 3200, -600}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(6000, 3200, -600));
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        // Along the edge as well he is not drawn back to the road below him.
+        const auto leadsDown = [&](Vec3 from, int seconds) {
+            t.game().placePlayer(from, 0);
+            const auto down = [&] {
+                const std::vector<Vec3>& line = t.game().guide().line();
+                return std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.x < -3900 && p.x > -5100 && p.y > 1000 && p.z > -590; });
+            };
+            GameInput go;
+            go.forward = 1;
+            for (int i = 0; i < seconds && !down(); ++i) t.rig.run(0.5), t.game().placePlayer(from, kPi / 2), t.rig.run(0.5, go);
+            return down();
+        };
+        CHECK(leadsDown({0, 850, 0}, 60) == stairs);
     }
 }
 
@@ -1915,6 +1947,17 @@ TEST(what_is_carried_is_listed_for_people) {
     for (const Game::Thing& x : all) rags += x.name == "Rag" ? x.count : 0, keys += x.item == kKey;
     CHECK(!all.empty() && all[0].item == "weapon/pistol" && rags == 3 && keys == 0);
     CHECK(t.game().openJobs().empty() && t.game().hud().throwableKinds == 0);
+}
+
+TEST(a_job_for_several_things_says_how_many_there_are) {
+    Trip t;
+    t.rig.files["inventoryitem/inventory/parts/rag"] = "{ edit = { displayName = \"Rag\"; maxCount = 10; } }";
+    t.rig.files["job/jobs/rags"] = "{ edit = { jobNameId = \"Rags\"; jobSummaryId = \"Bring rags.\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/parts/rag\"; count = 5; } } } }";
+    CHECK(t.enter());
+    t.game().world().applyJob("jobs/rags", JobState::Accepted);
+    t.game().give("inventory/parts/rag", 3, true);
+    const std::vector<Game::OpenJob> jobs = t.game().openJobs();
+    CHECK(jobs.size() == 1 && jobs[0].text == "Bring rags.\nYou have 3 of 5.");
 }
 
 TEST(a_way_without_its_files_says_so) {

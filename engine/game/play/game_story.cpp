@@ -168,7 +168,9 @@ std::vector<Game::OpenJob> Game::openJobs() const {
     for (const auto& [job, state] : jobs.states()) {
         if (state != JobState::Accepted && state != JobState::ReadyToTurnIn) continue;
         std::string title = assets_.strings.get(jobs.jobName(job));
-        if (!title.empty()) all.push_back({std::move(title), assets_.strings.get(jobs.jobSummary(job)), state == JobState::ReadyToTurnIn, job, options_.story && options_.story->canFollow(job)});
+        std::string text = assets_.strings.get(jobs.jobSummary(job));
+        if (const Story::Tally t = options_.story ? options_.story->tallyOf(job) : Story::Tally(); t.of > 0) text += (text.empty() ? "" : "\n") + std::string("You have ") + std::to_string(t.have) + " of " + std::to_string(t.of) + ".";
+        if (!title.empty()) all.push_back({std::move(title), std::move(text), state == JobState::ReadyToTurnIn, job, options_.story && options_.story->canFollow(job)});
     }
     return all;
 }
@@ -1116,6 +1118,15 @@ void Game::findWay() {
         const Vec3 at = lever->origin;
         if (deck.valid() && lengthSq(at - wayTo_) < 1 && at.x > deck.min.x - kBody && at.x < deck.max.x + kBody && at.y > deck.min.y - kBody && at.y < deck.max.y + kBody && at.z > motion_.feet.z - 20 && at.z < motion_.feet.z + 2 * kStandHeight)
             guide_.follow({motion_.feet, {at.x, at.y, motion_.feet.z}}, ground);
+    }
+    // Whoever has to die stands where nobody gets to, and too far away to be hit: up to the door that he keeps shut, or to below him.
+    if (const Bandit* const man = assets_.roads.empty() && !assets_.nav.empty() && !guide_.known() && !driving() ? wayMan() : nullptr; man && length(man->feet() - motion_.feet) >= kShotFrom) {
+        const Vec3 feet = motion_.feet, at = man->feet(), back = normalize(Vec3{feet.x - at.x, feet.y - at.y, 0}, {1, 0, 0});
+        std::vector<Vec3> places;
+        if (const Aabb door = solids_->boxOf(wayDoor_); wayDoor_ != kNoEntity && door.valid()) places.push_back({door.center().x, door.center().y, door.min.z});
+        for (const float off : {0.0f, 300.0f, 600.0f}) places.push_back({at.x + back.x * off, at.y + back.y * off, feet.z});
+        for (size_t i = 0; i < places.size() && !guide_.known(); ++i) wayTo_ = places[i], plan();
+        if (!guide_.known()) wayTo_ = at;
     }
     // Indoors a straight line through the walls would only mislead.
     // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.
@@ -2228,16 +2239,26 @@ bool Game::leaveShed() {
     // Past the obstacle the arrow's own way holds again; and a way round on which one gets stuck is none. The search only
     // knows the level itself: the leaf of an open door may be before a corner.
     if (!wayOut_.empty() && tries_.stuck()) tries_.giveUp(wayOut_.front(), ticks_), wayOut_.clear(), log("in vain that way round");
-    if (!wayOut_.empty() && !outOfShed_ && walksAlong(solid, guide_.line(), 500, fits) && !(obstacle_ && comesBy(guide_.line(), *obstacle_, 40))) wayOut_.clear();
+    if (!wayOut_.empty() && !outOfShed_ && !downMountain_ && walksAlong(solid, guide_.line(), 500, fits) && !(obstacle_ && comesBy(guide_.line(), *obstacle_, 40))) wayOut_.clear();
     if (!wayOut_.empty()) return true;
     if (outSearch_.state() == WayOutSearch::State::Searching) return false;  // soon
     if (outSearch_.state() == WayOutSearch::State::Found && lengthSq(outSearch_.from() - feet) < 200.0f * 200) {
-        wayOut_ = outSearch_.corners();
+        wayOut_ = outSearch_.corners(), downMountain_ = outSearch_.far();
         cutShort(solid, feet, wayOut_, kAstray - 10, fits);
     }
+    const auto leads = [this, to = wayTo_](Vec3 p) {
+        const std::vector<RoadPoint> way = assets_.roads.route(p, to, RoadNetwork::Use::Walk);
+        return !way.empty() && length(way.front().position - p) < 150;
+    };
     if (outSearch_.state() == WayOutSearch::State::None) {
         log("no way round found");
-        if (outSearch_.toPlaces()) gapBefore_.looked(feet);
+        if (outSearch_.far()) farBefore_.looked(feet);
+        else if (outSearch_.toPlaces()) gapBefore_.looked(feet);
+        // High up on a mountain the nearest road is below a cliff, and the way down to another begins far from here.
+        if (!outSearch_.far() && !outOfShed_ && !assets_.roads.empty() && farBefore_.counts(feet)) {
+            constexpr float kFar = 10000, kApart = 300;
+            return outSearch_.onto(feet, roadNear(feet, kFar, kApart), leads, fits, false, true), false;
+        }
     }
     outSearch_.drop();
     if (!wayOut_.empty() && tries_.vain(wayOut_.front(), ticks_)) wayOut_.clear();
@@ -2253,13 +2274,7 @@ bool Game::leaveShed() {
     outOfShed_ = shed;
     obstacle_.reset();
     if (walled && !tries_.stuck()) wallBefore_.looked(feet);
-    if (gap) {
-        const auto leads = [this, to = wayTo_](Vec3 p) {
-            const std::vector<RoadPoint> way = assets_.roads.route(p, to, RoadNetwork::Use::Walk);
-            return !way.empty() && length(way.front().position - p) < 150;
-        };
-        return outSearch_.onto(feet, beyondGap_, leads, fits), false;
-    }
+    if (gap) return outSearch_.onto(feet, beyondGap_, leads, fits), false;
     if (Vec3 at; walled && wayMeets(solid, guide_.line(), 300, at)) obstacle_ = at;
     outSearch_.begin(feet, wayTo_, shed ? std::vector<Vec3>() : guide_.line(), fits, [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); });
     return false;

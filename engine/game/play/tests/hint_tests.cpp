@@ -204,28 +204,78 @@ TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
     }
 }
 
-TEST(who_has_few_bandages_before_a_long_fight_hears_of_the_shop) {
-    const std::string job = "jobs/wasteland2/subwaytown/raidthegearheadvault";
-    for (const int kind : {0, 1, 2, 3}) {  // few; enough; elsewhere; few, and he knows how to make them
-        School r;
-        r.assets.map = kind == 2 ? "game/test" : "game/wasteland2/subway_town";
-        r.files["job/" + job] = "{ edit = { } }";
-        Story story(*r.assets.decls);
-        story.newGame(r.assets.map, "start");
+namespace {
+
+// A job that is about "dig", bandages for 10 dollars and the plan for them, and a gun that 100 rounds can be had for.
+struct Outfitter : School {
+    Outfitter(const std::string& map, const std::string& job) : story(*assets.decls) {
+        assets.map = map;
+        files["job/" + job] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/game/land/dig.map\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        files["jobnotes/go"] = "{ edit = { jobDeclReference = \"" + job + "\"; jobNoteString = \"#str_short\"; } }";
+        files["inventoryitem/inventory/health/bandages"] = "{ edit = { displayName = \"#str_b\"; price = 10; maxCount = 20; } }";
+        files["inventoryitem/inventory/ingredients/rag"] = "{ edit = { displayName = \"#str_rag\"; } }";
+        files["inventoryitem/inventory/ingredients/spirit"] = "{ edit = { displayName = \"#str_spirit\"; } }";
+        files["inventoryitem/inventory/recipes/bandages"] = "{ edit = { displayName = \"#str_b\"; recipe = \"bandages\"; } }";
+        files["recipe/bandages"] = "{ edit = { produces = \"inventory/health/bandages\"; ingredients = { num = 2; item[0] = { inventoryDecl = \"inventory/ingredients/rag\"; } item[1] = { inventoryDecl = \"inventory/ingredients/spirit\"; } } } }";
+        files["ammo/ammo/a"] = "{ edit = { projectileDecl = \"a\"; maxCount = 100; price = 5; } }";
+        CHECK(assets.strings.load("{ \"#str_b\" \"Bandages\" \"#str_rag\" \"Rags\" \"#str_spirit\" \"Spirit\" \"#str_short\" \"Go there.\" }") > 0);
+        story.newGame(map, "start");
         GameOptions o;
         o.story = &story;
-        CHECK(r.start("", o));
-        r.walk();
-        if (kind == 1) r.game->give("inventory/health/bandages", 3);
-        if (kind == 3) r.game->give("inventory/recipes/bandages", 1);
+        CHECK(start("", o));
+        walk();
+        name = job;
+    }
+    void take() { game->world().applyJob(name, JobState::Accepted); }
+    int told() { return logged("hint own/few_bandages/" + name.substr(name.rfind('/') + 1)); }
+    Story story;
+    std::string name;
+};
+
+}  // namespace
+
+TEST(who_has_few_bandages_before_a_long_fight_hears_of_the_shop) {
+    const std::string job = "jobs/wasteland2/subwaytown/raidthegearheadvault";
+    for (const int kind : {0, 1, 2, 3, 4}) {  // few; enough; he can also make them; only that; neither money nor parts
+        Outfitter r("game/wasteland2/subway_town", job);
+        r.game->give("inventory/health/bandages", kind == 1 ? 3 : 1);
+        if (kind < 3) r.game->give("inventory/currency/currency_unit", 50);
+        if (kind == 2 || kind == 3) r.game->give("inventory/recipes/bandages", 1, true), r.game->give("inventory/ingredients/rag", 1, true), r.game->give("inventory/ingredients/spirit", 1, true);
         r.run(2);
         CHECK(r.shown().empty());
-        r.game->world().applyJob(job, JobState::Accepted);
+        r.take();
         r.run(1);
-        CHECK((r.shown().find("few bandages") != std::string::npos) == (kind == 0 || kind == 3));
-        CHECK((r.shown().find("make them") != std::string::npos) == (kind == 3));
+        const char* const text[] = {"You have only 1 bandage. A shop here sells more.", "", "You have only 1 bandage. A shop here sells more, or you can make bandages from Rags and Spirit.", "You have only 1 bandage. You can make bandages from Rags and Spirit.", ""};
+        CHECK(r.shown() == text[kind]);
         r.run(20);
-        CHECK(r.shown().empty() && r.logged("hint own/few_bandages/raidthegearheadvault") == (kind == 0 || kind == 3 ? 1 : 0));  // once
+        CHECK(r.shown().empty() && r.told() == (*text[kind] ? 1 : 0));  // once
+    }
+}
+
+TEST(who_sets_out_with_few_supplies_hears_of_it_once) {
+    for (const int kind : {0, 1, 2, 3}) {  // in the open; at the place; in another level; long after he came
+        const char* const maps[] = {"game/land/land", "game/land/dig", "game/land/other", "game/land/land"};
+        Outfitter r(maps[kind], "jobs/dig");
+        r.game->give("inventory/currency/currency_unit", 50), r.game->give("inventory/health/bandages", 2);
+        if (kind == 3) r.run(45);
+        r.take();
+        r.run(4);
+        CHECK(r.shown() == (kind < 2 ? "You have only 2 bandages. Shops in town sell more." : ""));
+        r.run(20);
+        CHECK(r.told() == (kind < 2 ? 1 : 0));
+    }
+}
+
+TEST(little_ammo_for_all_guns_counts_as_few_supplies) {
+    for (const int kind : {0, 1, 2}) {  // little; enough; little, but plenty for another gun
+        Outfitter r("game/land/dig", "jobs/dig");
+        r.files["ammo/ammo/r"] = "{ edit = { projectileDecl = \"r\"; maxCount = 900; } }";
+        r.game->give("inventory/currency/currency_unit", 50), r.game->give("inventory/health/bandages", 5);
+        r.game->give("weapon/pistol"), r.game->give("ammo/a", kind == 1 ? 40 : 10);
+        if (kind == 2) r.game->give("weapon/rifle"), r.game->give("ammo/r", 600);
+        r.take();
+        r.run(5);
+        CHECK(r.shown() == (kind == 0 ? "You have little ammo. Shops in town sell more." : ""));
     }
 }
 

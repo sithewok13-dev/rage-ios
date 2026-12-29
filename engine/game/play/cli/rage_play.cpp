@@ -34,6 +34,7 @@
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/cli/courier.h"
 #include "engine/game/play/cli/monkey.h"
+#include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/cli/race_life.h"
 #include "engine/game/play/credits.h"
@@ -106,6 +107,7 @@ const char* kUsage =
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
+    "  --faults       tells of enemies who slide, stand in a wall, shoot through closed things and the like\n"
     "  --collects     with --thrifty: it goes for every collector's card as soon as there is a way to it\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
@@ -1039,6 +1041,7 @@ public:
         still = time() > before ? 0 : still + 1;
         credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
         if (still > 60000 && ledger) printLedger();
+        if (still > 60000 && credits && watcher) watcher->report();
         if (still > 60000 && credits) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
         if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         if (wandered && double(steps - *wandered) / kTicksPerSecond > wanderedLimit) state(), std::printf("DOES NOT GET ON\n"), std::fflush(stdout), std::exit(5);
@@ -1046,6 +1049,7 @@ public:
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), ms, atWork() - worked);
         flush();
+        if (watcher) watcher->step(*game);
         if (asks && steps % 7 == 0) askAll();
         if (collects > 0 && log && steps % 150 == 0) cardWays();
         if (ledger && steps % 6 == 0) account();
@@ -1293,6 +1297,7 @@ public:
     double tried = -1e9, putOut = -1e9, turretOut = -1e9, made = -1e9, loaded = -1e9, quietSince = 0;
     bool wary = false;  // and that person takes care, see waryPlayer()
     float collects = 0;
+    std::unique_ptr<Watcher> watcher;
     bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
     std::optional<size_t> wandered;  // the step it was over at, see "wander"
@@ -1304,6 +1309,7 @@ private:
     void flush() {
         for (const std::string& l : game->takeLog()) {
             if (log) std::printf("%s\n", l.c_str());
+            if (watcher) watcher->hear(*game, l);
             // Whoever wandered about is on his way again as soon as the story is.
             if (wandered && (l.find(" JobChanged ") != std::string::npos || l.find(" LevelTransition ") != std::string::npos))
                 std::printf("GOT ON after %.0f s: %s\n", double(steps - *wandered) / kTicksPerSecond, l.c_str()), std::fflush(stdout), std::exit(0);
@@ -1457,6 +1463,7 @@ int main(int argc, char** argv) {
         else if (o == "--thrifty") s.thrifty = true;
         else if (o == "--gadgets") s.gadgets = true;
         else if (o == "--collects") s.collects = 4000;
+        else if (o == "--faults") s.watcher = std::make_unique<Watcher>();
         else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
         else if (o == "--knows-shields") s.knowsShields = true;
         else if (o == "--ledger") s.ledger = true;
@@ -4736,7 +4743,10 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < car.size(); i += i + 5 < car.size() ? 4 : 1) std::printf("          the bomb car by (%.0f %.0f %.0f)\n", double(car[i].x), double(car[i].y), double(car[i].z));
         } else if (c == "things") {
             for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());
-            for (const Game::OpenJob& j : s.game->openJobs()) std::printf("          job: %s%s\n", j.title.c_str(), j.done ? ", done" : "");
+            for (const Game::OpenJob& j : s.game->openJobs()) {
+                const Story::Tally t = s.game->story() ? s.game->story()->tallyOf(j.job) : Story::Tally();
+                std::printf("          job: %s%s%s\n", j.title.c_str(), j.done ? ", done" : "", t.of > 0 ? (", " + std::to_string(t.have) + " of " + std::to_string(t.of)).c_str() : "");
+            }
         } else if (c == "expect") {
             const std::string what = word();
             if (what == "job") {
@@ -4783,6 +4793,7 @@ int main(int argc, char** argv) {
     if (s.ledger) s.printLedger();
     if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
     if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.faintMost), s.faintSeconds);
+    if (s.watcher) s.watcher->report();
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
     return failures ? 1 : 0;
 }
