@@ -776,7 +776,7 @@ bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error)
     bool more = true;
     for (size_t done = 0; more;) {
         @autoreleasepool {
-            more = done < kFirstPages && g.streamer->wait();
+            more = done < kFirstPages && g.streamer->fetch(32);
             if (more) {
                 g.streamer->take(64, uploads, changes);
                 done += uploads.size();

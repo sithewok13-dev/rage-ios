@@ -157,6 +157,9 @@ public:
     void take(size_t most, std::vector<Upload>& uploads, std::vector<TableChange>& changes);
     // Waits until take() has something, or nothing more is to come: then returns false.
     bool wait();
+    // The same for the time before anything is drawn: waits for `least` pages, or all there are, and reads along with this
+    // thread and one more meanwhile.
+    bool fetch(size_t least);
     // Gives up memory: the pools keep only as many layers as fit into `poolBytes`, at least one each. The pages in
     // the remaining layers stay where they are unless `keep` is false, and what is missing is read again as far as
     // there is room. Before the next take() the textures must be replaced by ones with the layers in pools(), and all
@@ -207,12 +210,16 @@ private:
         std::vector<uint32_t> available;
     };
     static constexpr uint64_t kNoKey = ~uint64_t(0);
+    static constexpr size_t kMaxFinished = 64;  // pages being read or waiting for take()
 
     void read();
+    void readNext(std::unique_lock<std::mutex>& lock);
     void choose();
     void plan(std::unique_lock<std::mutex>& lock);
     void setEntry(uint64_t page, uint32_t slot, std::vector<TableChange>& changes);  // kNone: not there
     void fill(VirtualTexture& t, uint32_t level, uint32_t x, uint32_t y, uint32_t entry, uint32_t& finest);
+    bool allRead() const { return !planWanted_ && !planning_ && queue_.empty() && busy_.size() == finished_.size(); }
+    bool canRead() const { return !queue_.empty() && busy_.size() < kMaxFinished; }
     bool idle() const { return !planWanted_ && !planning_ && queue_.empty() && busy_.empty(); }
 
     PagePlan plan_;

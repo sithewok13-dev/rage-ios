@@ -249,6 +249,20 @@ TEST(streamer_loads_what_the_view_needs) {
     CHECK(far.s.stats().loaded < c.s.stats().loaded);
 }
 
+TEST(streamer_fetches_everything_before_the_first_picture) {
+    for (size_t least : {1, 32, 1000}) {
+        std::shared_ptr<FakePages> one, two;
+        Client a(floorScene(32, 64, &one), size_t(64) << 20), b(floorScene(32, 64, &two), size_t(64) << 20);
+        a.s.setView(above(10, 10, 2)), b.s.setView(above(10, 10, 2));
+        a.settle();
+        size_t pages = 0;
+        while (b.s.fetch(least)) pages += b.take(64);  // comes to an end though fewer than `least` are left
+        b.checkTables();
+        CHECK(pages == b.s.stats().loaded && pages == a.s.stats().loaded && two->reads == one->reads);
+        CHECK(b.s.stats().waiting == 0 && !b.s.fetch(least));
+    }
+}
+
 TEST(streamer_reads_every_page_once_while_plans_change) {
     std::shared_ptr<FakePages> source;
     Client c(floorScene(32, 64, &source), size_t(64) << 20);

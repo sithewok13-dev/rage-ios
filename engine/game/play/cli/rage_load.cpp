@@ -14,6 +14,8 @@
 
 #include "engine/game/play/game.h"
 #include "engine/game/play/game_sound.h"
+#include "engine/render/draw_list.h"
+#include "engine/render/occlusion.h"
 #include "engine/render/page_streamer.h"
 #include "engine/scene/level_provider.h"
 
@@ -33,11 +35,11 @@ struct Clock {
     }
 };
 
-constexpr const char* kParts[] = {"game", "level", "bind", "pages", "start", "sound"};
+constexpr const char* kParts[] = {"game", "level", "bind", "walls", "pages", "start", "sound"};
 constexpr size_t kFirstPages = 1536;
 constexpr size_t kCount = std::size(kParts);
 
-bool load(const std::string& dir, const std::string& id, const LoadOptions& how, bool detail) {
+bool load(const std::string& dir, const std::string& id, const LoadOptions& how, unsigned readers, bool together, bool detail) {
     Clock at[kCount + 1];
     GameAssets assets;
     Scene scene;
@@ -64,17 +66,26 @@ bool load(const std::string& dir, const std::string& id, const LoadOptions& how,
     finalize(scene);
     if (!validate(scene, &error)) return std::fprintf(stderr, "%s: %s\n", id.c_str(), error.c_str()), false;
     at[n++] = Clock::now();
+    {
+        DrawList draws;
+        draws.build(scene);
+        Occluders walls;
+        walls.build(scene, draws);
+    }
+    at[n++] = Clock::now();
     // What the app waits for before it shows the level: MetalRenderer::createPages.
     size_t pages = 0;
+    double planned = 0;
     if (!scene.virtualTextures.empty()) {
-        PageStreamer streamer(scene, scene.virtualPoolBytes);
+        PageStreamer streamer(scene, scene.virtualPoolBytes, readers);
+        planned = Clock::now().wall - at[n - 1].wall;
         PageStreamer::View view;
         view.eye = scene.spawn.position + Vec3{0, 0, 1.7f * scene.unitsPerMeter};
         view.viewProjection = perspectiveReversedInfinite(radians(65), 2, 0.05f * scene.unitsPerMeter) * viewFromAngles(view.eye, scene.spawn.yaw, scene.spawn.pitch);
         streamer.setView(view);
         std::vector<PageStreamer::Upload> uploads;
         std::vector<PageStreamer::TableChange> changes;
-        while (pages < kFirstPages && streamer.wait()) streamer.take(64, uploads, changes), pages += uploads.size();
+        while (pages < kFirstPages && (together ? streamer.fetch(32) : streamer.wait())) streamer.take(64, uploads, changes), pages += uploads.size();
     }
     at[n++] = Clock::now();
     Game game(assets);
@@ -91,7 +102,7 @@ bool load(const std::string& dir, const std::string& id, const LoadOptions& how,
     for (size_t i = 0; i < kCount; ++i) tell(at[i + 1] - at[i] - (i == 1 ? looked : Clock()));
     tell(at[kCount] - at[0] - looked);
     std::printf("\n");
-    if (detail) std::printf("  %zu pages\n  %s\n  %s\n", pages, assets.loadTimes.c_str(), scene.loadTimes.c_str());
+    if (detail) std::printf("  %zu pages, %.2f s before the first of them\n  %s\n  %s\n", pages, planned, assets.loadTimes.c_str(), scene.loadTimes.c_str());
     std::fflush(stdout);
     return true;
 }
@@ -102,23 +113,27 @@ int main(int argc, char** argv) {
     LoadOptions how;
     how.memoryBudget = 1000u << 20, how.blockFormats = BlockFormats::ETC2;
     bool detail = false;
+    unsigned readers = 2;
+    bool together = true;
     int times = 1, i = 1;
     for (; i < argc && !std::strncmp(argv[i], "--", 2); ++i) {
         const std::string a = argv[i];
         if (a == "--detail") detail = true;
         else if (a == "--bc") how.blockFormats = BlockFormats::BC;
         else if (a == "--times" && i + 1 < argc) times = std::max(1, std::atoi(argv[++i]));
+        else if (a == "--readers" && i + 1 < argc) readers = unsigned(std::clamp(std::atoi(argv[++i]), 1, 8));
+        else if (a == "--wait") together = false;
         else if (a == "--memory" && i + 1 < argc) how.memoryBudget = size_t(std::max(0, std::atoi(argv[++i]))) << 20;
         else return std::fprintf(stderr, "unknown option %s\n", a.c_str()), 2;
     }
-    if (argc - i < 2) return std::fputs("usage: rage_load [--detail] [--bc] [--times N] [--memory MB] GAMEDIR LEVEL...\nseconds and seconds of all cores, as the app loads it for a phone without BC textures. For fewer cores: taskset -c 0,1\n", stderr), 2;
+    if (argc - i < 2) return std::fputs("usage: rage_load [--detail] [--bc] [--times N] [--memory MB] [--readers N] [--wait] GAMEDIR LEVEL...\nseconds and seconds of all cores, as the app loads it for a phone without BC textures. For fewer cores: taskset -c 0,1\n", stderr), 2;
     std::printf("level");
     for (const char* p : kParts) std::printf("\t%s\tcpu", p);
     std::printf("\tall\tcpu\n");
     bool good = true;
     for (int l = i + 1; l < argc; ++l)
         for (int t = 0; t < times; ++t) {
-            good &= load(argv[i], argv[l], how, detail);
+            good &= load(argv[i], argv[l], how, readers, together, detail);
 #ifdef __GLIBC__
             malloc_trim(0);
 #endif

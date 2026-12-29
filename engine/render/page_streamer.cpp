@@ -12,7 +12,6 @@
 namespace rage {
 namespace {
 
-constexpr size_t kMaxFinished = 64;       // pages being read or waiting for take()
 constexpr std::chrono::milliseconds kPlanEvery{100};
 constexpr float kLoadedLoad = 2;          // how much more pages count that are there already: one level
 constexpr float kOutOfView = 0.25f;       // how much less pages behind the viewer count: two levels
@@ -598,42 +597,66 @@ void PageStreamer::read() {
     runlog::guardThread();
     std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {
-        wake_.wait(lock, [&] { return stop_ || (!queue_.empty() && busy_.size() < kMaxFinished); });
+        wake_.wait(lock, [&] { return stop_ || canRead(); });
         if (stop_) return;
-        const uint64_t page = queue_.back();
-        queue_.pop_back();
-        if (slotOf_.count(page) || failed_.has(page) || !busy_.insert(page).second) {  // came in while the plan was made
-            if (idle()) ready_.notify_all();
-            continue;
-        }
-        lock.unlock();
-
-        const VirtualTexture& t = textures_[PageKey::texture(page)];
-        const VirtualTextureInfo& v = t.info;
-        Texture tile, shine;
-        bool ok = false;
-        try {
-            ok = v.shines ? t.source->readPage(PageKey::level(page), PageKey::x(page), PageKey::y(page), tile, shine)
-                          : t.source->readPage(PageKey::level(page), PageKey::x(page), PageKey::y(page), tile);
-        } catch (...) {
-        }
-        const auto fits = [&](const Texture& x, TextureFormat format, uint32_t size) {
-            bool good = x.format == format && x.width == size && x.height == size && x.mips.size() >= v.mips;
-            for (uint32_t l = 0; good && l < v.mips; ++l) {
-                const MipLevel& m = x.mips[l];
-                good = m.width == size >> l && m.height == m.width && m.size == mipByteSize(format, m.width, m.height) &&
-                       m.offset <= x.data.size() && m.size <= x.data.size() - m.offset;
-            }
-            return good;
-        };
-        ok = ok && fits(tile, v.format, v.pageSize) && (!v.shines || fits(shine, v.shineFormat, v.pageSize / kShinePart));
-
-        lock.lock();
-        ++stats_.read;
-        if (ok) finished_.push_back({page, std::move(tile), std::move(shine)});
-        else busy_.erase(page), failed_.insert(page), ++stats_.failed;
-        ready_.notify_all();
+        readNext(lock);
     }
+}
+
+// Reads the first page of the queue; without the lock while it takes long.
+void PageStreamer::readNext(std::unique_lock<std::mutex>& lock) {
+    const uint64_t page = queue_.back();
+    queue_.pop_back();
+    if (slotOf_.count(page) || failed_.has(page) || !busy_.insert(page).second) {  // came in while the plan was made
+        if (allRead()) ready_.notify_all();
+        return;
+    }
+    lock.unlock();
+
+    const VirtualTexture& t = textures_[PageKey::texture(page)];
+    const VirtualTextureInfo& v = t.info;
+    Texture tile, shine;
+    bool ok = false;
+    try {
+        ok = v.shines ? t.source->readPage(PageKey::level(page), PageKey::x(page), PageKey::y(page), tile, shine)
+                      : t.source->readPage(PageKey::level(page), PageKey::x(page), PageKey::y(page), tile);
+    } catch (...) {
+    }
+    const auto fits = [&](const Texture& x, TextureFormat format, uint32_t size) {
+        bool good = x.format == format && x.width == size && x.height == size && x.mips.size() >= v.mips;
+        for (uint32_t l = 0; good && l < v.mips; ++l) {
+            const MipLevel& m = x.mips[l];
+            good = m.width == size >> l && m.height == m.width && m.size == mipByteSize(format, m.width, m.height) &&
+                   m.offset <= x.data.size() && m.size <= x.data.size() - m.offset;
+        }
+        return good;
+    };
+    ok = ok && fits(tile, v.format, v.pageSize) && (!v.shines || fits(shine, v.shineFormat, v.pageSize / kShinePart));
+
+    lock.lock();
+    ++stats_.read;
+    if (ok) finished_.push_back({page, std::move(tile), std::move(shine)});
+    else busy_.erase(page), failed_.insert(page), ++stats_.failed;
+    ready_.notify_all();
+}
+
+bool PageStreamer::fetch(size_t least) {
+    least = std::min(least, kMaxFinished);
+    const auto work = [&] {
+        std::unique_lock<std::mutex> lock(mutex_);
+        while (!stop_ && finished_.size() < least && !allRead()) {
+            if (canRead()) readNext(lock);
+            else ready_.wait(lock, [&] { return stop_ || finished_.size() >= least || allRead() || canRead(); });
+        }
+    };
+    std::thread helper([&] {
+        runlog::guardThread();
+        work();
+    });
+    work();
+    helper.join();
+    std::lock_guard<std::mutex> lock(mutex_);
+    return !finished_.empty();
 }
 
 bool PageStreamer::wait() {
