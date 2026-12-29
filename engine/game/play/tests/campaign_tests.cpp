@@ -672,6 +672,45 @@ TEST(who_has_no_bomb_car_left_is_led_to_one) {
     }
 }
 
+// While he steers his last one it is in the bag no more, but still on its way to the store.
+TEST(who_steers_his_last_bomb_car_is_not_given_another) {
+    Trip t;
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+    t.rig.assets.nav = floorTo(2000);
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.files["inventoryitem/vehicle/rcbombcontroller"] = "{ edit = { maxCount = 9; entityDef = \"vehicle/car\"; } }";
+    t.rig.files["entitydef/vehicle/car"] = "{ class = \"idVehicle_Car\"; edit = { health = 12; remoteRange = 1000; remoteStaticRange = 300; startingWeapons = { num = 1; item[0] = \"weapon/bomb\"; } } }";
+    t.rig.files["vehicleweapon/weapon/bomb"] = "{ edit = { initialAmmoDecl = \"ammo/bomb\"; } }";
+    t.rig.files["ammo/ammo/bomb"] = "{ edit = { projectileDecl = \"bomb\"; } }";
+    t.rig.files["projectile/bomb"] = "{ edit = { hitscan = false; splashDamageDecl = \"bomb\"; } }";
+    t.rig.files["damage/bomb"] = "{ edit = { maxDamage = 10; radius = 40; } }";
+    auto toy = std::make_shared<GameAssets::Car>();
+    for (const Vec3 hub : {Vec3{12, 9, 5}, {12, -9, 5}, {-12, 9, 5}, {-12, -9, 5}}) {
+        WheelSpec w;
+        w.hub = hub, w.radius = 5, w.steering = hub.x > 0 ? 1.0f : 0.0f, w.up = 4, w.down = 2;
+        toy->spec.wheels.push_back(w);
+    }
+    toy->spec.box = {{-18, -8, 4}, {18, 8, 14}}, toy->spec.centreOfMass = {0, 0, 6}, toy->spec.maxSpeed = 400;
+    t.rig.assets.bombCars["vehicle/car"] = toy;
+    t.more = entity("goal", "idTrigger_RcBombcar_Damage", at(900, 0, 0));
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.game().placePlayer({-600, 0, 1}, 0);
+    t.game().give("vehicle/rcbombcontroller", 1);
+    t.rig.run(1);
+    CHECK(t.game().useItem("vehicle/rcbombcontroller"));
+    t.rig.run(25);
+    const auto cars = [&] { return t.game().inventory().count("vehicle/rcbombcontroller"); };
+    CHECK(t.game().seated() && cars() == 0 && t.rig.logged("a last one") == 0 && t.game().wayOpener() == kNoEntity);
+    t.press(&GameInput::fire);
+    CHECK(!t.game().seated() && t.rig.logged("set off the car") == 1);
+    t.rig.run(7);
+    CHECK(cars() == 0);
+    t.rig.run(13);
+    CHECK(cars() == 1 && t.rig.logged("a last one") == 1);
+}
+
 // All rounds lie behind a door that is shut just now, although somebody could open it: they are not offered at all.
 TEST(rounds_behind_a_shut_door_are_not_offered) {
     enum { Shut, Open, Padlock };  // that one he can grind open
