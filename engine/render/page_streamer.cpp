@@ -373,6 +373,7 @@ PageStreamer::PageStreamer(const Scene& s, size_t poolBytes, unsigned threads) {
         slots_.back().page.assign(p.capacity, kNoKey);
         stats_.capacity += p.capacity;
     }
+    first_ = pools_;
     stats_.pagesInUse = pages;
     stats_.bookkeepingBytes += plan_.bytes();
     if (pages)
@@ -685,6 +686,47 @@ bool PageStreamer::shrink(size_t poolBytes, bool keep) {
             s.available.clear();  // the plan fills it again; until then nothing is handed out
         }
         planWanted_ = hurry_ = true;
+    }
+    planner_.notify_all();
+    return true;
+}
+
+std::vector<PagePool> PageStreamer::grown(size_t poolBytes) const {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (planning_) return {};
+    }
+    if (threads_.empty()) return {};
+    std::vector<PagePool> to = pools_;
+    size_t bytes = 0;
+    for (const PagePool& p : to) bytes += p.bytes();
+    // Layer by layer to the one that has the least of what it had.
+    for (bool any = false;; any = true) {
+        size_t least = to.size();
+        const auto part = [&](size_t i) { return double(to[i].layers) / double(first_[i].layers); };
+        for (size_t i = 0; i < to.size(); ++i)
+            if (to[i].layers < first_[i].layers && bytes + to[i].bytes() / to[i].layers <= poolBytes && (least == to.size() || part(i) < part(least))) least = i;
+        if (least == to.size()) return any ? to : std::vector<PagePool>();
+        PagePool& p = to[least];
+        bytes += p.bytes() / p.layers;
+        ++p.layers;
+        p.capacity = std::min(first_[least].capacity, p.tilesPerSide * p.tilesPerSide * p.layers);
+    }
+}
+
+bool PageStreamer::grow(const std::vector<PagePool>& to) {
+    if (threads_.empty() || to.size() != pools_.size()) return false;
+    for (size_t i = 0; i < to.size(); ++i)
+        if (to[i].layers < pools_[i].layers || to[i].layers > first_[i].layers || to[i].capacity < pools_[i].capacity || to[i].capacity > first_[i].capacity) return false;
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        ready_.wait(lock, [&] { return stop_ || !planning_; });
+        for (size_t i = 0; i < pools_.size(); ++i) {
+            stats_.capacity += to[i].capacity - pools_[i].capacity;
+            pools_[i].layers = to[i].layers, pools_[i].capacity = to[i].capacity;
+            slots_[i].page.resize(to[i].capacity, kNoKey);  // the next plan hands them out
+        }
+        planWanted_ = true;
     }
     planner_.notify_all();
     return true;

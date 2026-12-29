@@ -162,6 +162,12 @@ public:
     // there is room. Before the next take() the textures must be replaced by ones with the layers in pools(), and all
     // tables copied. False if nothing changes. May wait a moment for a plan that is being made.
     bool shrink(size_t poolBytes, bool keep = true);
+    // The way back, up to what there was at the start. grown(): the pools as they would be with `poolBytes`, in whole layers
+    // and never more than that; empty if none would get larger, or while a plan is made: ask again later. So a renderer can
+    // first see whether it gets such textures. grow() then takes them. What is there keeps its place and the tables stay
+    // as they are; before the next take() the textures must be those of pools(), with the old layers copied.
+    std::vector<PagePool> grown(size_t poolBytes) const;
+    bool grow(const std::vector<PagePool>& pools);
     // The textures lost what was copied into them: every page is read again. All tables have to be copied.
     void forget();
     // Every entry of every table, for the first copy.
@@ -211,7 +217,7 @@ private:
 
     PagePlan plan_;
     std::vector<VirtualTexture> textures_;
-    std::vector<PagePool> pools_;
+    std::vector<PagePool> pools_, first_;  // now, and at the start
     mutable std::mutex mutex_;
     std::condition_variable wake_, planner_, ready_;
     std::unordered_map<uint64_t, uint32_t> slotOf_;  // of the pages that are loaded
