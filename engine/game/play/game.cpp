@@ -127,7 +127,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0;
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, fieldAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, fieldAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -2217,7 +2217,7 @@ HudState Game::hud() const {
     h.reloading = gun_.reloading(), h.crouching = crouching_;
     h.hitMark = hitMark_, h.killMark = killMark_;
     h.hurt = hurt_, h.hurtYaw = hurtYaw_, h.hurtShown = senses_.showsHits() && !driving();
-    h.objective = objective_;
+    h.objective = !objective_.empty() || storyWaits_.empty() ? objective_ : "To go on with the story, choose “Copy more of the game” in the menu";
     for (const auto& p : parts_)
         if (std::string note = p->note(); !note.empty()) h.objective = std::move(note);
     h.prompt = prompt_, h.title = title_, h.text = text_;

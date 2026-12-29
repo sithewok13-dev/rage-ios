@@ -343,6 +343,9 @@ public:
     // Why he cannot go to that level, for people; empty if he can.
     const std::string& lacking(const std::string& job) const;  // why one cannot get to where a job is done; empty if one can
     std::string noWayTo(const std::string& map) const { return options_.noWayTo ? options_.noWayTo(lowerName(map)) : std::string(); }
+    // The level that the story wanted to take the player to by itself, while its files are missing. Nothing in this one leads
+    // there, so nobody would know why it does not go on. Empty if it waits for none.
+    const std::string& storyWaitsFor() const { return storyWaits_; }
     // Between levels: what the player has according to a story whose game is not running, for Story::count.
     static std::map<std::string, int> belongingsIn(Story& story);
     // Puts what this class knows into Story::extras, before saving or leaving.
@@ -575,6 +578,7 @@ private:
     std::vector<std::pair<EntityId, std::string>> notHere_;  // ways out of this level, and what there is to say about them
     std::set<std::string> warned_;                           // what was said already
     bool exitsKnown_ = false;
+    std::string storyWaits_;  // see storyWaitsFor
     Vec3 endsAt_;
     EntityId openedFor_ = kNoEntity;  // the door in the way, and where the player was when it first was: of two that open it
     Vec3 openedFrom_;                 // the nearer one then stays the one, or the search for the way starts anew at every step

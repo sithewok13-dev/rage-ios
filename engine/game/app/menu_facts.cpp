@@ -24,9 +24,11 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
     f.workbench = hands && !game.screen();
     f.race = game::Race::of(game) != nullptr;
     if (game::Story* story = game.story())
-        for (MenuFacts::Place& p : f.notHere)
+        for (MenuFacts::Place& p : f.notHere) {
+            if (!p.map.empty() && p.map == game.storyWaitsFor()) p.wanted = true;
             for (const game::Game::OpenJob& o : game.openJobs())
                 if (const std::set<std::string> maps = story->levelsOf(o.job); !p.map.empty() && maps.count(p.map)) p.wanted = true;
+        }
     f.things.clear();
     for (const char* const group : kGroups)
         for (const game::Game::Thing& t : game.things()) {
