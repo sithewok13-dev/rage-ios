@@ -79,6 +79,9 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
+    "  --reloads      on the way to another level the save is read again, as if the program had ended there; the app goes on\n"
+    "                 with what it has in mind, and so does this without it. It should make no difference\n"
+    "  --unbroken     \"resume\" does nothing: the game goes on as if it had never been saved and loaded\n"
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
@@ -1438,6 +1441,7 @@ int main(int argc, char** argv) {
     Session s;
     s.gameDir = argv[1], s.level = argv[2];
     std::string saveFile;
+    bool reloads = false, unbroken = false;
     bool stop = false;
     int i = 3;
     for (; i < argc && !std::strncmp(argv[i], "--", 2); ++i) {
@@ -1493,7 +1497,9 @@ int main(int argc, char** argv) {
         else if (o == "--effects") {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
-        } else if (o == "--asks") s.asks = true;
+        } else if (o == "--reloads") reloads = true;
+        else if (o == "--unbroken") unbroken = true;
+        else if (o == "--asks") s.asks = true;
         else if (o == "--slow") s.slow = std::atof(next());
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
@@ -4061,8 +4067,8 @@ int main(int argc, char** argv) {
             }
             if (s.piles) s.printMemory("before " + map);
             s.campaign->leave(*s.game);
-            // As if the program ended on the way.
-            if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            const std::vector<uint8_t> onTheWay = s.campaign->pack();
+            if (!saveFile.empty() && (!s.campaign->write(onTheWay, error) || (reloads && !s.campaign->resume(error)))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
         } else if (c == "restart") {
@@ -4182,6 +4188,7 @@ int main(int argc, char** argv) {
             }
             if (!s.campaign->goBack(files[which], error) || !s.begin(error, s.campaign->map() == was && which == 0)) return std::fprintf(stderr, "stuck: %s\n", error.c_str()), 1;
             std::printf("%8.2f  back from %s after %.0f s to where %s was entered after %.0f s\n", s.time(), was.c_str(), played, s.campaign->map().c_str(), s.campaign->story().playSeconds());
+        } else if (c == "resume" && unbroken && s.game && !s.game->leaving()) {
         } else if (c == "resume" || c == "away") {
             if (!s.campaign) {
                 fail("resume: only in the campaign");
@@ -4190,7 +4197,8 @@ int main(int argc, char** argv) {
             // The clock stands still while the next level is on its way.
             if (s.game->leaving()) {
                 s.campaign->leave(*s.game);
-                if (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error) || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+                const std::vector<uint8_t> onTheWay = s.campaign->pack();
+                if (!s.campaign->write(onTheWay, error) || (reloads && !s.campaign->resume(error)) || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 continue;
             }
             const double end = s.time() + (c == "away" ? 0 : 45);
