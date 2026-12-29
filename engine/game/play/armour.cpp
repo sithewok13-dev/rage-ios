@@ -26,6 +26,7 @@ void Armour::read(const Field& edit) {
         if (Zone* z = zone(lowerName(name))) z->points = 0;
     most_ = std::clamp(float(edit.number("maxShieldPoints", edit.number("shieldPoints"))), 0.0f, 100000.0f);
     shield_ = std::clamp(float(edit.number("shieldPoints")), 0.0f, most_);
+    lit_ = edit.number("renderModelInfo.color.a", 1) >= 0.5;
     carry_ = std::clamp(float(edit.number("aiEditable.attachment.damageScale", 1)), 0.0f, 1.0f);
     bleed_ = std::clamp(float(edit.number("shieldBleedThrough", 0.5)), 0.0f, 1.0f);
 }

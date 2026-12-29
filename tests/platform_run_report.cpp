@@ -48,6 +48,30 @@ TEST(how_it_ran_is_told_for_each_level) {
                                "Battery: 80% at the start, 75% now.");
 }
 
+TEST(how_it_ran_is_kept_for_each_level_to_compare_devices) {
+    RunReport r;
+    RunReport::State s;
+    CHECK(r.levels().empty());
+    s.wanted = 30, s.memoryMost = 700'000'000, s.memoryLimit = 2'098'000'000;
+    r.begin("Outside", s);
+    play(r, 60, 40, 10, 38);
+    s.picture = 0.6f, s.heat = 2, s.memoryMost = 745'000'000;
+    r.look(s);
+    play(r, 120, 40, 10, 38);
+    s.heat = 1, s.memoryMost = 300'000'000, s.picture = 1;
+    r.begin("A town", s);
+    CHECK(r.levels().size() == 1);  // hardly seen
+    play(r, 60, 20);
+    CHECK(r.levels().size() == 2 && has(r.levels()[1], "A town: 1.0 min, 20.0 ms a picture on average (30 a second wanted)") && has(r.levels()[1], "memory at most 300 of 2098 MB, heat at most fair"));
+    // Entered again it is still one line, and what it needed the first time is not forgotten.
+    r.begin("Outside", s);
+    r.frame(200, 10, 38);
+    CHECK(r.levels().size() == 2 && r.levels()[1] == "Outside: 3.0 min, 40.0 ms a picture on average (30 a second wanted), slowest 1% from 40 ms, longest 200 ms, cpu 10.0 ms, gpu 38.0 ms, "
+                                                     "size mostly 60%, effects 100%, memory at most 745 of 2098 MB, heat at most serious");
+    for (int i = 0; i < 20; ++i) r.begin("L" + std::to_string(i), s), play(r, 6, 20);
+    CHECK(r.levels().size() == RunReport::kLevels && has(r.levels().back(), "L19: "));
+}
+
 TEST(how_it_ran_counts_only_what_makes_sense) {
     RunReport r;
     RunReport::State s;

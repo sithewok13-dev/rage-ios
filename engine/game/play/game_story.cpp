@@ -7,6 +7,7 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
 #include "engine/game/town/goods.h"
+#include "engine/game/town/town_part.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -117,6 +118,7 @@ constexpr float kNoCamp = 1200;              // from where somebody hostile stan
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr int kInVain = 3;           // so often put back about the same place
 constexpr float kRoadNear = 900;  // so near a vehicle that got caught is put on it
+constexpr const char* kOlderDoors = "walked through doors";
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
 
 const char* const kPlayerPart = "player";
@@ -204,6 +206,10 @@ void Game::beginStory() {
     else
         options_.inventory = Inventory::State(), health_ = 0;
 
+    // Older saves do not say how doors are.
+    const auto& kept = story.extras();
+    const auto older = kept.find(kOlderDoors);
+    olderDoors_ = older != kept.end() ? std::string(older->second.begin(), older->second.end()) == assets_.map : kept.count("level " + assets_.map) > 0;
     // How the level was left, as far as the World does not know it.
     std::set<std::string> opened, searched;
     std::vector<Travel> travels;
@@ -333,6 +339,9 @@ void Game::store() {
         inventoryState(io, things);
         extras[kPlayerPart] = std::move(io.bytes());
     }
+    // The level in which he may still be behind one of them, or none.
+    const std::string older = olderDoors_ ? assets_.map : "";
+    extras[kOlderDoors] = {older.begin(), older.end()};
     // Nothing of a level that is only visited is kept, and what stands there is not where he left his vehicle.
     if (options_.story->visiting()) return storeParts();
     {
@@ -1936,7 +1945,7 @@ void Game::lookForGates(const std::vector<Aabb>& closed) {
 }
 
 EntityId Game::openerOf(const Entity& door) const {
-    if (const EntityId lock = lockOn(door); lock != kNoEntity) return lock;
+    if (const EntityId lock = lockOn(door, true); lock != kNoEntity) return lock;
     const auto behind = behindIt_.find(door.id);
     return openers_.find(*world_, door, door.id == openedFor_ ? openedFrom_ : motion_.feet, behind == behindIt_.end() ? std::set<EntityId>() : behind->second);
 }
@@ -1975,8 +1984,8 @@ Game::Shot Game::shotFor(const Entity& target) const {
     return found;
 }
 
-EntityId Game::lockOn(const Entity& door) const {
-    return Openers::lockOn(*world_, door, [&](const std::string& item) { return inventory_.count(item) > 0; });
+EntityId Game::lockOn(const Entity& door, bool orMakes) const {
+    return Openers::lockOn(*world_, door, [&](const std::string& item) { return inventory_.count(item) > 0 || (orMakes && canMake(*this, item)); });
 }
 
 bool Game::burns(const Entity& e) {
@@ -2036,7 +2045,7 @@ Game::Locks Game::locksOnTheWay() {
         if (d->state() == DoorLogic::State::Open) out.open.insert(out.open.end(), pieces.begin(), pieces.end());
         if (d->state() != DoorLogic::State::Closed || opensByHand(*world_, e, *d)) continue;
         const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
-        const bool never = key == kNoEntity && forGood(e, *d) && lockOn(e) == kNoEntity;
+        const bool never = key == kNoEntity && forGood(e, *d) && lockOn(e, true) == kNoEntity;
         for (const Aabb& box : pieces)
             if (key != kNoEntity) out.keys.push_back({box, key});
             else out.shut.push_back({box, never}), out.doors.push_back(e.id);
@@ -2592,8 +2601,34 @@ bool Game::isBarrier(EntityId id) const {
     return e && e->className == "idDynamicEntity" && e->bindParent == kNoEntity;  // no gate, which may open yet
 }
 
-bool Game::barsCars(const std::vector<RoadPoint>& way, size_t from, float further) const {
-    constexpr float kStep = 20, kHalf = 160, kCarWide = 145;
+// Whether the arrow leads all the way to where he goes over what one can walk on. The characters' paths know little of the
+// open country, and a road may run below the bridge that he crosses.
+bool Game::walksOn(float most) const {
+    constexpr float kStep = 20, kRise = 40, kClose = 200;
+    const Vec3 to = wayTo_;
+    if (length(to - motion_.feet) > most) return false;
+    const auto flat = [](Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y); };
+    Vec3 at = motion_.feet;
+    if (!treadAt(at, at.z)) return false;
+    std::vector<Vec3> way = guide_.line();
+    // Not back to where the line began.
+    size_t first = 0;
+    for (size_t i = 0; i < way.size(); ++i)
+        if (flat(way[i], at) < flat(way[first], at)) first = i;
+    way.erase(way.begin(), way.begin() + std::ptrdiff_t(std::min(first + 1, way.size())));
+    way.push_back(to);
+    for (const Vec3& p : way)
+        for (int n = 0; flat(p, at) > kStep && flat(to, at) > kClose; ++n) {
+            Vec3 on = at + normalize(Vec3{p.x - at.x, p.y - at.y, 0}, {1, 0, 0}) * kStep;
+            TraceHit hit;
+            if (n > int(most / kStep) || !treadAt(on, on.z) || std::fabs(on.z - at.z) > kRise || solids_->trace(at + Vec3{0, 0, 50}, on + Vec3{0, 0, 50}, kContentsSolid | kContentsPlayerClip, hit)) return false;
+            at = on;
+        }
+    return true;
+}
+
+bool Game::barsCars(const std::vector<RoadPoint>& way, size_t from, float further, bool level) const {
+    constexpr float kStep = 20, kHalf = 160, kCarWide = 145, kWalk = 5000;
     float along = 0;
     for (size_t i = from; i + 1 < way.size() && along < further; ++i) {
         const Vec3 a = way[i].position, b = way[i + 1].position;
@@ -2611,7 +2646,8 @@ bool Game::barsCars(const std::vector<RoadPoint>& way, size_t from, float furthe
             if (!open && isBarrier(what)) by = what;
             free = open ? free + kStep : 0, widest = std::max(widest, free);
         }
-        if (by == kNoEntity || widest >= kCarWide) continue;
+        if ((by == kNoEntity && !level) || widest >= kCarWide) continue;
+        if (by == kNoEntity) return walksOn(kWalk);
         if (assets_.nav.empty()) return false;
         NavScratch scratch;
         NavPath path;
@@ -2704,13 +2740,16 @@ void Game::readyCar(bool turn) {
 
 // A gap that only people get through looks as if one might just make it, and the arrow leads right through.
 void Game::tellNarrow(float pedal) {
-    constexpr float kSlow = 80, kTries = 3, kAhead = 700, kOnce = 3000;
+    constexpr float kSlow = 80, kTries = 3, kAhead = 700, kOnce = 3000, kAbout = 600;
+    constexpr int kLong = 4;  // so often before what is built is taken for too narrow: that one may well be mistaken in
     const Vehicle& v = car_->vehicle;
     if (assets_.roads.empty() || !wayKnown_ || length(v.position() - narrowAt_) < kOnce) return void(slowFor_ = 0);
     slowFor_ = std::fabs(pedal) < 0.3f ? 0 : slowFor_ + (length(v.velocity()) < kSlow ? kStep : 0);
     if (slowFor_ < kTries) return;
     slowFor_ = 0;
-    if (!barsCars(assets_.roads.route(v.position(), wayTo_), 0, kAhead)) return;
+    if (length(v.position() - slowAt_) > kAbout) slowAt_ = v.position(), slowTimes_ = 0;
+    if (!barsCars(assets_.roads.route(v.position(), wayTo_), 0, kAhead, ++slowTimes_ >= kLong)) return;
+    slowTimes_ = 0;
     narrowAt_ = v.position();
     message({}, "No vehicle gets through here. Get off and go on on foot", 5);
     log("too narrow for a vehicle: on foot from here");

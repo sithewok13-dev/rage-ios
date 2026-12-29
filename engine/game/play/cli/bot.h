@@ -120,7 +120,7 @@ private:
     bool card(Vec3& at, float& far);  // the nearest one it can walk to
     std::map<EntityId, int> cards_;   // how often it went for each
     float cardLook_ = 0;              // so many looks around until the next for one
-    bool forCard_ = false;
+    bool forCard_ = false, item_ = false;
     void follow(GameInput& in, Vec3 goal);
     void watchProgress();
     void seesLocked();

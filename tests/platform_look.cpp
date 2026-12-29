@@ -328,6 +328,11 @@ TEST(things_have_the_light_of_their_place) {
         const int scenery = renderSoftware(dark, p).pixel(16, 16)[1];
         CHECK(plain > 60 && scenery > 15);
         CHECK_NEAR(float(scenery) / plain, kLeastLightOfScenery / kLeastLight, 0.03);
+        // Who fights the player is brighter, and changes slowly to and from that.
+        frame.world[0].scenery = false, frame.world[0].foe = 1;
+        CHECK_NEAR(float(renderSoftware(dark, p).pixel(16, 16)[1]) / plain, kLeastLightOfFoe / kLeastLight, 0.06);
+        frame.world[0].foe = 0.5f;
+        CHECK_NEAR(leastLight(frame.world[0]), (kLeastLightOfFoe + kLeastLight) / 2, 1e-4);
     }
     // The same baked into the vertices.
     bakePlaceLight(s, *f);
@@ -825,6 +830,44 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     none.thrown = false;
     throwLights(s.thrown, nullptr, s.environment.look, none, 0, vp, p.eye, p.fovY, out);
     CHECK(out.empty());
+}
+
+// A shot lights what stands around it, less where that is much of the picture.
+TEST(a_shot_lights_the_wall) {
+    const RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    Look look;
+    look.exposure = 1;
+    look.fogColor = {1, 1, 1};
+    DynamicFrame f;
+    const auto light = [&](float away, bool calm = false) {
+        f.shines.assign(1, Shine{p.eye + Vec3{away, 0, 0}, 2, {0.8f, 0.8f, 0.8f}, 3});
+        RenderQuality q = p.quality;
+        q.calm = calm;
+        std::vector<ThrownDraw> out;
+        throwLights({}, &f, look, q, 0, vp, p.eye, p.fovY, out);
+        CHECK(out.size() == 1 && out[0].picture == 3 && out[0].falloff == 3 && !out[0].shades);
+        return out.empty() ? 0 : out[0].color.x;
+    };
+    CHECK_NEAR(light(30), 0.8, 1e-3);
+    CHECK_NEAR(light(1), 0.8 * kLeastShine, 1e-3);
+    CHECK_NEAR(light(30, true), 0.8 * kLeastShine, 1e-3);
+    // Without its picture there is none, and the lights of the level keep their numbers.
+    std::vector<ThrownDraw> out;
+    f.shines[0].picture = kNone;
+    throwLights({}, &f, look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.empty());
+    f.shines[0].picture = 3;
+    ThrownLight l;
+    l.center = p.eye + Vec3{30, 0, 0}, l.extent = {2, 2, 2}, l.picture = 5;
+    f.lightsThere = {0};
+    throwLights({l}, &f, look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == 1 && out[0].picture == 3);
+    f.lightsThere = {1};
+    throwLights({l}, &f, look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == 2);
+    f.clear();
+    CHECK(f.shines.empty());
 }
 
 // From outside the near sides are enough, and a wall before them spares all the work.

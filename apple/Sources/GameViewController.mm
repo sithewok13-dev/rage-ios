@@ -205,6 +205,7 @@ struct SavingTo {
     double _logWorst, _logFrames;
     RunReport _report;
     BOOL _reported;   // the frame before counted for it
+    std::vector<std::string> _speedsBefore;  // of the time before
     BOOL _lowPower;
     FrameTimes _cpuTimes;  // without waiting for the GPU and the display
     std::string _gpuErrorTold;
@@ -234,7 +235,8 @@ struct SavingTo {
     BOOL _watching;              // a look is on its way
     BOOL _wasActive;             // the app has been in front already
     std::vector<std::string> _happens;  // for the check in the simulator, see happen:
-    NSString* _happened;
+    NSString *_happened, *_pagesTold;  // the last that was said of the room for pages
+    int _pagesCopied;                  // how often into larger ones
     float _happensIn;
     GCVirtualController* _virtualPad;
     BOOL _unasked;               // the menu is open, and not because the player wanted it
@@ -248,6 +250,7 @@ struct SavingTo {
     BOOL _awake;  // the screen is kept on, see updateSleep
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts, _air;
     BOOL _copied;  // the version, a moment ago
+    unsigned _looks;  // of watchRun
     BOOL _reportCopied;  // since the menu was opened
     BOOL _tellEnd;       // the app ended badly the last time, and that was not told yet
     app::Doings _doings;
@@ -257,8 +260,12 @@ struct SavingTo {
 
 // ---- Setup ----------------------------------------------------------------------------------
 
+static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::levels, for a later start of the app
+
 - (void)viewDidLoad {
     [super viewDidLoad];
+    for (id line in [NSUserDefaults.standardUserDefaults arrayForKey:kSpeeds])
+        if ([line isKindOfClass:NSString.class]) _speedsBefore.push_back([line UTF8String] ?: "");
     self.view.backgroundColor = UIColor.blackColor;
     _loader = dispatch_queue_create("level loader", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_USER_INITIATED, 0));
     _watcher = dispatch_queue_create("folder of the game", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_UTILITY, 0));
@@ -627,6 +634,8 @@ static const char* deviceWord() {
     f.settings = _settings;
     f.answers = appAnswers().told();
     f.running = _report.words(deviceWord());
+    f.speeds = _report.levels();
+    f.speedsBefore = _speedsBefore;
     if (f.running.empty())  // what is wrong may have ended the app
         if (NSString* before = [NSUserDefaults.standardUserDefaults stringForKey:kRanBefore]) f.running = std::string("the time before: ") + (before.UTF8String ?: "");
     f.log = Diagnostics.log.UTF8String ?: "";
@@ -654,6 +663,8 @@ static const char* deviceWord() {
     s.picture = [self pictureScale], s.chosen = _settings.pictureScale() > 0;
     s.effects = s.chosen ? 1 : _resolution.effectShare();
     s.detail = kDetails[std::clamp(int(_settings.detail), 0, 2)];
+    s.memoryMost = runlog::recentPeak();
+    if (const size_t left = [Diagnostics bytesFree]) s.memoryLimit = left + [Diagnostics bytesInUse];
     return s;
 }
 
@@ -663,6 +674,8 @@ static const char* deviceWord() {
     if (low != _lowPower) runlog::line("Low power mode: %s", low ? "on" : "off");
     _lowPower = low;
     if (_report.look([self runState])) [self tellRun:_report.part()];
+    // iOS may end the app without a word, just where memory is short.
+    if (++_looks % 120 == 0) [self keepSpeeds];
 }
 
 - (void)tellRun:(const std::string&)line {
@@ -670,6 +683,13 @@ static const char* deviceWord() {
     runlog::line("%s", line.c_str());
     const std::string words = _report.words(deviceWord());
     if (!words.empty()) [NSUserDefaults.standardUserDefaults setObject:str(words) forKey:kRanBefore];
+    [self keepSpeeds];
+}
+
+- (void)keepSpeeds {
+    NSMutableArray<NSString*>* lines = [NSMutableArray array];
+    for (const std::string& l : _report.levels()) [lines addObject:str(l)];
+    if (lines.count) [NSUserDefaults.standardUserDefaults setObject:lines forKey:kSpeeds];
 }
 
 static const char* heatName() {
@@ -685,24 +705,25 @@ static const char* heatName() {
 - (void)didReceiveMemoryWarning {
     [super didReceiveMemoryWarning];
     runlog::memoryWarning();
-    [self giveUpPages];
+    [self giveUpPages:[Diagnostics bytesFree]];
 }
 
 // Everything else is needed, but with fewer pages the picture only gets less sharp.
-- (void)giveUpPages {
+- (void)giveUpPages:(size_t)left {
     if (!_level || !_level->gpu || !_level->gpu->streamer || !_renderer) return;
     if (_inBackground) {
         _giveUpLater = YES;  // iOS lets nobody use the GPU there
         return;
     }
-    const size_t now = [self bytesOfPages], wanted = _pageRoom.cut(CACurrentMediaTime(), now), left = [Diagnostics bytesFree];
+    const size_t now = [self bytesOfPages], wanted = _pageRoom.cut(CACurrentMediaTime(), now);
     if (!wanted) return;
     // Copying needs both for a moment.
     const bool keep = left == 0 || left > wanted + 48 * kMegabyte;
     _poolTime = CACurrentMediaTime();
-    if (_renderer->shrinkPages(_level->gpu, wanted, keep))
-        runlog::line("Room for pages cut from %zu to %zu MB, %s, %zu MB free before", now / kMegabyte, wanted / kMegabyte,
-                     keep ? "keeping what fits" : "starting empty", left / kMegabyte);
+    if (!_renderer->shrinkPages(_level->gpu, wanted, keep)) return;
+    _pagesTold = [NSString stringWithFormat:@"Room for pages cut from %zu to %zu MB, %@, %zu MB free before", now / kMegabyte, [self bytesOfPages] / kMegabyte,
+                                            keep ? @"keeping what fits" : @"starting empty", left / kMegabyte];
+    runlog::line("%s", _pagesTold.UTF8String);
 }
 
 - (size_t)bytesOfPages {
@@ -713,17 +734,24 @@ static const char* heatName() {
 }
 
 // And back, step by step, once there is plenty of memory for a good while.
-- (void)takePagesBack:(size_t)left {
+- (void)takePagesBack:(size_t)left at:(double)now {
     if (!_level || !_level->gpu || !_level->gpu->streamer || !_renderer || _inBackground) return;
-    if (const size_t wanted = _pageRoom.more(CACurrentMediaTime(), [self bytesOfPages], left)) [self growPages:wanted free:left];
+    if (const size_t wanted = _pageRoom.more(now, [self bytesOfPages], left)) [self growPages:wanted free:left];
 }
 
 - (void)growPages:(size_t)wanted free:(size_t)left {
     const size_t now = [self bytesOfPages];
     const CFTimeInterval from = CACurrentMediaTime();
-    if (_renderer->growPages(_level->gpu, wanted, ^(double gpuMs) { runlog::line("Copying the pages took the GPU %.1f ms", gpuMs); }))
-        runlog::line("Room for pages back from %zu to %zu MB in %.1f ms, %zu MB free before", now / kMegabyte, [self bytesOfPages] / kMegabyte,
-                     (CACurrentMediaTime() - from) * 1000, left / kMegabyte);
+    __weak GameViewController* weak = self;
+    if (!_renderer->growPages(_level->gpu, wanted, ^(double gpuMs) {
+            runlog::line("Copying the pages took the GPU %.1f ms", gpuMs);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (GameViewController* me = weak) me->_pagesCopied += 1;
+            });
+        })) return;
+    _pagesTold = [NSString stringWithFormat:@"Room for pages back from %zu to %zu MB in %.1f ms, %zu MB free before", now / kMegabyte, [self bytesOfPages] / kMegabyte,
+                                            (CACurrentMediaTime() - from) * 1000, left / kMegabyte];
+    runlog::line("%s", _pagesTold.UTF8String);
 }
 
 // ---- Size of the picture --------------------------------------------------------------------
@@ -887,7 +915,7 @@ static bool regionHasMiles() {
     if (_renderer) _renderer->setInBackground(background);
     if (!background && _giveUpLater) {
         _giveUpLater = NO;
-        [self giveUpPages];
+        [self giveUpPages:[Diagnostics bytesFree]];
     }
 }
 
@@ -1172,6 +1200,7 @@ static uint64_t ownState(uint64_t* bytes) {
             for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
             for (NSString* f in copy.partly) facts.partly.push_back(f.UTF8String);
             facts.files = copy.files, facts.device = deviceWord(), facts.zip = copy.zip, facts.noPictures = copy.noPictures, facts.stray = copy.stray;
+            if (const size_t left = [Diagnostics bytesFree]) facts.memory = left + [Diagnostics bytesInUse];
             const app::CopyOffer offer = app::copyOffer(facts);
             [me showPanel:str(offer.title) body:str(offer.body)];
             if (copy.all == 0) {
@@ -1675,13 +1704,11 @@ static uint64_t ownState(uint64_t* bytes) {
     PlaySession& play = *_level->play;
     __weak GameViewController* weak = self;
     if ([what isEqualToString:@"memory"]) {
-        const size_t pages = [self bytesOfPages];
         [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];
-        // The simulator does not say how much memory is free, so nothing would ever come back.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            GameViewController* me = weak;
-            if (me && me->_level && me->_level->gpu && me->_renderer && pages > [me bytesOfPages]) [me growPages:pages free:0];
-        });
+    } else if ([what isEqualToString:@"scarce"]) {
+        [self giveUpPages:1];
+    } else if ([what isEqualToString:@"plenty"]) {
+        [self pretendPlenty:1];
     } else if ([what isEqualToString:@"controller"]) {
         return [self pretendController];
     } else if ([what isEqualToString:@"call"] || [what isEqualToString:@"alarm"]) {
@@ -1697,6 +1724,13 @@ static uint64_t ownState(uint64_t* bytes) {
     _happened = what;
 }
 
+// The simulator does not say how much memory is free, so nothing would ever come back. Half a second passes for a minute.
+- (void)pretendPlenty:(int)minutes {
+    [self takePagesBack:SIZE_MAX / 2 at:CACurrentMediaTime() + 60 * minutes];
+    __weak GameViewController* weak = self;
+    if (minutes < 12) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ [weak pretendPlenty:minutes + 1]; });
+}
+
 // One that iOS makes itself comes, pushes its stick, and goes with the stick pushed.
 - (void)pretendController {
     GCVirtualControllerConfiguration* const how = [GCVirtualControllerConfiguration new];
@@ -1710,6 +1744,8 @@ static uint64_t ownState(uint64_t* bytes) {
             const BOOL there = !error && [me gamepad];
             runlog::line("A controller for the test: %s", error ? error.localizedDescription.UTF8String : there ? "there" : "not there");
             [me setUsingPad:YES];
+            // Before iOS 17 nothing can push its stick, so it would never be the one in use.
+            if (GCController* mine = me->_virtualPad.controller) me->_padInUse = mine;
             if (@available(iOS 17.0, *)) [me->_virtualPad setPosition:CGPointMake(0, 1) forDirectionPadElement:GCInputLeftThumbstick];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak endController:there]; });
         });
@@ -2117,6 +2153,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _loading = YES;
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self tellRun:_report.end()];
+    runlog::forgetPeak();  // what is loaded now counts for the new level
     [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level"];
     [self showLoading];
     const std::string title = entry ? entry->info.title : "Test level";
@@ -2544,7 +2581,9 @@ static uint64_t ownState(uint64_t* bytes) {
     // Another one that only lay there: nothing changes. But if it was the one in use, the game waits even if there is
     // another: that one is in nobody's hands.
     GCController* const used = _padInUse;
-    if (note.object && used && note.object != used) return;
+    const BOOL there = used && [GCController.controllers containsObject:used];
+    if (note.object && note.object != used && there) return;
+    runlog::line("The controller in use is gone");
     if (_usingPad) [self waitForPlayer:app::Pause::Controller];
     [self setUsingPad:NO];
 }
@@ -2754,8 +2793,8 @@ static uint64_t ownState(uint64_t* bytes) {
         _worstShown = _worstMs, _worstMs = 0;
         // Before iOS says anything: its warning can come too late.
         const size_t left = [Diagnostics bytesFree];
-        if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
-        else if (kPagesComeBack) [self takePagesBack:left];
+        if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages:left];
+        else if (kPagesComeBack) [self takePagesBack:left at:CACurrentMediaTime()];
         if (counts) [self watchRun];
         [self updateSleep];
         if (now - _watchTime > 4) _watchTime = now, [self watchFolder];
@@ -2828,7 +2867,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"yaw" : @(_camera.yaw()), @"pitch" : @(_camera.pitch()), @"flying" : @(_camera.mode() == CameraController::Mode::Fly),
         @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
-        @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
+        @"scale" : @([self pictureScale]), @"pages" : @([self bytesOfPages]), @"pagesTold" : _pagesTold ?: @"", @"pagesCopied" : @(_pagesCopied), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
         @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"cancelledBy" : PressLog.shared.why ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting), @"pausedBy" : @(app::pauseText(_pausedBy)),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),

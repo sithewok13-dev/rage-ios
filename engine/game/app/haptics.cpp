@@ -1,6 +1,7 @@
 #include "engine/game/app/haptics.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace rage::app {
 
@@ -22,7 +23,11 @@ std::vector<Haptic> Haptics::update(const game::HudState& hud, float dt) {
         const bool sameGun = hud.weapon == last_.weapon && hud.ammo == last_.ammo && !hud.fists;
         if (sameGun && hud.clip < last_.clip && sinceShot_ > 0.045f) {
             // Few rounds, large ones.
-            out.push_back({Kind::Shot, hud.clip + hud.reserve > 0 && last_.clip <= 8 ? 0.9f : 0.6f});
+            Haptic h{Kind::Shot, hud.clip + hud.reserve > 0 && last_.clip <= 8 ? 0.5f : 0.33f, hud.rumble};
+            const game::WeaponDef::Rumble& r = hud.rumble;
+            // Else as strong as both motors together do much for long; the strongest guns come to 0.9.
+            if (const float all = r.fast * r.fastSeconds + r.slow * r.slowSeconds; all > 0) h.strength = clampf(1.58f * std::sqrt(all), 0.25f, 1), h.dull = r.slow * r.slowSeconds >= 0.1f;
+            out.push_back(h);
             sinceShot_ = 0;
         }
         if (sameGun && hud.clip > last_.clip && last_.reloading) out.push_back({Kind::Loaded, 0.5f});

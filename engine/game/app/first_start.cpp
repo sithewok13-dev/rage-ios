@@ -87,6 +87,8 @@ CopyOffer copyOffer(const CopyFacts& f) {
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
         o.body += "Keep the app open, and do not lock the screen. If it stops, you can continue later. The app changes nothing in the folder you chose.";
+        if (f.memory && f.memory < kMemoryNeeded)
+            o.body = "This " + f.device + " may be too small for the game: it gives an app " + sizeText(f.memory) + " of memory, and the largest places need about " + sizeText(kMemoryNeeded) + ". iOS may close the app there.\n\n" + o.body;
         if (f.zip && f.room >= f.all + kSpare) o.title = "Unpack your game?";
     }
     if (f.languages.empty()) o.body += "\n\nThis copy has no voices, so you will not hear anyone talk. " + std::string(kRepair);

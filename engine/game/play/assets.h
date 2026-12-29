@@ -97,6 +97,7 @@ struct GameAssets {
     // Reads their files, also from several threads. Empty: they stay dark.
     std::function<bool(const std::string& path, std::vector<uint8_t>& out, std::string& error)> screenFiles;
     EffectMeshes effects;
+    uint32_t roundLight = kNone;  // Scene::roundLight
     ParticleLibrary particles;  // may be empty
     SenseAssets senses;         // may be empty
     EffectLibrary effectDecls;  // may be empty

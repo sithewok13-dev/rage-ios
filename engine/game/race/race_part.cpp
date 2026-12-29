@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <set>
 
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/car_combat.h"
@@ -10,6 +11,7 @@
 #include "engine/game/race/race_driver.h"
 #include "engine/game/race/race_screens.h"
 #include "engine/game/vehicle/vehicle_combat.h"
+#include "engine/game/world/entities_spawn.h"
 
 namespace rage::game {
 namespace {
@@ -82,7 +84,7 @@ public:
             one.car = std::make_unique<Game::Car>(*kind->second, g.assets().solids.model());
             one.car->driven = one.car->started = true;
             // Where each stands counts by the one line in a rally, so nobody has a way of his own there.
-            RaceLine own = rally() ? course_.line : findLap(course_.paths, course_.stops, g.rng()() | 1);
+            RaceLine own = rally() ? course_.line : findLap(course_.paths, course_.stops, uint32_t(g.rng()() | 1));
             const float side = (seed % 2 ? 1.0f : -1.0f) * g.random(0.2f, 0.9f);
             one.driver = RaceDriver(own.empty() ? course_.line : std::move(own), side, g.random(kWorst, kBest) * course_.difficulty);
             rivals_.push_back(std::move(one));
@@ -159,6 +161,7 @@ public:
 
     void event(Game& g, const Event& e) override {
         if (state_ != State::None && (e.type == Event::Type::Spawned || e.type == Event::Type::LayerOn)) cleared_ = false;
+        if (state_ != State::None && e.type == Event::Type::Spawned && ofTrack(g, e.entity)) runners_.insert(e.entity);
         if (e.type == Event::Type::Signal && e.text == "race pit" && e.other == g.world().player() && state_ == State::Running && reset_ <= 0) back(g, 0);
     }
 
@@ -377,10 +380,17 @@ private:
 
     // Some races are run where there is war at other times. Nobody shoots at those who race, and no gun tower stands in the
     // middle of the road.
+    // But for those that the track itself sends across the road.
+    static bool ofTrack(Game& g, EntityId who) {
+        for (const Entity& e : g.world().entities())
+            if (e.className == "idTarget_Spawn" && e.active && lastSpawned(g.world(), e.id) == who)
+                return std::any_of(e.layers.begin(), e.layers.end(), [](const std::string& l) { return lowerName(l).rfind("layer/race/", 0) == 0; });
+        return false;
+    }
     void clear(Game& g) {
         std::vector<EntityId> gone;
         for (const Entity& e : g.world().entities()) {
-            if (!e.active) continue;
+            if (!e.active || runners_.count(e.id)) continue;
             if (e.className == "idTowerTurret") {
                 if (const Entity* man = g.world().find(e.fields.text("towerGunner"))) gone.push_back(man->id);
             } else if (e.className != "idVehicleAI" && ((e.className != "idAI2" && e.className != "idTurretGunner") || isFriendly(e) || !hostileToPlayer(*g.assets().decls, e.fields))) {
@@ -599,6 +609,7 @@ private:
 
     State state_ = State::None;
     bool problem_ = false, ready_ = false, self_ = false, over_ = false, cleared_ = false;
+    std::set<EntityId> runners_;  // see ofTrack
     RaceDef race_;
     RaceCourse course_;
     std::string line_;

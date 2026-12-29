@@ -93,8 +93,13 @@ struct WeaponDef {
         float hold = 0;           // seconds that it stays up there
         bool oneWay = false;      // to the same side each time
     } kick;
+    // What a controller does at each shot: its light, fast motor and its heavy, slow one.
+    struct Rumble {
+        float fast = 0, fastSeconds = 0, slow = 0, slowSeconds = 0;  // 0..1
+    } rumble;
     float assistRange = 1088;     // of the help with aiming
     std::string impactTable;      // what its shots leave, see impacts.h
+    bool laser = false;           // an enemy holding it aims with a red beam
     std::string fx;               // what is seen when it fires,
     int ammoKind = 0;             // by the number of the round
     int tracerEvery = 0;          // one of so many shots can be seen on its way; 0: none

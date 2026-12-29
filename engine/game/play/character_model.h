@@ -39,6 +39,11 @@ struct CharacterModel {
     std::string woundedName;
     std::vector<std::string> woundedMaterials;  // for each of model.parts
     uint32_t wounded = kNone;
+    // All of it with the lights of somebody without a shield of energy; kNone if its lights do not tell. See showsShield().
+    std::string shieldlessName;
+    std::vector<std::string> shieldlessMaterials;
+    uint32_t shieldless = kNone;
+    float dark = 0;        // how much more light it takes to be made out, 0 to 1: see darkness()
     std::vector<HitBox> hitBoxes;
     std::vector<JointShare> aim;  // joints that turn towards the target
     std::vector<DeathClip> deaths;
@@ -53,6 +58,9 @@ struct CharacterModel {
     std::vector<Piece> pieces;
     std::vector<DeathClip> falls;  // those that end before the body lies, for a Ragdoll to go on from
 };
+// Of somebody whose surface is that bright by itself (SurfaceBrightness). Dark armour is hard to see in a dim room, where pale skin
+// with as much light would glow.
+float darkness(float brightness);
 // Takes these surfaces out of the model and makes pieces of them. Names are in lower case.
 void splitPieces(CharacterModel& model, const std::vector<std::string>& surfaces);
 

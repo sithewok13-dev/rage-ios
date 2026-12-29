@@ -56,6 +56,7 @@ inline Bytes bareHands() {
 
 // Another one that can be played: the first place of the story and those of "Try something", each no more than a square floor.
 // There is nobody and nothing in them. A race finds no start there, so it is over at once and leads out again.
+constexpr uint32_t kLevelsOfPages = 7;  // 5461 pages, some 57 MB on the device
 inline void writePlayableGame(const std::filesystem::path& root) {
     const auto text = [](const Bytes& b) { return std::string(b.b.begin(), b.b.end()); };
     const auto put = [&](const std::string& name, const std::string& data) {
@@ -74,7 +75,8 @@ inline void writePlayableGame(const std::filesystem::path& root) {
         all.push_back({"cm", at + "_combo/world", at + "_combo/world.bcm", text(floorCollision(size, 0x1))});
         file(std::string("maps/") + map + ".entities",
              "Version 3\nentity {\nentityDef start {\nclass = \"idPlayerStart\";\nedit = {\nspawnPosition = { x = 2000; y = 2000; z = 1; }\n}\n}\n}\n");
-        put("virtualtextures/" + name + ".pages", text(pagesFile()));
+        // The first place has so many that their pools can be made smaller and larger again: testPagesComeBack.
+        put("virtualtextures/" + name + ".pages", text(name == "wasteland1" ? manyPagesFile(kLevelsOfPages) : pagesFile()));
         file(std::string("generated/buildgame/") + map + ".mapresources", name == "dusty8" ? levelList({name, "dirttrack_terrain"}) : levelList({name}));  // a track has its ground in a file of its own
     }
     for (const char* const more : {"_vmtr", "dirttrack_terrain"}) put(std::string("virtualtextures/") + more + ".pages", text(pagesFile()));
