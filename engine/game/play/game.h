@@ -673,7 +673,8 @@ private:
     void handle(const Event& e);
     void showSpawned(const Entity& e);
     void listPickup(const Entity& e);  // if it is something to take
-    void take(size_t pickup);
+    void take(size_t pickup);  // with what would go away because of it
+    bool canCarryMore(const std::string& item) const;
     void startFilm(EntityId camera, const std::string& animation);
     void stepFilm();
     void backFromFilm();

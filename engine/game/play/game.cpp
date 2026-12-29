@@ -1293,13 +1293,30 @@ void Game::tendHealth(const GameInput& in) {
 }
 
 void Game::take(size_t i) {
-    const Pickup p = pickups_[i];
-    const Entity* e = world_->get(p.entity);
+    std::vector<Pickup> all{pickups_[i]};
+    const Entity* e = world_->get(all[0].entity);
     const std::string own = e ? e->fields.text("sound_pickup") : std::string();
-    take(std::vector<LootItem>{{p.item, p.count}}, own == "NULL" ? std::string() : own);
-    log("took " + p.item);
-    world_->itemTaken(p.entity);
-    pickups_.erase(pickups_.begin() + std::ptrdiff_t(i));
+    for (const EntityId other : world_->itemsWith(all[0].entity))
+        for (const Pickup& p : pickups_)
+            if (p.entity == other && canCarryMore(p.item) && (!options_.story || options_.story->canTake(*world_, other)) && !behindHatch(*world_->get(other))) {
+                all.push_back(p);
+                break;  // one whose layer came later is listed twice
+            }
+    // The weapon before its rounds: those are for something then.
+    std::stable_partition(all.begin(), all.end(), [](const Pickup& p) { return isWeapon(p.item); });
+    std::vector<LootItem> items;
+    for (const Pickup& p : all) items.push_back({p.item, p.count});
+    take(items, own == "NULL" ? std::string() : own);
+    for (const Pickup& p : all) {
+        log("took " + p.item);
+        world_->itemTaken(p.entity);
+        pickups_.erase(std::remove_if(pickups_.begin(), pickups_.end(), [&](const Pickup& o) { return o.entity == p.entity; }), pickups_.end());
+    }
+}
+
+bool Game::canCarryMore(const std::string& item) const {
+    const Field* decl = findItem(*assets_.decls, item);
+    return inventory_.count(item) < (decl ? int(decl->number("maxCount", 999999)) : 999999);
 }
 
 Vec3 Game::gripOf(const Entity& e) const {
@@ -1323,8 +1340,7 @@ void Game::useThings(const GameInput& in) {
         const Vec3 d = e->origin - middle;
         if (d.x * d.x + d.y * d.y >= kTakeRadius * kTakeRadius || std::fabs(d.z) >= 75) continue;
         // Not what one cannot carry more of.
-        const Field* decl = findItem(*assets_.decls, pickups_[i].item);
-        if (inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
+        if (!canCarryMore(pickups_[i].item)) continue;
         if (options_.story && !options_.story->canTake(*world_, e->id)) continue;
         if (behindHatch(*e)) continue;
         return take(i);

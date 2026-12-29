@@ -922,6 +922,27 @@ TEST(getting_in_gives_the_next_goal_even_if_it_was_missed_before) {
     }
 }
 
+// Who takes one thing off that shelf gets the others too: they are gone with their layer. Another shelf stays as it is.
+TEST(what_goes_away_with_the_first_thing_taken_comes_along) {
+    for (const bool goes : {true, false}) {
+        Trip t;
+        const auto layered = [](std::string e) { return e.insert(e.find('{') + 1, " layers { \"lay/shelf\" }"); };
+        const auto thing = [&](const char* name, float x, float y, const std::string& what) { return layered(entity(name, "idProp_Moveable", at(x, y, 20) + "inventoryDecl = \"" + what + "\"; ")); };
+        t.more = entity("shelf", "idVolume_ItemGroup", at(600, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + (goes ? target("off_with_it") : "")) + thing("a", 560, 0, "ammo/a") + thing("b", 640, 40, "ammo/b") +
+                 entity("off_with_it", "idTarget_LayerChange", "layerChanges = { num = 1; item[0] = { layerDecl = \"lay/shelf\"; action = \"TARGETLAYERCHANGE_DEACTIVATE\"; } }");
+        CHECK(t.enter());
+        t.game().world().changeLayers({}, {"lay/shelf"});
+        t.rig.run(0.1);
+        const auto there = [&](const char* name) { const Entity* const e = t.game().world().find(name); return e && e->present(); };
+        CHECK(there("a") && there("b"));
+        const int a = t.game().inventory().count("ammo/a"), b = t.game().inventory().count("ammo/b");
+        t.game().placePlayer({530, 0, 0}, 0);
+        t.rig.run(0.2);
+        CHECK(!there("a") && there("b") != goes);
+        CHECK(t.game().inventory().count("ammo/a") == a + 1 && t.game().inventory().count("ammo/b") == b + (goes ? 1 : 0));
+    }
+}
+
 TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
     for (const bool own : {true, false}) {
         Trip t;
