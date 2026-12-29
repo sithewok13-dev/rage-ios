@@ -19,6 +19,7 @@ constexpr float kAround = 96;       // how near one has to come to the goal
 constexpr float kNear = 320;        // to look whether that was it; more than any lift is wide
 constexpr float kMoved = 120;       // a goal that moved less is still the same
 constexpr float kEye = 68;           // of who stands and looks at whom he talks to
+constexpr float kTalks = 130;        // over a counter or a fence
 constexpr float kRoundFence = 400;  // as far as this from the goal, if the fence has to do
 constexpr size_t kNiche = 12;         // squares that lead nowhere else
 constexpr float kBeforeNiche = 130, kNicheHigh = 100;
@@ -479,7 +480,8 @@ void FloorWay::step(Vec3 from, int work) {
         if (cells_.size() > kMostCells) return queue_.clear();
         if (!known) expand(c);
         // Not to the other side of a wall, as long as some way leads to where one sees it.
-        while (queue_.empty() && to_ == To::Near && wide_ < 2) begin(kRoundFence, ++wide_ == 1);
+        // Who cannot be seen from anywhere is close behind something, before he is behind a wall further off.
+        while (queue_.empty() && to_ == To::Near && wide_ < 3) ++wide_, begin(wide_ == 2 ? kTalks : kRoundFence, wide_ == 1);
         // It lies in a niche or behind a lid: from before that. Whoever could only fall into it from above does not count.
         if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.car == (to_ == To::ByCar) && o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = 1, begin(kBeforeNiche, false);
         more(work);
