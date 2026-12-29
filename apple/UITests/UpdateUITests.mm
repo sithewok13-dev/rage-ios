@@ -150,18 +150,22 @@ static const NSTimeInterval kPatience = 90;
     if (!_here) return;
     NSFileManager* const files = NSFileManager.defaultManager;
     XCUIElement* (^const news)(void) = ^{ return [self->_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'New in this version'"]].firstMatch; };
-    // What is new is told once.
-    [self launchTheGame];
+    // The half copy comes first, wherever the game is. Not now: what is new is told once.
+    void (^const later)(void) = ^{
+        [self launchTheGame];
+        XCTAssertTrue([self->_app.staticTexts[@"Continue copying your game?"] waitForExistenceWithTimeout:kPatience]);
+        [self press:@"Not now" until:^BOOL { return !self->_app.buttons[@"Not now"].exists; }];
+    };
+    later();
     [self button:@"New in this version"];
     [self picture:@"1-news"];
     [self press:@"New in this version" until:^BOOL { return self->_app.buttons[@"Back"].exists; }];
     [self picture:@"2-what-is-new"];
     [_app terminate];
-    [self launchTheGame];
-    [self button:@"Continue"];
+    later();
+    [self button:@"New game"];
     XCTAssertFalse(news().exists);
     [_app terminate];
-    [self playOn:@"3-goes-on"];
 
     // The copy goes on where it broke off.
     [self launchTheCopy:@"0"];
@@ -179,6 +183,8 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([files contentsEqualAtPath:[self in:@"drive/virtualtextures/wellspring.pages"] andPath:[self in:@"own/Rage/virtualtextures/wellspring.pages"]]);
     for (NSString* name in [files subpathsAtPath:[self in:@"own"]]) XCTAssertFalse([name hasSuffix:@".part"], @"%@", name);
     [_app terminate];
+
+    [self playOn:@"3-goes-on"];
 }
 
 - (void)testBack {

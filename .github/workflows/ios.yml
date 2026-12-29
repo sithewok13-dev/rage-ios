@@ -59,6 +59,10 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 -DRAGE_WERROR=ON
           cmake --build build-ios --config Release -- -sdk iphoneos -quiet \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
+      - name: No C strings into Apple's formats
+        run: |
+          # %s does not read UTF-8: "1½ hours" came out as "1¬Ω hours".
+          if grep -nE '@"[^"]*%s' apple/Sources/*.mm; then exit 1; fi
       - name: Package
         run: |
           app=build-ios/apple/Release-iphoneos/Rage.app
