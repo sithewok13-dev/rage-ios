@@ -43,6 +43,7 @@ struct Trip {
     }
     ~Trip() {
         std::remove(file.c_str());
+        deleteEntrances(file);
         for (int n = 1; n <= kEarlierSaves; ++n) std::remove(earlierSave(file, n).c_str());
     }
     bool enter() {
@@ -1868,6 +1869,11 @@ TEST(everywhere_on_a_lift_the_arrow_leads_to_where_it_goes) {
             CHECK(t.game().hud().way == lift);
             CHECK(!lift || (line.size() > 2 && std::any_of(line.begin(), line.end(), [](Vec3 p) { return length(p) < 30; }) && length(line.back() - Vec3{1500, 0, 0}) < 100));
         }
+        // Then he is told of what the menu has for that: once, after a while, and again only much later.
+        t.rig.run(10);
+        CHECK(t.rig.logged("no way on from here") == 0);
+        t.rig.run(80);
+        CHECK(t.rig.logged("no way on from here") == (lift ? 0 : 1));
     }
 }
 

@@ -635,7 +635,8 @@ private:
     void arriveByCar();
     bool onFootHere() const;  // on a trip without vehicles
     void fetchCar(bool anyway = false);  // to the road near who wakes up on foot far away from it, or cannot get to it
-    void missCar();                      // watches for the latter
+    void missCar();
+    void missWay();                      // watches for the latter
     bool carInPit() const;
     bool foughtHere() const;
     // Things that the level set down leave the road from there on open for who walks, but too narrow for a vehicle.
@@ -1015,7 +1016,9 @@ private:
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
-    int lost_ = 0;  // for so many steps it has looked while there was no arrow
+    int lost_ = 0;
+    bool wayAsked_ = false;  // there is something to go to
+    float noWayFor_ = 0;     // seconds of quiet without a way there  // for so many steps it has looked while there was no arrow
     LastStretch lastStretch_;
     std::vector<Vec3> overLand();
     bool straightOn();

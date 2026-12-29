@@ -80,6 +80,7 @@ constexpr float kBody = 16;               // half of somebody who climbs
 const Vec3 kBeforePanel{112, -69, -69}, kFallen{10, -35, -1176};  // from the panel of a lift to where one stands, and where it comes down
 constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
+constexpr float kSaysNoWay = 20, kSaysNoWayAgain = 160;  // seconds without an arrow, though there is something to go to. Guesses
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
 constexpr float kWallAhead = 600, kWallSame = 60, kWallHigh = 120, kWaist = 50;
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
@@ -485,7 +486,7 @@ void Game::stepStory(const GameInput& in) {
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav, outSearch_.toPlaces() ? kTracesAtAnEdge : kTracesPerStep);
     const bool looks = ticks_ % 30 == 1;
     seekRounds();
-    if (looks) findCar(), findWay(), watchArrow(), stepParked();
+    if (looks) findCar(), findWay(), watchArrow(), missWay(), stepParked();
     // Where to put it if it stands in something is known before he gets in.
     if (car_ && (driving() ? carWedged_ : length(car_->vehicle.position() - motion_.feet) < kToCar)) {
         Vehicle& v = car_->vehicle;
@@ -531,13 +532,13 @@ void Game::findWay() {
     bool hurry = false;
     for (const auto& p : parts_)
         if (p->goal(*this, o.place)) o.hasPlace = true, o.entity = kNoEntity, hurry = p->hurries();
-    if (opening && !o.hasPlace) return objective_.clear(), wayKnown_ = false, guide_.clear();
+    if (opening && !o.hasPlace) return objective_.clear(), wayKnown_ = wayAsked_ = false, guide_.clear();
     guide_.hurry(hurry);
     if (!opening) toWhatEndsIt(o);
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
     const bool wantedCar = std::exchange(wayToCar_, false);
-    wayKnown_ = o.hasPlace;
+    wayKnown_ = wayAsked_ = o.hasPlace;
     if (!o.hasPlace) return floorWay_.clear(), lastStretch_.clear(), guide_.clear();
     // Halfway up a ladder there is no floor to look for a way from: the one that leads up it holds.
     if (climbing_ && assets_.roads.empty() && guide_.known() && wayFor_ == o.entity && lengthSq(wayForPlace_ - o.place) < 1)
@@ -2136,6 +2137,17 @@ void Game::watchArrow() {
     wayDoor_ = wayBlocked_ = wayKey_ = wayNoCar_ = kNoEntity;
     wayShort_ = wayNone_ = false;
     wayOut_.clear(), outSearch_.drop(), tries_.drop(), searchOut_ = 0;
+}
+
+// Every half second. Somewhere that nobody was meant to get to there may be no way on at all, and then no arrow comes. That there is
+// something in the menu for it is said once all has been looked through and it has been quiet for a while.
+void Game::missWay() {
+    if (wayKnown_ || !wayAsked_ || options_.story->visiting()) return void(noWayFor_ = 0);
+    if (driving() || climbing_ || !playerAlive() || !playerGrounded() || floorWay_.seeking() || phase_ != Phase::Playing || foughtHere()) return;
+    if ((noWayFor_ += 0.5f) < kSaysNoWay) return;
+    noWayFor_ = -kSaysNoWayAgain;
+    news("No way on from here?", "The menu has “Stuck? Back to the start of this place”.", 9);
+    log("no way on from here: tells of the menu");
 }
 
 bool Game::foughtHere() const {
