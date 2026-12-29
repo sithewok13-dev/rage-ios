@@ -899,7 +899,6 @@ private:
     } shutIn_;
     bool olderDoors_ = false;  // this level was saved when one still walked through locked doors
     void stepShutIn(float wish);
-    bool canMake(const std::string& item) const;
     // Outdoors on a ledge or in a hollow that nothing leads up from, and below it only what kills: back to the road.
     struct Ledge {
         Vec3 at;

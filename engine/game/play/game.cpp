@@ -2,7 +2,6 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
 #include "engine/game/play/zipline.h"
-#include "engine/game/town/crafting.h"
 #include "engine/game/town/town_part.h"
 
 #include "engine/audio/sound_library.h"
@@ -723,15 +722,6 @@ void Game::stepShutOut(float wish) {
     }
 }
 
-// With what is in the bag.
-bool Game::canMake(const std::string& item) const {
-    Recipe r;
-    for (const auto& [plan, count] : inventory_.state().items)
-        if (plan.rfind("inventory/recipes/", 0) == 0 && count > 0 && readRecipe(*assets_.decls, plan, r) && r.makes == lowerName(item))
-            return std::all_of(r.parts.begin(), r.parts.end(), [&](const Recipe::Part& p) { return inventory_.count(p.item) >= p.count; });
-    return false;
-}
-
 // He stands in a room all of whose doors are locked, and nothing that he has or finds there opens one. An older save may
 // have him there, from when one still walked through them. He is let out by the door that the arrow leads through.
 void Game::stepShutIn(float wish) {
@@ -835,7 +825,7 @@ void Game::stepShutIn(float wish) {
             if (!key || room.has(key->origin)) return;  // he only has to open it, or to look for the key
         }
         // Whoever can make what opens the lock on it is told so there.
-        if (Openers::lockOn(*world_, e, [&](const std::string& item) { return canMake(item); }) != kNoEntity) return;
+        if (lockOn(e, true) != kNoEntity) return;
         if (std::find(s.through.begin(), s.through.end(), e.id) == s.through.end()) shut.push_back({e.id, box});
     }
     if (shut.empty()) return;
