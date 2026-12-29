@@ -38,6 +38,7 @@
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/leaps.h"
+#include "engine/game/play/cli/things.h"
 #include "engine/game/play/cli/twins.h"
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/cli/race_life.h"
@@ -78,6 +79,9 @@ const char* kUsage =
     "  --twins DIR    the same, and at each arrival it is tried whether the level is just the same for who loads that save;\n"
     "                 needs --save. Where not, it is tried once more by who was there but with the game loaded: whose fault it is\n"
     "  --twins-every SECONDS   not at the arrivals but on the way, whenever a save could be made and so much later\n"
+    "  --twins-from, --twins-until SECONDS  only then\n"
+    "  --twins-quick           whenever the app would save on its way to the background, also in a fight, and the other one is no\n"
+    "                          new process but loads in this one\n"
     "  --twins-do COMMANDS     what both of them do, in one word: \"close census wait 25\"\n"
     "  --stop         at the first failure\n"
     "  --piles        print what is in use before each level is left; see memory\n"
@@ -139,6 +143,7 @@ const char* kUsage =
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  census                      every fighter that is up, and what he is about\n"
+    "  things                      all that is no enemy: where it is, what burns and flies, what is shown\n"
     "  outandin                    leaves the level and comes back to it at once\n"
     "  emptybag                    no rounds, bandages, dollars, nothing to throw or to build with; the weapons stay\n"
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
@@ -1486,6 +1491,9 @@ int main(int argc, char** argv) {
 #ifdef __linux__
         else if (o == "--twins") twins.dir = next(), lasts = true;
         else if (o == "--twins-every") twins.every = std::atof(next());
+        else if (o == "--twins-from") twins.from = std::atof(next());
+        else if (o == "--twins-until") twins.until = std::atof(next());
+        else if (o == "--twins-quick") twins.quick = true;
         else if (o == "--twins-do") {
             std::istringstream in(next());
             twins.plan.assign(std::istream_iterator<std::string>(in), {});
@@ -1541,7 +1549,7 @@ int main(int argc, char** argv) {
 #ifdef __linux__
     for (int k = 3; k < i; ++k) {
         const std::string o = argv[k];
-        if (o == "--save" || o == "--twins" || o == "--twins-every" || o == "--twins-do") ++k;
+        if (o == "--save" || o == "--twins" || o == "--twins-every" || o == "--twins-do" || o == "--twins-from" || o == "--twins-until") ++k;
         else if (o != "--stop" && o != "--long") twins.options.push_back(o);
     }
 #endif
@@ -1997,7 +2005,7 @@ int main(int argc, char** argv) {
 #ifdef __linux__
     struct Parted {};
     if (twins.every > 0 && s.campaign) s.eachStep = [&] {
-        if (!twins.on() || s.steps < twins.next || s.game->leaving() || !s.game->calm()) return;
+        if (!twins.on() || s.steps < twins.next || s.game->leaving() || s.time() < twins.from || s.time() > twins.until || !(twins.quick ? s.game->canLeave() : s.game->calm())) return;
         twins.next = s.steps + size_t(twins.every * kTicksPerSecond);
         std::error_code ec;
         std::filesystem::create_directories(twins.dir, ec);
@@ -4363,6 +4371,8 @@ int main(int argc, char** argv) {
                 std::printf("  here %s: %s at %.0f %.0f %.0f\n", e->name.c_str(), b->facts().c_str(), double(f.x), double(f.y), double(f.z)), ++up;
             }
             std::printf("  %d up\n", up);
+        } else if (c == "things") {
+            printThings(*s.game);
         } else if (c == "outandin") {
             // Off to another level and at once back again, without being there.
             if (!s.campaign || !s.game->canLeave()) {
@@ -4988,7 +4998,7 @@ int main(int argc, char** argv) {
         doors.clear(), since.clear(), entered.clear(), garageKey.clear(), diedBefore = s.deaths = 0;
         stoodAt = {}, stoodSince = asideUntil = 0, upSince = -9, aside = 1, tries = 0;
         s.eachStep = {}, s.bot = std::make_unique<Bot>(*s.game);
-        if (twins.loads && (!s.campaign->resume(error) || !s.begin(error, false))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+        if (twins.loads && (!s.campaign->resume(error) || !s.begin(error, twins.quick))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     }
 #endif
     s.state();

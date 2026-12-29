@@ -22,6 +22,8 @@ public:
 
     double every = 0;  // seconds: not at the arrivals but on the way, when a save could be made
     size_t next = 0;
+    double from = 0, until = 1e9;
+    bool quick = false;
 
     bool on() const { return !dir.empty() && !copy_; }
 
@@ -44,6 +46,14 @@ public:
         };
         const pid_t on = copy(".on");
         if (on == 0) return true;
+        if (quick) {
+            const pid_t half = copy(".half");
+            if (half == 0) return loads = true;
+            for (const pid_t p : {on, half})
+                if (p > 0) waitpid(p, nullptr, 0);
+            for (const char* which : {".on.sav", ".half.sav", ".anew.sav", ".deeds"}) fs::remove(base + which, ec);
+            return false;
+        }
         const pid_t anew = fork();
         if (anew == 0) {
             if (!std::freopen((base + ".anew.txt").c_str(), "w", stdout)) _exit(9);
