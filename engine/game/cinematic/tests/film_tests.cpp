@@ -131,7 +131,7 @@ struct Set : Rig {
         camera->model.def.events = {{"fly",
                                      {happening("ae_trigger", 60, {"last"}), happening("ae_trigger", 0, {"first"}), happening("ae_trigger", 20, {"middle"}),
                                       happening("ae_cameraFade", 30, {"( 0 0 0 )", "1.0", "0.5"}), happening("ae_cameraLerpToFOV", 0, {"60", "1000"}),
-                                      happening("ae_cameraTeleportClientToViewPos", 58)}}};
+                                      happening("ae_cameraTeleportClientToViewPos", 58), happening("ae_sound", 5, {"engine"})}}};
         auto man = puppet("test/man.md6", "head");
         man->model.def.events = {{"walk", {happening("ae_trigger", 0, {"steps"}), happening("ae_trigger", 15, {"steps"}), happening("ae_trigger", 30, {"steps"}), happening("ae_sound", 10, {"creak"})}}};
         files["animweb/test/web"] = "{ subWebs { subWeb \"a\" {\n" + node("idle", "idle", true, edge("walk", 0, false, 0)) + node("walk", "walk", false, edge("end", 10, true, 10)) + node("end", "end", true) + "} } }";
@@ -444,4 +444,15 @@ TEST(music_of_script_functions) {
     if (!m.count("reveal")) return;
     const std::vector<MusicCue>& c = m.at("reveal");
     CHECK(c.size() == 2 && c[0].sound == "music/new" && near(c[0].seconds, 1.5f) && c[1].sound == "music/then" && near(c[1].seconds, 2));
+}
+
+TEST(what_goes_on_and_on_in_a_film_ends_with_it) {
+    Set s;
+    CHECK(s.start(Set::counters() + Set::camera("film", "fly")));
+    s.set("film");
+    Sounding heard;
+    s.run(1), heard.hear(*s.game);
+    CHECK(heard.of("engine") == 1);
+    s.run(1.5), heard.hear(*s.game);
+    CHECK(s.game->phase() == Game::Phase::Playing && heard.of("engine") == 0);
 }

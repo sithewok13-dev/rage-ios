@@ -63,8 +63,13 @@ struct MenuCommand {
 };
 
 // What the menu is told.
+// What took the game out of the player's hands, if it was not the player. The system does not say whether it is a call.
+enum class Pause { None, Call, Headphones, Controller };
+const char* pauseText(Pause why);  // "" for None
+
 struct MenuFacts {
     bool playing = false;    // something can be resumed
+    Pause paused = Pause::None;
     bool mission = false;    // and it is a level that is played, not looked at
     bool campaign = false;   // as part of the story
     bool canSave = false;    // no fight, no fall

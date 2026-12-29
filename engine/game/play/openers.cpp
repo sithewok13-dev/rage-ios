@@ -49,6 +49,7 @@ std::string wordBefore(const std::string& s, size_t at) {
 
 void Openers::read(std::string_view script) {
     functions_.clear(), shows_.clear(), known_ = nullptr;
+    mentioned_.clear();
     const std::string s = withoutComments(script);
     std::string function;
     std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other, and of functions
@@ -79,6 +80,7 @@ void Openers::read(std::string_view script) {
             size_t end = i + 1;
             while (end < s.size() && letter(s[end])) ++end;
             const std::string name = lowerName(s.substr(i + 1, end - i - 1));
+            mentioned_.insert(name);
             const size_t at = s.find_first_not_of(" \t", end);
             bool does = false;
             if (at != s.npos && s[at] == '.')
@@ -158,8 +160,17 @@ static bool sendsTo(World& world, const Entity& orders, const Aabb& place) {
 // Who points at whom, the other way round. That only changes when something new comes into the level.
 void Openers::know(const World& world) const {
     if (known_ == &world && count_ == world.entities().size()) return;
-    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), losses_.clear(), spawns_.clear();
+    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), losses_.clear(), spawns_.clear(), named_.clear();
+    std::unordered_set<std::string> parts;
+    for (const Entity& e : world.entities())
+        if (e.className == "idDynamicEntity") parts.insert(lowerName(e.name));
+    const std::function<void(const Field&, const std::string&)> look = [&](const Field& f, const std::string& self) {
+        for (const Field& c : f.children)
+            if (c.block) look(c, self);
+            else if (std::string to = lowerName(c.value); to != self && parts.count(to)) named_.insert(std::move(to));
+    };
     for (const Entity& e : world.entities()) {
+        if (!parts.empty()) look(e.fields, lowerName(e.name));
         if (e.className == "idEncounterGroupMgr")
             for (const Field* g : e.fields.list("groups")) {
                 const std::string group = lowerName(g->text("groupName"));
@@ -190,6 +201,12 @@ void Openers::know(const World& world) const {
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
             if (const std::string t = e.fields.text(death); !t.empty()) by_[lowerName(t)].push_back(e.id);
     }
+}
+
+bool Openers::untouched(const World& world, const Entity& e) const {
+    know(world);
+    const std::string name = lowerName(e.name);
+    return e.className == "idDynamicEntity" && e.bindParent == kNoEntity && e.targets.empty() && !mentioned_.count(name) && !named_.count(name);
 }
 
 std::vector<EntityId> Openers::callers(const World& world, const Entity& door) const {

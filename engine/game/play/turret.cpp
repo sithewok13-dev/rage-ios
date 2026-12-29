@@ -244,7 +244,7 @@ private:
         const GunnerOrders& o = ordersFor() ? *ordersFor() : usual;
         if (e->actor && !e->actor->dead && !who) return;  // he has only just come
         if (!who || !e->actor || e->actor->dead) {
-            if (m.firing) g.sound(o.endSound, e->origin, uint64_t(m.gunner));
+            if (m.firing) g.sound(o.endSound, e->origin, uint64_t(m.gunner), "motor");
             m.firing = false, m.over = true;
             return;
         }

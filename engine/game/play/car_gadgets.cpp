@@ -29,8 +29,14 @@ constexpr float kBombFor = 20, kBombNear = 120, kBombSpeed = 100 * kMilesPerHour
 constexpr float kGunFor = 30, kGunSees = 4500, kGunHigh = 105, kGunAside = 75;
 constexpr float kGunBurst = 1.4f, kGunRests = 0.6f;
 constexpr float kShockUp = 620, kShockDamage = 9000;
-constexpr size_t kMostMines = 12, kMostBombs = 9;
+constexpr size_t kMostMines = 12, kMostBombs = 9;  // twice as many in a race
 constexpr int kBombsAtOnce = 3;  // the data only speaks of several
+
+// How the others in a race use theirs is a guess, the data only says that they have them: mines for whoever is close
+// behind, the shield when they have just been hit and are no longer whole, bombs for whoever is before them.
+constexpr float kRivalWaits = 7, kRivalWaitsMost = 18;  // seconds between two things
+constexpr float kFollowsFrom = 300, kFollowsTo = 1300, kFollowsAside = 220;
+constexpr float kRivalShields = 0.4f, kRivalShieldRests = 30;  // of its health; seconds between two, or nobody could ever stop who is ahead
 
 const struct {
     const char* item;
@@ -67,20 +73,22 @@ struct Shown {
 
 struct Mine {
     CarGadgetDef def;
+    EntityId by = kNoEntity;
     Shown shown;
     Vec3 at, normal{0, 0, 1};
     float yaw = 0, age = 0, fall = 0;
 };
 
 struct Bomb {
-    Bomb(const CarGadgetDef& d, GameAssets::Car& what, const BcmModel& level)
-        : def(d), kind(what), floor(bomb_car::floorOf(what.spec)), spec(fast(what.spec, floor)), ground(level), vehicle(spec, ground) {}
+    Bomb(const CarGadgetDef& d, EntityId whose, GameAssets::Car& what, const BcmModel& level)
+        : def(d), by(whose), kind(what), floor(bomb_car::floorOf(what.spec)), spec(fast(what.spec, floor)), ground(level), vehicle(spec, ground) {}
     static VehicleSpec fast(const VehicleSpec& s, float floor) {
         VehicleSpec out = bomb_car::raised(s, floor);
         out.maxSpeed = std::max(out.maxSpeed, kBombSpeed);
         return out;
     }
     CarGadgetDef def;
+    EntityId by = kNoEntity;
     GameAssets::Car& kind;
     float floor;
     EntityId after = kNoEntity;
@@ -100,7 +108,14 @@ struct Gun {
     Game::Mark target;
 };
 
-class CarGadgetPart : public GamePart {
+// Somebody else in a race.
+struct Rival {
+    CarCombat::Racer who;
+    std::map<std::string, int> stock;
+    float wait = 0, shield = 0, rests = 0, health = 1;
+};
+
+class CarGadgetPart : public CarGadgets {
 public:
     const char* name() const override { return "vehicle gadgets"; }
 
@@ -108,15 +123,16 @@ public:
         const bool use = in.throwItem && !useHeld_, next = in.nextThrowable && !nextHeld_;
         useHeld_ = in.throwItem, nextHeld_ = in.nextThrowable;
         wait_ -= kDt, shield_ = std::max(0.0f, shield_ - kDt);
-        const bool here = g.playerAlive() && g.driving() && g.phase() == Game::Phase::Playing && !Race::of(g);
+        const bool here = g.playerAlive() && g.driving() && g.phase() == Game::Phase::Playing && may(g);
+        for (size_t i = 0; i < rivals_.size(); ++i) act(g, i);
         if (here) {
             choose(g, next);
             if (use && wait_ <= 0 && !chosen_.empty()) useIt(g);
         }
         if (shield_ > 0) {
             if (!here || shield_ <= kDt) shield_ = 0, g.silence(kSound), g.log("the shield is gone");
-            else if (shell_.player.clip()) shell_.player.update(kDt);
         }
+        if (shell_.player.clip()) shell_.player.update(kDt);
         for (size_t i = 0; i < mines_.size();)
             if (lie(g, mines_[i])) ++i;
             else mines_.erase(mines_.begin() + std::ptrdiff_t(i));
@@ -142,25 +158,27 @@ public:
     void hud(const Game& g, HudState& h) override {
         if (!g.driving()) return;
         h.throwable.clear(), h.throwables = h.throwableKinds = 0;
-        if (Race::of(const_cast<Game&>(g))) return;
-        for (const auto& k : kKinds) h.throwableKinds += g.inventory().count(k.item) > 0;
+        if (!racing_ && Race::of(const_cast<Game&>(g))) return;
+        for (const auto& k : kKinds) h.throwableKinds += have(g, k.item) > 0;
         const auto def = defs_.find(chosen_);
-        if (def == defs_.end() || g.inventory().count(chosen_) == 0) return;
-        h.throwable = g.assets().strings.get(def->second.name), h.throwables = g.inventory().count(chosen_);
+        if (def == defs_.end() || have(g, chosen_) == 0) return;
+        h.throwable = g.assets().strings.get(def->second.name), h.throwables = have(g, chosen_);
         if (h.throwable.empty()) h.throwable = chosen_.substr(chosen_.rfind('/') + 1);
     }
 
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
-        if (shield_ > 0 && g.car()) {
+        const auto dome = [&](const Vehicle& v, float left) {
             // It flickers when it is about to end.
-            const bool on = shield_ > 2 || std::fmod(shield_, 0.3f) > 0.12f;
+            const bool on = left > 2 || std::fmod(left, 0.3f) > 0.12f;
             // The model is one plate that stands at the edge of a circle: some of them go round the vehicle.
             const CharacterModel* plate = on ? shell_.model : nullptr;
-            const Vehicle& v = g.car()->vehicle;
             const float size = plate ? kShieldRound / std::max(1.0f, plate->model.bindBounds.max.x) : 0;
             for (int i = 0; i < kPlates && plate; ++i)
-                shell_.draw(frame, toMat4(toMatrix(v.pose(ahead))) * Mat4::rotationZ(shield_ * 2.2f + 2 * kPi * float(i) / kPlates) * Mat4::scale({size, size, size}), {0.6f, 0.85f, 1, 1});
-        }
+                shell_.draw(frame, toMat4(toMatrix(v.pose(ahead))) * Mat4::rotationZ(left * 2.2f + 2 * kPi * float(i) / kPlates) * Mat4::scale({size, size, size}), {0.6f, 0.85f, 1, 1});
+        };
+        if (shield_ > 0 && g.car()) dome(g.car()->vehicle, shield_);
+        for (const Rival& r : rivals_)
+            if (r.shield > 0) dome(r.who.car->vehicle, r.shield);
         for (Mine& m : mines_) {
             m.shown.draw(frame, Mat4::translation(m.at) * Mat4::rotationZ(m.yaw));
             if (m.age > kMineSleeps && std::fmod(m.age, 1.0f) < 0.12f) frame.add(g.assets().effects.glow, Mat4::translation(m.at + Vec3{0, 0, 10}) * Mat4::scale({12, 12, 12})).tint = {1, 0.15f, 0.1f, 0.9f};
@@ -176,6 +194,29 @@ public:
         }
     }
 
+    void race(Game& g, const std::vector<RaceDef::Item>& items) override {
+        racing_ = true, stock_.clear(), rivals_.clear(), mines_.clear(), bombs_.clear(), chosen_.clear();
+        if (shield_ > 0) shield_ = 0, g.silence(kSound);
+        wait_ = 0;
+        for (const RaceDef::Item& i : items)
+            if (find(g, i.item)) stock_[i.item] += i.count;
+            else g.log("nobody can use " + i.item);
+        if (CarCombat* c = CarCombat::of(g))
+            for (CarCombat::Racer& r : c->racers()) {
+                Rival one;
+                one.who = std::move(r), one.wait = g.random(kRivalWaits, kRivalWaitsMost);
+                for (const RaceDef::Item& i : items)
+                    if (!i.playerOnly && find(g, i.item)) one.stock[i.item] += i.count;
+                rivals_.push_back(std::move(one));
+            }
+    }
+    int left(size_t racer, const std::string& item) const override {
+        if (racer > rivals_.size()) return 0;
+        const std::map<std::string, int>& all = racer == 0 ? stock_ : rivals_[racer - 1].stock;
+        const auto it = all.find(item);
+        return it == all.end() ? 0 : it->second;
+    }
+
     // What lies and flies about is gone after a pause; the shield's time and the choice are not worth more.
     void state(StateIo& io) override { io.io(chosen_); }
 
@@ -186,8 +227,14 @@ private:
         return it->second.item.empty() ? nullptr : &it->second;
     }
 
+    int have(const Game& g, const std::string& item) const { return racing_ ? left(0, item) : g.inventory().count(item); }
+    bool may(Game& g) const {
+        const Race* race = Race::of(g);
+        return !race || (racing_ && race->phase() == Race::State::Running && CarCombat::of(g) && !CarCombat::of(g)->wrecked(0));
+    }
+
     void choose(Game& g, bool next) {
-        const auto has = [&](const std::string& item) { return !item.empty() && g.inventory().count(item) > 0 && find(g, item); };
+        const auto has = [&](const std::string& item) { return !item.empty() && have(g, item) > 0 && find(g, item); };
         if (!next && has(chosen_)) return;
         constexpr size_t n = std::size(kKinds);
         size_t at = n - 1;
@@ -205,24 +252,21 @@ private:
         if (def.kind == Kind::Bomb && !toy) return;
         VehicleWeaponDef weapon;
         if (def.kind == Kind::Gun && !readVehicleWeapon(*g.assets().decls, def.weapon, weapon)) return;
-        if (!g.spend(def.item, 1)) return;
+        if (racing_) {
+            if (int& n = stock_[def.item]; n-- <= 0) return void(n = 0);
+        } else if (!g.spend(def.item, 1)) {
+            return;
+        }
         wait_ = kBetween;
         g.log("used " + def.item);
-        g.sound(def.sound, g.playerEye(), kSound + 2);
-        const Vec3 back = v.middle() - v.forward() * 85;
+        g.sound(def.sound, g.playerEye(), def.kind == Kind::Shield ? kSound : kSound + 2);  // that of a shield goes on until it is gone
+        const EntityId me = g.world().player();
         switch (def.kind) {
-        case Kind::Mine: {
-            if (mines_.size() >= kMostMines) mines_.erase(mines_.begin());
-            Mine m;
-            m.def = def, m.at = back, m.yaw = v.yaw();
-            m.shown.set(g, def.model, "shared/extend_mine_legs", false);
-            mines_.push_back(std::move(m));
-            break;
-        }
+        case Kind::Mine: drop(g, def, v, me); break;
         case Kind::Shield:
             shield_ = kShieldFor;
-            shell_ = {};
-            shell_.set(g, def.model, "mp_quickuse/mp_shield_spin", true);
+            shell(g, def);
+            if (CarCombat* c = CarCombat::of(g)) c->guard(0, kShieldFor);
             break;
         case Kind::Shock: {
             const Vec3 at = v.middle();
@@ -230,16 +274,7 @@ private:
             if (CarCombat* c = CarCombat::of(g)) c->fling(g, at, def.reach, kShockUp, kShockDamage);
             break;
         }
-        case Kind::Bomb: {
-            const Game::Mark to = nearest(enemies(g, true), back, def.sees);
-            const float yaw = to.entity == kNoEntity ? v.yaw() : std::atan2(to.at.y - back.y, to.at.x - back.x);
-            for (int i = 0; i < kBombsAtOnce && bombs_.size() < kMostBombs; ++i) {
-                auto b = std::make_unique<Bomb>(def, *toy, g.assets().solids.model());
-                b->vehicle.place(back + Vec3{-std::sin(v.yaw()), std::cos(v.yaw()), 0} * (45.0f * float(i - kBombsAtOnce / 2)) - Vec3{0, 0, 20}, yaw);
-                bombs_.push_back(std::move(b));
-            }
-            break;
-        }
+        case Kind::Bomb: send(g, def, *toy, v, me); break;
         case Kind::Gun:
             gun_ = std::make_unique<Gun>();
             gun_->def = def, gun_->weapon = weapon;
@@ -248,6 +283,68 @@ private:
             if (!def.humSound.empty()) g.sound({SoundCue::Kind::Play, def.humSound, gun_->at, true, kSound + 1, {}, true, -8});
             break;
         }
+    }
+
+    void shell(Game& g, const CarGadgetDef& def) {
+        shell_ = {};
+        shell_.set(g, def.model, "mp_quickuse/mp_shield_spin", true);
+    }
+    static Vec3 behind(const Vehicle& v) { return v.middle() - v.forward() * 85; }
+    void drop(Game& g, const CarGadgetDef& def, const Vehicle& v, EntityId by) {
+        if (mines_.size() >= kMostMines * (racing_ ? 2 : 1)) mines_.erase(mines_.begin());
+        Mine m;
+        m.def = def, m.by = by, m.at = behind(v), m.yaw = v.yaw();
+        m.shown.set(g, def.model, "shared/extend_mine_legs", false);
+        mines_.push_back(std::move(m));
+    }
+    void send(Game& g, const CarGadgetDef& def, GameAssets::Car& toy, const Vehicle& v, EntityId by) {
+        const Vec3 back = behind(v);
+        const Game::Mark to = nearest(enemies(g, by), back, def.sees);
+        const float yaw = to.entity == kNoEntity ? v.yaw() : std::atan2(to.at.y - back.y, to.at.x - back.x);
+        for (int i = 0; i < kBombsAtOnce && bombs_.size() < kMostBombs * (racing_ ? 2 : 1); ++i) {
+            auto b = std::make_unique<Bomb>(def, by, toy, g.assets().solids.model());
+            b->vehicle.place(back + Vec3{-std::sin(v.yaw()), std::cos(v.yaw()), 0} * (45.0f * float(i - kBombsAtOnce / 2)) - Vec3{0, 0, 20}, yaw);
+            bombs_.push_back(std::move(b));
+        }
+    }
+
+    void act(Game& g, size_t index) {
+        Rival& r = rivals_[index];
+        CarCombat* c = CarCombat::of(g);
+        const Race* race = Race::of(g);
+        r.shield = std::max(0.0f, r.shield - kDt), r.rests -= kDt;
+        if (!c || !race || race->phase() != Race::State::Running || c->wrecked(index + 1)) return void(r.shield = 0);
+        const float health = c->health(index + 1);
+        const bool hit = health < r.health;
+        r.health = health;
+        const Vehicle& v = r.who.car->vehicle;
+        const auto take = [&](const char* item) -> const CarGadgetDef* {
+            const auto it = r.stock.find(item);
+            const CarGadgetDef* def = it != r.stock.end() && it->second > 0 ? find(g, item) : nullptr;
+            if (!def) return nullptr;
+            --it->second;
+            r.wait = g.random(kRivalWaits, kRivalWaitsMost);
+            g.log(r.who.name + " used " + item);
+            g.sound(def->sound, v.middle(), uint64_t(r.who.entity));
+            return def;
+        };
+        if (hit && health < kRivalShields && r.rests <= 0)
+            if (const CarGadgetDef* def = take("vehicle/quickuse/shield")) {
+                r.shield = kShieldFor, r.rests = kRivalShieldRests, c->guard(index + 1, kShieldFor);
+                if (!shell_.model) shell(g, *def);
+            }
+        if ((r.wait -= kDt) > 0) return;
+        r.wait = 0.25f;
+        bool follows = false, before = false;
+        for (const Game::Mark& m : enemies(g, r.who.entity)) {
+            const Vec3 to = rotate(conjugate(v.pose().rotation), m.at - v.middle());
+            follows |= to.x < -kFollowsFrom && to.x > -kFollowsTo && std::fabs(to.y) < kFollowsAside;
+            before |= to.x > 600 && to.x < 6000 && std::fabs(to.y) < to.x;
+        }
+        if (follows)
+            if (const CarGadgetDef* def = take("vehicle/quickuse/stickybomb")) return drop(g, *def, v, r.who.entity);
+        if (GameAssets::Car* toy = before ? toyOf(g) : nullptr)
+            if (const CarGadgetDef* def = take("vehicle/quickuse/roverbomb")) send(g, *def, *toy, v, r.who.entity);
     }
 
     // The bomb car of the workbench is there in every level; the one of the open country may be.
@@ -260,10 +357,17 @@ private:
         return nullptr;
     }
 
-    static std::vector<Game::Mark> enemies(Game& g, bool afoot) {
+    // Of the player, or of another one in a race: whoever is in it but himself.
+    static std::vector<Game::Mark> enemies(Game& g, EntityId of) {
         std::vector<Game::Mark> all = g.marks();
+        if (of != g.world().player()) {
+            all.erase(std::remove_if(all.begin(), all.end(), [&](const Game::Mark& m) { return m.entity == of; }), all.end());
+            const CarCombat* c = CarCombat::of(g);
+            if (g.car() && c && !c->wrecked(0)) all.push_back({g.world().player(), g.car()->vehicle.middle(), g.car()->vehicle.velocity()});
+            return all;
+        }
         for (const std::unique_ptr<Bandit>& b : g.bandits()) {
-            const Entity* e = afoot ? g.world().get(b->entity()) : nullptr;
+            const Entity* e = g.world().get(b->entity());
             if (e && e->present() && !b->dead() && !b->friendly()) all.push_back({b->entity(), b->chest(), {}});
         }
         return all;
@@ -276,13 +380,13 @@ private:
     }
 
     // With more of it for whoever is right there.
-    void goOff(Game& g, const CarGadgetDef& def, Vec3 at) {
+    void goOff(Game& g, const CarGadgetDef& def, Vec3 at, EntityId by) {
         ProjectileDef p;
         if (!readProjectile(*g.assets().decls, def.projectile, p)) return;
-        p.blastOnPlayer = 0;  // he has just let go of it
+        if (by == g.world().player()) p.blastOnPlayer = 0;  // he has just let go of it
         p.blastHarm |= kHarmExplosion;
-        if (CarCombat* c = CarCombat::of(g)) c->fling(g, at, kMineNear * 1.3f, 260, p.damage);
-        g.explode(p, at + Vec3{0, 0, 12}, g.world().player());
+        if (CarCombat* c = CarCombat::of(g)) c->fling(g, at, kMineNear * 1.3f, 260, p.damage, by);
+        g.explode(p, at + Vec3{0, 0, 12}, by);
     }
 
     bool lie(Game& g, Mine& m) {
@@ -293,15 +397,15 @@ private:
         if (g.solids().trace(m.at + Vec3{0, 0, 8}, m.at - Vec3{0, 0, step}, kContentsSolid | kContentsVehicleClip, hit)) m.at = hit.position, m.fall = 0;
         else m.at.z -= step;
         if (m.age > kMineFor || m.fall > 4000) return false;
-        if (m.age < kMineSleeps || nearest(enemies(g, true), m.at + Vec3{0, 0, 30}, kMineNear).entity == kNoEntity) return true;
-        goOff(g, m.def, m.at);
+        if (m.age < kMineSleeps || nearest(enemies(g, m.by), m.at + Vec3{0, 0, 30}, kMineNear).entity == kNoEntity) return true;
+        goOff(g, m.def, m.at, m.by);
         return false;
     }
 
     bool roll(Game& g, Bomb& b) {
         b.age += kDt;
         const Vec3 at = b.vehicle.middle();
-        const std::vector<Game::Mark> all = enemies(g, true);
+        const std::vector<Game::Mark> all = enemies(g, b.by);
         Game::Mark to = nearest(all, at, b.def.sees);
         if (to.entity == kNoEntity)
             for (const Game::Mark& m : all)
@@ -328,7 +432,7 @@ private:
         in.recover = b.vehicle.stuck();
         b.vehicle.step(in);
         if (b.age < kBombFor) return true;
-        goOff(g, b.def, at);
+        goOff(g, b.def, at, b.by);
         return false;
     }
 
@@ -344,7 +448,7 @@ private:
         if (lengthSq(k.at - to) > 1500.0f * 1500) k.at = k.before = to, k.velocity = v.velocity();
         if (k.look-- <= 0) {
             k.look = 12;
-            std::vector<Game::Mark> all = enemies(g, true);
+            std::vector<Game::Mark> all = enemies(g, g.world().player());
             all.erase(std::remove_if(all.begin(), all.end(), [&](const Game::Mark& m) { return length(m.at - k.at) > kGunSees || !g.solids().sees(k.at, m.at); }), all.end());
             k.target = nearest(all, k.at, kGunSees);
         } else if (k.target.entity != kNoEntity) {
@@ -368,12 +472,14 @@ private:
 
     std::map<std::string, CarGadgetDef> defs_;
     std::string chosen_;
+    std::map<std::string, int> stock_;  // in a race: what is left of what it hands out
+    std::vector<Rival> rivals_;
     std::vector<Mine> mines_;
     std::vector<std::unique_ptr<Bomb>> bombs_;
     std::unique_ptr<Gun> gun_;
     Shown shell_;
     float shield_ = 0, wait_ = 0;
-    bool useHeld_ = false, nextHeld_ = false;
+    bool useHeld_ = false, nextHeld_ = false, racing_ = false;
 };
 
 }  // namespace

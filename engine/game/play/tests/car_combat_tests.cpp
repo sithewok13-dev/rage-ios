@@ -665,3 +665,37 @@ TEST(a_rocket_that_follows_is_heard) {
     }
     CHECK(began > 0 && (ended == began || ended == began - 1));
 }
+
+// The data have loops for these, and nothing that ends them.
+TEST(the_hum_of_a_shield_ends_with_it) {
+    Loaded r;
+    r.go("", "shield");
+    Sounding s;
+    r.use(), s.hear(*r.game);
+    CHECK(s.of("use_shield") == 1);
+    r.run(11), s.hear(*r.game);
+    CHECK(r.logged("the shield is gone") == 1 && s.of("use_shield") == 0);
+}
+
+TEST(the_tone_of_a_target_ends_when_it_is_lost) {
+    Road r;
+    r.files["vehicleupgrade/inventory/vehicleupgrades/class2/test/tube"] = "{ edit = { appendDecl = { num = 1; item[0] = \"weapon/vehicle/tube\"; } } }";
+    std::string& tube = r.files["vehicleweapon/weapon/vehicle/tube"];
+    tube.replace(0, 10, "{ edit = { lockedSound = \"locked\"; dryFireSound = \"empty\"; ");
+    CHECK(r.begin(Road::enemy("foe", 3000, 200, "", "startActive = false;")));
+    r.board(), r.wear("tube");
+    r.game->give("ammo/vehicle/m", 1);
+    Sounding s;
+    CHECK(r.cars().start(*r.game, "foe"));
+    r.run(1), s.hear(*r.game);
+    CHECK(r.game->hud().vehicleLock == 1 && s.of("locked") == 1);
+    GameInput in;
+    in.fire = true;
+    r.run(0.1, in), r.run(3), s.hear(*r.game);
+    CHECK(r.foeOf("foe").state == State::Wreck && s.of("locked") == 0);
+    // Without a round left it clicks, and that is not for ever either.
+    r.run(0.5, in);
+    int clicks = 0;
+    for (const SoundCue& c : r.game->takeSounds()) clicks += c.sound == "empty" && c.owner == 0;
+    CHECK(clicks > 0);
+}

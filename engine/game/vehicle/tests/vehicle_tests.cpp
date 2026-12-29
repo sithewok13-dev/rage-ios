@@ -245,6 +245,14 @@ TEST(one_gets_off_where_only_people_get_through) {
     CHECK(way.size() > 3 && off > 1300 && off < 1501 && std::fabs(way.back().position.x - 2900) < 1);
     CHECK(r.route({100, 0, 0}, {2900, 0, 0}, RoadNetwork::Use::Walk).size() > 3);
     CHECK(!r.route({1700, 0, 0}, {2900, 0, 0}).empty());  // behind it one may drive again
+    // Nor does one drive through that wall from another road that ends right before it, though the piece behind is near.
+    r.build({{"in", {{{1000, 0, 0}}, {{2000, 0, 0}}, {{3000, 0, 0}}}}, {"to it", {{{1380, 3000, 0}}, {{1380, 1000, 0}}, {{1380, 0, 0}}}}});
+    r.part([](const RoadPoint& a, const RoadPoint& b, Vec3& at) { return at = {1500, 0, 0}, a.position.y == 0 && b.position.y == 0 && a.position.x < 1500 && b.position.x > 1500; });
+    CHECK(r.route({1380, 2900, 0}, {2900, 0, 0}).empty() && !r.route({1380, 2900, 0}, {1100, 0, 0}).empty());
+    off = 0;
+    for (const RoadPoint& p : r.route({1380, 2900, 0}, {2900, 0, 0}, RoadNetwork::Use::DriveThenWalk))
+        if (p.onFoot && off == 0) off = p.position.x;
+    CHECK(off > 1300 && off < 1501);
     // Round by another road rather than on foot for long, but not for a few steps.
     const auto whole = [&](float end) {
         r.build({{"in", {{{0, 0, 0}}, {{1000, 0, 0}}, {{end, 0, 0}}}}, {"round", {{{0, 0, 0}}, {{0, 6000, 0}}, {{end, 6000, 0}}, {{end, 0, 0}}}}});

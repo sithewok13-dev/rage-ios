@@ -34,8 +34,12 @@ bool readRace(DeclLibrary& decls, const std::string& name, RaceDef& out) {
         of.ammo = lowerName(race->text(at + "Ammo")), of.rounds = whole(*race, at + "AmmoCount", 0, 100000);
     };
     if (out.weapons) arms(out.arms, "player"), arms(out.rivalArms, "ai"), out.armsUpgrade = lowerName(race->text("raceWeaponInfo.requiredWeaponUpgrade"));
-    for (const Field* i : race->list("raceItemInfo"))
-        if (sameName(i->text("declItem"), "vehicle/quickuse/repairbot")) out.repairs = std::clamp(int(i->number("itemCount", 1)), 0, 100);
+    for (const Field* i : race->list("raceItemInfo")) {
+        const std::string item = lowerName(i->text("declItem"));
+        const int count = whole(*i, "itemCount", 1, 100);
+        if (item == "vehicle/quickuse/repairbot") out.repairs = count;
+        else if (!item.empty() && count > 0 && out.items.size() < 16) out.items.push_back({item, count, i->boolean("playerOnly")});
+    }
     out.points = std::max(1, whole(*race, "rallyWinCount", 50, 100000));
     if (const std::string c = about->text("vehicleClass"); c.size() == 14 && c.compare(0, 13, "VEHICLE_CLASS") == 0 && c[13] >= '1' && c[13] <= '9') out.vehicleClass = c[13] - '0';
     out.map = lowerName(about->text("mapName"));

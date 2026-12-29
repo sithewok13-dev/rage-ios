@@ -6,6 +6,7 @@
 #include "engine/formats/bcm.h"
 #include "engine/formats/bmodel.h"
 #include "engine/formats/level.h"
+#include "engine/formats/rage_level.h"
 #include "engine/game/world/script_machine.h"
 
 namespace rage::game {
@@ -15,6 +16,19 @@ ClipSource clipsFromGame(const GameData& game) {
         std::vector<uint8_t> bytes;
         std::string error;
         BcmModel model;
+        // Of what is made to come apart it is the box around its pieces.
+        if (constexpr std::string_view kBroken = ".break"; name.size() > kBroken.size() && name.compare(name.size() - kBroken.size(), kBroken.size(), kBroken) == 0) {
+            BrokenModel whole;
+            if (!loadBrokenModel(game, brokenModelOf(game, name), whole, error)) return false;
+            Aabb box;
+            for (const BrokenModel::Piece& p : whole.pieces)
+                for (size_t i = 0; i + 2 < p.corners.size(); i += 3) {
+                    const float *m = p.placement, x = p.corners[i], y = p.corners[i + 1], z = p.corners[i + 2];
+                    box.add(Vec3{m[0] * x + m[1] * y + m[2] * z + m[3], m[4] * x + m[5] * y + m[6] * z + m[7], m[8] * x + m[9] * y + m[10] * z + m[11]});
+                }
+            if (box.valid()) out.pieces.push_back({box, {}});
+            return box.valid();
+        }
         const GameData::Hit hit = game.find("cm", name);
         if (!hit) {
             // Some things are only drawn: then it is the box around that.
