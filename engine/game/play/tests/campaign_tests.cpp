@@ -1639,6 +1639,36 @@ TEST(before_a_shut_gate_the_arrow_leads_back_to_the_vehicle_if_another_road_gets
     }
 }
 
+// High up: the road is right below the cliff, and the only way down begins far along its edge.
+TEST(from_a_mountain_the_arrow_leads_down_where_one_can_walk) {
+    for (const bool stairs : {true, false}) {
+        Trip t;
+        std::vector<Box> ground{{{-9000, -9000, -700}, {9000, 9000, -600}}, {{-9000, -9000, -600}, {9000, 1000, 0}}};
+        for (int i = 1; stairs && i < 30; ++i) ground.push_back({{-5000, 940 + 60.0f * float(i), -600}, {-4000, 1000 + 60.0f * float(i), -20.0f * float(i)}});
+        t.rig.assets.solids.build(boxes(ground));
+        t.rig.assets.roads.build({{"road", {{{-6000, 3200, -600}}, {{0, 1300, -600}}, {{6000, 3200, -600}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(6000, 3200, -600));
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        // Along the edge as well he is not drawn back to the road below him.
+        const auto leadsDown = [&](Vec3 from, int seconds) {
+            t.game().placePlayer(from, 0);
+            const auto down = [&] {
+                const std::vector<Vec3>& line = t.game().guide().line();
+                return std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.x < -3900 && p.x > -5100 && p.y > 1000 && p.z > -590; });
+            };
+            GameInput go;
+            go.forward = 1;
+            for (int i = 0; i < seconds && !down(); ++i) t.rig.run(0.5), t.game().placePlayer(from, kPi / 2), t.rig.run(0.5, go);
+            return down();
+        };
+        CHECK(leadsDown({0, 850, 0}, 60) == stairs);
+    }
+}
+
 // Nobody says so in the first minutes, and there is no note yet.
 TEST(at_the_very_beginning_the_arrow_leads_out_and_down) {
     Trip t;

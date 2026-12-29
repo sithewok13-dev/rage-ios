@@ -2228,16 +2228,26 @@ bool Game::leaveShed() {
     // Past the obstacle the arrow's own way holds again; and a way round on which one gets stuck is none. The search only
     // knows the level itself: the leaf of an open door may be before a corner.
     if (!wayOut_.empty() && tries_.stuck()) tries_.giveUp(wayOut_.front(), ticks_), wayOut_.clear(), log("in vain that way round");
-    if (!wayOut_.empty() && !outOfShed_ && walksAlong(solid, guide_.line(), 500, fits) && !(obstacle_ && comesBy(guide_.line(), *obstacle_, 40))) wayOut_.clear();
+    if (!wayOut_.empty() && !outOfShed_ && !downMountain_ && walksAlong(solid, guide_.line(), 500, fits) && !(obstacle_ && comesBy(guide_.line(), *obstacle_, 40))) wayOut_.clear();
     if (!wayOut_.empty()) return true;
     if (outSearch_.state() == WayOutSearch::State::Searching) return false;  // soon
     if (outSearch_.state() == WayOutSearch::State::Found && lengthSq(outSearch_.from() - feet) < 200.0f * 200) {
-        wayOut_ = outSearch_.corners();
+        wayOut_ = outSearch_.corners(), downMountain_ = outSearch_.far();
         cutShort(solid, feet, wayOut_, kAstray - 10, fits);
     }
+    const auto leads = [this, to = wayTo_](Vec3 p) {
+        const std::vector<RoadPoint> way = assets_.roads.route(p, to, RoadNetwork::Use::Walk);
+        return !way.empty() && length(way.front().position - p) < 150;
+    };
     if (outSearch_.state() == WayOutSearch::State::None) {
         log("no way round found");
-        if (outSearch_.toPlaces()) gapBefore_.looked(feet);
+        if (outSearch_.far()) farBefore_.looked(feet);
+        else if (outSearch_.toPlaces()) gapBefore_.looked(feet);
+        // High up on a mountain the nearest road is below a cliff, and the way down to another begins far from here.
+        if (!outSearch_.far() && !outOfShed_ && !assets_.roads.empty() && farBefore_.counts(feet)) {
+            constexpr float kFar = 10000, kApart = 300;
+            return outSearch_.onto(feet, roadNear(feet, kFar, kApart), leads, fits, false, true), false;
+        }
     }
     outSearch_.drop();
     if (!wayOut_.empty() && tries_.vain(wayOut_.front(), ticks_)) wayOut_.clear();
@@ -2253,13 +2263,7 @@ bool Game::leaveShed() {
     outOfShed_ = shed;
     obstacle_.reset();
     if (walled && !tries_.stuck()) wallBefore_.looked(feet);
-    if (gap) {
-        const auto leads = [this, to = wayTo_](Vec3 p) {
-            const std::vector<RoadPoint> way = assets_.roads.route(p, to, RoadNetwork::Use::Walk);
-            return !way.empty() && length(way.front().position - p) < 150;
-        };
-        return outSearch_.onto(feet, beyondGap_, leads, fits), false;
-    }
+    if (gap) return outSearch_.onto(feet, beyondGap_, leads, fits), false;
     if (Vec3 at; walled && wayMeets(solid, guide_.line(), 300, at)) obstacle_ = at;
     outSearch_.begin(feet, wayTo_, shed ? std::vector<Vec3>() : guide_.line(), fits, [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); });
     return false;
