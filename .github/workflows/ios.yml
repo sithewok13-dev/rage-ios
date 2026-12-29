@@ -158,7 +158,8 @@ jobs:
           fetch-depth: 0
       - name: An old iOS
         run: |
-          for version in 15.5 15.4 16.4 17.5; do
+          xcrun simctl list runtimes  # wakes the service; without it the first one asked for failed, whatever it was
+          for version in 15.5 15.5 15.4 15.2 15.0 16.4 17.5; do
             echo "== $version"
             if xcodebuild -downloadPlatform iOS -buildVersion "$version" > download.log 2>&1; then break; fi
             tail -3 download.log
@@ -185,7 +186,7 @@ jobs:
             grep -E "error:|Executed 1 test" "$test.log" | head -8 || true
           done
           if [ -e shots/notes.txt ]; then cat shots/notes.txt; fi
-          docs="$(xcrun simctl get_app_container "$id" com.chihuahua2.rage data)/Documents" && tail -80 "$docs/Rage log.txt" || true
+          docs="$(xcrun simctl get_app_container "$id" com.chihuahua2.rage data)/Documents" && { grep -i "controller" "$docs/Rage log.txt"; tail -80 "$docs/Rage log.txt"; } || true
           for f in shots/*.png; do if [ -e "$f" ]; then apple/scripts/upright.sh "$f"; fi; done
           test -z "$failed"
       - name: Reduced copies in the log

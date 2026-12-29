@@ -19,6 +19,7 @@ struct FeedbackFacts {
     std::string difficulty;
     std::string heat;     // of the device, now
     std::string running;  // how it runs on this device, in plain words
+    std::vector<std::string> speeds, speedsBefore;  // see RunReport::levels: since the app was opened, and the time before
     std::string lastEnd;  // how the app ended the time before
     std::vector<std::string> doings;      // of the last half minute, see runlog::doings
     std::vector<std::string> doingsThen;  // of the last half minute before the app ended, if it did not end well

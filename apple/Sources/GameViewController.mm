@@ -205,6 +205,7 @@ struct SavingTo {
     double _logWorst, _logFrames;
     RunReport _report;
     BOOL _reported;   // the frame before counted for it
+    std::vector<std::string> _speedsBefore;  // of the time before
     BOOL _lowPower;
     FrameTimes _cpuTimes;  // without waiting for the GPU and the display
     std::string _gpuErrorTold;
@@ -248,6 +249,7 @@ struct SavingTo {
     BOOL _awake;  // the screen is kept on, see updateSleep
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts, _air;
     BOOL _copied;  // the version, a moment ago
+    unsigned _looks;  // of watchRun
     BOOL _reportCopied;  // since the menu was opened
     BOOL _tellEnd;       // the app ended badly the last time, and that was not told yet
     app::Doings _doings;
@@ -257,8 +259,12 @@ struct SavingTo {
 
 // ---- Setup ----------------------------------------------------------------------------------
 
+static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::levels, for a later start of the app
+
 - (void)viewDidLoad {
     [super viewDidLoad];
+    for (id line in [NSUserDefaults.standardUserDefaults arrayForKey:kSpeeds])
+        if ([line isKindOfClass:NSString.class]) _speedsBefore.push_back([line UTF8String] ?: "");
     self.view.backgroundColor = UIColor.blackColor;
     _loader = dispatch_queue_create("level loader", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_USER_INITIATED, 0));
     _watcher = dispatch_queue_create("folder of the game", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_UTILITY, 0));
@@ -627,6 +633,8 @@ static const char* deviceWord() {
     f.settings = _settings;
     f.answers = appAnswers().told();
     f.running = _report.words(deviceWord());
+    f.speeds = _report.levels();
+    f.speedsBefore = _speedsBefore;
     if (f.running.empty())  // what is wrong may have ended the app
         if (NSString* before = [NSUserDefaults.standardUserDefaults stringForKey:kRanBefore]) f.running = std::string("the time before: ") + (before.UTF8String ?: "");
     f.log = Diagnostics.log.UTF8String ?: "";
@@ -654,6 +662,8 @@ static const char* deviceWord() {
     s.picture = [self pictureScale], s.chosen = _settings.pictureScale() > 0;
     s.effects = s.chosen ? 1 : _resolution.effectShare();
     s.detail = kDetails[std::clamp(int(_settings.detail), 0, 2)];
+    s.memoryMost = runlog::recentPeak();
+    if (const size_t left = [Diagnostics bytesFree]) s.memoryLimit = left + [Diagnostics bytesInUse];
     return s;
 }
 
@@ -663,6 +673,8 @@ static const char* deviceWord() {
     if (low != _lowPower) runlog::line("Low power mode: %s", low ? "on" : "off");
     _lowPower = low;
     if (_report.look([self runState])) [self tellRun:_report.part()];
+    // iOS may end the app without a word, just where memory is short.
+    if (++_looks % 120 == 0) [self keepSpeeds];
 }
 
 - (void)tellRun:(const std::string&)line {
@@ -670,6 +682,13 @@ static const char* deviceWord() {
     runlog::line("%s", line.c_str());
     const std::string words = _report.words(deviceWord());
     if (!words.empty()) [NSUserDefaults.standardUserDefaults setObject:str(words) forKey:kRanBefore];
+    [self keepSpeeds];
+}
+
+- (void)keepSpeeds {
+    NSMutableArray<NSString*>* lines = [NSMutableArray array];
+    for (const std::string& l : _report.levels()) [lines addObject:str(l)];
+    if (lines.count) [NSUserDefaults.standardUserDefaults setObject:lines forKey:kSpeeds];
 }
 
 static const char* heatName() {
@@ -1711,6 +1730,8 @@ static uint64_t ownState(uint64_t* bytes) {
             const BOOL there = !error && [me gamepad];
             runlog::line("A controller for the test: %s", error ? error.localizedDescription.UTF8String : there ? "there" : "not there");
             [me setUsingPad:YES];
+            // Before iOS 17 nothing can push its stick, so it would never be the one in use.
+            if (GCController* mine = me->_virtualPad.controller) me->_padInUse = mine;
             if (@available(iOS 17.0, *)) [me->_virtualPad setPosition:CGPointMake(0, 1) forDirectionPadElement:GCInputLeftThumbstick];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak endController:there]; });
         });
@@ -2118,6 +2139,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _loading = YES;
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self tellRun:_report.end()];
+    runlog::forgetPeak();  // what is loaded now counts for the new level
     [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level"];
     [self showLoading];
     const std::string title = entry ? entry->info.title : "Test level";
@@ -2545,7 +2567,9 @@ static uint64_t ownState(uint64_t* bytes) {
     // Another one that only lay there: nothing changes. But if it was the one in use, the game waits even if there is
     // another: that one is in nobody's hands.
     GCController* const used = _padInUse;
-    if (note.object && used && note.object != used) return;
+    const BOOL there = used && [GCController.controllers containsObject:used];
+    if (note.object && note.object != used && there) return;
+    runlog::line("The controller in use is gone");
     if (_usingPad) [self waitForPlayer:app::Pause::Controller];
     [self setUsingPad:NO];
 }
