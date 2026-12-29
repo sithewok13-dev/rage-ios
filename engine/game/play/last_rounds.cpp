@@ -19,7 +19,7 @@ bool forHand(const std::string& item) { return item.compare(0, 5, "ammo/") == 0 
 
 }  // namespace
 
-// On the floor, and not through anything that is solid for the player.
+// On the floor, and not through anything that is solid for the player, nor a door that something else has to open first.
 bool Game::walksUpTo(Vec3 there, float& far) {
     NavOptions o;
     o.snapDistance = 100, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
@@ -35,7 +35,7 @@ bool Game::walksUpTo(Vec3 there, float& far) {
     std::vector<Vec3> line{motion_.feet};
     for (const auto& p : path.points) line.push_back(p.position);
     const Vec3 d = there - line.back();
-    if (std::hypot(d.x, d.y) > kAtHand || std::fabs(d.z) > kHighUp || plunges(line) || throughWall(line) || locksOnTheWay().on(line, true)) return false;
+    if (std::hypot(d.x, d.y) > kAtHand || std::fabs(d.z) > kHighUp || plunges(line) || throughWall(line) || locksOnTheWay().on(line, false)) return false;
     TraceHit hit;
     const Vec3 eye = line.back() + Vec3{0, 0, 60};
     if (solids_->trace(eye, there + normalize(eye - there) * 24, kContentsSolid, hit)) return false;
