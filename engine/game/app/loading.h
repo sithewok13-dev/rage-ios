@@ -31,10 +31,10 @@ public:
     float known() const { return known_; }
 
 private:
-    // Shares of the time, and the seconds that a part may take on a phone. See notes/stage5-app.md for how they were
-    // measured.
-    static constexpr float kShare[5] = {0, 0.22f, 0.66f, 0.07f, 0.05f};
-    static constexpr float kUsual[5] = {1, 5, 9, 2, 2};
+    // Shares of the time, by rage_load over all levels of the story with two and four cores (Graphics are its walls and
+    // pages), and the seconds that a part may take on a phone, which are a guess.
+    static constexpr float kShare[5] = {0, 0.20f, 0.38f, 0.37f, 0.05f};
+    static constexpr float kUsual[5] = {1, 5, 6, 5, 2};
     static float share(int p) { return kShare[p]; }
     static float start(int p) {
         float s = 0;

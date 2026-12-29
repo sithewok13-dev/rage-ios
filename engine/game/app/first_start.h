@@ -25,6 +25,7 @@ struct CopyFacts {
     bool zip = false;                       // it is packed, and has to be unpacked all at once
     bool noPictures = false;                // not one of the files with the pictures is there
     std::string stray;                      // the folder where they are instead, if there is one
+    uint64_t memory = 0;                    // that iOS gives the app at most; 0: not known
 };
 
 struct CopyOffer {
@@ -33,6 +34,10 @@ struct CopyOffer {
     bool whole = true;                       // nothing of the game is missing in the folder
     bool firstIsBest = false;                // and which of the two is recommended
 };
+
+// What the largest places need, with their pictures and what the system keeps for the app: 0.9 GB while the first wasteland
+// loads after a race, measured with rage_play racelife, and 184 MB for the pages; and a little to spare.
+constexpr uint64_t kMemoryNeeded = 1'200'000'000;
 
 CopyOffer copyOffer(const CopyFacts& facts);
 

@@ -402,10 +402,10 @@ id<MTLTexture> MetalRenderer::uploadTexture(const Texture& t, id<MTLBlitCommandE
     return tex;
 }
 
-std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, std::string& error) { return upload(s, nullptr, error); }
-std::shared_ptr<GpuScene> MetalRenderer::uploadAndRelease(Scene& s, std::string& error) { return upload(s, &s, error); }
+std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, std::string& error) { return upload(s, nullptr, error, {}); }
+std::shared_ptr<GpuScene> MetalRenderer::uploadAndRelease(Scene& s, std::string& error, const std::function<void(float)>& progress) { return upload(s, &s, error, progress); }
 
-std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, std::string& error) {
+std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, std::string& error, const std::function<void(float)>& progress) {
     auto g = std::make_shared<GpuScene>();
     g->draws.build(s);
     g->dynamic.build(s);
@@ -420,7 +420,7 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
         g->instances.push_back(instanceUniforms(s.instances[item.instance].transform, {1, 1, 1, 1}, 0, lit ? &light : nullptr));
     }
     // Needs the vertices, and wants its memory before the rest is taken.
-    if (!s.virtualTextures.empty() && !createPages(s, *g, error)) return nullptr;
+    if (!s.virtualTextures.empty() && !createPages(s, *g, error, progress)) return nullptr;
 
     // Pack many meshes into each buffer: vertices, indices, skin, mesh after mesh.
     constexpr NSUInteger kChunk = 32 << 20;
@@ -723,7 +723,7 @@ bool MetalRenderer::fillPools(GpuScene& g) {
 }
 
 // Makes the pools and tables and fills them with what the start position needs most.
-bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error) {
+bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error, const std::function<void(float)>& progress) {
     auto fail = [&] {
         error = "Not enough graphics memory for the level's textures.";
         return false;
@@ -776,10 +776,12 @@ bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error)
     bool more = true;
     for (size_t done = 0; more;) {
         @autoreleasepool {
-            more = done < kFirstPages && g.streamer->wait();
+            more = done < kFirstPages && g.streamer->fetch(32);
             if (more) {
                 g.streamer->take(64, uploads, changes);
                 done += uploads.size();
+                // What came before the pages took about a fifth of it.
+                if (progress) progress(0.2f + 0.8f * float(std::min(done, kFirstPages)) / float(kFirstPages));
             } else {
                 g.streamer->allTables(changes);
             }

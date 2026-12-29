@@ -12,12 +12,17 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
+# Not simply the newest: from the iOS 27 SDK on, UIRequiresFullScreen no longer keeps people from resizing the app, on iPhones
+# as well, and nothing here has been tried like that. Look at Apple's TN3192 and test it before this is changed.
+env:
+  DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+
 # This repository is public: GitHub-hosted runners only, never self-hosted ones.
 # A push whose message has "[only the update]" runs that job alone.
 jobs:
   linux:
     name: Linux build and tests
-    if: ${{ !contains(github.event.head_commit.message, '[only the update]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[only the update]') && !contains(github.event.head_commit.message, '[the oldest iOS]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -59,6 +64,8 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 -DRAGE_WERROR=ON
           cmake --build build-ios --config Release -- -sdk iphoneos -quiet \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
+      - name: Symbols that the oldest iOS has
+        run: python3 apple/scripts/check_symbols.py 15.0 apple/Sources engine/game
       - name: No C strings into Apple's formats
         run: |
           # %s does not read UTF-8: "1½ hours" came out as "1¬Ω hours".
@@ -137,6 +144,58 @@ jobs:
           step "$RUNNER_TEMP/old" testBack
           step "$PWD" testAgain
           apple/scripts/upright.sh shots/*.png
+      - name: Reduced copies in the log
+        if: always()
+        run: |
+          python3 -m venv venv && venv/bin/pip install --quiet pillow
+          for f in shots/*.png; do if [ -e "$f" ]; then venv/bin/python apple/scripts/log_pictures.py "$f"; fi; done
+
+  # Only when a push asks for it with "[the oldest iOS]": the images have none before 18.5, so Apple's is downloaded.
+  oldest:
+    name: The oldest iOS
+    runs-on: macos-15
+    timeout-minutes: 90
+    if: ${{ contains(github.event.head_commit.message, '[the oldest iOS]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Symbols that the oldest iOS has
+        run: python3 apple/scripts/check_symbols.py 15.0 apple/Sources engine/game
+      - name: An old iOS
+        run: |
+          xcrun simctl list runtimes  # wakes the service, or the first one asked for may fail
+          for version in 16.4 17.5; do  # none of iOS 15 can be had any more
+            echo "== $version"
+            if xcodebuild -downloadPlatform iOS -buildVersion "$version" > download.log 2>&1; then break; fi
+            tail -3 download.log
+          done
+          xcrun simctl list runtimes
+      - name: Build for the simulator
+        run: |
+          cmake -S . -B build-sim -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT=iphonesimulator -DRAGE_WERROR=ON -DRAGE_UI_TESTS=ON
+          xcodebuild build-for-testing -project build-sim/rage_ios.xcodeproj -scheme RageApp -configuration Release \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -quiet CODE_SIGNING_ALLOWED=NO
+      - name: From the start to playing
+        run: |
+          mkdir shots
+          xcrun clang++ -std=c++17 -I. tests/stand_in_game.cpp -o stand_in_game && ./stand_in_game "$PWD/playable" playable && ./stand_in_game "$PWD/stand-in"
+          id="$(apple/scripts/make_simulator.sh oldest)"
+          xcrun simctl bootstatus "$id" -b
+          failed=
+          # One after the other, so that one that fails says nothing about the next.
+          for test in testAStrangerSetsItUp testFilm testInterruptions testLooksOnThisDevice; do
+            TEST_RUNNER_RAGE_FILM="$PWD/tests/made_up_film.mp4" TEST_RUNNER_RAGE_PLAYABLE="$PWD/playable" TEST_RUNNER_RAGE_STRANGER="$PWD/stand-in" TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/shots" xcodebuild test-without-building \
+              -project build-sim/rage_ios.xcodeproj -scheme RageApp -configuration Release -destination "id=$id" -only-testing:"RageUITests/RageUITests/$test" > "$test.log" 2>&1 ||
+              { echo "$test failed"; tail -20 "$test.log"; failed=1; }
+            grep -E "error:|Executed 1 test" "$test.log" | head -8 || true
+          done
+          if [ -e shots/notes.txt ]; then cat shots/notes.txt; fi
+          docs="$(xcrun simctl get_app_container "$id" com.chihuahua2.rage data)/Documents" && { grep -i "controller" "$docs/Rage log.txt"; tail -80 "$docs/Rage log.txt"; } || true
+          for f in shots/*.png; do if [ -e "$f" ]; then apple/scripts/upright.sh "$f"; fi; done
+          test -z "$failed"
       - name: Reduced copies in the log
         if: always()
         run: |

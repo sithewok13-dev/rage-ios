@@ -133,7 +133,8 @@ public:
     std::shared_ptr<GpuScene> upload(const rage::Scene& scene, std::string& error);
     // The same, but frees vertices, indices and texture data piece by piece as they are copied, so that
     // a level is never in memory twice. All else in the scene stays, including names and submeshes.
-    std::shared_ptr<GpuScene> uploadAndRelease(rage::Scene& scene, std::string& error);
+    // `progress`: told on this thread how far it is, 0 to 1.
+    std::shared_ptr<GpuScene> uploadAndRelease(rage::Scene& scene, std::string& error, const std::function<void(float)>& progress = {});
 
     // Main thread. `scene` may be null, which just clears the view. `dynamic` is what moves; it is only read
     // during the call. Pages of virtual textures are loaded in the background as the camera moves.
@@ -175,7 +176,7 @@ private:
     };
     struct Pass;  // state of the render encoder
 
-    std::shared_ptr<GpuScene> upload(const rage::Scene& scene, rage::Scene* release, std::string& error);
+    std::shared_ptr<GpuScene> upload(const rage::Scene& scene, rage::Scene* release, std::string& error, const std::function<void(float)>& progress);
     // Runs what `encode` puts into an encoder on the upload queue, and waits for it. It may be called again if the
     // app went to the background meanwhile. Returns the error, or nil.
     NSError* runUpload(const std::function<void(id<MTLBlitCommandEncoder>)>& encode);
@@ -183,7 +184,7 @@ private:
     id<MTLTexture> makeShinePool(const rage::PagePool& pool);
     void uploadAround(GpuScene& scene);
     bool fillPools(GpuScene& scene);
-    bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error);
+    bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error, const std::function<void(float)>& progress);
     // Call in this order, all with the same slot.
     void showPictures(GpuScene& scene, const rage::DynamicFrame* dynamic);
     void prepare(GpuScene& scene, const FrameCamera& camera, const rage::DynamicFrame* dynamic, NSUInteger width,
