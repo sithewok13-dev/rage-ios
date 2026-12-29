@@ -86,7 +86,6 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
-    "  --unbroken     \"resume\" does nothing: the game goes on as if it had never been saved and loaded; with --loads never\n"
     "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
     "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
     "  --sums-from SECONDS  the same at every step from then on\n"
@@ -1724,7 +1723,6 @@ int main(int argc, char** argv) {
     Session s;
     s.gameDir = argv[1], s.level = argv[2];
     std::string saveFile;
-    bool unbroken = false;
     bool stop = false;
     int i = 3;
     for (; i < argc && !std::strncmp(argv[i], "--", 2); ++i) {
@@ -1789,7 +1787,7 @@ int main(int argc, char** argv) {
         else if (o == "--effects") {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
-        } else if (o == "--unbroken") unbroken = true;
+        }
         else if (o == "--sums") s.sums = true;
         else if (o == "--sums-from") s.sums = true, s.sumsFrom = std::atof(next());
         else if (o == "--asks") s.asks = true;
@@ -4678,7 +4676,6 @@ int main(int argc, char** argv) {
             }
             if (!s.campaign->goBack(files[which], error) || !s.begin(error, s.campaign->map() == was && which == 0)) return std::fprintf(stderr, "stuck: %s\n", error.c_str()), 1;
             std::printf("%8.2f  back from %s after %.0f s to where %s was entered after %.0f s\n", s.time(), was.c_str(), played, s.campaign->map().c_str(), s.campaign->story().playSeconds());
-        } else if (c == "resume" && unbroken && s.game && !s.game->leaving()) {
         } else if (c == "resume" || c == "away") {
             if (!s.campaign) {
                 fail("resume: only in the campaign");
