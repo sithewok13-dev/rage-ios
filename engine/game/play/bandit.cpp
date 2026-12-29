@@ -184,6 +184,9 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     homeYaw_ = yaw_ = yawBefore_ = std::atan2(e.axis.x.y, e.axis.x.x);
     health_ = e.actor ? e.actor->maxHealth : 100;
     healthBefore_ = e.actor ? e.actor->health : health_;
+    // Everybody leaves pulses out unless his own fields say that he leaves out nothing.
+    const Field* const spared = e.fields.find("aiEditable.death.ignoreDamageType");
+    electric_ = spared && !spared->block && spared->value.empty();
     canLimp_ = !mutant_ && e.fields.boolean("aiEditable.death.canBecomeInjured") && game.random(0, 1) < traits_.wounded;
     senseWait_ = game.random(0, 0.15f);
     voiceWait_ = game.random(4, 20);

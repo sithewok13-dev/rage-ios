@@ -12,6 +12,7 @@ constexpr float kGrip = 900, kBraking = 700;  // units per second squared
 constexpr float kHalf = 60;                   // of a vehicle's width, with some room
 constexpr float kMoves = 100;                // units per second
 constexpr float kJump = 120;
+constexpr float kRunUp = 3500;               // before a gap in the road
 
 float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
 
@@ -29,6 +30,11 @@ DriveInput RaceDriver::step(const Vehicle& v, const std::vector<const Vehicle*>&
     const float gone = std::remainder(s_ - before, line_.length());
     if (before < 0 || std::fabs(gone) > kJump) best_ = 0;
     else best_ += gone;
+
+    // He waits for nobody where the road has a gap: whoever takes his time there falls short of the far side.
+    float tries = skill_ * pace, grip = tries * pace;
+    for (const float at : leaps_)
+        if (std::fmod(at - s_ + line_.length(), line_.length()) < kRunUp) pace = std::max(pace, 1.0f), tries = std::max(tries, 1.0f), grip = std::max(grip, 1.0f);
 
     const RaceLine::Place here = line_.at(s_);
     const Vec3 left{-here.ahead.y, here.ahead.x, 0};
@@ -53,9 +59,9 @@ DriveInput RaceDriver::step(const Vehicle& v, const std::vector<const Vehicle*>&
     in.steer = clampf(-turn * 2.1f, -1, 1);
 
     const float top = v.spec().maxSpeed;
-    const float bends = line_.speedAt(s_, kGrip * skill_ * pace * pace, kBraking);
+    const float bends = line_.speedAt(s_, kGrip * grip, kBraking);
     float speed = std::min(bends, top * 1.4f) * (1 - 0.5f * clampf(std::fabs(turn) - 0.4f, 0, 1));
-    speed = std::min(speed, top * skill_ * pace * (v.boosting() ? v.spec().boostSpeed : 1));
+    speed = std::min(speed, top * tries * (v.boosting() ? v.spec().boostSpeed : 1));
     in.throttle = now > speed + 170 ? -0.8f : now > speed + 40 ? 0.0f : clampf(0.4f + (speed - now) / 200, 0, 1);
     in.boost = bends > std::max(top, now) * 1.05f && std::fabs(turn) < 0.2f && now > top * 0.3f && pace > 0.97f && v.boostLeft() > (v.boosting() ? 0.02f : 0.4f);
 
@@ -72,6 +78,22 @@ DriveInput RaceDriver::step(const Vehicle& v, const std::vector<const Vehicle*>&
     else if (std::fabs(turn) > 2.0f && std::fabs(now) < 200 && flat(to) > 60)
         in.throttle = -0.7f, in.steer = turn > 0 ? 0.9f : -0.9f;
     return in;
+}
+
+std::vector<float> findLeaps(const RaceLine& line, const std::function<bool(Vec3)>& ground) {
+    constexpr float kEvery = 100;
+    constexpr int kLeast = 4;
+    std::vector<float> out;
+    const int n = int(line.length() / kEvery);
+    std::vector<bool> solid;
+    for (int i = 0; i < n; ++i) solid.push_back(ground(line.at(float(i) * kEvery).at));
+    // Once round, from where there is a road.
+    const int first = int(std::find(solid.begin(), solid.end(), true) - solid.begin());
+    for (int i = first, bare = 0; first < n && i < first + n; ++i) {
+        bare = solid[size_t(i % n)] ? 0 : bare + 1;
+        if (bare == kLeast) out.push_back(float((i - kLeast + 1) % n) * kEvery);
+    }
+    return out;
 }
 
 }  // namespace rage::game

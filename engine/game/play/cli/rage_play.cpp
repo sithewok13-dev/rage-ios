@@ -35,6 +35,7 @@
 #include "engine/game/play/cli/courier.h"
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/on_foot.h"
+#include "engine/game/play/cli/race_life.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -215,6 +216,9 @@ const char* kUsage =
     "  entry RACE                  as if somebody had taken the entry for it; then travel\n"
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
+    "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
+    "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
+    "                              with --memory the system wants some back at the worst moments\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -1145,6 +1149,21 @@ public:
         return image;
     }
 
+    // What the app does when the system wants memory back: fewer pages. All that the view needs has to come again, as far as
+    // there is room. Says what is wrong.
+    std::string lessPages() {
+        if (!pages) return {};
+        PageStreamer& p = pages->streamer();
+        size_t now = 0;
+        for (const PagePool& pool : p.pools()) now += pool.bytes();
+        const size_t before = p.stats().loaded;
+        if (now * 3 / 5 < size_t(24) << 20 || !p.shrink(now * 3 / 5, steps % 2 == 0)) return {};
+        shot("less");
+        const PageStreamer::Stats s = p.stats();
+        std::printf("%8.2f  pages from %zu to %zu MB: %zu loaded before, %zu now, %zu waiting, sharpness %.2f\n", time(), now >> 20, now * 3 / 5 >> 20, before, s.loaded, s.waiting, double(s.sharpness));
+        return s.loaded == 0 || s.waiting > 0 ? "pages do not come back after a memory warning" : "";
+    }
+
     void shot(const std::string& name) { shot(name, nullptr); }
     void shot(const std::string& name, const GameView* from) {
         if (!pictures) return;
@@ -1459,7 +1478,7 @@ int main(int argc, char** argv) {
     }
     s.pictures = s.filmEvery > 0 || s.flashes;
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar";
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || (c == "racelife" && s.memory > 0);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
     if (s.level.compare(0, 4, "try:") == 0) {
@@ -1711,6 +1730,12 @@ int main(int argc, char** argv) {
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
         const Vec3 feet = s.game->playerFeet();
+        // He may have pressed the button beside a mounted gun. There he only sits, so he gets up once nobody comes any more.
+        if (s.game->hud().prompt == "Leave the gun" && (!fight || !s.bot->nearest(true))) {
+            GameInput up;
+            up.use = int(s.time() * 5) % 2 == 0;
+            return s.step(up);
+        }
         // On a lift under way.
         if (way.line().empty() && !s.game->driving() && !s.game->assets().nav.empty()) return s.step({});
         // By a lever or a zipline it goes on, and onto a lift.
@@ -1734,6 +1759,7 @@ int main(int argc, char** argv) {
         // Without any rounds there is nothing to stop for.
         const HudState hud = s.game->hud();
         GameInput other;
+        if (Vec3 aside; fight && !s.game->driving() && !s.bot->nearest(true) && s.bot->turnsAside(aside)) return s.step(s.bot->toward(aside));
         if (fight && hud.clip + hud.reserve <= 0 && s.bot->rearm(other) && (other.nextAmmo || other.weapon >= 0)) return s.step(other);
         if (fight && hud.clip + hud.reserve > 0 && (s.bot->nearest(true) || (s.able && s.bot->gun()))) {
             stoodAt = feet, stoodSince = now;
@@ -2172,6 +2198,16 @@ int main(int argc, char** argv) {
                     for (int n = 0, last = -1; n < 20 && have(kBandages) < 10 && have(kBandages) != last; ++n) last = have(kBandages), press("do make");
                     s.step({}), press("close");
                     std::printf("%8.2f  makes %d bandages\n", s.time(), have(kBandages) - had);
+                }
+                run(0.3f, {});
+            }
+            if (s.person && have("inventory/recipes/emp_grenade") > 0 && have("throwable/grenade/emp") < 6 && !s.game->screen()) {
+                s.game->openWorkbench();
+                if (Screen* const bench = s.game->screen()) {
+                    const int had = have("throwable/grenade/emp");
+                    for (const char* id : {"make", "inventory/recipes/emp_grenade", "do make", "do make"}) bench->page({874, 402}), bench->press(id);
+                    s.step({}), bench->press("close");
+                    if (have("throwable/grenade/emp") > had) std::printf("%8.2f  makes %d EMP grenades\n", s.time(), have("throwable/grenade/emp") - had);
                 }
                 run(0.3f, {});
             }
@@ -4051,6 +4087,39 @@ int main(int argc, char** argv) {
             Monkey monkey(host, seed, wild);
             failures += (c == "monkey" ? monkey.play(seconds) : monkey.commute()) + std::exchange(s.broken, 0);
             std::printf("%8.2f  the monkey is done\n", s.time());
+        } else if (c == "racelife") {
+            const std::string name = word();
+            RaceLife life;
+            life.rate = clampf(number(60), 20, 240), life.seed = s.options.seed * 7919u + uint32_t(at);
+            if (!s.campaign || saveFile.empty()) {
+                fail("racelife: only in the campaign, with --save");
+                continue;
+            }
+            const auto wrong = [&](const std::string& what) { std::printf("%8.2f  RACE %s\n", s.time(), what.c_str()), ++failures, std::fflush(stdout); };
+            RaceLife::Host host;
+            host.game = [&]() -> Game& { return *s.game; };
+            host.picture = [&](float dt, const GameInput& in) { s.appPicture(dt, in); };
+            host.say = [&](const std::string& what) { std::printf("%8.2f  %s\n", s.time(), what.c_str()); };
+            host.wrong = wrong;
+            if (s.pictures) host.warn = [&] {
+                if (const std::string what = s.lessPages(); !what.empty()) wrong(name + ": " + what);
+            };
+            host.menu = [&](const std::string& what) {
+                Campaign& c = *s.campaign;
+                const std::string was = c.map();
+                const bool travels = what.rfind("travel", 0) == 0, anew = what == "travel anew" || what == "away";
+                if (travels) {
+                    c.leave(*s.game);
+                    if (!c.write(c.pack(), error)) return wrong("cannot save on the way: " + error), false;
+                } else if (what == "away" && s.game->canLeave() && !s.save(error)) return wrong("cannot save: " + error), false;
+                if ((!travels || anew) && !c.resume(error)) return wrong("cannot go on from the save: " + error), false;
+                if (anew) s.forget();
+                if (!s.begin(error, !travels && !anew && c.map() == was && c.fits(s.assets))) wrong("cannot begin " + c.map() + ": " + error), std::exit(4);
+                return true;
+            };
+            life.play(host, name);
+            failures += std::exchange(s.broken, 0);
+            s.printMemory("after " + name);
         } else if (c == "goon") {
             // As the menu does it: on from the last save, in the level that is still there. "fresh": with nothing left of before.
             const std::string was = s.campaign ? s.campaign->map() : "";

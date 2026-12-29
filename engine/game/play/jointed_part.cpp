@@ -15,6 +15,19 @@ bool standsJointed(std::string_view className, std::string_view model) {
     return model.size() > 4 && lowerName(std::string(model.substr(model.size() - 4))) == ".md6" && std::find(std::begin(kKinds), std::end(kKinds), className) != std::end(kKinds);
 }
 
+bool isScenery(World& world, const Entity& e) {
+    constexpr std::string_view kKinds[] = {"idStaticEntity", "idDynamicEntity", "idProp_Static", "idRegimeTile", "idFuncRotate", "idFuncSwing"};
+    const Entity* at = &e;
+    for (int deep = 0; at && deep < 8; ++deep) {
+        if (at->script || at->fields.boolean("damageable") || std::find(std::begin(kKinds), std::end(kKinds), at->className) == std::end(kKinds)) return false;
+        // Nothing is bound yet in a layer that is off.
+        const std::string parent = at->bindParent == kNoEntity && !at->loose ? at->fields.text("bindInfo.bindParent") : std::string();
+        if (at->bindParent == kNoEntity && parent.empty()) return true;
+        at = parent.empty() ? world.get(at->bindParent) : world.find(parent);
+    }
+    return false;  // on something that is not known, or too deep
+}
+
 namespace {
 
 constexpr float kSeenWithin = 4000;
@@ -39,7 +52,7 @@ class JointedPart : public GamePart {
         const CharacterModel* const m = g.assets().model(model);
         if (!m || m->mesh == kNone) return;
         Thing t;
-        t.id = e.id, t.mesh = m->mesh;
+        t.id = e.id, t.mesh = m->mesh, t.scenery = isScenery(g.world(), e);
         std::vector<JointMatrix> joints;
         modelMatrices(m->model.skeleton, m->model.skeleton.bind, joints);
         skinningPalette(m->model.skeleton, joints, t.joints);
@@ -59,7 +72,9 @@ class JointedPart : public GamePart {
             Mat4 m;
             const Vec3 rows[4] = {e->axis.x * t.scale.x, e->axis.y * t.scale.y, e->axis.z * t.scale.z, e->origin};
             for (int i = 0; i < 4; ++i) m.m[i * 4] = rows[i].x, m.m[i * 4 + 1] = rows[i].y, m.m[i * 4 + 2] = rows[i].z;
-            frame.pose(frame.add(t.mesh, m), t.joints.data(), t.joints.size());
+            DynamicInstance& drawn = frame.add(t.mesh, m);
+            drawn.scenery = t.scenery;
+            frame.pose(drawn, t.joints.data(), t.joints.size());
         }
     }
 
@@ -67,6 +82,7 @@ class JointedPart : public GamePart {
         EntityId id = kNoEntity;
         uint32_t mesh = kNone;
         Vec3 scale;
+        bool scenery = false;
         std::vector<JointMatrix> joints;
     };
     std::vector<Thing> things_;

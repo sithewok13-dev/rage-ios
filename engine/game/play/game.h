@@ -103,6 +103,7 @@ struct SoundCue {
     float seconds = 0;
     EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
     bool loudspeaker = false;      // an entity that is only there to be heard plays it
+    bool task = false;             // for Speech and Voice: it says what is to be done, and all else gives way further
 };
 
 struct HudState {

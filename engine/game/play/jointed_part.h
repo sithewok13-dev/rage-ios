@@ -4,7 +4,12 @@
 
 namespace rage::game {
 
+class World;
+struct Entity;
+
 // Of this kind, and with such a model: nobody else draws them.
 bool standsJointed(std::string_view className, std::string_view model);
+// Only stands about, or hangs on something that does: nothing to take, use, open, shoot to pieces or fight.
+bool isScenery(World& world, const Entity& e);
 
 }  // namespace rage::game
