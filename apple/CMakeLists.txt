@@ -29,6 +29,8 @@ target_link_libraries(RageApp PRIVATE rage_levels rage_formats rage_audio rage_g
 target_compile_options(RageApp PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 rage_warnings(RageApp)
 target_compile_options(RageApp PRIVATE -Wno-unused-parameter)
+# What the oldest iOS does not have is used behind @available, or it crashes there.
+target_compile_options(RageApp PRIVATE -Werror=unguarded-availability -Werror=unguarded-availability-new)
 include(version.cmake)
 rage_version(${CMAKE_SOURCE_DIR})
 if(EXISTS "${RAGE_HISTORY}")
@@ -58,7 +60,7 @@ set_target_properties(RageApp PROPERTIES
 # UI tests that use the app with real touches in a simulator: xcodebuild test -scheme RageApp
 option(RAGE_UI_TESTS "Add the UI test bundle" OFF)
 if(RAGE_UI_TESTS)
-  add_library(RageUITests MODULE ${CMAKE_CURRENT_SOURCE_DIR}/UITests/RageUITests.mm)
+  add_library(RageUITests MODULE ${CMAKE_CURRENT_SOURCE_DIR}/UITests/RageUITests.mm ${CMAKE_CURRENT_SOURCE_DIR}/UITests/UpdateUITests.mm)
   add_dependencies(RageUITests RageApp)
   target_link_libraries(RageUITests PRIVATE "-framework CoreGraphics" "-framework UIKit")
   target_include_directories(RageUITests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine/game)

@@ -130,6 +130,41 @@ TEST(grading_steps) {
     for (int i = 0; i < 3; ++i) CHECK(wild[i] >= 0 && wild[i] <= 1);
 }
 
+TEST(brightness_lifts_the_dark_end_most) {
+    CHECK(liftOf(1) == 1 && liftOf(0) == 1 && liftOf(-3) == 1 && liftOf(9) == liftOf(kBrightest) && liftOf(0.1f) == liftOf(kDimmest));
+    Look l;
+    l.exposure = 1.3f, l.fogDensity = 0.001f, l.fogColor = {0.2f, 0.3f, 0.4f}, l.grading.dodge = {0.2f, 0.1f, 0}, l.grading.burn = {0.9f, 0.95f, 1};
+    const auto with = [&](float brightness, bool graded) {
+        RenderQuality q;
+        q.brightness = brightness, q.grading = graded;
+        return finishTerms(l, q);
+    };
+    for (bool graded : {true, false}) {
+        const FinishTerms usual = with(1, graded), more = with(1.5f, graded), less = with(0.7f, graded);
+        float a = -1, b = -1;
+        for (float v = 0; v <= 1; v += 0.05f)
+            for (float glow : {0.0f, 1.0f}) {
+                const Vec3 c{v, v, v}, now = finishColor(c, 50, glow, false, usual), up = finishColor(c, 50, glow, false, more), down = finishColor(c, 50, glow, false, less);
+                for (int i = 0; i < 3; ++i) CHECK(up[i] >= 0 && up[i] <= 1 && down[i] >= 0 && down[i] <= 1);
+                if (glow > 0) continue;
+                for (int i = 0; i < 3; ++i) CHECK(up[i] >= now[i] && down[i] <= now[i]);
+                CHECK(up.x >= a && down.x >= b);
+                a = up.x, b = down.x;
+            }
+        // Light of which there is none adds nothing.
+        for (const FinishTerms* f : {&more, &less}) CHECK(near(finishColor({}, 50, 1, false, *f), finishColor({}, 50, 1, false, usual), 1e-3f));
+    }
+    const float up = liftOf(1.5f), down = liftOf(0.7f);
+    CHECK_NEAR(lifted({0.25f, 0, 1}, up).x, std::pow(0.25f, 1 / 1.5f), 1e-4);
+    CHECK_NEAR(lifted({0.25f, 0, 1}, down).x, std::pow(0.25f, 1 / 0.7f), 1e-4);
+    CHECK(lifted({0, 0, 1}, up).x == 0 && lifted({0, 0, 1}, up).z == 1 && lifted({0, 0, 1}, down).z == 1);
+    CHECK(lifted({0.05f, 0.9f, 0}, up).x / 0.05f > 1.7f && lifted({0.05f, 0.9f, 0}, up).y / 0.9f < 1.1f);
+    // Not where the device decides: as warm as it may be, what the player chose stays.
+    RenderQuality q;
+    q.brightness = 1.3f;
+    CHECK(q.spared(true, true).with(0.5f).brightness == 1.3f);
+}
+
 TEST(what_only_adds_light_brings_neither_fog_nor_grey) {
     Look l;
     l.fogDensity = 0.01f, l.fogColor = {0.5f, 0.6f, 0.7f}, l.grading.screen = {0.3f, 0.3f, 0.3f};
@@ -278,6 +313,27 @@ TEST(things_have_the_light_of_their_place) {
     CHECK_NEAR(moving.pixel(16, 16)[0], 128, 2);
     CHECK_NEAR(moving.pixel(16, 16)[1], 64, 2);
     CHECK(moving.pixel(16, 16)[2] == 0);
+    {
+        // As something that moves, in the dark: scenery is drawn darker than what one has to make out.
+        auto black = std::make_shared<LightField>(*f);
+        black->samples[0].fill({});
+        Scene dark = s;
+        dark.instances.clear(), dark.light = black;
+        RenderParams p = ahead();
+        DynamicFrame frame;
+        frame.add(s.instances[0].mesh, s.instances[0].transform);
+        p.dynamic = &frame;
+        const int plain = renderSoftware(dark, p).pixel(16, 16)[1];
+        frame.world[0].scenery = true;
+        const int scenery = renderSoftware(dark, p).pixel(16, 16)[1];
+        CHECK(plain > 60 && scenery > 15);
+        CHECK_NEAR(float(scenery) / plain, kLeastLightOfScenery / kLeastLight, 0.03);
+        // Who fights the player is brighter, and changes slowly to and from that.
+        frame.world[0].scenery = false, frame.world[0].foe = 1;
+        CHECK_NEAR(float(renderSoftware(dark, p).pixel(16, 16)[1]) / plain, kLeastLightOfFoe / kLeastLight, 0.06);
+        frame.world[0].foe = 0.5f;
+        CHECK_NEAR(leastLight(frame.world[0]), (kLeastLightOfFoe + kLeastLight) / 2, 1e-4);
+    }
     // The same baked into the vertices.
     bakePlaceLight(s, *f);
     CHECK(s.materials.size() == 2 && s.materials[1].unlit && !s.materials[0].unlit);
@@ -305,6 +361,8 @@ TEST(what_moves_is_never_quite_dark) {
     CHECK_NEAR(mean(thing), kLeastLight, 1e-3);
     CHECK_NEAR(mean(held), kLeastLightHeld, 1e-3);
     CHECK(thing.cube[4].x > thing.cube[5].x);
+    // Scenery needs less, and the picture shows that.
+    CHECK_NEAR(mean(lightOnMoving(&f, env, {}, false, 1e9f, false, kLeastLightOfScenery)), kLeastLightOfScenery, 1e-3);
     // Where there is light enough, nothing is added.
     f.samples[0].fill({0.3f, 0.3f, 0.25f});
     {
@@ -675,6 +733,19 @@ TEST(what_shines_has_glare_around_it) {
     // Particles by their own share, and none where the quality does not allow it.
     s.materials[1].glare = Glare::Particle, s.environment.look.glareOfParticles = 0;
     CHECK(renderSoftware(s, p).rgba == without.rgba);
+    // Of a sky only its light, not itself.
+    s.materials[1].glare = Glare::Sky, s.environment.look.glareOfSky = 0;
+    CHECK(renderSoftware(s, p).pixel(32, 32)[0] == 0);
+    s.environment.look.glareOfSky = 1, s.environment.look.glare = 0;
+    CHECK(renderSoftware(s, p).pixel(32, 32)[0] == 0);
+    s.environment.look.glare = 0.5f;
+    s.materials[0].baseColor = {0.05f, 0.05f, 0.05f, 1};  // what is seen of it
+    const Image plain = renderSoftware(s, p);  // too little to see
+    CHECK(plain.pixel(32, 32)[0] == plain.pixel(1, 1)[0]);
+    s.environment.look.glareOfSky = 3;
+    const Image shining = renderSoftware(s, p);
+    CHECK(shining.pixel(32, 24)[0] > plain.pixel(32, 24)[0] && shining.pixel(32, 32)[0] > plain.pixel(32, 32)[0] && shining.pixel(1, 1)[0] == plain.pixel(1, 1)[0]);
+    s.materials[0].baseColor = {0, 0, 0, 1};
     s.materials[1].glare = Glare::Light, p.quality = RenderQuality::of(EffectLevel::Low), p.quality.grading = true;
     CHECK(renderSoftware(s, p).rgba == without.rgba);
     // Something in front of it hides it.
@@ -759,6 +830,44 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     none.thrown = false;
     throwLights(s.thrown, nullptr, s.environment.look, none, 0, vp, p.eye, p.fovY, out);
     CHECK(out.empty());
+}
+
+// A shot lights what stands around it, less where that is much of the picture.
+TEST(a_shot_lights_the_wall) {
+    const RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    Look look;
+    look.exposure = 1;
+    look.fogColor = {1, 1, 1};
+    DynamicFrame f;
+    const auto light = [&](float away, bool calm = false) {
+        f.shines.assign(1, Shine{p.eye + Vec3{away, 0, 0}, 2, {0.8f, 0.8f, 0.8f}, 3});
+        RenderQuality q = p.quality;
+        q.calm = calm;
+        std::vector<ThrownDraw> out;
+        throwLights({}, &f, look, q, 0, vp, p.eye, p.fovY, out);
+        CHECK(out.size() == 1 && out[0].picture == 3 && out[0].falloff == 3 && !out[0].shades);
+        return out.empty() ? 0 : out[0].color.x;
+    };
+    CHECK_NEAR(light(30), 0.8, 1e-3);
+    CHECK_NEAR(light(1), 0.8 * kLeastShine, 1e-3);
+    CHECK_NEAR(light(30, true), 0.8 * kLeastShine, 1e-3);
+    // Without its picture there is none, and the lights of the level keep their numbers.
+    std::vector<ThrownDraw> out;
+    f.shines[0].picture = kNone;
+    throwLights({}, &f, look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.empty());
+    f.shines[0].picture = 3;
+    ThrownLight l;
+    l.center = p.eye + Vec3{30, 0, 0}, l.extent = {2, 2, 2}, l.picture = 5;
+    f.lightsThere = {0};
+    throwLights({l}, &f, look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == 1 && out[0].picture == 3);
+    f.lightsThere = {1};
+    throwLights({l}, &f, look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == 2);
+    f.clear();
+    CHECK(f.shines.empty());
 }
 
 // From outside the near sides are enough, and a wall before them spares all the work.

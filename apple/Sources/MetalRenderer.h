@@ -147,6 +147,10 @@ public:
     // still fits stays, but for a moment old and new textures exist together. False if nothing could be freed, which
     // is always so in the background: it takes the GPU.
     bool shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, bool keep);
+    // Main thread. The way back, up to `bytes`: for a moment old and new textures exist together. False if nothing
+    // changes, as for want of memory, while the streamer makes a plan, or in the background. `done` is told on another
+    // thread how long the GPU took to copy, in ms.
+    bool growPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, void (^done)(double gpuMs));
 
     // Main thread. iOS refuses GPU work of apps in the background, so uploads wait until this is over.
     void setInBackground(bool background);
@@ -238,7 +242,8 @@ private:
     rage::FocusTerms focus_;                    // in this frame
     float nearPlane_ = 1;                       // the same
     float time_ = 0;
-    float glareStrength_ = 0, particlesShine_ = 1;  // in this frame; 0: nothing that shines is in view
+    float glareStrength_ = 0;         // in this frame; 0: nothing that shines is in view
+    float shares_[4] = {0, 1, 1, 1};  // glareShare(), by Glare
     id<MTLTexture> aside_;
     uint32_t asideUnused_ = 0;  // frames
     bool screenUsed_ = false;   // in this frame

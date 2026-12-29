@@ -10,6 +10,7 @@
 #include "engine/formats/game_files.h"
 #include "engine/game/app/app_name.h"
 #include "engine/game/app/arms_focus.h"
+#include "engine/game/app/doings.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
 #include "engine/game/app/first_start.h"
@@ -78,9 +79,42 @@ struct Folder {
 
 // ---- Settings.
 
+TEST(brightness_goes_from_dim_to_bright_and_back_to_usual) {
+    CHECK(Settings().brightness == 1 && Settings::parse("brightness 900").brightness == Settings::kBrightest && Settings::parse("brightness 0").brightness == Settings::kDimmest);
+    Settings s;
+    s.brightness = 1.05f;
+    s = Settings::parse(s.text());
+    CHECK_NEAR(s.brightness, 1.05, 1e-6);
+    Menu m;
+    m.open(playing(), {}, MenuPage::Picture);
+    const int row = find(m, "Brightness");
+    while (m.step(row, 1).kind == Do::Settings) {}
+    CHECK_NEAR(m.settings().brightness, Settings::kBrightest, 1e-6);
+    for (int i = 0; i < 10; ++i) m.step(row, -1);
+    CHECK(m.settings().brightness == 1);  // exactly, or something would change in every picture
+    while (m.step(row, -1).kind == Do::Settings) {}
+    for (int i = 0; i < 6; ++i) m.step(row, 1);
+    CHECK(m.settings().brightness == 1);
+    // Under the finger: usual in the middle, and the ends at the ends.
+    const auto at = [&](float f) { return m.slide(row, f), m.settings().brightness; };
+    CHECK_NEAR(at(0), Settings::kDimmest, 1e-6);
+    CHECK_NEAR(at(1), Settings::kBrightest, 1e-6);
+    CHECK(at(0.5f) == 1 && m.rows()[size_t(row)].fraction == 0.5f && at(0.52f) == 1 && at(0.6f) > 1 && at(0.4f) < 1);
+    for (float f = 0; f <= 1; f += 0.01f) {
+        const float v = at(f);
+        CHECK_NEAR(m.rows()[size_t(row)].fraction, f, 0.09);
+        CHECK(at(m.rows()[size_t(row)].fraction) == v);  // where the knob comes to rest is what it stands for
+    }
+    // The game is seen while it moves, if there is one.
+    CHECK(m.rows()[size_t(row)].showsGame && std::count_if(m.rows().begin(), m.rows().end(), [](const MenuRow& r) { return r.showsGame; }) == 1);
+    Menu before;
+    before.open({}, {}, MenuPage::Picture);
+    CHECK(!before.rows()[size_t(find(before, "Brightness"))].showsGame);
+}
+
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.calm = Calm::On, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.calm = Calm::On, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off, s.brightness = 1.25f;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -554,12 +588,15 @@ TEST(a_level_tells_of_jobs_belongings_and_places) {
 
 TEST(the_offer_to_copy_tells_what_it_takes) {
     CopyFacts f;
-    f.all = 14'500'000'000, f.first = 9'200'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 35e6, f.storyIsFirst = true;
+    f.all = 14'500'000'000, f.first = 9'200'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 35e6;
     CopyOffer o = copyOffer(f);
-    CHECK(o.everything && o.first && o.firstIsBest);
+    CHECK(o.everything && o.first && !o.firstIsBest && o.body.find("stops after the first") != std::string::npos);
     CHECK(o.body.find("9.2 GB, about 5 minutes") != std::string::npos && o.body.find("14.5 GB, about 7 minutes") != std::string::npos && o.body.find("60.0 GB") != std::string::npos);
-    f.storyIsFirst = false;
-    CHECK(!copyOffer(f).firstIsBest);
+    // A device that gives an app little memory: said before anything is copied, and it can be tried all the same.
+    for (const uint64_t memory : {uint64_t(0), kMemoryNeeded, uint64_t(1'400'000'000)}) f.memory = memory, CHECK(copyOffer(f).body == o.body);
+    f.memory = 1'000'000'000;
+    CHECK(copyOffer(f).everything && copyOffer(f).body.find("This iPhone may be too small for the game") == 0 && copyOffer(f).body.find("1.0 GB of memory") != std::string::npos);
+    f.memory = 0;
     // Room for the first part only.
     f.room = 10'000'000'000;
     o = copyOffer(f);
@@ -896,10 +933,10 @@ TEST(a_display_that_can_do_more_offers_more) {
     Settings s;
     s.framesPerSecond = 120;  // from another device
     m.open(f, s, MenuPage::Picture);
-    CHECK(m.rows()[0].value == "60");
+    CHECK(m.rows()[size_t(find(m, "Frames per second"))].value == "60");
     f.displayRate = 120;
     m.open(f, s, MenuPage::Picture);
-    CHECK(m.rows()[0].value == "120");
+    CHECK(m.rows()[size_t(find(m, "Frames per second"))].value == "120");
 }
 
 TEST(news_are_short_and_told_once) {
@@ -952,15 +989,110 @@ TEST(feedback_says_what_is_needed_and_not_who) {
     f.log = "  1.0  Loading\n  2.0  /private/var/mobile/Shared/Ann Example's Mac/RAGE/base/game.pages cannot be read\n";
     f.missing = {"virtualtextures/pit.pages"};
     f.settings.invertLook = true;
-    f.running = "Mostly 60 frames a second.";
+    f.running = "Mostly 60 frames a second.", f.speeds = {"A town: 25 ms"};
     const std::string t = feedbackText(f);
     CHECK(t.find("How it runs: Mostly 60 frames a second.\n") != std::string::npos);
+    CHECK(t.find("\nSpeed and memory, place by place:\n  A town: 25 ms\n") != std::string::npos && t.find("the time before") == std::string::npos);
     const auto has = [&](const char* s) { return t.find(s) != std::string::npos; };
     CHECK(has("The door stays shut") && has("iPhone15,2") && has("Place: no level") && has("virtualtextures/pit.pages") && has("  1.0  Loading\n"));
     CHECK(has("…/game.pages cannot be read") && !has("Ann") && !has("/private"));
     CHECK(has("Settings: ") && !has("as usual"));
     f.settings = {}, f.words = {}, f.place = "A town";
     CHECK(feedbackText(f).find("Settings: as usual") != std::string::npos && feedbackText(f).find("(nothing written)") != std::string::npos && feedbackText(f).find("Place: A town") != std::string::npos);
+}
+
+TEST(a_report_is_ready_to_paste) {
+    FeedbackFacts f;
+    f.about = "Version 1, iPhone15,2, iOS 26.0", f.heat = "serious", f.difficulty = "Hard";
+    f.place = "A town (game/town, story)", f.where = "1 2 3, facing 90";
+    f.lastEnd = "It crashed.";
+    f.doings = {"9 s ago: jumps", "2 s ago: opens ~/Documents/Ann's/x"}, f.doingsThen = {"0 s ago: fires"};
+    for (int i = 0; i < 100; ++i) f.log += "line " + std::to_string(i) + " of /Volumes/Ann Example/holiday.zip\n";
+    std::string t = reportText(f);
+    size_t at = 0;
+    // In the order in which it is read.
+    for (const char* s : {"1. Where were you?\n\n", "2. What happened?\n\n", "3. What did you expect?\n\n", "```\nApp and device: Version 1, iPhone15,2", "Heat: serious\n", "Place: A town", "Position: 1 2 3", "Difficulty: Hard\n",
+                          "Last time: It crashed.\n", "\nThe last half minute:\n  9 s ago: jumps\n  2 s ago: opens …\n", "before the app ended last time:\n  0 s ago: fires\n", "The log, the newest at the end\nline 0 of …\n", "line 99 of …\n```\n"}) {
+        const size_t found = t.find(s, at);
+        CHECK(found != std::string::npos);
+        if (found != std::string::npos) at = found;
+    }
+    CHECK(t.find("Ann") == std::string::npos && t.find("holiday") == std::string::npos && t.find("left out") == std::string::npos);
+    // Too long for one message: the oldest of the log goes, whole lines of it.
+    f.log.clear();
+    for (int i = 0; i < 20000; ++i) f.log += "line " + std::to_string(i) + "\n";
+    t = reportText(f);
+    CHECK(t.size() <= kMostReport && t.size() > kMostReport - 20);
+    CHECK(t.find("(older lines are left out)\nline ") != std::string::npos && t.find("line 19999\n```\n") != std::string::npos && t.find("line 5\n") == std::string::npos);
+    f.log = std::string(2 * kMostReport, 'x');
+    CHECK(reportText(f).size() <= kMostReport);
+    CHECK(feedbackText(f).size() > 2 * kMostReport && feedbackText(f).find("9 s ago: jumps") != std::string::npos);
+}
+
+TEST(a_report_is_offered_once_for_each_end) {
+    const std::string a = endKey("Version 1", "It crashed. Level: A town. After 12 s, 900 MB used."), b = endKey("Version 1", "It crashed. Level: A town. After 340 s, 1200 MB used.");
+    CHECK(a == b && a != endKey("Version 1", "It crashed. Level: A cave. After 12 s, 900 MB used.") && a != endKey("Version 2", "It crashed. Level: A town. After 12 s, 900 MB used."));
+    Menu m;
+    MenuFacts f = playing();
+    f.playing = f.mission = f.campaign = false;
+    f.notice = endedText();
+    m.open(f, {});
+    // What most came for stays the first.
+    CHECK(m.rows()[0].title == "Continue" && m.rows()[1].title == endedText() && m.rows()[2].title == "Copy a report" && m.rows()[2].value.empty());
+    CHECK(m.press(2).kind == Do::CopyReport && m.page() == MenuPage::Game);
+    f.reportCopied = true;
+    m.update(f);
+    CHECK(m.rows()[2].value == "Copied" && m.rows()[2].detail.find("paste it") != std::string::npos);
+    f.playing = true;
+    m.open(f, {});
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy a report");
+    m.open(f, {}, MenuPage::Help);
+    const int at = find(m, "Copy a report");
+    CHECK(at > 1 && at < 5 && m.rows()[size_t(at - 1)].detail == "Where were you? What happened? What did you expect?");
+    CHECK(m.press(at).kind == Do::CopyReport);
+}
+
+TEST(doings_tell_the_last_half_minute) {
+    Doings d;
+    game::HudState h;
+    game::GameInput in;
+    Vec3 at{10, 20, 30};
+    h.weapon = "Pistol";
+    using Lines = std::vector<std::string>;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"at 10 20 30"}));
+    in.fire = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"fires \"Pistol\""}));
+    CHECK(d.look(h, in, at, 0.1f).empty());  // held
+    in = {}, in.use = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"presses use, with nothing there"}));
+    in = {}, h.prompt = "Open";
+    CHECK(d.look(h, in, at, 0.1f).empty());
+    in.use = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"presses use: \"Open\""}));
+    in = {}, h.driving = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"gets into a vehicle"}));
+    // Small harm adds up, and is told once.
+    h.health = 95;
+    CHECK(d.look(h, in, at, 0.1f).empty());
+    h.health = 88;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"is hurt, health 88"}));
+    h.health = 100;
+    CHECK(d.look(h, in, at, 0.1f).empty());
+    h.health = 0, h.dead = true, h.kills = 2;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"2 enemies fall", "dies"}));
+    h.health = 100, h.dead = false, h.objective = "Go there";
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"is up again", "new goal: \"Go there\""}));
+    // The place now and then, and only after a change of it.
+    for (int i = 0; i < 100; ++i) CHECK(d.look(h, in, at, 0.1f).empty());
+    at.x = 100;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"at 100 20 30"}));
+    h.offer = true, h.offerTitle = "A job";
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"is offered the job \"A job\""}));
+    in.accept = true;
+    CHECK(d.look(h, in, at, 0.1f) == Lines({"takes the job \"A job\""}));
+    // After another level nothing of the one before is compared.
+    d.reset();
+    CHECK(d.look(game::HudState(), {}, at, 0.1f) == Lines({"at 100 20 30"}));
 }
 
 TEST(somebody_new_finds_out_what_to_do) {
@@ -1254,6 +1386,24 @@ TEST(haptics_follow_the_display) {
     CHECK(h.update(s, dt).empty());
 }
 
+TEST(guns_feel_as_their_data_says) {
+    const auto shot = [](game::WeaponDef::Rumble r) {
+        Haptics h;
+        game::HudState s;
+        s.clip = 20, s.rumble = r;
+        h.update(s, 0.1f);
+        --s.clip;
+        const std::vector<Haptic> felt = h.update(s, 0.1f);
+        CHECK(felt.size() == 1);
+        return felt.empty() ? Haptic{Haptic::Kind::Notice} : felt[0];
+    };
+    const Haptic quick = shot({0.6f, 0.025f, 0.25f, 0.1f}), heavy = shot({1, 0.1f, 0.9f, 0.25f}), unknown = shot({});
+    CHECK(quick.strength < 0.5f && !quick.dull && quick.rumble.fast == 0.6f);
+    CHECK(heavy.strength > 0.8f && heavy.strength <= 1 && heavy.dull);
+    CHECK(shot({1, 1, 1, 1}).strength == 1);
+    CHECK(unknown.strength > 0.2f && unknown.rumble.fast == 0 && !unknown.dull);
+}
+
 TEST(haptics_tell_a_wall_from_the_brakes) {
     using Kind = Haptic::Kind;
     Haptics h;
@@ -1371,6 +1521,42 @@ TEST(players_are_asked_only_about_what_they_have_met) {
 }
 
 // With the keys of a controller alone: every page there is, everything on it that can be chosen or changed, and back.
+TEST(the_focus_stays_on_its_row_when_others_come_and_go) {
+    // On the first page before a game, on each row in turn: something is told above it, and later it is gone again.
+    MenuFacts calm = playing(), more;
+    calm.playing = calm.mission = calm.campaign = false;
+    more = calm;
+    more.notice = "Something to tell.", more.news = true;
+    Menu m;
+    m.open(calm, {});
+    const size_t rows = m.rows().size();
+    for (int i = 0; i < int(rows); ++i) {
+        m.open(calm, {});
+        while (m.focus() < i && m.focus() + 1 < int(rows)) {
+            const int was = m.focus();
+            m.key(MenuKey::Down);
+            if (m.focus() == was) break;
+        }
+        const std::string on = m.rows()[size_t(m.focus())].title;
+        m.update(more);
+        CHECK(m.rows().size() > rows && m.rows()[size_t(m.focus())].title == on);
+        m.update(calm);
+        CHECK(m.rows().size() == rows && m.rows()[size_t(m.focus())].title == on);
+        // The same while he is one page further, or asked whether he is sure.
+        const MenuPage first = m.page();
+        m.key(MenuKey::Accept);
+        if (!m.isOpen() || m.page() == first) continue;
+        m.update(more);
+        m.key(MenuKey::Back);
+        CHECK(m.page() == first && m.rows()[size_t(m.focus())].title == on);
+    }
+    // What it was on is gone: something else has it.
+    m.open(more, {});
+    while (m.rows()[size_t(m.focus())].title != "Copy a report") m.key(m.focus() > find(m, "Copy a report") ? MenuKey::Up : MenuKey::Down);
+    m.update(calm);
+    CHECK(m.focus() >= 0 && m.focus() < int(rows) && m.rows()[size_t(m.focus())].focusable());
+}
+
 TEST(a_controller_reaches_all_of_the_menu) {
     MenuFacts f = playing();
     f.device = "iPhone", f.version = "Version 1", f.help = "3 places";

@@ -84,6 +84,7 @@ struct Rig {
     std::unique_ptr<People> people;
     Listener who;
     std::vector<std::string> cues, subtitles;
+    bool task = false;  // the last of them
     std::vector<Notice> notices;
 
     bool enter(std::string* problem = nullptr) {
@@ -110,7 +111,7 @@ struct Rig {
             story.handle(world->takeEvents());
             story.step(*world);
             for (const Notice& x : story.takeNotices()) notices.push_back(x);
-            for (const SpeechCue& c : people->takeCues()) cues.push_back(c.sample);
+            for (const SpeechCue& c : people->takeCues()) cues.push_back(c.sample), task = c.task;
             const std::string s = people->subtitle().text;
             if (!s.empty() && (subtitles.empty() || subtitles.back() != s)) subtitles.push_back(s);
         }
@@ -440,11 +441,11 @@ TEST(a_job_from_offer_to_reward) {
     CHECK(!r.story.take(*r.world, kNoEntity) && !r.story.take(*r.world, 9999));
 
     r.steps(2);
-    CHECK(r.subtitles == std::vector<std::string>{"#vo/hey"} && r.cues.back() == "vo/hey.wav");
+    CHECK(r.subtitles == std::vector<std::string>{"#vo/hey"} && r.cues.back() == "vo/hey.wav" && !r.task);
     CHECK(r.people->usable() == r.ann().entity());
     r.people->use(*r.world);
     r.steps(30);
-    CHECK(r.subtitles.back() == "#vo/offer" && !r.people->offer());
+    CHECK(r.subtitles.back() == "#vo/offer" && r.task && !r.people->offer());
     r.steps(125);
     CHECK(r.people->offer() && r.people->offer()->job == kJob && r.people->offer()->title == "#fetch" && r.people->offer()->giver == "#ann");
     CHECK(r.people->usable() == kNoEntity);
@@ -583,25 +584,6 @@ TEST(there_and_back_with_a_save_at_every_stage) {
 }
 
 // Whoever drives out of town before he has talked to whom it goes on with has nothing to do outside.
-TEST(outside_the_objective_leads_back_to_who_is_next_in_town) {
-    Rig r;
-    r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"), "jobType = \"JOBTYPE_REQUIRED\"; ");
-    r.files["map/land/land"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("gate", "idVolume_ShowGui_Leveltransition", at(700, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
-                               entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"town\";");
-    r.story.newGame("land/land", "spot");
-    CHECK(r.enter());
-    CHECK(!r.story.objective(*r.world).hasPlace);  // he has not been there yet
-    const auto go = [&](const char* map, const char* spot) { return r.story.goTo(map, spot), r.story.leave(*r.world), r.enter(); };
-    CHECK(go("town", "spot_a"));
-    CHECK(r.story.objective(*r.world).personKey == "#ann");
-    CHECK(go("land/land", "spot"));
-    const Objective o = r.story.objective(*r.world);
-    CHECK(o.personKey == "#ann" && o.job == kJob && o.hasPlace && o.entity == r.world->find("gate")->id);
-    // Not once that has gone on without him.
-    r.world->applyJob(kJob, JobState::Failed);
-    CHECK(r.story.objective(*r.world).personKey.empty());
-}
-
 TEST(who_wants_a_plant_is_brought_one_that_still_stands) {
     Rig r;
     r.files["job/jobs/pick"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/ingredients/fern\"; } } "
@@ -703,6 +685,35 @@ TEST(the_objective_leads_there_and_back) {
     CHECK(r.enter());
     o = r.story.objective(*r.world);
     CHECK(o.noteKey == "#back" && o.hasPlace && o.entity == r.world->find("ann")->id);
+}
+
+TEST(whoever_leaves_without_the_next_job_is_led_back_to_who_has_it) {
+    for (const bool main : {true, false}) {
+        Rig r;
+        r.files["job/jobs/first"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; readyToTurnInMiniMapCompletionEnt = { num = 1; item[0] = \"road\"; } } }";
+        r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"), std::string("jobType = \"") + (main ? "JOBTYPE_REQUIRED" : "JOBTYPE_OPTIONAL") +
+                                                                                          "\"; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/first\"; } } ");
+        r.files["map/game/cave"] += entity("road", "idEntity", at(700, 0));
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        r.world->applyJob("jobs/first", JobState::Completed);
+        const auto on = [&](const char* map, const char* spot) {
+            r.story.goTo(map, spot);
+            r.story.leave(*r.world);
+            return r.enter();
+        };
+        CHECK(on("game/cave", "mouth"));
+        Objective o = r.story.objective(*r.world);
+        if (!main) {
+            CHECK(o.personKey.empty());
+            continue;
+        }
+        CHECK(o.job == kJob && o.personKey == "#ann" && o.hasPlace && o.entity == r.world->find("road")->id);
+        // Until he has it.
+        CHECK(on("town", "spot_b") && r.story.objective(*r.world).entity == r.world->find("ann")->id);
+        r.world->applyJob(kJob, JobState::Accepted), r.world->applyJob(kJob, JobState::Completed);
+        CHECK(on("game/cave", "mouth") && r.story.objective(*r.world).personKey.empty());
+    }
 }
 
 TEST(the_way_to_what_lies_outside) {

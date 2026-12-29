@@ -4,12 +4,16 @@
 #pragma once
 #import <UIKit/UIKit.h>
 
+#include <string>
+#include <vector>
+
 @interface Diagnostics : NSObject
 + (void)start;                     // first thing in main()
 + (NSURL*)logFile;
 + (NSString*)version;              // "Version 0.1 (431), 27 Dec 2026, 3a4a8de", as built
 + (NSString*)lastEnd;              // a sentence about the previous run, or nil when this is the first
 + (BOOL)endedBadly;
++ (std::vector<std::string>)doingsThen;  // of the last half minute before a bad end
 + (NSString*)about;                // version, device model, iOS, memory
 + (NSString*)log;                  // what is in the file; nil if it cannot be read
 // Lets the player choose where a file with this text goes.

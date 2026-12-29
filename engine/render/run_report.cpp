@@ -39,7 +39,16 @@ double RunReport::Count::slowest(double share) const {
 
 void RunReport::begin(const std::string& level, const State& now) {
     if (part_.frames + whole_.frames > 0) end();
+    level_.clear();  // what is told now belongs to the new one
     look(now);
+    // Entered again, it goes on.
+    const auto known = std::find_if(places_.begin(), places_.end(), [&](const Place& p) { return p.name == level; });
+    if (known != places_.end()) std::rotate(known, known + 1, places_.end());
+    else {
+        places_.emplace_back(), places_.back().name = level;
+        if (places_.size() > kLevels) places_.erase(places_.begin());
+    }
+    seen(now);
     level_ = level, levelFrom_ = partFrom_ = now, levelHottest_ = partHottest_ = now.heat;
 }
 
@@ -50,6 +59,40 @@ void RunReport::frame(double ms, double cpuMs, double gpuMs) {
     part_.slow += ms > kSlow;
     if (cpuMs > 0 && std::isfinite(cpuMs)) part_.cpu += cpuMs;
     if (gpuMs > 0 && std::isfinite(gpuMs)) part_.gpu += gpuMs;
+    if (places_.empty()) return;
+    Place& p = places_.back();
+    ++p.count.times[std::min(Count::kSteps, size_t(std::min(ms / kStep, 1e6)))];
+    ++p.count.frames, p.count.seconds += ms / 1000, p.count.longest = std::max(p.count.longest, ms);
+    if (cpuMs > 0 && std::isfinite(cpuMs)) p.count.cpu += cpuMs;
+    if (gpuMs > 0 && std::isfinite(gpuMs)) p.count.gpu += gpuMs;
+    p.pictures[size_t(std::clamp(std::lround(p.last.picture * 100), 0L, 100L))] += ms / 1000;
+    p.effects += double(p.last.effects) * ms / 1000;
+}
+
+void RunReport::seen(const State& now) {
+    if (places_.empty()) return;
+    Place& p = places_.back();
+    p.last = now, p.hottest = std::max(p.hottest, now.heat), p.memoryMost = std::max(p.memoryMost, now.memoryMost);
+}
+
+std::vector<std::string> RunReport::levels() const {
+    std::vector<std::string> out;
+    for (const Place& p : places_) {
+        if (p.count.seconds < 5) continue;
+        const double n = double(p.count.frames);
+        char text[300];
+        std::snprintf(text, sizeof text, "%.1f min, %.1f ms a picture on average (%d a second wanted), slowest 1%% from %.0f ms, longest %.0f ms, cpu %.1f ms, gpu %.1f ms", p.count.seconds / 60, p.count.seconds * 1000 / n,
+                      p.last.wanted, p.count.slowest(0.01), p.count.longest, p.count.cpu / n, p.count.gpu / n);
+        std::string s = (p.name.empty() ? std::string("a level") : p.name) + ": " + text;
+        const auto most = std::max_element(p.pictures.begin(), p.pictures.end());
+        const auto least = std::find_if(p.pictures.begin(), p.pictures.end(), [](double x) { return x > 0; });
+        s += ", size mostly " + std::to_string(most - p.pictures.begin()) + "%" + (p.last.chosen ? " as set" : "");
+        if (least < most) s += ", at least " + std::to_string(least - p.pictures.begin()) + "%";
+        s += ", effects " + percent(p.effects / p.count.seconds) + (p.last.detail.empty() ? "" : " of " + p.last.detail);
+        if (p.memoryMost) s += ", memory at most " + std::to_string(p.memoryMost / 1000000) + (p.last.memoryLimit ? " of " + std::to_string(p.last.memoryLimit / 1000000) : "") + " MB";
+        out.push_back(s + ", heat at most " + heatName(p.hottest));
+    }
+    return out;
 }
 
 bool RunReport::look(const State& now) {
@@ -58,6 +101,7 @@ bool RunReport::look(const State& now) {
         warmer_.push_back({now.heat, 0});
     }
     now_ = now;
+    if (!level_.empty() && !places_.empty() && places_.back().name == level_) seen(now);
     levelHottest_ = std::max(levelHottest_, now.heat), partHottest_ = std::max(partHottest_, now.heat);
     if (now.heat > warmer_.back().heat) warmer_.push_back({now.heat, played()});
     everLowPower_ |= now.lowPower, everCharging_ |= now.charging;

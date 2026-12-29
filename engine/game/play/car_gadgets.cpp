@@ -458,11 +458,11 @@ private:
         const float off = std::remainder(std::atan2(way.y, way.x) - k.yaw, 2 * kPi), turn = 5 * kDt;
         k.yaw += clampf(off, -turn, turn);
         k.pitch += clampf(std::atan2(way.z, flatLength(way)) - k.pitch, -turn, turn);
-        k.wait -= kDt;
+        k.wait = k.wait > 0 ? k.wait - kDt : 0;
         if (k.target.entity == kNoEntity || std::fabs(off) > 0.15f) return k.phase = 0, true;
         if ((k.phase += kDt) > kGunBurst + kGunRests) k.phase = 0;
-        if (k.phase > kGunBurst || k.wait > 0) return true;
-        k.wait = std::max(0.05f, k.weapon.interval);
+        if (k.phase > kGunBurst || k.wait > 1e-4f) return true;
+        k.wait += std::max(0.05f, k.weapon.interval);
         const Vec3 aim = normalize(way, v.forward()), from = k.at + aim * 24 - Vec3{0, 0, 12};
         g.flash(from, 16);
         g.sound(k.weapon.fireSound, from, kSound + 3);

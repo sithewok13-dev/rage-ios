@@ -2,7 +2,10 @@
 // publishes on its overlay when launched with -RageStatus YES.
 #import <XCTest/XCTest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 #include "app/app_name.h"
 
 @interface RageUITests : XCTestCase
@@ -21,6 +24,23 @@
     _app = [XCUIApplication new];
     _app.launchArguments = [@[ @"-RageStatus", @"YES" ] arrayByAddingObjectsFromArray:arguments];
     [_app launch];
+    // It happens that the simulator goes on to say where things are as if the device stood upright, while the app and the
+    // picture lie on their side: then all that is measured or dragged is turned by a quarter. The app has no upright view.
+    const auto lies = [&]() -> BOOL {
+        if (self->_app.state != XCUIApplicationStateRunningForeground) return YES;  // nothing to ask
+        XCUIElement* const window = self->_app.windows.firstMatch;
+        if (!window.exists) return NO;
+        const CGRect all = window.frame;
+        return all.size.width > all.size.height;
+    };
+    for (int i = 0; i < 2 && ![self within:5 comes:^BOOL { return lies(); }]; ++i) {
+        XCUIElement* const window = _app.windows.firstMatch;
+        const CGRect all = window.exists ? window.frame : CGRectZero;
+        [self note:[NSString stringWithFormat:@"TURNED: the test sees a window of %.0fx%.0f, the device is told to lie %ld; the app says: %@", all.size.width, all.size.height, long(XCUIDevice.sharedDevice.orientation), [self statusNow][@"way"] ?: @"nothing yet"]];
+        XCUIDevice.sharedDevice.orientation = UIDeviceOrientationPortrait;
+        [NSThread sleepForTimeInterval:1];
+        XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
+    }
 }
 
 // For whoever reads the results, next to the pictures. The workflow shows it.
@@ -102,7 +122,7 @@ static const NSTimeInterval kPatience = 90;
     [button tap];
     if ([self within:20 comes:came]) return;
     if (button.exists && button.isHittable && !came()) {
-        [self note:[NSString stringWithFormat:@"LOST TAP on \"%@\", pressing it again; before that %@", name, [self statusNow][@"presses"]]];
+        [self note:[NSString stringWithFormat:@"LOST TAP on \"%@\", pressing it again; before that %@; %@", name, [self statusNow][@"presses"], [self statusNow][@"cancelledBy"]]];
         [button tap];
     }
     XCTAssertTrue([self within:kPatience comes:came], @"\"%@\" was pressed, and nothing came of it; the app %@; %@", name, [self stateOfTheApp], [self statusNow][@"presses"]);
@@ -163,11 +183,15 @@ static const NSTimeInterval kPatience = 90;
 
 // adjustToNormalizedSliderPosition goes by what the slider says of itself: percent of the normal speed, not of its way.
 - (void)slide:(NSString*)name from:(CGFloat)a to:(CGFloat)b {
+    [self slide:name from:a to:b hold:0.2];
+}
+
+- (void)slide:(NSString*)name from:(CGFloat)a to:(CGFloat)b hold:(NSTimeInterval)hold {
     XCUIElement* slider = _app.sliders[name];
     XCTAssertTrue(slider.isHittable);
     const CGFloat w = slider.frame.size.width, knob = 28;
     const auto at = [&](CGFloat f) { return [slider coordinateWithNormalizedOffset:CGVectorMake((knob / 2 + f * (w - knob)) / w, 0.5)]; };
-    [at(a) pressForDuration:0.3 thenDragToCoordinate:at(b) withVelocity:XCUIGestureVelocitySlow thenHoldForDuration:0.2];
+    [at(a) pressForDuration:0.3 thenDragToCoordinate:at(b) withVelocity:XCUIGestureVelocitySlow thenHoldForDuration:hold];
 }
 
 - (void)testPlayingWithTouches {
@@ -225,6 +249,54 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue(_app.staticTexts[@"Add your game files"].exists);
     [self pressAway:_app.buttons[@"Explore the test level"]];
     XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:kPatience]);
+}
+
+// The middle of the screen, 64 x 64 points of it from 0 to 1, the same ones each time.
+- (std::vector<double>)middleOfTheScreen {
+    constexpr size_t n = 64;
+    std::vector<uint8_t> px(n * n * 4);
+    UIImage* const picture __attribute__((objc_precise_lifetime)) = XCUIScreen.mainScreen.screenshot.image;  // has what follows
+    CGImageRef const all = picture.CGImage;
+    const CGFloat w = CGImageGetWidth(all), h = CGImageGetHeight(all);
+    CGImageRef const middle = CGImageCreateWithImageInRect(all, CGRectMake(w * 0.3, h * 0.3, w * 0.4, h * 0.4));
+    CGColorSpaceRef const colors = CGImageGetColorSpace(all);  // as they are, not made into others
+    CGContextRef const c = CGBitmapContextCreate(px.data(), n, n, 8, n * 4, colors, uint32_t(kCGImageAlphaNoneSkipLast) | uint32_t(kCGBitmapByteOrder32Big));
+    XCTAssertTrue(middle && c);
+    if (c && middle) CGContextDrawImage(c, CGRectMake(0, 0, n, n), middle);
+    CGContextRelease(c);
+    CGImageRelease(middle);
+    std::vector<double> out;
+    for (size_t i = 0; i < n * n; ++i) out.push_back((px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 765.0);
+    return out;
+}
+
+// The brightness that the player chooses, in numbers: more is brighter, and what is dark gains most.
+- (void)testBrightnessInNumbers {
+    std::vector<double> at[3];
+    const int percent[3] = {70, 100, 150};
+    for (int i = 0; i < 3; ++i) {
+        [self launch:@[ @"-RageAutoStart", @"YES", @"-RageSettings", [NSString stringWithFormat:@"brightness %d", percent[i]] ]];
+        [self status];
+        [NSThread sleepForTimeInterval:3];
+        at[i] = [self middleOfTheScreen];
+        [self screenshot:[NSString stringWithFormat:@"brightness-%d", percent[i]]];
+    }
+    // The darker and the brighter half of it, as it is at 100.
+    std::vector<double> order = at[1];
+    std::nth_element(order.begin(), order.begin() + long(order.size() / 2), order.end());
+    const double half = order[order.size() / 2];
+    double mean[3][2] = {}, count[2] = {};
+    for (size_t k = 0; k < at[1].size(); ++k) {
+        const int side = at[1][k] > half;
+        ++count[side];
+        for (int i = 0; i < 3; ++i) mean[i][side] += at[i][k];
+    }
+    XCTAssertTrue(count[0] > 0 && count[1] > 0);
+    for (auto& m : mean) m[0] /= count[0], m[1] /= count[1];
+    [self note:[NSString stringWithFormat:@"brightness 70, 100, 150: the dark half %.3f %.3f %.3f, the bright half %.3f %.3f %.3f", mean[0][0], mean[1][0], mean[2][0], mean[0][1], mean[1][1], mean[2][1]]];
+    for (int side = 0; side < 2; ++side) XCTAssertTrue(mean[0][side] < mean[1][side] && mean[1][side] < mean[2][side]);
+    XCTAssertGreaterThan(mean[2][0] / mean[1][0], mean[2][1] / mean[1][1]);
+    XCTAssertLessThan(mean[0][0] / mean[1][0], mean[0][1] / mean[1][1]);
 }
 
 // Through the pages of the menu, and settings that take effect.
@@ -406,6 +478,17 @@ static const NSTimeInterval kPatience = 90;
     [self press:_app.buttons[@"Graphics"] for:walls];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-picture"];
+    // The menu steps aside while the finger is on it. The gesture keeps this thread, so the pictures come from another one.
+    if (NSString* dir = NSProcessInfo.processInfo.environment[@"RAGE_SCREENSHOTS"])
+        for (int i = 1; i <= 3; ++i)
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(2 * i * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                [XCUIScreen.mainScreen.screenshot.PNGRepresentation writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"look-brightness-%d.png", i]] atomically:YES];
+            });
+    [self slide:@"Brightness" from:0.5 to:0.9 hold:6];
+    XCTAssertFalse([[self status][@"settings"] containsString:@"brightness 100\n"], @"%@", [self status][@"settings"]);
+    XCTAssertTrue(_app.buttons[@"Back"].isHittable && walls.exists);  // and everything is there again
+    [self screenshot:@"look-brightness-after"];
+    [self slide:@"Brightness" from:0.9 to:0.5];
     // All of the row, not only its upper edge: as far up as a small screen lets it come.
     const CGFloat below = CGRectGetMaxY(_app.windows.firstMatch.frame) - walls.frame.size.height / 2;
     for (int i = 0; i < 3 && CGRectGetMaxY(walls.frame) > below; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.5) hold:0.2];
@@ -497,6 +580,20 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([_app.buttons[@"Second weapon"] waitForExistenceWithTimeout:kPatience]);
     [NSThread sleepForTimeInterval:3];
     [self screenshot:@"look-pad-weapons"];
+
+    // To the brightness and up and down again: the menu steps aside meanwhile, and comes back with the focus where it was.
+    [self launch:[pad arrayByAddingObjectsFromArray:@[ @"-RagePadKeys", @"previous,down,down,accept,right,right,right,left,left,left" ]]];
+    [self openMenu];
+    // Away with all else is the status too, so what is seen counts.
+    XCUIElement* const slider = _app.sliders[@"Brightness"];
+    XCTAssertTrue([slider waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([self within:20 comes:^BOOL { return !self->_app.buttons[@"Back"].exists || !self->_app.buttons[@"Back"].isHittable; }]);
+    [self screenshot:@"look-pad-brightness"];
+    XCTAssertTrue(slider.exists);
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"settings"] containsString:@"brightness 100\n"]; }]);
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return self->_app.buttons[@"Back"].exists && self->_app.buttons[@"Back"].isHittable; }]);
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-pad-brightness-after"];
 
     // The dialog is opened by hand, and answered by the controller.
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKeys", @"dialog,accept,sheet,back" ]];
@@ -704,23 +801,92 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"sounding"] boolValue]; }], @"no sound %@", when);
 }
 
+// The part of the middle of the screen that looks different now from what it was, 0 to 1. The floor of the made-up game is
+// like a chess board without order, a page a field: one in the wrong place, black or lost shows.
+- (double)changedSince:(const std::vector<double>&)before {
+    const std::vector<double> now = [self middleOfTheScreen];
+    size_t n = 0;
+    for (size_t i = 0; i < now.size(); ++i) n += std::abs(now[i] - before[i]) > 0.05;
+    return double(n) / double(now.size());
+}
+
+// A warning that there is little memory takes textures away, and later they come back. He stands still, so all looks the same.
+- (void)checkPagesComeBack {
+    const auto pages = [&] { return [[self status][@"pages"] doubleValue]; };
+    const auto next = [&](NSString* what) {
+        [[_app coordinateWithNormalizedOffset:CGVectorMake(0.2, 0.6)] pressForDuration:3];  // a thumb that does not push
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"happened"] isEqual:what]; }], @"%@: %@", what, [self statusNow]);
+    };
+    const auto told = [&](NSString* beginning) {
+        NSString* const line = [self status][@"pagesTold"];
+        [self note:[NSString stringWithFormat:@"pages: %@", line]];
+        XCTAssertTrue([line hasPrefix:beginning], @"%@", line);
+    };
+    __block std::vector<double> last = [self middleOfTheScreen];
+    XCTAssertTrue([self within:kPatience comes:^BOOL {
+        const BOOL still = [[self statusNow][@"pagesWaiting"] intValue] == 0 && [self changedSince:last] == 0;
+        if (!still) last = [self middleOfTheScreen];
+        return still;
+    }], @"the picture never comes to rest");
+    const std::vector<double> first = last;
+    const std::vector<double>* const before = &first;
+    double mean = 0, spread = 0;
+    for (const double v : first) mean += v / double(first.size());
+    for (const double v : first) spread += (v - mean) * (v - mean) / double(first.size());
+    XCTAssertGreaterThan(std::sqrt(spread), 0.03, @"there is nothing to be seen that could change");
+    const auto same = [&](NSString* when) {
+        __block double changed = 1;
+        const BOOL came = [self within:kPatience comes:^BOOL { return (changed = [self changedSince:*before]) < 0.01; }];
+        [self note:[NSString stringWithFormat:@"pages: %@ %.2f%% of the picture is different", when, changed * 100]];
+        XCTAssertTrue(came, @"%@ %.1f%% of the picture is different", when, changed * 100);
+    };
+    const double all = pages();
+    [self screenshot:@"pages-before"];
+
+    next(@"memory");
+    const double fewer = pages();
+    XCTAssertLessThan(fewer, all * 0.7);
+    XCTAssertGreaterThan(fewer, 0);
+    told(@"Room for pages cut");
+    same(@"with fewer pages");
+
+    next(@"plenty");
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"pages"] doubleValue] == all; }], @"%.0f of %.0f bytes: %@", pages(), all, [self statusNow]);
+    told(@"Room for pages back");
+    [NSThread sleepForTimeInterval:10];  // what comes back is read by now, and a new warning is no longer the same one
+    const int copied = [[self status][@"pagesCopied"] intValue];
+    XCTAssertGreaterThan(copied, 0);
+    [self note:[NSString stringWithFormat:@"pages: copied by the GPU %d times", copied]];
+    same(@"with all of them back");
+    [self screenshot:@"pages-back"];
+
+    // With hardly any memory left the old ones go before there are new ones.
+    next(@"scarce");
+    XCTAssertLessThan(pages(), all * 0.7);
+    told(@"Room for pages cut");
+    XCTAssertTrue([[self status][@"pagesTold"] containsString:@"starting empty"]);
+    same(@"begun again from nothing");
+    XCTAssertEqualObjects([self status][@"gpuError"], @"");
+}
+
 // What can come between while somebody walks, in the made-up game: the app acts it out as the system would tell of it, see
 // watchForThumb. It waits where the player cannot go on, the sound comes back, and nothing stays held.
 - (void)testInterruptions {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
     if (!game) return;
     self.continueAfterFailure = YES;  // one of them says nothing about the next
-    NSArray<NSString*>* const all = @[ @"plugged", @"memory", @"call", @"alarm", @"unplugged" ];
-    [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [all componentsJoinedByString:@","] ]];
+    NSArray<NSString*>* const all = @[ @"plugged", @"call", @"alarm", @"unplugged" ];
+    [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [@"memory,plenty,scarce," stringByAppendingString:[all componentsJoinedByString:@","]] ]];
     [self pressAway:[self rowOf:@"New game"]];
     [self pressAway:[self rowOf:@"Slot 3"]];  // the first one is for the other test
     [[self rowOf:@"Play the opening"] tap];
     [self pressAway:[self rowOf:@"Gentle"]];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertTrue([[self status][@"awake"] boolValue]);
+    [self checkPagesComeBack];
     for (NSString* what in all) {
         const NSUInteger n = [all indexOfObject:what];
-        const BOOL waits = n >= 2;
+        const BOOL waits = n >= 1;
         NSArray* const before = [self status][@"feet"];
         [self dragFrom:CGVectorMake(0.25, n % 2 ? 0.5 : 0.7) to:CGVectorMake(0.25, n % 2 ? 0.7 : 0.5) hold:5];
         __block NSDictionary* s = nil;
@@ -731,8 +897,8 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertFalse([s[@"thumb"] boolValue], @"%@", what);
         if (waits) {
             XCTAssertFalse([s[@"sounding"] boolValue], @"%@", what);
-            XCTAssertEqualObjects(s[@"pausedBy"], n == 4 ? @"Paused: headphones disconnected" : @"Paused: a call, an alarm or Siri", @"%@", what);
-            if (n != 3) [self screenshot:n == 2 ? @"look-paused-call" : @"look-paused-headphones"];
+            XCTAssertEqualObjects(s[@"pausedBy"], n == 3 ? @"Paused: headphones disconnected" : @"Paused: a call, an alarm or Siri", @"%@", what);
+            if (n != 2) [self screenshot:n == 1 ? @"look-paused-call" : @"look-paused-headphones"];
             // A phone that is put down may go dark.
             XCTAssertFalse([s[@"awake"] boolValue], @"%@", what);
             [self note:[NSString stringWithFormat:@"interruptions: %@, the app keeps the screen on: %@, the system: %@, busy: %@", what, s[@"awake"], s[@"systemAwake"], [s[@"busy"] componentsJoinedByString:@" "]]];
@@ -869,6 +1035,72 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertFalse(skip.isHittable || goOn.isHittable);
     XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-film-over"];
+
+    // With VoiceOver nobody can bring the button by touching just anywhere: it is there from the start.
+    [self launch:@[ @"-RageTestFilm", film, @"-RageTestVoiceOver", @"YES" ]];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"film"] doubleValue] > 1; }]);
+    XCUIElement* const always = _app.buttons[@"Skip"];
+    XCTAssertTrue(always.isHittable);
+    [always tap];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && [now[@"film"] doubleValue] < 0; }]);
+}
+
+// Something is wrong, and we are to hear of it: after a bad end the app offers a report once, and the menu always does.
+- (void)testTellingUsWhatWentWrong {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game) return;
+    NSFileManager* const files = NSFileManager.defaultManager;
+    NSString* const own = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    XCTAssertTrue([files createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil]);
+    NSArray* const start = @[ @"-RageTestGame", game, @"-RageTestDocuments", own ];
+    NSString* const file = [own stringByAppendingPathComponent:@"report.txt"];  // what went to the clipboard
+    const auto copied = [&]() -> NSString* {
+        [files removeItemAtPath:file error:nil];
+        __block NSString* text = nil;
+        [self press:[self rowOf:@"Copy a report"] until:^BOOL { return (text = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil]).length > 0; }];
+        XCUIElement* const row = self->_app.buttons[@"Copy a report"];
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return [row.value isEqual:@"Copied"]; }]);
+        for (NSString* part in @[ @"1. Where were you?", @"2. What happened?", @"3. What did you expect?", @"App and device: Version ", @"Heat: ", @"Difficulty: ", @"Last time: ", @"The last half minute:", @"The log, the newest at the end" ])
+            XCTAssertTrue([text containsString:part], @"%@", part);
+        // Nothing of where things are on this computer.
+        for (NSString* part in @[ NSUserName(), own.lastPathComponent, @"/Users/", @"~/" ]) XCTAssertFalse([text containsString:part], @"%@", part);
+        return text;
+    };
+    [self launch:start];
+    [self rowOf:@"New game"];
+    [_app terminate];  // for the app that is a sudden end
+    // As if nothing had been told before.
+    [self launch:[start arrayByAddingObjectsFromArray:@[ @"-RageEndTold", @"nothing" ]]];
+    [self rowOf:@"New game"];
+    XCUIElement* const sorry = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Sorry, the app stopped by itself'"]].firstMatch;
+    XCTAssertTrue([sorry waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-report-1-sorry"];
+    NSString* text = copied();
+    XCTAssertTrue([text containsString:@"Last time: It ended suddenly"]);
+    [self screenshot:@"look-report-2-copied"];
+    // The same end again is not told again.
+    [_app terminate];
+    [self launch:start];
+    [self rowOf:@"New game"];
+    XCTAssertFalse([_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Copy a report'"]].firstMatch.exists);
+
+    // In the middle of a game.
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    [NSThread sleepForTimeInterval:2];
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Help and log"]];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-report-3-help"];
+    text = copied();
+    XCTAssertTrue([text containsString:@"story)"] && [text containsString:@" s ago: at 2"], @"%@", [text substringToIndex:MIN(text.length, 2500u)]);
+    XCTAssertFalse([text containsString:@"Place: no level"]);
+    [self screenshot:@"look-report-4-help-copied"];
+    [files removeItemAtPath:own error:nil];
 }
 
 // What somebody says, and the answer to an offer.

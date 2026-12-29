@@ -34,7 +34,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit", *const kFollowed = "followed", *const kNextUp = "next up", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!", *const kNextOne = "next one";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -150,6 +150,8 @@ bool Story::entered(World& world, std::string* problem) {
     if (problem) *problem = world.stateProblem();
     places_.clear(), placeAsked_.clear();  // other layers may be on this time
     barred_.clear(), wayOut_ = kNoEntity;
+    // Of the level before, where the same numbers meant others. After loading there is none of it either.
+    metGuide_.reset(), leftGuide_ = 0, foeAt_ = kNoEntity, foeSince_ = 0;
     world.setPlayerQuery(query());
     // A save whose level has changed since brings the player to where that level is entered.
     const bool there = !resume_.empty() && world.stateProblem().empty() && world.player() != kNoEntity;
@@ -171,10 +173,20 @@ void Story::leave(World& world) {
     } else if (trip_) {
         endTrip(world);
     } else {
+        keepNext(world);
         levels_[map_] = world.saveState();
         layers_ = world.nextLayers();
     }
     arrive();
+}
+
+// Who has the next job of the main story, for whoever leaves without it: elsewhere nothing would tell him.
+void Story::keepNext(World& world) {
+    const Objective o = nextGoal(world);
+    const Field* const job = !o.job.empty() && !o.personKey.empty() && jobs_.state(o.job) == JobState::None ? decls_.find("job", o.job) : nullptr;
+    if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED") return void(extras_.erase(kNextOne));
+    const std::string both = o.job + "\n" + o.personKey;
+    extras_[kNextOne].assign(both.begin(), both.end());
 }
 
 bool Story::goThere() {
@@ -748,20 +760,6 @@ constexpr float kBeforeGate = 300;  // from it
 // The main story may only have a mark in some other level. Whoever is done with a side job then needs the way out.
 Objective Story::objective(World& world) {
     Objective o = nextGoal(world);
-    // Between two jobs only the town knows with whom it goes on. Whoever drives out has nothing to do there: then back to him.
-    const std::string who = !o.hasPlace || !o.noteKey.empty() ? "" : o.personKey;
-    if (!isOpenCountry(map_)) {
-        const auto was = extras_.find(kNextUp);
-        const std::string now = map_ + "\n" + who + "\n" + o.job + "\n" + char('0' + int(jobs_.state(o.job)));
-        const std::string old = was == extras_.end() ? "" : std::string(was->second.begin(), was->second.end());
-        if (!who.empty() && old != now) extras_[kNextUp].assign(now.begin(), now.end());
-        else if (who.empty() && old.compare(0, map_.size() + 1, map_ + "\n") == 0) extras_.erase(was);
-    } else if (const auto was = extras_.find(kNextUp); was != extras_.end() && !o.hasPlace && o.noteKey.empty() && o.personKey.empty()) {
-        std::istringstream in(std::string(was->second.begin(), was->second.end()));
-        std::string town, name, job, state;
-        std::getline(in, town), std::getline(in, name), std::getline(in, job), std::getline(in, state);
-        if (state == std::string(1, char('0' + int(jobs_.state(job)))) && placeIs(world, wayOut(world, [&](const std::string& map) { return map == town; }), o)) o.personKey = name, o.job = job;
-    }
     // Somebody wants a plant, and the one that the mark is for has been picked long ago, and sold: then the nearest that still stands.
     if (const Field* const job = jobs_.state(o.job) == JobState::Accepted ? decls_.find("job", o.job) : nullptr; job && o.personKey.empty()) {
         const Entity *const mark = world.get(o.entity), *const p = world.get(world.player());
@@ -1082,6 +1080,19 @@ Objective Story::nextGoal(World& world) {
                 if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
             return o.job = name, there(at), o;
         }
+        // Or he has left somebody who had more to say: back to him, by where the job before that one is handed in.
+        if (const auto it = extras_.find(kNextOne); it != extras_.end()) {
+            const std::string both(it->second.begin(), it->second.end()), name = both.substr(0, both.find('\n'));
+            const Field* const job = jobs_.state(name) == JobState::None ? decls_.find("job", name) : nullptr;
+            if (job && name.size() < both.size()) {
+                o.job = name, o.personKey = both.substr(name.size() + 1);
+                bool found = false;
+                for (const Field* p : job->list("edit.preconditions"))
+                    if (const Field* const before = found ? nullptr : decls_.find("job", p->text("jobDecl"))) found = firstOf(*before, "edit.readyToTurnInMiniMapCompletionEnt");
+                if (!found) firstOf(*job, "edit.readyToTurnInMiniMapCompletionEnt");
+                return o;
+            }
+        }
         if (aside.empty()) return o;
         newest = aside;
     }
@@ -1213,6 +1224,7 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     const Entity* player = world.get(world.player());
     const auto barred = [&](const Entity& exit) {
         const auto it = barred_.find(exit.id);
+        if (it != barred_.end() && it->second == kNoEntity) return true;
         const Entity* door = it == barred_.end() ? nullptr : world.get(it->second);
         const DoorLogic* d = door && door->present() ? dynamic_cast<const DoorLogic*>(door->logic.get()) : nullptr;
         return d && d->locked() && d->state() == DoorLogic::State::Closed;

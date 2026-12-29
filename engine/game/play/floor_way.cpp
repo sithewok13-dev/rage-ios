@@ -18,7 +18,7 @@ constexpr float kLeap = 165, kLeapUp = 28, kLeapDown = 200, kLeapHigh = 40, kLea
 constexpr float kAround = 96;       // how near one has to come to the goal
 constexpr float kNear = 320;        // to look whether that was it; more than any lift is wide
 constexpr float kMoved = 120;       // a goal that moved less is still the same
-constexpr float kTalks = 130;       // over a counter
+constexpr float kEye = 68;           // of who stands and looks at whom he talks to
 constexpr float kRoundFence = 400;  // as far as this from the goal, if the fence has to do
 constexpr size_t kNiche = 12;         // squares that lead nowhere else
 constexpr float kBeforeNiche = 130, kNicheHigh = 100;
@@ -99,7 +99,7 @@ bool FloorWay::joined(Vec3 from, Vec3 to, bool car, How how) {
 
 void FloorWay::clear() {
     world_ = nullptr;
-    wide_ = close_ = false, leapt_ = crawled_ = 0;
+    wide_ = 0, leapt_ = crawled_ = 0;
     last_.clear();
     cells_.clear(), index_.clear(), queue_.clear(), links_.clear(), shut_.clear(), lines_.clear();
 }
@@ -122,6 +122,13 @@ void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, cons
     begin(kAround, true);
 }
 
+// Past what only keeps the player's feet away, as there is over many a counter. A wall of a house may be no more than that
+// and opaque, so that nothing solid tells it.
+bool FloorWay::sees(Vec3 from, Vec3 to) const {
+    ++rays_;
+    return lineOfSight(world_->model(), from, to);
+}
+
 void FloorWay::begin(float around, bool seen) {
     // Whoever stands behind a counter or on a box is reached from in front of it.
     const bool car = to_ == To::ByCar;
@@ -131,7 +138,7 @@ void FloorWay::begin(float around, bool seen) {
         for (int y = -n; y <= n; ++y) {
             Vec3 p{middle(column(goal_.x) + x), middle(column(goal_.y) + y), goal_.z + eye};
             const float d = length(Vec3{p.x - goal_.x, p.y - goal_.y, 0});
-            if (d > around || (seen && !clear(goal_ + Vec3{0, 0, eye}, p, car))) continue;
+            if (d > around || (seen && !(around > kAround ? sees(p + Vec3{0, 0, kEye - eye}, goal_ + Vec3{0, 0, kEye}) : clear(goal_ + Vec3{0, 0, eye}, p, car)))) continue;
             // Out in the open the ground may be higher there; under a roof it is not what one finds from above.
             for (const float above : {eye, 200.0f}) {
                 if (above != eye && (seen || to_ != To::Near)) continue;
@@ -141,7 +148,7 @@ void FloorWay::begin(float around, bool seen) {
                 const float t = cast(p, below, &up, car);
                 if (t >= 1 || up < level_) continue;
                 p.z += (below.z - p.z) * t;
-                if (stands(p, car)) offer(p, seen ? d : 4 * d, -1, car);
+                if (stands(p, car)) offer(p, seen && around <= kAround ? d : 4 * d, -1, car);
             }
         }
 }
@@ -471,11 +478,10 @@ void FloorWay::step(Vec3 from, int work) {
         const bool known = std::exchange(cells_[size_t(c)].closed, true);  // offered again for less in the meantime
         if (cells_.size() > kMostCells) return queue_.clear();
         if (!known) expand(c);
-        // From where one can talk to him, even if there is something between; only then from further, which may be behind a wall.
-        if (queue_.empty() && to_ == To::Near && !std::exchange(close_, true)) begin(kTalks, false);
-        if (queue_.empty() && to_ == To::Near && !std::exchange(wide_, true)) begin(kRoundFence, false);
+        // Not to the other side of a wall, as long as some way leads to where one sees it.
+        while (queue_.empty() && to_ == To::Near && wide_ < 2) begin(kRoundFence, ++wide_ == 1);
         // It lies in a niche or behind a lid: from before that. Whoever could only fall into it from above does not count.
-        if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.car == (to_ == To::ByCar) && o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = true, begin(kBeforeNiche, false);
+        if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.car == (to_ == To::ByCar) && o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = 1, begin(kBeforeNiche, false);
         more(work);
         if (!known && lengthSq(cells_[size_t(c)].at - from) < kNear * kNear && here()) return;
     }

@@ -20,6 +20,7 @@ public:
         float picture = 1, effects = 1;  // shares of the full size and of the full number
         bool chosen = false;   // the size, by the player
         std::string detail;    // a word
+        size_t memoryMost = 0, memoryLimit = 0;  // bytes: the most in use since the level began to load, and what the system gives; 0: not known
     };
     static constexpr double kEvery = 600;  // seconds of playing between two lines
 
@@ -34,6 +35,9 @@ public:
     std::string end();
     // Of all since the app was opened, in a few sentences. Empty before there is anything to tell. `device` as "iPhone".
     std::string words(const std::string& device) const;
+    // A line for each level of those since the app was opened, the last ones: what somebody needs who compares devices.
+    std::vector<std::string> levels() const;
+    static constexpr size_t kLevels = 12;
 
 private:
     struct Count {
@@ -47,6 +51,18 @@ private:
     };
     std::string line(const Count& c, const State& from, int hottest) const;
 
+    // What a level was like, however often it was entered.
+    struct Place {
+        std::string name;
+        Count count;
+        std::array<double, 101> pictures{};  // seconds with that many percent of the full size
+        double effects = 0;                  // share times seconds
+        State last;
+        int hottest = 0;
+        size_t memoryMost = 0;
+    };
+    std::vector<Place> places_;  // the last is the one that is played
+    void seen(const State& now);
     std::string level_;
     Count part_, whole_, all_;   // since the last line; of the level before that; of all levels before that
     State first_, levelFrom_, partFrom_, now_;

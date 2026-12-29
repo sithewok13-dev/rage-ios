@@ -15,6 +15,7 @@ constexpr float kHangs = 0.12f;        // seconds a dead body may be off the gro
 constexpr float kSunk = 90;            // below the floor at the end of a clip
 constexpr float kLanding = 96, kLandingAside = 24, kFarDown = 150;  // how far from the floor a way in may end
 constexpr float kGoneAfter = 25, kGoneFrom = 500;  // seconds and distance
+constexpr float kViewHalf = 0.9f;                  // radians to each side that the player may see
 
 Vec3 turned(Vec3 v, float yaw) {
     const float c = std::cos(yaw), s = std::sin(yaw);
@@ -23,6 +24,10 @@ Vec3 turned(Vec3 v, float yaw) {
 float yawOf(Quat q) {
     const Vec3 x = rotate(q, {1, 0, 0});
     return std::atan2(x.y, x.x);
+}
+
+bool onSunk(Game& game, Vec3 feet, TraceHit& floor) {
+    return game.solids().trace(feet + Vec3{0, 0, kSunk}, feet, kContentsSolid | kContentsMonsterClip, floor) && floor.normal.z > 0.6f;
 }
 
 }  // namespace
@@ -68,6 +73,8 @@ bool Bandit::startWay(Game& game, State as, std::vector<std::string> clips, Vec3
     else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + (from.z - end.z > 150 ? 100 : 40)}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
     // Up a slope it would end below the ground, with nothing to stand on. But whoever leaps far down goes down, wherever that is.
     else if (!hangs && from.z - end.z < kFarDown && !game.solids().trace(end, end - Vec3{0, 0, kNothingBelow}, kShotContents, ground) && game.solids().trace({end.x, end.y, std::max(from.z, end.z) + kSlope}, end, kShotContents, ground)) way.miss = ground.position - end;
+    // The floor may still be above where that ends: then it comes up to it on the way there, and not all at once at the end.
+    if (const Vec3 at = end + way.miss; onSunk(game, at, ground)) way.miss.z += ground.position.z + 0.5f - at.z;
     way.after = fighting() || as == State::Enter ? State::Chase : State::Idle;
     way.off = motion_.feet - from, way.turn = std::remainder(yaw_ - yaw, 2 * kPi);
     way.place = from, way.yaw = yaw;
@@ -162,7 +169,7 @@ void Bandit::stepWay(Game& game, float dt) {
     motion_.velocity = {}, motion_.grounded = false;
     // The clip may go further down than the floor here is.
     TraceHit floor;
-    if (const Vec3 up{0, 0, kSunk}; game.solids().trace(motion_.feet + up, motion_.feet, kContentsSolid | kContentsMonsterClip, floor) && floor.normal.z > 0.6f) motion_.feet.z = floor.position.z + 0.5f;
+    if (onSunk(game, motion_.feet, floor)) motion_.feet.z = floor.position.z + 0.5f;
     if (state_ == State::Enter || way_.comes) home_ = motion_.feet, homeYaw_ = yaw_;  // there may be no way out of where it came from; see calm()
     enter(game, way_.after);
 }
@@ -207,8 +214,13 @@ void Bandit::fall(Game& game, float dt) {
     dead_ += dt;
     if (doll_.active() || player_.finished()) hushClip(game);
     if (gone_) return;
-    // Those the data have fade away do so when nobody is near.
-    if (fades_ > 0 && dead_ > kGoneAfter && length(game.playerEye() - motion_.feet) > kGoneFrom) {
+    // Those the data have fade away do so when nobody is near, nor looks at them.
+    const Vec3 off = motion_.feet + Vec3{0, 0, 20} - game.playerEye();
+    if (fades_ > 0 && dead_ > kGoneAfter && length(off) > kGoneFrom) {
+        const bool turned = std::fabs(std::remainder(std::atan2(off.y, off.x) - game.yaw(), 2 * kPi)) > kViewHalf;
+        if (!turned && game.solids().sees(game.playerEye(), game.playerEye() + off)) dead_ = kGoneAfter - 0.5f;  // looks again a little later
+    }
+    if (fades_ > 0 && dead_ > kGoneAfter && length(off) > kGoneFrom) {
         gone_ = searched = true;
         doll_ = Ragdoll();
         return;

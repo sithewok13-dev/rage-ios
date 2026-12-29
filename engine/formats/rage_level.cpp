@@ -174,9 +174,6 @@ public:
         Material m;
         m.name = "plants";
         m.unlit = true, m.twoSided = true;
-        // Their colours go up to twice the picture. In the corners there would be no room for that.
-        const float twice = srgbToLinear(2.0f);
-        m.baseColor = {twice, twice, twice, 1};
         m.alphaMode = AlphaMode::Mask, m.alphaCutoff = 0.4f;
         m.softEdge = true;  // cut hard, thin leaves would vanish in the distance or run together
         m.albedoTexture = pack(std::move(t), "plants", [formats = formats_](const Texture& x) { return compressTexture(x, true, formats); });
@@ -208,6 +205,12 @@ public:
         const MotionTables tables = [&](const std::string& table) { return motionTable(table); };
         light.color = readMotion(decl, "lightcolor", color, tables), light.turn = readMotion(decl, "lightrotation", {}, tables);
         return true;
+    }
+
+    // Of the light of a shot, see Shine. kNone if the game has none.
+    uint32_t roundLight() {
+        const std::string image = "lights_blended/round";
+        return findImage(image) ? loadImage(image, SurfaceBlend::Alpha, false, false, 0, false) : kNone;
     }
 
     // Those of the scene's textures that were added until now are there after this. More may follow, and then another call.
@@ -269,7 +272,9 @@ private:
         return uint32_t(scene_.materials.size()) - 1;
     }
 
-    SurfaceLook make(const std::string& name) {
+    SurfaceLook make(const std::string& wanted) {
+        const bool shieldless = endsWith(wanted, kShieldless);
+        const std::string name = shieldless ? wanted.substr(0, wanted.size() - std::strlen(kShieldless)) : wanted;
         SurfaceLook look;
         MaterialDecl decl;
         std::vector<uint8_t> bytes;
@@ -360,6 +365,9 @@ private:
                     break;
                 }
                 const std::string* image = sky && decl.image("spare1map") ? decl.image("spare1map") : decl.mainImage();
+                std::string scaled;
+                if (const std::string* scale = decl.image(shieldless ? "transmap1" : "transmap2"); scale && image && stage && *stage == "regimesuitlights")
+                    if (addScaled(*image, *scale, scaled)) image = &scaled;
                 if (!image && forSprites) image = decl.image("transsortmap");
                 const Vec4 mirror = stage && startsWith(*stage, "environment") && !forSprites ? mirrorOf(decl, image) : Vec4{0, 0, 0, 0};
                 // Some are nothing but a reflection.
@@ -386,6 +394,11 @@ private:
                 if (clear) made.baseColor = {0, 0, 0, 1};
                 if (!sky) setMotion(look.material, decl);
                 if (stage && *stage == "skydrawandscroll") look.glow = cloudMaterial(name, decl.image("transmap"), decl, "cloudscale", "");
+                // Some skies have a second picture, of what is bright in them, that is drawn only for the glare.
+                if (const std::string* add = decl.program("addprogram"); sky && look.glow == kNone && add && *add == "skyadd" && decl.image("transmap")) {
+                    look.glow = imageMaterial(name + " light", *decl.image("transmap"), SurfaceBlend::Add, false, m.twoSided, true);
+                    if (look.glow != kNone) scene_.materials[look.glow].glare = Glare::Sky;
+                }
                 look.kind = SurfaceLook::Kind::Plain;
                 look.vertexColor = !sky && !startsWith(*image, "_video");  // which is black on some screens
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;
@@ -445,13 +458,14 @@ private:
     }
 
     // The material for everything that shows pages of one file in the same way, or kNone without the file.
-    // Surfaces of the level (`baked`) are already lit.
+    // Surfaces of the level (`baked`) are already lit, and shown as they are stored: only what is not baked is doubled
+    // (LightField::scale).
     uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false, bool reflects = false, const Grazing& grazing = {}) {
         const auto source = std::make_tuple(file, baked, masked);
         auto known = sources_.find(source);
         if (known == sources_.end()) {
             PageFileSource::Options o;
-            o.masked = masked, o.doubled = baked, o.formats = formats_;
+            o.masked = masked, o.formats = formats_;
             auto pages = std::make_shared<PageFileSource>(game_.virtualTexturePath(file, ".pages"), o);
             uint32_t index = kNone;
             if (pages->usable()) {
@@ -596,6 +610,32 @@ private:
         if (!l || !l->width || !l->height || std::max(l->width, l->height) > 4 * limit || !decodeBImage(image, *l, px)) return false;
         w = l->width, h = l->height;
         return px.size() == size_t(w) * h * 4;
+    }
+
+    // Light whose colour is looked up in the first row of `scale` by how bright `image` is. From then on imageMaterial() knows it as `name`.
+    bool addScaled(const std::string& image, const std::string& scale, std::string& name) {
+        name = image + " on " + scale;
+        const auto key = std::make_pair(name, int(SurfaceBlend::Add) + (forSprites ? 1024 : 0));
+        if (textures_.count(key)) return true;
+        uint32_t w = 0, h = 0, n = 0, rows = 0;
+        std::vector<uint8_t> px, colors;
+        if (!readImage(image, uint32_t(maxImageSize), w, h, px) || !readImage(scale, 1024, n, rows, colors)) return false;
+        for (size_t i = 0; i < px.size(); i += 4) {
+            const float at = std::max(0.0f, clampf(float(px[i]) / 255, 0.01f, 0.9f) * float(n) - 0.5f);
+            const size_t a = std::min(size_t(at), size_t(n) - 1), b = std::min(a + 1, size_t(n) - 1);
+            for (size_t c = 0; c < 3; ++c) {
+                const float from = colors[a * 4 + c], to = colors[b * 4 + c];
+                px[i + c] = uint8_t(from + (to - from) * (at - float(a)) + 0.5f);
+            }
+            px[i + 3] = 255;
+        }
+        auto use = std::make_shared<PictureUse>(px, w, h, true);
+        Texture t = makeTextureRGBA8("", w, h, std::move(px));
+        const uint32_t made = w % 4 == 0 && h % 4 == 0 && formats_ != BlockFormats::None
+            ? pack(std::move(t), name, [formats = formats_](const Texture& x) { return compressTexture(x, true, formats); })
+            : addTexture(std::move(t), name);
+        uses_[made] = std::move(use), textures_[key] = made;
+        return true;
     }
 
     // Of what surrounds a place, leaving out what is below.
@@ -1199,7 +1239,7 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const 
                         v.position = at + side * ((flip ? 1 - right : right) * 2 - 1) + up * (height * (1 - down));
                         v.normal = up, v.tangent = {most > 0 ? t.sway * height * (1 - down) / most : 0, 0, 0, 1};
                         v.uv = {rect.x + rect.z * right, rect.y + rect.w * down};
-                        for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
+                        for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];
                         m.vertices.push_back(v);
                     }
                     for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
@@ -1282,6 +1322,16 @@ size_t mostForPages(size_t memoryBudget) {
     // Below 184 MB there would be fewer pages than before what reflects took its part.
     constexpr double kUsual = 184.0 * (1 << 20), kMost = 480.0 * (1 << 20), kLeftAlone = 320.0 * (1 << 20);
     return size_t(std::clamp(double(memoryBudget) * 0.4 - kLeftAlone, kUsual, kMost));
+}
+
+bool showsShield(const GameData& game, const std::string& material) {
+    const GameData::Hit hit = game.find("material", material);
+    std::vector<uint8_t> bytes;
+    std::string error;
+    MaterialDecl decl;
+    if (!hit || !game.read(hit, bytes, error) || !parseMaterial(material, std::string(text(bytes)), decl)) return false;
+    const std::string *program = decl.program("stageprogram"), *red = decl.image("transmap1"), *blue = decl.image("transmap2");
+    return program && *program == "regimesuitlights" && red && blue && *red != *blue;
 }
 
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
@@ -1589,6 +1639,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         t.light.there = !t.off && entities.initiallyActive(e);
         out.thrown.push_back(std::move(t.light));
     }
+    if (!options.extraMeshes.empty()) out.roundLight = materials.roundLight();
     const TexturePacker& packer = materials.finish();
     took("the rest");
     char packed[96];

@@ -91,7 +91,9 @@ public:
     void begin(Vec3 from, Vec3 goal, std::vector<Vec3> line = {}, Fits fits = {}, Traces placed = {});
     // Only to one of these places, those of a road beyond a gorge or beside it; `leads`: whether that one leads to the goal.
     // `leaps`: also by a jump up, or down as far as one survives. Then `shutIn()` tells that nothing leads there at all.
-    void onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits = {}, bool leaps = false);
+    // `far`: down a whole mountain, in larger squares and many more of them.
+    void onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits = {}, bool leaps = false, bool far = false);
+    bool far() const { return cell_ > 60; }
     bool shutIn() const { return state_ == State::None && toPlaces() && open_.empty() && !dropped_; }
     bool toPlaces() const { return !places_.empty(); }
     void drop() { state_ = State::Idle; }
@@ -111,6 +113,7 @@ private:
     using Key = std::pair<int, int>;
     using Open = std::pair<float, size_t>;
     void start(Vec3 from);
+    size_t most() const;
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     float toLine(Vec3 at) const;  // how far it is at least
     float toPlace(Vec3 at) const;
@@ -123,6 +126,7 @@ private:
     void spread(const BcmModel& solid, size_t n, int& spent);
 
     State state_ = State::Idle;
+    float cell_ = 50;
     bool guided_ = false;  // first toward the line
     bool stood_ = false;   // where he has room
     bool leaps_ = false, dropped_ = false;  // the last: some were left out, or none leads on
@@ -145,11 +149,14 @@ private:
 class PitSearch {
 public:
     enum class State : uint8_t { Idle, Searching, Pit, Free };
-    void begin(Vec3 from, bool hall = false);  // a hall: up to 3000 units each way, and looked at more coarsely
+    // A hall: up to 3000 units each way, and looked at more coarsely. `voids`: in doubt he gets out, as where there is no floor
+    // at all; else he only jumps as high as he can, and stands on nothing steep.
+    void begin(Vec3 from, bool hall = false, bool voids = true);
     void drop() { state_ = State::Idle; }
     State step(const Traces& trace, int most = kTracesPerStep);
     State state() const { return state_; }
     const Aabb& reached() const { return reached_; }  // what there is of it
+    bool has(Vec3 p) const;                           // whether that is a place in there, or right beside one
 
 private:
     using Key = std::array<int, 3>;
@@ -164,7 +171,7 @@ private:
     size_t next_ = 0;
     int way_ = 0, traces_ = 0;
     float square_ = 0;
-    bool hall_ = false;
+    bool hall_ = false, voids_ = true;
 };
 
 // The same for a gap that is hardly larger than himself: how he moves there is what tells, for a line gets through where

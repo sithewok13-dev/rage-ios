@@ -248,6 +248,37 @@ TEST(a_lap_is_found_through_forks) {
     CHECK(findLap({}, {onRing(0)}).empty() && RaceLine().empty() && RaceLine().project({}) == 0);
 }
 
+// Where the road has a gap nobody waits for the others: whoever does falls short of the far side in every lap.
+TEST(nobody_dawdles_before_a_gap) {
+    const RaceLine lap = findLap({ring(0, 90), ring(90, 180), ring(180, 270), ring(270, 360)}, {onRing(180), onRing(0)});
+    CHECK(!lap.empty());
+    if (lap.empty()) return;
+    const auto bare = [&](float from, float length) {
+        return findLeaps(lap, [&, from, length](Vec3 p) { return std::fmod(lap.project(p) - from + 2 * lap.length(), lap.length()) > length; });
+    };
+    std::vector<float> at = bare(9000, 800);
+    CHECK(at.size() == 1 && std::fabs(at[0] - 9000) < 120);
+    CHECK(bare(9000, 150).empty());  // a crack
+    at = bare(lap.length() - 400, 900);
+    CHECK(at.size() == 1 && std::fabs(at[0] - (lap.length() - 400)) < 220);
+    CHECK(findLeaps(lap, [](Vec3) { return true; }).empty() && findLeaps(RaceLine(), [](Vec3) { return false; }).empty());
+
+    const VehicleSpec spec = onWheels("vehicle/buggy");
+    const BcmModel nothing;
+    const VehicleGround ground(nothing);
+    const auto gas = [&](float where, bool gap) {
+        Vehicle v(spec, ground);
+        const RaceLine::Place p = lap.at(where);
+        v.put({axisAngle({0, 0, 1}, std::atan2(p.ahead.y, p.ahead.x)), p.at + Vec3{0, 0, 40}});
+        v.shove(v.middle(), p.ahead * (spec.maxSpeed * 0.7f));
+        RaceDriver d(lap, 0, 0.8f);
+        if (gap) d.leaps({9000});
+        return d.step(v, {}, 0.7f).throttle;
+    };
+    CHECK(gas(7000, true) > gas(7000, false) + 0.3f);
+    CHECK(gas(3000, true) == gas(3000, false) && gas(9500, true) == gas(9500, false));
+}
+
 // In a rally one may drive back the way one came, and over a gap, but not down a cliff.
 TEST(a_rally_needs_no_lap) {
     const std::vector<RacePath> one{ring(0, 90)};

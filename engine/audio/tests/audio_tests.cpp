@@ -679,6 +679,34 @@ TEST(speech_is_never_lost) {
     CHECK_NEAR(rms(w.run(0.2).l) / before, 1, 0.1);
 }
 
+// What says what is to be done is heard from further off, and more gives way to it than to chatter.
+TEST(all_makes_more_way_for_a_task) {
+    World w;
+    w.source->clips["words.wav"] = sine(1500, 8000, 0.03);
+    w.source->decls["sound words"] =
+        "{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
+    const auto loop = [&] { return tone(w.run(0.2).l, 400, 48000); };
+    w.sounds.play("loop", at({90, 0, 0}));
+    w.run(0.3);
+    const double before = loop();
+    const auto beside = [&](float x, bool task) {
+        PlayOptions o = at({x, 0, 0});
+        o.task = task;
+        const SoundHandle h = w.sounds.play("words", o);
+        w.run(0.7);
+        const double now = loop() / before;
+        w.sounds.stop(h);
+        w.run(2);
+        CHECK_NEAR(loop() / before, 1, 0.05);
+        return now;
+    };
+    CHECK_NEAR(beside(50, false), 0.355, 0.03);  // 9 dB
+    CHECK_NEAR(beside(50, true), 0.178, 0.02);   // 15 dB
+    CHECK_NEAR(beside(700, false), 1, 0.05);     // 19 dB quieter by the distance
+    CHECK_NEAR(beside(700, true), 0.178, 0.02);
+    CHECK_NEAR(beside(950, true), 1, 0.05);
+}
+
 // What enemies shout is no speech: all else is only a little quieter then, and it steps back itself while somebody speaks.
 TEST(little_makes_way_for_shouts) {
     World w;
@@ -707,6 +735,18 @@ TEST(little_makes_way_for_shouts) {
     w.run(0.6);
     CHECK_NEAR(loop() / before, 0.355, 0.05);  // 9 dB
     CHECK_NEAR(tone(w.run(0.2).l, 1000, 48000) / roars, 0.708, 0.06);  // half of 9 dB, and it had stepped back by half of 3
+    // Beside an order the roar steps back as far as all else.
+    w.sounds.stopAll(0.05f);
+    w.run(2);
+    PlayOptions order = at({50, 0, 0});
+    order.task = true;
+    w.sounds.play("loop", at({90, 0, 0}));
+    w.sounds.play("vo/ai/roar", at({50, 0, 0}));
+    w.sounds.play("high", order);
+    w.run(0.6);
+    const double all = loop() / before;
+    CHECK(all < 0.33);
+    CHECK_NEAR(tone(w.run(0.2).l, 1000, 48000) / roars * 0.841 / all, 1, 0.12);  // `roars` had stepped back by 1.5 dB
 }
 
 TEST(silent_sounds_keep_time) {
@@ -745,20 +785,20 @@ TEST(pause_fade_groups_occlusion) {
     w.sounds.setOcclusionTest([&](Vec3, Vec3) { return ++tests, 1.0f; });
     w.run(1.0);
     CHECK(tests > 0 && rms(w.run(0.2).l) / full < 0.3);
-    // Of the words of a loudspeaker less is lost.
+    // Of the words of a loudspeaker less is lost, and of an order.
     w.source->clips["words.wav"] = sine(1500, 1600, 0.1);
     w.source->decls["sound words"] = "{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
-    double heard[2];
-    for (const bool speaker : {false, true}) {
+    double heard[3];
+    for (const int who : {0, 1, 2}) {
         w.sounds.stopAll();
         w.run(0.3);
         PlayOptions o = at({50, 0, 0});
-        o.loudspeaker = speaker;
+        o.loudspeaker = who == 1, o.task = who == 2;
         w.sounds.play("words", o);
         w.run(0.5);
-        heard[speaker] = rms(w.run(0.2).l);
+        heard[who] = rms(w.run(0.2).l);
     }
-    CHECK(heard[1] > heard[0] * 1.7);
+    CHECK(heard[1] > heard[0] * 1.7 && heard[2] > heard[0] * 1.7);
 }
 
 TEST(clicks_around_a_sound) {
@@ -918,6 +958,31 @@ TEST(loudspeakers_say_what_they_are_told) {
     w.sounds.setListener({0, 0, 0}, 0, 0);
     e.setActiveLayers([](std::string_view) { return false; });
     CHECK(e.say("horn", "long.wav") == 0);
+}
+
+TEST(words_out_of_a_loudspeaker_reach_as_far_as_it_says) {
+    World w;
+    w.source->clips["words.wav"] = sine(1500, 48000, 0.1);
+    w.source->decls["sound words"] = "{ edit = { parms = { minDistance = 100; maxDistance = 400; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
+    w.source->decls["voiceover line"] = "{ edit = { tracks = { num = 1; item[0] = \"words\"; } } }";
+    const auto one = [](const char* name, const char* parms) {
+        return std::string("entity { entityDef ") + name + " { class = \"idSound\"; edit = { waitForTrigger = true; voiceOver = \"line\"; spawnPosition = { x = 3000; y = 0; z = 0; } " + parms + " } } }\n";
+    };
+    Decl d;
+    std::string error;
+    CHECK(d.parse(one("pa", "parms = { groups = \"SSG_SFX\"; soundShaderFlags = \"SSF_GLOBAL\"; }") + one("far", "parms = { maxDistance = 9000; }") +
+                      one("near", "parms = { volume = { min = -1; max = -1; } }") + one("plain", ""), error));
+    SoundEmitters e(w.sounds);
+    CHECK(e.load(d) == 4);
+    SoundHandle h = 0;
+    CHECK(e.speak("pa", "words", h) && h != 0 && e.handle("pa") == h);
+    w.run(0.2);
+    CHECK(rms(w.run(0.2).l) > 0.03);  // as if it were beside him
+    CHECK(e.stop("pa"));
+    CHECK(e.speak("far", "words", h) && h != 0);
+    CHECK(e.speak("near", "words", h) && h == 0);  // its reach is that of the recording, and he is not within it
+    CHECK(!e.speak("plain", "words", h) && !e.speak("nobody", "words", h));
+    e.setActiveLayers([](std::string_view) { return true; });
 }
 
 TEST(scripts_switch_loudspeakers_and_fade_them) {

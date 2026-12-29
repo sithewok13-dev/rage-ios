@@ -411,6 +411,19 @@ TEST(a_move_that_goes_too_far_down_ends_on_the_ground) {
     CHECK_NEAR(r.bandit("m").feet().z, 0, 3);
 }
 
+// The floor there is higher than the clip says: he gets up to it on the way, and is not set up onto it in one step.
+TEST(a_move_that_ends_below_the_floor_rises_to_it_on_the_way) {
+    MutantRig r({{{-280, -600, 0}, {400, 600, 80}}});
+    r.clip("over/up", 40, [](float t) { return Vec3{160 * t, 0, 5 * t}; });
+    CHECK(r.start(entity("way", "idInfoTraversal", at(-340, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classB = true;\n") +
+                  r.mutant("m", {-600, 100, 0}, "movement = { useTraversalClassB = true; } spawnSettings = { initialState = \"AIOVERRIDE_FORCE_MOVE_TO_TRAVERSAL\"; }", 1)));
+    r.send("m");
+    float most = 0, before = r.bandit("m").feet().z;
+    for (int i = 0; i < 300; ++i) r.run(1.0 / 60), most = std::max(most, std::fabs(r.bandit("m").feet().z - before)), before = r.bandit("m").feet().z;
+    CHECK(r.logged("traverse m climbrail128 of way") == 1);
+    CHECK(before > 75 && most < 12);
+}
+
 TEST(who_falls_out_of_the_level_is_dead) {
     MutantRig r;
     CHECK(r.start(r.mutant("m", {9000, 0, 0}, kAware, 1) + r.mutant("here", {-600, 0, 0}, "", 1)));
@@ -763,14 +776,37 @@ TEST(the_dead_fall_down_even_if_their_clip_leaves_them_standing) {
     r.run(7);
     CHECK(m.ragdoll().resting());
     CHECK(height(m.ragdoll()) < 226);
-    // Nobody looks for it here, so it goes away after a while.
+    // It goes away after a while, but not as long as somebody looks at it, even from afar.
     r.game->placePlayer({-1000, 0, 5}, 0);
-    CHECK(!m.gone());
     r.run(20);
+    CHECK(!m.gone());
+    r.game->placePlayer({-1000, 0, 5}, kPi);
+    r.run(1);
     CHECK(m.gone());
     DynamicFrame frame;
     m.draw(frame, *r.game, 0.5f);
     CHECK(frame.world.empty());
+}
+
+// Dark clothes are lit more, as long as somebody is a danger, and that does not end from one picture to the next.
+TEST(who_wears_dark_things_is_lit_more_until_dead) {
+    CHECK(darkness(-1) == 0 && darkness(0) == 1 && darkness(0.08f) == 1 && darkness(0.3f) == 0);
+    CHECK(darkness(0.12f) > 0.2f && darkness(0.12f) < 0.5f);
+    MutantRig r;
+    CHECK(r.start(r.mutant("m", {400, 0, 5}, "")));
+    r.body->mesh = 3, r.body->dark = 0.8f;
+    r.run(0.1);
+    const auto foe = [&] {
+        DynamicFrame frame;
+        r.bandit("m").draw(frame, *r.game, 0.5f);
+        return frame.world.empty() ? -1.0f : frame.world[0].foe;
+    };
+    CHECK_NEAR(foe(), 0.8f, 1e-4);
+    r.game->world().damage(r.bandit("m").entity(), 1000, r.game->world().player());
+    r.run(0.5);
+    CHECK(foe() > 0.2f && foe() < 0.6f);
+    r.run(0.7);
+    CHECK_NEAR(foe(), 0, 1e-4);
 }
 
 // Struck down in the middle of his swing, which must not keep him from anything afterwards.

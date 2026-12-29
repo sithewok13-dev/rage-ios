@@ -65,7 +65,9 @@ Vec3 applyGrading(Vec3 c, const GradingTerms& g) {
 }
 
 FinishTerms finishTerms(const Look& look, const RenderQuality& quality) {
-    FinishTerms f{look, gradingTerms(look.grading, look.exposure), {}, quality.fog && look.fogDensity > 0, quality.grading};
+    FinishTerms f;
+    f.look = look, f.grading = gradingTerms(look.grading, look.exposure);
+    f.fog = quality.fog && look.fogDensity > 0, f.graded = quality.grading, f.lift = liftOf(quality.brightness);
     f.bend = bendOf(look.exposure, f.grading.from);
     f.under = applyGrading({kUnderGlow, kUnderGlow, kUnderGlow}, f.grading);
     if (const Vec4& d = look.depthOfField; d.w * look.gradedLess > 0)
@@ -85,6 +87,10 @@ Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f
             c = lerp(c, lerp(all, {gray, gray, gray}, f.grading.desaturate) - one * (kUnderGlow * glow), share);
         }
     }
+    if (f.lift != 1) {
+        const Vec3 one{1, 1, 1}, under = one * (kUnderLift * glow);
+        c = lifted(vmin(vmax(c + under, {}), one), f.lift) - lifted(under, f.lift);
+    }
     return vmin(vmax(c, {}), {1, 1, 1});
 }
 
@@ -99,7 +105,7 @@ Look mix(const Look& a, const Look& b, float t) {
     r.fogColor = a.fogDensity <= 0 ? b.fogColor : b.fogDensity <= 0 ? a.fogColor : lerp(a.fogColor, b.fogColor, t);
     r.fogDensity = lerpf(a.fogDensity, b.fogDensity, t);
     r.fogStart = lerpf(a.fogStart, b.fogStart, t), r.fogEnd = lerpf(a.fogEnd, b.fogEnd, t);
-    r.glare = lerpf(a.glare, b.glare, t), r.glareOfParticles = lerpf(a.glareOfParticles, b.glareOfParticles, t);
+    r.glare = lerpf(a.glare, b.glare, t), r.glareOfParticles = lerpf(a.glareOfParticles, b.glareOfParticles, t), r.glareOfSky = lerpf(a.glareOfSky, b.glareOfSky, t);
     // The distances of one that blurs nothing say nothing.
     const Vec4 &p = a.depthOfField, &q = b.depthOfField;
     r.depthOfField = p.w <= 0 ? q : q.w <= 0 ? p : p * (1 - t) + q * t;

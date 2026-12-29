@@ -24,7 +24,7 @@ struct FrameUniforms {
     float derivativeScale;  // 1, or less in the small picture that finds out which pages are in use
     float ringCount;
     float wind;  // RenderQuality::wind()
-    float pad;
+    float lift;  // rage::liftOf(); 1: nothing changes
     simd_float4 rings[8];  // rage::DynamicFrame::rings
     simd_float4 around;    // Surroundings::first of the two that are reflected, the share of the first one, and RenderQuality::extras: engine/render/shine.h
     simd_float4 less;      // rage::FinishTerms::less

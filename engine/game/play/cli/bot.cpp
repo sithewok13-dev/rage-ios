@@ -1,5 +1,6 @@
 #include "engine/game/play/cli/bot.h"
 
+#include "engine/game/play/openers.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/story/story.h"
 #include "engine/game/world/entities.h"
@@ -57,6 +58,7 @@ static float strength(const WeaponDef& d) {
     return d.damage * float(std::min(d.pellets, 3)) * clip / (std::max(0.05f, d.interval) * clip + 2);
 }
 
+constexpr const char* kEmpGrenade = "throwable/grenade/emp";
 constexpr float kBig = 250;  // health that a person would rather not shoot away with bullets
 
 // Of those with a good many rounds the one that does the most, and more than so much; -1: none.
@@ -125,7 +127,7 @@ bool Bot::find(float within, const std::vector<Vec3>& except, Vec3& at) const {
     };
     for (const Entity& e : game_.world().entities()) {
         const std::string item = e.fields.text("inventoryDecl");
-        if (e.present() && (item.rfind("ammo/", 0) == 0 || item.rfind("weapon/", 0) == 0 || item.rfind("throwable/", 0) == 0 || item.rfind("inventory/health", 0) == 0)) look(e.origin);
+        if (e.present() && (item.rfind("ammo/", 0) == 0 || item.rfind("weapon/", 0) == 0 || item.rfind("throwable/", 0) == 0 || item.rfind("inventory/health", 0) == 0 || (person_ && item.rfind("inventory/ingredients/", 0) == 0))) look(e.origin);
     }
     for (const std::unique_ptr<Bandit>& b : game_.bandits())
         if (const Entity* e = game_.world().get(b->entity()); e && e->present() && b->dead() && !b->searched) look(b->feet());
@@ -304,7 +306,9 @@ GameInput Bot::reach(Vec3 thing) {
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     // Straight above him nobody has to look at it.
     const bool under = flat(d) < 25 && there && length(game_.gripOf(*there) - thing) < 5;
-    if (under || turnedTo(0.03f)) in.use = int(time() * 5) % 2 == 0;
+    // The button is for what is on offer, and that may be a gun to sit down at beside the thing.
+    const bool gun = there && there->className == "idProp_WeaponStatic" && length(game_.gripOf(*there) - thing) >= 5 && length(there->origin - thing) >= 5;
+    if ((under || turnedTo(0.03f)) && !gun) in.use = int(time() * 5) % 2 == 0;
     return in;
 }
 
@@ -608,10 +612,11 @@ bool Bot::card(Vec3& at, float& far) {
     NavOptions o;
     o.maxDrop = 420, o.snapDistance = 110;
     o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
-    far = collects;
+    // Whoever is shown a recipe takes it, even if it lies off the way, and parts close by.
+    far = std::max(collects, person_ ? 1500.0f : 0);
     EntityId which = kNoEntity;
     for (const Entity& e : game_.world().entities()) {
-        if (!e.present() || length(e.origin - game_.playerFeet()) > far || e.fields.text("inventoryDecl").find("collectorcard") == std::string::npos) continue;
+        if (!e.present() || length(e.origin - game_.playerFeet()) > far || !((collects > 0 && e.fields.text("inventoryDecl").find("collectorcard") != std::string::npos) || (person_ && (e.fields.text("inventoryDecl").rfind("inventory/recipes/", 0) == 0 || (length(e.origin - game_.playerFeet()) < 500 && e.fields.text("inventoryDecl").rfind("inventory/ingredients/", 0) == 0))))) continue;
         if (const auto went = cards_.find(e.id); went != cards_.end() && went->second >= 3) continue;
         NavPath way;
         if (!game_.assets().nav.findPath(game_.playerFeet(), e.origin, o, scratch_, way) || !way.complete || way.points.empty() || length(way.points.back().position - e.origin) > 110) continue;
@@ -628,19 +633,36 @@ bool Bot::gathers(Vec3& at) {
     if (quiet_ < 1.5f) return false;
     if (search_ <= 0) {
         if (searched_.size() > 60) searched_.clear();
-        if (collects > 0 && (cardLook_ -= 1) <= 0) {
+        if ((collects > 0 || person_) && (cardLook_ -= 1) <= 0) {
             cardLook_ = 2;
             if (float far = 0; card(thing_, far)) return search_ = 8 + far / 100, forCard_ = true, at = thing_, true;
         }
         forCard_ = false;
         if (!find(450, searched_, thing_)) return quiet_ = 0, false;  // looks again a little later
-        search_ = 6;
+        search_ = 6, item_ = lies(thing_);
     }
     search_ -= kStep;
     Vec3 still;
     if (forCard_ && search_ > 0 && !noWay_ && lies(thing_)) return at = thing_, true;
     if (forCard_) return search_ = 0, false;
+    if (item_ && !lies(thing_)) return search_ = 0, false;  // taken; what lies beside it is next
     if (search_ <= 0 || noWay_ || !find(length(thing_ - game_.playerFeet()) + 1, searched_, still) || length(still - thing_) > 5) return searched_.push_back(thing_), search_ = 0, false;
+    return at = thing_, true;
+}
+
+bool Bot::turnsAside(Vec3& at) {
+    if (!person_) return false;
+    if (search_ <= 0) {
+        forCard_ = false;
+        if ((cardLook_ -= kStep) > 0) return false;
+        cardLook_ = 2;
+        float far = 0;
+        if (!card(thing_, far)) return false;
+        search_ = 8 + far / 100, forCard_ = true;
+    }
+    if (!forCard_) return false;
+    search_ -= kStep;
+    if (noWay_ || !lies(thing_)) return search_ = 0, false;
     return at = thing_, true;
 }
 
@@ -728,7 +750,37 @@ bool Bot::takesLauncher(GameInput& in, const Bandit& who) {
         const int bursts = launcher(rounds), gun = bursts >= 0 && game_.inventory().weapons()[size_t(bursts)].name == game_.inventory().heldName() ? strongest(0) : -1;
         if (gun >= 0) return in.weapon = gun, change_ = 1.5f, true;
     }
-    if ((!shield && !big) || away > (shield ? 1200 : 1500)) return false;
+    return (shield || big) && away <= (shield ? 1200 : 1500) && drawsLauncher(in, away);
+}
+
+const Target* Bot::core(const Target* gun) {
+    World& w = game_.world();
+    if (coresOf_ != w.map()) {
+        coresOf_ = w.map(), cores_.clear(), core_.id = kNoEntity;
+        std::vector<std::pair<std::string, std::string>> fed;
+        for (const Entity& e : w.entities())
+            if (e.className == "idTurret") fed.push_back({e.name, e.name});
+        for (size_t i = 0; i < fed.size() && fed.size() < 400; ++i)
+            for (const Entity& e : w.entities())
+                if (e.className == "idRegimeTile" && std::none_of(fed.begin(), fed.end(), [&](const auto& f) { return f.first == e.name; }) && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, fed[i].first); }))
+                    fed.push_back({e.name, std::string(fed[i].second)}), cores_.push_back({e.id, fed.back().second});
+    }
+    if ((coreLook_ -= kStep) > 0 && core_.id == kNoEntity) return nullptr;
+    const Entity* const fires = gun ? w.get(gun->entity()) : nullptr;
+    coreLook_ = 0.3f, core_.id = kNoEntity;
+    float best = 900;
+    for (const auto& [id, feeds] : cores_) {
+        const Entity* const e = w.get(id);
+        if ((fires && fires->name != feeds) || !e || !e->target || !Openers::isLiveCore(w, *e)) continue;
+        const Aabb b = e->target->bounds(e->origin, e->axis);
+        const Vec3 way = game_.playerEye() - b.center();
+        const float d = length(way), r = 0.6f * std::min(b.extent().x, b.extent().y);
+        if (d < best && d > r && std::fabs(way.z) < 200 && game_.solids().sees(b.center() + way * (r / d), game_.playerEye())) best = d, core_.id = id, core_.at = b.center(), core_.wide = r;
+    }
+    return core_.id == kNoEntity ? nullptr : &core_;
+}
+
+bool Bot::drawsLauncher(GameInput& in, float away) {
     const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
     for (size_t i = 0; i < all.size(); ++i) {
         WeaponDef d;
@@ -741,6 +793,11 @@ bool Bot::takesLauncher(GameInput& in, const Bandit& who) {
 
 // Nothing that goes off later at somebody who will be here by then.
 bool Bot::mayThrowAt(const Bandit* who) {
+    if (person_ && who && !who->electric() && game_.inventory().throwable() == kEmpGrenade) {
+        for (const auto& [item, n] : game_.inventory().state().items)
+            if (n > 0 && isThrowable(item) && item != kEmpGrenade) return game_.selectThrowable(item) && mayThrowAt(who);
+        return false;
+    }
     if (!person_ || !who || !who->weapon().melee) return true;
     const auto bursts = [&](const std::string& item) {
         ProjectileDef p;
@@ -898,6 +955,11 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     }
     gunFor_ = gunFor_ > 3 ? (gunFor_ > 23 ? 0 : gunFor_ + kStep) : gunFor_;
     const Target* gun = able && gunFor_ <= 3 && fight && !enemy && hud.clip + hud.reserve > 0 ? this->gun() : nullptr;
+    // One on a wall that fires at him comes before somebody farther off, or behind a shield.
+    if (person_ && enemy && gunFor_ <= 3 && sore_ > 0)
+        if (const Target* t = this->gun(); t && (enemy->behindShield() || length(t->middle() - feet) < length(enemy->feet() - feet))) gun = t, enemy = nullptr;
+    if (person_ && able && fight && !enemy && hud.clip + hud.reserve > kKept)
+        if (const Target* c = core(gun)) gun = c;
     // A bomb that comes nearer is shot before anybody else is.
     if (able && fight && hud.clip + hud.reserve > 0)
         for (const Target* t : game_.targets()) {
@@ -908,7 +970,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         }
     if (enemy || gun) {
         watching_ += kStep;
-        if (gun) gunFor_ += kStep;
+        if (gun) gunFor_ = person_ && (hud.hitMark > 0 || gun == &core_) ? 0 : gunFor_ + kStep;  // as long as it does something
         // Shots that do nothing for a while: he is too far away.
         vain_ = hud.hitMark > 0 ? 0 : vain_ + kStep;
         if (vain_ > 6) vain_ = 0, closer_ = 8;
@@ -925,6 +987,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         const float off = std::fabs(std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi));
         in.aim = length(d) > 300;
         throw_ -= kStep;
+        const bool core = gun == &core_;
+        if ((gun ? core || gun->entity() != kNoEntity : enemy->electric()) && game_.inventory().count(kEmpGrenade) > 0) game_.selectThrowable(kEmpGrenade);
         if (able && hud.throwables > 0 && throw_ <= 0 && watching_ > 0.3f && off < 0.05f && length(d) > 180 && length(d) < 900 && mayThrowAt(enemy)) return in.aim = false, in.throwItem = true, throw_ = person_ ? person_->throwsEvery : 2.5f, in;
         if (able && game_.gun().def().automatic) {
             // Half a second at a time, so that the kick does not carry it away.
@@ -932,6 +996,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
             in.fire = watching_ > 0.3f && off < wide && hud.clip > 0 && !hud.reloading && std::fmod(watching_, 0.75f) < 0.5f;
         } else if (watching_ > 0.3f && off < (person_ ? person_->fires : 0.04f) && trigger_ <= 0 && hud.clip > 0 && !hud.reloading) in.fire = true, trigger_ = 0.32f;
         // What bursts is not for somebody close by, nor for a railing right before him that he only sees past.
+        const Target* const aimedGun = gun;
         const WeaponDef& gun = game_.gun().def();
         const auto burstsHere = [&](float radius) {
             const Vec3 eye = game_.playerEye(), way = d * std::min(1.0f, 1.3f * radius / std::max(1.0f, length(d)));
@@ -944,6 +1009,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
             else if (change_ <= 0) in.nextWeapon = true, change_ = 1.5f;
         }
         if (able && enemy && takesLauncher(in, *enemy)) return in;
+        if (const Entity* const e = person_ && aimedGun ? game_.world().get(aimedGun->entity()) : nullptr; e && !core && e->className != "idSplineFollower" && change_ <= 0 && length(d) < 1500 && drawsLauncher(in, length(d))) return in;
         if (able && enemy && outflanks(in, *enemy)) {
             in.reload = !in.fire && hud.reserve > 0 && !hud.reloading && 2 * hud.clip < gun.clipSize;
             path_.points.clear();

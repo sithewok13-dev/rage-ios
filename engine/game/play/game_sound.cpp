@@ -33,7 +33,7 @@ void GameSound::begin(Game& game) {
     car_.reset(), others_.clear();
     driving_ = false;
     system_->stopAll();
-    voices_.clear(), hums_.clear();
+    voices_.clear(), hums_.clear(), riding_.clear();
     emitters_->clear();
     std::string error;
     if (entities_.root().children.empty()) {
@@ -54,20 +54,24 @@ void GameSound::begin(Game& game) {
         system_->preload(name);
 }
 
-void GameSound::play(const SoundCue& c) {
+void GameSound::play(const SoundCue& c, Game& game) {
     PlayOptions o;
     o.position = c.position, o.positioned = c.positioned;
-    o.owner = c.owner, o.channel = c.channel, o.volumeDb = c.volumeDb, o.loudspeaker = c.loudspeaker;
+    o.owner = c.owner, o.channel = c.channel, o.volumeDb = c.volumeDb, o.loudspeaker = c.loudspeaker, o.task = c.task;
+    const auto takeAlong = [&](SoundHandle sound) {
+        if (!sound || c.follows == kNoEntity || !c.positioned) return;
+        riding_.erase(std::remove_if(riding_.begin(), riding_.end(), [&](const Riding& r) { return !system_->playing(r.sound); }), riding_.end());
+        if (riding_.size() >= 64) riding_.erase(riding_.begin());
+        const Entity* const e = game.world().get(c.follows);
+        riding_.push_back({sound, c.follows, e ? c.position - e->origin : Vec3{}});
+    };
     switch (c.kind) {
     case SoundCue::Kind::Play: {
         // What goes on and on and is nobody's could never be stopped: once through is enough.
         SoundParms once;
         if (const auto decl = c.owner ? nullptr : library_->find(c.sound); decl && decl->parms.has(SoundParms::Looping))
             once = decl->parms, once.flags &= ~uint32_t(SoundParms::Looping), o.parms = &once;
-        const SoundHandle playing = system_->play(c.sound, o);
-        if (c.follows == kNoEntity) break;
-        if (riding_.size() >= 32) riding_.erase(riding_.begin());
-        riding_.emplace_back(playing, c.follows);
+        takeAlong(system_->play(c.sound, o));
         break;
     }
     case SoundCue::Kind::Stop: system_->stopOwner(c.owner, c.channel, 0.4f); break;
@@ -85,7 +89,12 @@ void GameSound::play(const SoundCue& c) {
     case SoundCue::Kind::Speech: {
         SoundHandle& speaking = voices_[c.owner];
         system_->stop(speaking);
-        speaking = c.sound.empty() ? 0 : system_->play(c.sound, o);
+        speaking = 0;
+        if (c.sound.empty()) break;
+        // A loudspeaker has a reach of its own; many are heard everywhere.
+        if (c.loudspeaker && emitters_->speak(c.channel, c.sound, speaking)) break;
+        o.channel = {};
+        takeAlong(speaking = system_->play(c.sound, o));
         break;
     }
     case SoundCue::Kind::Announce: {
@@ -118,7 +127,7 @@ void GameSound::update(float dt, Game& game) {
     system_->setWorldVolume(game.senses().worldDb());
     if (rooms_.update(dt, v.eye, [&](Vec3 a, Vec3 b) { return game.solids().sees(a, b); }, [&](int id) { const Entity* e = game.world().get(id); return e && e->active; }))
         mixer_.setEcho(rooms_.echo());
-    for (const SoundCue& c : game.takeSounds()) play(c);
+    for (const SoundCue& c : game.takeSounds()) play(c, game);
     // People take their voices along.
     for (const std::unique_ptr<Bandit>& b : game.bandits()) {
         const auto it = voices_.find(uint64_t(b->entity()));
@@ -155,9 +164,11 @@ void GameSound::update(float dt, Game& game) {
     }
     // The nearest few of the others.
     std::vector<Game::Car*> cars = game.otherCars();
-    for (const auto& [sound, entity] : riding_)
-        for (const Game::Car* c : cars)
-            if (c->entity == entity) system_->setPosition(sound, c->vehicle.middle());
+    for (const Riding& r : riding_) {
+        const auto car = std::find_if(cars.begin(), cars.end(), [&](const Game::Car* c) { return c->entity == r.on; });
+        if (car != cars.end()) system_->setPosition(r.sound, (*car)->vehicle.middle());
+        else if (const Entity* e = game.world().get(r.on); e && e->present()) system_->setPosition(r.sound, e->origin + r.beside);
+    }
     const auto far = [&](const Game::Car* c) { return lengthSq(c->vehicle.position() - v.eye); };
     cars.erase(std::remove_if(cars.begin(), cars.end(), [&](const Game::Car* c) { return !c->driven || far(c) > 5000.0f * 5000; }), cars.end());
     std::sort(cars.begin(), cars.end(), [&](const Game::Car* a, const Game::Car* b) { return far(a) < far(b); });

@@ -664,6 +664,52 @@ bool MetalRenderer::shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t b
     return true;
 }
 
+bool MetalRenderer::growPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, void (^done)(double gpuMs)) {
+    GpuScene& g = *scene;
+    {
+        std::lock_guard<std::mutex> lock(backgroundLock_);
+        if (background_) return false;
+    }
+    if (!g.streamer) return false;
+    const std::vector<PagePool> to = g.streamer->grown(bytes);
+    if (to.size() != g.pagePools.size()) return false;  // empty: nothing gets larger, or not now
+    // First all that is needed: with less than that everything stays as it is.
+    std::vector<id<MTLTexture>> pages(to.size()), shines(to.size());
+    for (size_t i = 0; i < to.size(); ++i) {
+        if (!g.pagePools[i]) return false;  // lost for want of memory: streamPages() sees to that
+        // Where shrinking got no smaller one, the old one may have enough layers.
+        if (g.pagePools[i].arrayLength < to[i].layers && !(pages[i] = makePool(to[i]))) return false;
+        if (g.shinePools[i] && g.shinePools[i].arrayLength < to[i].layers && !(shines[i] = makeShinePool(to[i]))) return false;
+    }
+    if (!g.streamer->grow(to)) return false;
+    id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+    for (size_t i = 0; i < to.size(); ++i)
+        for (const bool shine : {false, true}) {
+            id<MTLTexture> larger = shine ? shines[i] : pages[i];
+            id<MTLTexture> __strong& now = shine ? g.shinePools[i] : g.pagePools[i];
+            if (!larger) continue;
+            [blit copyFromTexture:now
+                      sourceSlice:0
+                      sourceLevel:0
+                        toTexture:larger
+                 destinationSlice:0
+                 destinationLevel:0
+                       sliceCount:now.arrayLength
+                       levelCount:now.mipmapLevelCount];
+            g.bytes = g.bytes - now.allocatedSize + larger.allocatedSize;
+            now = larger;
+        }
+    [blit endEncoding];
+    auto shared = scene;
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
+        if (c.status == MTLCommandBufferStatusError) shared->pagesLost = true;
+        else if (done) done((c.GPUEndTime - c.GPUStartTime) * 1000);
+    }];
+    [cmd commit];  // before the next frame, which goes to the same queue
+    return true;
+}
+
 // Makes the textures of pools that have none. False if there is no memory for one.
 bool MetalRenderer::fillPools(GpuScene& g) {
     for (size_t i = 0; i < g.pagePools.size(); ++i) {
@@ -879,7 +925,7 @@ struct MetalRenderer::Pass {
             u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.litByVertex = m.litByVertex ? 1 : 0, u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
             u.softDepth = m.softDepth, u.sways = m.sways, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
-            u.shines = m.glare == Glare::Particle ? r.particlesShine_ : m.glare == Glare::Light ? 1 : 0, u.softEdge = softEdge ? 1 : 0;
+            u.shines = r.shares_[size_t(m.glare)], u.softEdge = softEdge ? 1 : 0;
             if (isVirtual) {
                 const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);
                 const uint32_t pool = g.streamer->poolOf(m.virtualTexture);
@@ -954,8 +1000,8 @@ struct MetalRenderer::Pass {
             if (b.softDepth > 0) [enc setFragmentBytes:&b.softDepth length:sizeof(float) atIndex:BufferMaterial];
             [enc setFragmentTexture:b.material == kNone ? r.effects_ : g.textures[g.materials[b.material].albedoTexture] atIndex:TextureAlbedo];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:NSUInteger(b.first) * 6 vertexCount:NSUInteger(b.count) * 6];
-            if (b.glare == Glare::None || !(r.glareStrength_ > 0)) continue;
-            const float shines = b.glare == Glare::Particle ? r.particlesShine_ : 1;
+            if (!(r.shares_[size_t(b.glare)] > 0) || !(r.glareStrength_ > 0)) continue;
+            const float shines = r.shares_[size_t(b.glare)];
             [enc setRenderPipelineState:pipeline = r.shineSpritePipeline_];
             [enc setFragmentBytes:&shines length:sizeof(shines) atIndex:BufferMaterial];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:NSUInteger(b.first) * 6 vertexCount:NSUInteger(b.count) * 6];
@@ -1041,7 +1087,7 @@ void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
 
 // Whether anything in view shines. After buildSprites().
 bool MetalRenderer::glareInView(const GpuScene& g) const {
-    const auto shines = [&](uint32_t material) { return g.materials[material].glare != Glare::None; };
+    const auto shines = [&](uint32_t material) { return shares_[size_t(g.materials[material].glare)] > 0; };
     for (uint32_t i : visible_.blended)
         if (shines(g.draws.items()[i].material)) return true;
     for (const auto* draws : {&g.dynamic.blended, &g.dynamic.viewBlended})
@@ -1049,7 +1095,7 @@ bool MetalRenderer::glareInView(const GpuScene& g) const {
             if (shines(d.material)) return true;
     for (const auto* batches : {&sprites_.decals, &sprites_.glows, &sprites_.sprites})
         for (const SpriteBatch& b : *batches)
-            if (b.glare != Glare::None) return true;
+            if (shares_[size_t(b.glare)] > 0) return true;
     return false;
 }
 
@@ -1086,7 +1132,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
             const DynamicInstance& d = DynamicDraws::instance(*dynamic, i);
             // What is held in the hands has the light of the eye, which does not jump when it moves.
             const bool world = i < dynamic->world.size(), seen = !world || lengthSq(g.dynamic.middles[i]) > 0;
-            const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world, length(g.dynamic.middles[i] - cam.eye), d.portrait) : PlaceLight();
+            const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world, length(g.dynamic.middles[i] - cam.eye), d.portrait, leastLight(d)) : PlaceLight();
             *out = instanceUniforms(d.transform, screenColor(d.tint), d.firstJoint, &light);
             out->firstWound = uint32_t(dynamic->joints.size() * 3) + d.firstWound, out->woundCount = d.woundCount, out->wounded = d.wounded;
             ++out;
@@ -1117,14 +1163,14 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     throwLights(g.thrown, dynamic, look, quality_, cam.time, viewProjection_, cam.eye, cam.fovY, thrown_);
     // It needs a way to the screen that is not tried before the picture itself has been seen to work.
     const bool way = glarePipeline_ && screenPipeline_ && screenPicturePipeline_ && !shared_->screenFailed && (twoPasses_ || shared_->onePassWorked);
+    for (Glare how : {Glare::None, Glare::Light, Glare::Particle, Glare::Sky}) shares_[size_t(how)] = glareShare(how, look);
     glareStrength_ = quality_.glare && way && glareInView(g) ? glareStrength(look) * quality_.extras : 0;
-    particlesShine_ = clampf(look.glareOfParticles, 0, 8);
     focus_ = focusTerms(look, quality_.focus && way && focusPipeline_, uint32_t(height)), nearPlane_ = cam.nearPlane;
     u.fogColor = v4(f.look.fogColor, f.look.exposure);
     u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
     const GradingTerms& t = f.grading;
     u.shadow = v4(t.shadow, t.desaturate), u.midtone = v4(t.midtone), u.highlight = v4(t.highlight);
-    u.less = v4(f.less), u.wind = quality_.wind();
+    u.less = v4(f.less), u.wind = quality_.wind(), u.lift = f.lift;
     u.bend = v4(t.bend, t.from), u.bendGain = v4(t.bendGain, f.bend);
     u.dodge = v4(t.dodge), u.burn = v4(t.burn), u.burnOffset = v4(t.burnOffset), u.toe = v4(t.toe, kToeTo);
     u.gain = v4(t.gain), u.under = v4(f.under, kUnderGlow);
@@ -1263,11 +1309,14 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
     Pass pass{*this, g, [cmd renderCommandEncoderWithDescriptor:target], slot};
     auto count = [&](uint32_t indices, size_t n) { ++stats_.drawCalls, stats_.triangles += indices / 3 * n; };
     auto drawDynamic = [&](const DynamicDraw& d) {
-        pass.bind(d.material, d.mesh, d.mirrored, d.skinned, false, d.wounds);
-        pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
-        count(d.indexCount, 1);
+        const Glare glare = g.materials[d.material].glare;
+        if (glare != Glare::Sky) {
+            pass.bind(d.material, d.mesh, d.mirrored, d.skinned, false, d.wounds);
+            pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
+            count(d.indexCount, 1);
+        }
         if (pass.mirror(d.material, d.skinned)) pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1), count(d.indexCount, 1);
-        if (!(glareStrength_ > 0) || g.materials[d.material].glare == Glare::None) return;
+        if (!(glareStrength_ > 0) || !(shares_[size_t(glare)] > 0)) return;
         pass.bind(d.material, d.mesh, d.mirrored, d.skinned, true);
         pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
         count(d.indexCount, 1);
@@ -1316,11 +1365,15 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
             continue;
         }
         const DrawItem& item = items[b.index];
-        pass.bind(item.material, item.mesh, item.mirrored, false);
-        pass.draw(item.firstIndex, item.indexCount, next++, 1);
-        count(item.indexCount, 1);
+        const Glare glare = g.materials[item.material].glare;
+        ++next;
+        if (glare != Glare::Sky) {
+            pass.bind(item.material, item.mesh, item.mirrored, false);
+            pass.draw(item.firstIndex, item.indexCount, next - 1, 1);
+            count(item.indexCount, 1);
+        }
         if (pass.mirror(item.material, false)) pass.draw(item.firstIndex, item.indexCount, next - 1, 1), count(item.indexCount, 1);
-        if (!(glareStrength_ > 0) || g.materials[item.material].glare == Glare::None) continue;
+        if (!(glareStrength_ > 0) || !(shares_[size_t(glare)] > 0)) continue;
         pass.bind(item.material, item.mesh, item.mirrored, false, true);
         pass.draw(item.firstIndex, item.indexCount, next - 1, 1);
         count(item.indexCount, 1);

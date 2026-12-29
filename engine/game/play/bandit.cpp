@@ -1,6 +1,7 @@
 #include "engine/game/play/bandit.h"
 
 #include "engine/game/play/game.h"
+#include "engine/game/play/gun_fitting.h"
 #include "engine/game/play/large_way.h"
 #include "engine/game/world/entities.h"
 #include "engine/render/wounds.h"
@@ -19,6 +20,8 @@ constexpr float kSteady = 0.12f;                               // a marksman's s
 constexpr float kFromFar = 16000;                             // the same where the player is a marksman himself, and so are others
 constexpr float kShoutRange = 700;                            // companions within this come too
 constexpr float kPistolRange = 850, kRifleRange = 1200;       // opens fire within these
+constexpr float kGunBarred = 5;                              // seconds that he looks for a place where nothing is before his gun
+constexpr float kAnswers = 1.7f;                             // and under fire within so many times as much
 constexpr float kTooClose = 130;
 constexpr float kCoverNear = 650;                             // goes no further than this to hide
 constexpr float kGateReach = 32, kGateWait = 25;             // of a traversal to come in by; seconds until it takes another way
@@ -184,6 +187,9 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     homeYaw_ = yaw_ = yawBefore_ = std::atan2(e.axis.x.y, e.axis.x.x);
     health_ = e.actor ? e.actor->maxHealth : 100;
     healthBefore_ = e.actor ? e.actor->health : health_;
+    // Everybody leaves pulses out unless his own fields say that he leaves out nothing.
+    const Field* const spared = e.fields.find("aiEditable.death.ignoreDamageType");
+    electric_ = spared && !spared->block && spared->value.empty();
     canLimp_ = !mutant_ && e.fields.boolean("aiEditable.death.canBecomeInjured") && game.random(0, 1) < traits_.wounded;
     senseWait_ = game.random(0, 0.15f);
     voiceWait_ = game.random(4, 20);
@@ -508,6 +514,11 @@ void Bandit::perceive(Game& game, float dt) {
     const bool news = !fighting();
     sees_ = true;
     hits_ = game.solids().shootsPast(from, target) || game.solids().shootsPast(from, middle);
+    // Who may go where he likes gets out from behind the corner first; at a post it has to do.
+    gunBarred_ = hits_ && ranged() && weapon_.hitscan && !kind_ && !turret_ && !sits_ && !holds() && !guards_ && !stays_ && !marksman() && state_ != State::Cover && !gunFree(game, target, middle);
+    gunFor_ = gunBarred_ ? gunFor_ + 0.15f : 0;
+    if (gunFor_ > kGunBarred) gunBarred_ = false;  // there is no way out from behind it
+    if (gunBarred_) hits_ = false;
     barred_ = hits_ ? 0 : barred_ + 0.15f;
     sinceSeen_ = 0;
     lastKnown_ = foe_.feet;
@@ -684,8 +695,17 @@ bool Bandit::marksman() const { return sniper_ && lookout_ > kLookout && 0.9f * 
 float Bandit::fireRange() const {
     const float most = 0.9f * weapon_.range;
     if (marksman()) return most;
-    if (weapon_.optimalMax > 0) return std::min(most, 1.55f * weapon_.optimalMax);
-    return std::min(most, weapon_.automatic ? kRifleRange : kPistolRange);
+    const float own = weapon_.optimalMax > 0 ? 1.55f * weapon_.optimalMax : weapon_.automatic ? kRifleRange : kPistolRange;
+    return std::min(most, answers_ > 0 ? kAnswers * own : own);
+}
+
+// Whether nothing is between the enemy and the gun: where it is while it aims, or where it will be once it does.
+bool Bandit::gunFree(Game& game, Vec3 target, Vec3 middle) {
+    const float yaw = yawTo(motion_.feet, target), c = std::cos(yaw), s = std::sin(yaw);
+    const bool aims = state_ == State::Shoot && inState_ > 0.3f && std::fabs(std::remainder(yaw - yaw_, 2 * kPi)) < 0.25f;
+    const Vec3 gun = aims ? muzzle() : motion_.feet + Vec3{c * 30 + s * 6, s * 30 - c * 6, eyeHeight_ * 0.78f};
+    if (!game.solids().shootsPast({motion_.feet.x, motion_.feet.y, gun.z}, gun)) return false;  // held through a wall he stands at
+    return game.solids().shootsPast(gun, target) || game.solids().shootsPast(gun, middle);
 }
 
 void Bandit::fire(Game& game, float extraSpread) {
@@ -701,6 +721,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
     --clip_;
     kick_ = 1;
     game.flash(at, weapon_.automatic || weapon_.pellets > 1 ? 26.0f : 20.0f, target - from);
+    game.lightUp(entity_, weapon_, at);
     game.sound(clip_ == 0 && !weapon_.lastShotSound.empty() ? weapon_.lastShotSound : weapon_.shotSound, at, uint64_t(entity_));
     if (const Vec3 way = normalize(target - from); !weapon_.casing.empty()) game.throwCase(weapon_, at - way * 16, rightFromYaw(std::atan2(way.y, way.x)) + Vec3{0, 0, 0.5f});
     const Vec3 aim = spreadDirection(normalize(target - from), radians(spread), game.rng());
@@ -745,12 +766,14 @@ bool Bandit::burst(Game& game, float dt) {
     const float yaw = yawTo(motion_.feet, lastKnown_);
     pause_ -= dt;
     burst_ -= dt;
-    if (pause_ > 0 || !sees_ || std::fabs(std::remainder(yaw - yaw_, 2 * kPi)) > 0.25f) return true;
+    if (pause_ > 0 || !sees_ || gunBarred_ || std::fabs(std::remainder(yaw - yaw_, 2 * kPi)) > 0.25f) return true;
     if ((burst_ <= 0 || firing_ <= 0) && !mayShoot(game)) return pause_ = 0.3f, true;
     if (burst_ <= -weapon_.pauseMax) burst_ = game.random(weapon_.burstMin, weapon_.burstMax);  // the next burst
     fire(game);
     firing_ = 0.6f;
-    if (weapon_.automatic) pause_ = burst_ > 0 ? weapon_.interval : game.random(weapon_.pauseMin, weapon_.pauseMax);
+    // What the last interval ran over by is part of the next one.
+    const float over = pause_ > -dt ? pause_ : 0;
+    if (weapon_.automatic) pause_ = burst_ > 0 ? weapon_.interval + over : game.random(weapon_.pauseMin, weapon_.pauseMax);
     else pause_ = std::max(weapon_.interval, game.random(weapon_.pauseMin, weapon_.pauseMax)) + (burst_ > 0 ? 0 : game.random(0.4f, 1.5f));
     if (burst_ <= 0) burst_ = -1e9f;
     return true;
@@ -1118,6 +1141,8 @@ void Bandit::think(Game& game, float dt) {
         if (stays_ && sinceSeen_ > kLoseAfter) lastKnown_ = player, sinceSeen_ = kLoseAfter * 0.5f;
         if (sinceSeen_ > (mutant_ ? 2 * kTrail : traits_.loseAfter) || (sinceSeen_ > 3 && flat(lastKnown_ - motion_.feet) < 60)) return enter(game, State::Search);
         if (!guards_ || flat(home_ - motion_.feet) > 40) follow(game, dt, guards_ ? home_ : lastKnown_, run_);
+        // No way on and nothing to hit, but he is shot at: out of it.
+        if (answers_ > 0 && inState_ > 1 && flat(wish_) < 1 && actual_ < 5 && findCover(game)) return;
         if (voiceWait_ <= 0) {
             say(game, sinceSeen_ > 3 ? "squadEnemyTracking.enemyHiding" : "chatter.tauntChatter", 0.5f);
             voiceWait_ = game.random(6, 14);
@@ -1185,7 +1210,7 @@ void Bandit::animate(Game& game, float dt) {
     const float speed = length(v);
     if (!busy && reload_ <= 0) {
         if (told_.on && orderedClip(game, speed > 25)) {
-        } else if (speed > 25 && motion_.grounded) {
+        } else if (speed > 25) {  // off the ground too, as over an edge or down a slope
             const float a = std::remainder(std::atan2(v.y, v.x) - yaw_, 2 * kPi);
             const char* way = std::fabs(a) < 0.8f ? "forward" : std::fabs(a) > 2.35f ? "back" : a > 0 ? "left" : "right";
             const bool relaxed = state_ == State::Idle && speed < 130 && !told_.ready;
@@ -1301,6 +1326,9 @@ void Bandit::events(Game& game) {
 }
 
 void Bandit::step(Game& game, float dt) {
+    // Only what one sees. In a second to and from that, or whoever falls would go dark all at once.
+    const float light = !friendly_ && !dead() ? 1.0f : 0.0f;
+    foeLight_ = foeLight_ < 0 ? light : foeLight_ + clampf(light - foeLight_, -dt, dt);
     if (sits_) {
         inState_ += dt;
         player_.update(dt);
@@ -1322,7 +1350,7 @@ void Bandit::step(Game& game, float dt) {
     if (held(game, dt)) return;
     inState_ += dt;
     voiceWait_ -= dt;
-    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, diveWait_ -= dt, shunWait_ -= dt;
+    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, answers_ -= dt, diveWait_ -= dt, shunWait_ -= dt;
     wish_ = {};
     const Entity* self = game.world().get(entity_);
     const bool carried = self && self->bindParent != kNoEntity;
@@ -1360,7 +1388,7 @@ void Bandit::step(Game& game, float dt) {
     squeeze(game, dt);
     if (!carried) checkFloor(game);
     if (!carried && (lengthSq(wish_) > 0 || !motion_.grounded || lengthSq(motion_.velocity) > 1))
-        motion_.step(dt, wish_, 0, tuning_, LevelSolids::Query(game.solids(), mover_, entity_));
+        motion_.step(dt, wish_, 0, tuning_, LevelSolids::Query(game.solids(), passes() ? Mover::Player : mover_, entity_));
     motion_.settle(dt);
     // Whoever falls for so long does not come back, and nobody should have to look for him.
     plunge_ = motion_.grounded || carried || motion_.velocity.z > -kFallsFast ? 0 : plunge_ + dt;
@@ -1411,6 +1439,7 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
     }
     aimTime_ = 0;
     pause_ = std::max(pause_, 0.35f);
+    answers_ = kAnswersFor;
     say(game, "painAndDeath.pain", 0.7f);
     if (sits_) return;
     // Under fire a place to hide is wanted at once, and leaning out ends.
@@ -1625,11 +1654,47 @@ void Bandit::sever(int joint) {
         if (under[i] = i == size_t(joint) || (parents[i] >= 0 && under[size_t(parents[i])]); under[i]) severed_.push_back({int(i), joint});
 }
 
+// From the gun to where he aims. When the game has it on is not known: here while he sees somebody and could shoot. It
+// comes to rest as his aim does.
+void Bandit::drawLaser(DynamicFrame& frame, const Game& game, const Mat4& gun) {
+    const EffectMeshes& m = game.assets().effects;
+    if (dead() || !fighting() || !sees_ || reload_ > 0 || m.streak == kNone || m.glow == kNone) return;
+    const JointTag* tag = gun_->model.def.tag("_info", "laser_pos");
+    if (!tag) tag = gun_->model.def.tag("_info", "muzzle");
+    if (!tag) return;
+    std::vector<JointMatrix> own;
+    modelMatrices(gun_->model.skeleton, gun_->model.skeleton.bind, own);
+    const Vec3 from = transformPoint(gun, tagTransform(*tag, gun_->model.skeleton, own).translation);
+    const Vec3 to = foe_.feet + (foe_.eye - foe_.feet) * 0.75f;
+    const Axis straight = axisAlong(to - from);
+    const float off = 0.06f * std::exp(-aimTime_ / 0.8f) + 0.002f, turn = aimTime_ * 5;
+    const Vec3 way = normalize(straight.x + straight.y * (off * std::cos(turn)) + straight.z * (off * 0.6f * std::sin(turn * 1.3f)), straight.x);
+    float reach = length(to - from) * 1.5f + 400;
+    bool meets = false;  // the player
+    TraceHit wall;
+    if (game.solids().trace(from, from + way * reach, kShotContents, wall)) reach = std::max(1.0f, length(wall.position - from) - 1);
+    // It ends on whom it meets. Close to one's own eyes it would be a broad band.
+    if (const float along = dot(to - from, way); along > 0 && along < reach && length(from + way * along - to) < 16) reach = std::max(1.0f, along - (foe_.isPlayer ? 60 : 12)), meets = foe_.isPlayer;
+    const auto place = [](Vec3 at, const Axis& a, Vec3 size) {
+        Mat4 r;
+        for (int i = 0; i < 3; ++i) r.m[i] = a.x[i] * size.x, r.m[4 + i] = a.y[i] * size.y, r.m[8 + i] = a.z[i] * size.z, r.m[12 + i] = at[i];
+        return r;
+    };
+    const Vec3 eye = game.view().eye, end = from + way * reach;
+    // The game's beam is 6 units wide, of which a quarter is bright.
+    frame.add(m.streak, place(from, axisAlong(way), {reach, 6, 6})).tint = {1, 0.04f, 0.02f, 0.18f};
+    frame.add(m.streak, place(from, axisAlong(way), {reach, 1.5f, 1.5f})).tint = {1, 0.3f, 0.12f, 0.8f};
+    if (meets) return;
+    // The dot is 6 units wide, but not less than one can see.
+    const float size = std::max(3.0f, length(end - eye) * 0.004f);
+    frame.add(m.glow, place(end, axisAlong(eye - end), {1, size, size})).tint = {1, 0.2f, 0.12f, 1};
+}
+
 void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     if (gone_ || blownUp || !model_ || model_->mesh == kNone) return;
     pose();
     const Mat4 at = placement(ahead);
-    DynamicInstance& body = frame.add(model_->mesh, at);
+    DynamicInstance& body = frame.add(model_->shieldless != kNone && !armour_.showsShield() ? model_->shieldless : model_->mesh, at);
     if (severed_.empty()) frame.pose(body, palette_.data(), palette_.size());
     else {
         // All of it in one point.
@@ -1642,7 +1707,7 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
         }
         frame.pose(body, cut.data(), cut.size());
     }
-    body.hidden = bareParts();
+    body.hidden = bareParts(), body.foe = std::max(0.0f, foeLight_) * model_->dark;
     if (!wounds_.empty() && model_->wounded != kNone) {
         body.firstWound = uint32_t(frame.wounds.size()), body.woundCount = uint32_t(wounds_.size());
         frame.wounds.insert(frame.wounds.end(), wounds_.begin(), wounds_.end());
@@ -1653,7 +1718,9 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     const auto lost = [&](const JointTag& tag) { return std::any_of(severed_.begin(), severed_.end(), [&](const auto& s) { return s.first == model_->model.skeleton.find(tag.joint); }); };
     if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_ && !stowed_ && !lost(*hand_)) {
         DynamicInstance& gun = frame.add(gun_->mesh, at * toMat4(toMatrix(tagTransform(*hand_, model_->model.skeleton, joints_))));
+        const Mat4 held = gun.transform;
         frame.pose(gun, gunPalette_.data(), gunPalette_.size());
+        if (weapon_.laser) drawLaser(frame, game, held);
     }
     if (toolHand_ && (stowed_ || weapon_.name.empty()) && !dead() && !lost(*toolHand_))
         if (const auto it = game.assets().props.find(tool_); it != game.assets().props.end() && it->second != kNone)

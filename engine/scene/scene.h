@@ -110,6 +110,8 @@ struct DynamicInstance {
     Vec4 tint{1, 1, 1, 1};    // linear, multiplies the colour; alpha fades only Blend materials
     uint32_t firstJoint = 0, jointCount = 0;  // in DynamicFrame::joints; 0 joints: bind pose
     bool portrait = false;    // has lamps of its own in the level, if any are near: LightField::portrait
+    bool scenery = false;     // nothing that one has to make out in the dark: kLeastLightOfScenery
+    float foe = 0;            // somebody one has to see before they shoot. 1: with kLeastLightOfFoe, 0: with kLeastLight
     uint64_t hidden = 0;      // bit n: submeshes of part n are not drawn, armour that came off
     // In DynamicFrame::wounds. What has any leaves gaps there, which its twin with `wounded` set fills, and only those:
     // engine/render/wounds.h. For virtual textures that do not blend; all else is drawn whole by the first of the two.
@@ -156,6 +158,7 @@ struct Look {
     float fogStart = 0, fogEnd = 1e6f;
     float glare = 0.3f;               // around what shines: engine/render/glare.h
     float glareOfParticles = 1;       // how much of the light of particles goes into it
+    float glareOfSky = 1;             // and of the light of skies that have a picture for it
     float blendTime = 2.2f;           // seconds, when coming in from another one
     // What surfaces reflect: of Environment::around. While one look goes over to another there are two of them.
     uint32_t around = kNone, aroundBefore = kNone;
@@ -227,6 +230,13 @@ struct AirBend {
     uint32_t texture = kNone;
     float strength = 1, bend = 0;  // 0 to 1
 };
+// Light around a place for a moment, as of a shot, on what stands there: a round ThrownLight.
+struct Shine {
+    Vec3 at;
+    float radius = 0;
+    Vec3 color;             // screen space
+    uint32_t picture = kNone;  // Scene::roundLight
+};
 constexpr size_t kMostRings = 8;  // on water, in one picture
 
 struct DynamicFrame {
@@ -239,12 +249,13 @@ struct DynamicFrame {
     std::vector<Vec4> wounds;     // middle, in the space of the mesh as it is stored, and radius
     std::vector<uint8_t> areasThere;  // for each of Environment::areas; empty: as when the level begins
     std::vector<uint8_t> lightsThere; // the same for each of Scene::thrown
+    std::vector<Shine> shines;
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
     ScreenEffects screen;
     std::vector<MovingPicture> pictures;  // of each texture one at most; all of them each time
 
-    void clear() { pictures.clear(), bends.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), wounds.clear(), areasThere.clear(), lightsThere.clear(), screen.clear(); }
+    void clear() { pictures.clear(), bends.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), wounds.clear(), areasThere.clear(), lightsThere.clear(), shines.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -346,8 +357,9 @@ public:
 // ---- Materials ------------------------------------------------------------------------------
 
 enum class AlphaMode : uint8_t { Opaque, Mask, Blend };
-// Whether a surface shines, so that there is glare around it (engine/render/glare.h). Blend only.
-enum class Glare : uint8_t { None, Light, Particle };
+// Whether a surface shines, so that there is glare around it (engine/render/glare.h). Blend only. Sky: what is seen of it
+// is another surface, this one is only its light for the glare.
+enum class Glare : uint8_t { None, Light, Particle, Sky };
 
 // What of a material changes with the time: signs that scroll, lamps that blink, clouds.
 class PictureUse;  // engine/render/cutout.h
@@ -484,6 +496,7 @@ struct Scene {
     std::vector<Instance> instances;    // never move
     std::vector<SceneObject> objects;   // may move; not drawn by themselves
     std::vector<ThrownLight> thrown;
+    uint32_t roundLight = kNone;        // of `textures`, for Shine
     Environment environment;
     std::shared_ptr<const LightField> light;  // the light at any place, for what moves; may be null
     SpawnPoint spawn;

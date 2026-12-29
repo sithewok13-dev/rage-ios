@@ -31,11 +31,13 @@ enum class End { FirstRun, Closed, InBackground, Crash, Exception, Memory, Stuck
 struct Previous {
     End end = End::FirstRun;
     std::string text;  // a sentence about it, with phase, level and memory
+    std::vector<std::string> doings;  // of its last half minute, see did()
     bool bad() const { return end == End::Crash || end == End::Exception || end == End::Memory || end == End::Stuck || end == End::Unknown; }
 };
 
-// A line without the folders in it: of a path that starts at the root, on this device, a drive or another computer, only
-// the file's name stays. Where a name with spaces makes it unclear what still belongs to it, too much goes, not too little.
+// A line without the places in it: of a path on this device, a drive or another computer only the name of a file stays, and
+// only of one that is the game's or the app's own. All other names may be somebody's: of a drive, of a zip. Where it is
+// unclear what still belongs to it, too much goes, not too little.
 std::string withoutPlaces(std::string line);
 
 // Once per process. False if the files cannot be written; the reason for the last end is found either way.
@@ -43,6 +45,11 @@ bool open(const Options& options, Previous& previous);
 
 // Adds a line with the seconds since the start in front.
 void line(const char* format, ...) __attribute__((format(printf, 1, 2)));
+// What the player did just now, or what happened to him, in a few words. Only the last ones are kept, and not in the log. They
+// outlive the program, however it ends: after a bad end the next open() writes them there. The same again only counts up.
+void did(const std::string& what);
+// Those of the last `seconds`, the oldest first: "4 s ago: jumps". Of what came more than once, when that was last.
+std::vector<std::string> doings(double seconds = 30);
 // What the program is doing. Written to the log with the memory in use.
 void phase(const std::string& what);
 void level(const std::string& name);
@@ -55,6 +62,8 @@ void closed();  // the program is about to end in an orderly way
 double sample(size_t usedBytes, size_t freeBytes);
 void beat();
 size_t peakBytes();  // of sample()
+size_t recentPeak();  // the same since forgetPeak()
+void forgetPeak();
 
 // An error that is about to end the program, for example an Objective-C exception. Not for signal handlers.
 void exception(const std::string& name, const std::string& why, const std::vector<uintptr_t>& calls = {});

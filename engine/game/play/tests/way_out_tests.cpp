@@ -93,6 +93,26 @@ TEST(round_a_wall_back_onto_the_line) {
     CHECK(last.x > 120 && wayIsFree(solid, {last, {800, 0, 0}}));
 }
 
+// Down a mountain it is a long way, and it takes the larger squares to find it.
+TEST(a_far_search_gets_to_a_road_that_a_near_one_does_not) {
+    std::vector<Box> list{{{-8000, -8000, -700}, {8000, 8000, -600}}, {{-8000, -8000, -600}, {8000, 1000, 0}}};
+    for (int i = 1; i < 30; ++i) list.push_back({{-5000, 940 + 60.0f * float(i), -600}, {-4000, 1000 + 60.0f * float(i), -20.0f * float(i)}});
+    const BcmModel solid = boxes(list);
+    const Vec3 from{0, 850, 0}, road{0, 1500, -600};
+    for (const bool far : {false, true}) {
+        WayOutSearch s;
+        s.onto(from, {road}, {}, {}, false, far);
+        int steps = 0;
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) CHECK(++steps < 20000);
+        CHECK((s.state() == WayOutSearch::State::Found) == far && !s.shutIn());
+        if (!far) continue;
+        const std::vector<Vec3>& way = s.corners();
+        CHECK(!way.empty() && length(way.back() - road) < 130);
+        Vec3 last = from;
+        for (const Vec3 p : way) CHECK(walksAlong(solid, {last, p}, 300)), last = p;
+    }
+}
+
 // Close to a wall that leans over him he has no room as he stands. That is no reason to find nothing.
 TEST(who_leans_on_a_wall_finds_round_it_as_well) {
     const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{100, -200, 0}, {120, 150, 150}}});

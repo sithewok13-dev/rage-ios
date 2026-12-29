@@ -23,6 +23,7 @@ constexpr float kCrateReach = 95, kCrateBack = 18;  // of a boost crate; seconds
 constexpr float kPitDepth = 420;       // below the road
 constexpr float kFarOff = 2600;        // from the road
 constexpr float kResetSpeed = 700;
+constexpr float kLeapDepth = 250;
 // How the others drive: as well as the first and second say, times the difficulty of the data; and to stay about, slower
 // by so much when they are that far ahead of the player, or faster when they are behind.
 constexpr float kWorst = 0.8f, kBest = 0.89f;
@@ -46,7 +47,7 @@ public:
     const RaceCourse& course() const override { return course_; }
     const std::vector<Racer>& racers() const override { return racers_; }
     float seconds() const override { return clock_; }
-    void selfDriving(bool on, float skill) override { self_ = on, pilot_ = RaceDriver(course_.line, 0, skill);
+    void selfDriving(bool on, float skill) override { self_ = on, pilot_ = RaceDriver(course_.line, 0, skill), pilot_.leaps(leaps_);
         if (course_.twice && !racers_.empty()) pilot_.moved(racers_[0].along); }
 
     void classes(World& w) override {
@@ -83,7 +84,7 @@ public:
             one.car = std::make_unique<Game::Car>(*kind->second, g.assets().solids.model());
             one.car->driven = one.car->started = true;
             // Where each stands counts by the one line in a rally, so nobody has a way of his own there.
-            RaceLine own = rally() ? course_.line : findLap(course_.paths, course_.stops, g.rng()() | 1);
+            RaceLine own = rally() ? course_.line : findLap(course_.paths, course_.stops, uint32_t(g.rng()() | 1));
             const float side = (seed % 2 ? 1.0f : -1.0f) * g.random(0.2f, 0.9f);
             one.driver = RaceDriver(own.empty() ? course_.line : std::move(own), side, g.random(kWorst, kBest) * course_.difficulty);
             rivals_.push_back(std::move(one));
@@ -101,9 +102,12 @@ public:
                 if (!fuel) c.ammo = lowerName(e.fields.text("inventoryDecl")), c.rounds = int(clampf(float(e.fields.number("inventoryCount", 1)), 0, 10000));
                 crates_.push_back(std::move(c));
             }
-        pilot_ = RaceDriver(course_.line, 0, 1);
+        leaps_ = gaps(g, course_.line);
+        pilot_ = RaceDriver(course_.line, 0, 1), pilot_.leaps(leaps_);
+        for (Rival& r : rivals_) r.driver.leaps(gaps(g, r.driver.line()));
         text_ = [&a = g.assets()](const std::string& key) { return key.empty() ? std::string() : a.strings.get(key); };
         line_ = "race " + race_.name + ": a lap of " + std::to_string(int(course_.line.length() / 39.37f)) + " m, " + std::to_string(course_.gates.size()) + (race_.type == RaceDef::Type::Rally ? " points, " : " gates, ") + std::to_string(rivals_.size()) + " rivals";
+        for (const float at : leaps_) line_ += ", a gap at " + std::to_string(int(at));
         g.log(line_);
         // They come to the line in the first step: until then the game itself is still putting the player somewhere.
         state_ = State::Waiting;
@@ -421,6 +425,14 @@ private:
         return float(r.passed) + (r.passed == 0 && left(r) == 0 ? 0 : clampf(1 - left(r) / whole, 0, 0.999f));
     }
 
+    // Where there is nothing under the line for a good way, and it has to be jumped.
+    static std::vector<float> gaps(Game& g, const RaceLine& line) {
+        return findLeaps(line, [&](Vec3 p) {
+            TraceHit hit;
+            return g.solids().trace(p + Vec3{0, 0, 60}, p - Vec3{0, 0, kLeapDepth}, kContentsSolid, hit);
+        });
+    }
+
     // Back onto the road, where he was last.
     void back(Game& g, size_t racer) {
         Racer& r = racers_[racer];
@@ -609,6 +621,7 @@ private:
     std::vector<Vec3> last_;
     std::vector<std::string> won_;
     RaceDriver pilot_;
+    std::vector<float> leaps_;  // where the road has a gap
     TextSource text_;
     float since_ = 0, clock_ = 0, wrong_ = 0, reset_ = 0, lost_ = 0;
     int shown_ = -1;
@@ -633,7 +646,7 @@ private:
                 const Entity* e = g.world().get(c.entity);
                 if (e) g.sound(e->fields.text("sound_pickup"), i == 0 ? g.playerEye() : c.at);
                 g.world().setHidden(c.entity, true);
-                if (i == 0) g.log(c.ammo.empty() ? "boost crate" : "ammunition crate: " + c.ammo);
+                if (i == 0) g.log(c.ammo.empty() ? "boost crate" : "ammunition crate: " + std::to_string(c.rounds) + " " + c.ammo);
                 break;
             }
         }

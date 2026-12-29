@@ -312,3 +312,16 @@ TEST(walls_of_an_earlier_fight_do_not_stay_for_ever) {
     const std::vector<EntityId> left = r.game->solids().leftStanding(r.game->world());
     CHECK(left.size() == 1 && left[0] == r.game->world().find("fence")->id);
 }
+
+// A wall that is there for characters only, as where the paths end over a stand for archers: he is to get there all the same,
+// on his own feet and not put there. One that holds everybody holds him too.
+TEST(whom_the_level_sends_no_wall_for_characters_holds) {
+    for (const uint32_t what : {uint32_t(kContentsMonsterClip), uint32_t(kContentsSolid)}) {
+        Rig r({{{-1500, 295, 0}, {1900, 305, 300}, what}});
+        CHECK(r.start(guard({kStubborn, {"SetWalkState", {number(2)}}, kGo, kOpen, {"Wait", {number(-1)}}}) + kPost + kGate));
+        Bandit& b = r.bandit("guard");
+        r.run(4.5);
+        CHECK((b.feet().y > 500) == (what == kContentsMonsterClip) && r.logged("put there") == 0);
+        CHECK(r.logged("gate_opens") == int(what == kContentsMonsterClip));
+    }
+}

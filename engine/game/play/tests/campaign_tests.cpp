@@ -324,6 +324,25 @@ TEST(the_arrow_leads_to_the_way_out_that_is_not_locked) {
     CHECK(pointed() == w.find("near")->id);
 }
 
+// The nearer one is where nobody gets back to: he has jumped down from there, say.
+TEST(the_arrow_leads_to_the_way_out_that_he_gets_to) {
+    Trip t;
+    twoRooms(t.rig.assets.nav, false, true);
+    t.rig.assets.solids.build(boxes({{{-1000, -500, -50}, {1000, 500, 0}}, {{-20, -2000, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}, {{20, -20, 0}, {2000, 20, 300}}}));
+    t.rig.files["job/m"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"elsewhere\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; } }";
+    const auto exit = [](const std::string& name, int y) { return entity(name, "idVolume_ShowGui_Leveltransition", at(600, y, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + target("to_wild")); };
+    t.more = entity("world", "idWorldspawn", "") + exit("near", -300) + exit("other", 400) + entity("to_wild", "idTarget_LevelTransition", at(0, 0, 0) + "mapName = \"game/wild/wild\"; spawnSpot = \"mouth\";");
+    CHECK(t.enter());
+    World& w = t.game().world();
+    t.game().placePlayer({-500, -300, 1}, 0);
+    w.applyJob("m", JobState::Accepted);
+    const auto pointed = [&] { return t.campaign.story().objective(w).entity; };
+    CHECK(pointed() == w.find("near")->id);
+    t.rig.run(25);
+    CHECK(pointed() == w.find("other")->id && t.game().hud().way && t.game().guide().known());
+}
+
 // The core of a field stands behind it, and can be shot from this side, over a wall that nobody gets over.
 TEST(on_the_way_to_a_console_the_core_of_another_gate_is_shot_first) {
     Trip t;
@@ -433,6 +452,77 @@ TEST(who_is_shut_in_by_what_never_moves_is_let_out) {
         CHECK(t.game().playerFeet().x < -310);
         t.rig.run(50);
         CHECK((t.game().playerFeet().x > -300) == !opens);
+    }
+}
+
+// An older save may have him in a room whose door is solid only now, and locked for good. He is let out, but not where
+// something opens it, nor where he can make what grinds the lock open. And nobody gets in like that.
+TEST(who_is_locked_in_for_good_is_let_out_but_not_in) {
+    enum { Locked, Opened, Grinder, Outside };
+    for (const int how : {Locked, Opened, Grinder, Outside}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.files["inventoryitem/inventory/ingredients/gears"] = "{ edit = { maxInventoryCount = 9; } }";
+        t.rig.files["inventoryitem/inventory/recipes/lockgrinder"] = "{ edit = { recipe = \"grinder\"; } }";
+        t.rig.files["recipe/grinder"] = "{ edit = { produces = \"inventory/lockgrinder\"; ingredients = { num = 1; item[0] = { inventoryDecl = \"inventory/ingredients/gears\"; count = 2; } } } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-900, -200, 0}, {-500, -190, 200}}, {{-900, 190, 0}, {-500, 200, 200}}, {{-900, -200, 0}, {-890, 200, 200}},
+                                         {{-510, -200, 0}, {-500, -40, 200}}, {{-510, 40, 0}, {-500, 200, 200}}}));
+        const auto was = t.rig.assets.shapes;
+        t.rig.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/door" ? makeShape(boxes({{{-4, -40, 0}, {4, 40, 200}}})) : was(name); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", how == Outside ? at(-800, 0, 0) : at(600, -300, 0)) +
+                 entity("door", "idDoor_Parametric", at(-505, 0, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/door\"; }") +
+                 (how == Opened ? entity("switch", "idTrigger", at(900, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("door")) : "") +
+                 (how == Grinder ? entity("lock", "idProp_LockGrinder", at(-520, 0, 50)) : "");
+        CHECK(t.enter());
+        t.game().give("inventory/recipes/lockgrinder", 1), t.game().give("inventory/ingredients/gears", how == Grinder ? 2 : 1);
+        CHECK(t.game().inventory().count("inventory/ingredients/gears") == (how == Grinder ? 2 : 1));
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({how == Outside ? -420.f : -600.f, 0, 1}, how == Outside ? kPi : 0);
+        t.rig.run(10);
+        const auto inside = [&] { return t.game().playerFeet().x < -500; };
+        CHECK(inside() == (how != Outside));
+        GameInput go;
+        go.forward = 1;
+        t.rig.run(50, go);
+        CHECK(inside() == (how == Opened || how == Grinder));
+    }
+}
+
+// The same in a wide hall, where nothing shows that he is shut in. Only a save from when one still walked through locked
+// doors lets him out of there; so it does once more if he saves again before that.
+TEST(a_save_from_when_locked_doors_let_everybody_through_lets_him_out) {
+    // An older save; one from today; an older one that is saved again; the first two with a door that something might open.
+    for (const int how : {0, 1, 2, 3, 4}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(800, 0, 0)) + entity("door", "idDoor_Parametric", at(0, 0, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/wide\"; }");
+        if (how > 2) t.more += entity("opener", "idTarget_Unlock", target("door"));
+        CHECK(t.enter());
+        auto& kept = t.campaign.story().extras();
+        const auto again = [&] {
+            t.game().store();
+            return t.enter();
+        };
+        CHECK(again());
+        if (how != 1 && how != 4) {
+            t.game().store();
+            CHECK(kept.erase("walked through doors") == 1);
+            CHECK(t.enter());
+        }
+        if (how == 2) CHECK(again());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-100, 0, 1}, 0);
+        GameInput go;
+        go.forward = 1;
+        t.rig.run(50, go);
+        CHECK((t.game().playerFeet().x > 0) == (how == 0 || how == 2));
+        t.rig.run(300, go);
+        CHECK((t.game().playerFeet().x > 0) == (how != 1 && how != 4));
     }
 }
 
@@ -1136,6 +1226,36 @@ TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
     }
 }
 
+// A footbridge is built too narrow for a vehicle. Whoever keeps trying is told to get off, but not where nobody gets on on foot either.
+TEST(who_drives_against_what_is_built_too_narrow_is_told_to_walk) {
+    for (const bool walks : {true, false}) {
+        Trip t;
+        std::vector<Box> all{{{-14000, -5000, -50}, {14000, 5000, 0}}, {{1000, -900, 0}, {1400, -35, 300}}, {{1000, 35, 0}, {1400, 900, 300}}};
+        if (!walks) all.push_back({{1600, -900, 0}, {1640, 900, 300}});
+        t.rig.assets.solids.build(boxes(all));
+        t.rig.assets.nav = floorTo(12500);
+        t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{1000, 0, 0}}, {{3000, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(3000, 0, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.campaign.story().give(kKey, 1);
+        Vehicle& v = t.game().car()->vehicle;
+        t.rig.run(1);
+        CHECK(v.moveTo({600, 0, 0}, 0));
+        t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        t.rig.run(1);
+        CHECK(t.game().driving());
+        const auto told = [&] { return t.rig.logged("too narrow for a vehicle"); };
+        t.rig.run(6, forward());
+        CHECK(told() == 0);
+        t.rig.run(14, forward());
+        CHECK(v.position().x < 1100 && told() == (walks ? 1 : 0));
+    }
+}
+
 // The road comes down from a hill to them, and he is put back to somewhere up there: he still comes out behind them.
 TEST(who_gets_stuck_below_a_hill_comes_out_behind_the_narrow_place) {
     Trip t;
@@ -1474,12 +1594,13 @@ TEST(the_arrow_waits_while_somebody_near_fights_the_player) {
 }
 
 // The door opens once he is dead, who stands on a gallery that nobody gets up to. The arrow stays on him as long as he can be
-// hit from here, says where he is, and does not fade because of him.
+// hit from here, says where he is, and does not fade because of him. From further away it leads to below him, if anything does.
 TEST(the_arrow_names_the_man_the_door_waits_for) {
-    for (const float x : {-300.f, -950.f}) {
-        const bool near = x > -500;
+    for (const int which : {0, 1, 2}) {
+        const float x = which == 0 ? -300.f : -950.f;
+        const bool near = which == 0, leads = which == 2;
         Trip t;
-        twoRooms(t.rig.assets.nav, false);
+        twoRooms(t.rig.assets.nav, leads);
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"count\"; } }";
         t.rig.assets.effects.glow = 7;
@@ -1497,7 +1618,8 @@ TEST(the_arrow_names_the_man_the_door_waits_for) {
         bool waits = false;
         for (int i = 0; i < 80; ++i) t.rig.run(0.1), waits |= t.game().hud().wayWaits;
         const HudState h = t.game().hud();
-        CHECK(!t.game().guide().known() && h.way == near && h.wayName == (near ? "Enemy above" : "") && !waits && marks() == int(near));
+        CHECK(t.game().guide().known() == leads && h.way == (near || leads) && h.wayName == (h.way ? "Enemy above" : "") && !waits && marks() == int(h.way));
+        if (leads) CHECK(h.wayMeters > 20);
         t.game().world().damage(t.game().world().find("raider")->id, 500, t.game().world().player());
         t.rig.run(1);
         CHECK(!t.game().wayMan() && t.game().hud().wayName.empty() && marks() == 0);
@@ -1707,6 +1829,36 @@ TEST(before_a_shut_gate_the_arrow_leads_back_to_the_vehicle_if_another_road_gets
         t.rig.run(3);
         const std::vector<Vec3>& line = t.game().guide().line();
         CHECK(!line.empty() && (length(line.back() - t.game().car()->vehicle.position()) < 100) == lift);
+    }
+}
+
+// High up: the road is right below the cliff, and the only way down begins far along its edge.
+TEST(from_a_mountain_the_arrow_leads_down_where_one_can_walk) {
+    for (const bool stairs : {true, false}) {
+        Trip t;
+        std::vector<Box> ground{{{-9000, -9000, -700}, {9000, 9000, -600}}, {{-9000, -9000, -600}, {9000, 1000, 0}}};
+        for (int i = 1; stairs && i < 30; ++i) ground.push_back({{-5000, 940 + 60.0f * float(i), -600}, {-4000, 1000 + 60.0f * float(i), -20.0f * float(i)}});
+        t.rig.assets.solids.build(boxes(ground));
+        t.rig.assets.roads.build({{"road", {{{-6000, 3200, -600}}, {{0, 1300, -600}}, {{6000, 3200, -600}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(6000, 3200, -600));
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        // Along the edge as well he is not drawn back to the road below him.
+        const auto leadsDown = [&](Vec3 from, int seconds) {
+            t.game().placePlayer(from, 0);
+            const auto down = [&] {
+                const std::vector<Vec3>& line = t.game().guide().line();
+                return std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.x < -3900 && p.x > -5100 && p.y > 1000 && p.z > -590; });
+            };
+            GameInput go;
+            go.forward = 1;
+            for (int i = 0; i < seconds && !down(); ++i) t.rig.run(0.5), t.game().placePlayer(from, kPi / 2), t.rig.run(0.5, go);
+            return down();
+        };
+        CHECK(leadsDown({0, 850, 0}, 60) == stairs);
     }
 }
 
@@ -2046,6 +2198,31 @@ TEST(a_journey_that_could_not_be_made_begins_when_its_files_are_there) {
     CHECK(t.reload());
     t.rig.run(3);
     CHECK(t.campaign.story().leaving());
+}
+
+// Where no door leads there, the line for the goal says how to get on, for as long as it takes.
+TEST(a_story_that_waits_for_its_files_keeps_saying_so) {
+    for (const std::string map : {"game/island", "game/cave"}) {
+        Trip t;
+        bool there = false;
+        t.options.noWayTo = [&](const std::string& to) { return to == map && !there ? Campaign::missingText(map, "virtualtextures/some.pages") : std::string(); };
+        t.more = entity("to_there", "idTarget_LevelTransition", "mapName = \"" + map + "\"; ") + entity("taken", "idTarget_JobTriggered", "jobDecl = \"journey\"; jobStatus = \"JOBSTATUS_ACCEPTED\"; " + target("to_there"));
+        CHECK(t.enter());
+        t.rig.run(3);
+        const auto told = [&] { return t.game().hud().objective.find("Copy more of the game") != std::string::npos; };
+        CHECK(t.game().storyWaitsFor().empty() && !told());
+        t.game().world().applyJob("journey", JobState::Accepted);
+        t.rig.run(30);
+        const bool door = map == "game/cave";
+        CHECK(!t.campaign.story().leaving() && told() == !door && t.game().storyWaitsFor() == (door ? "" : map));
+        CHECK(t.reload());
+        t.rig.run(30);
+        CHECK(told() == !door);
+        there = true;
+        CHECK(t.reload());
+        t.rig.run(3);
+        CHECK(t.campaign.story().leaving() && !told());
+    }
 }
 
 // One that is nothing but a journey and may be made again and again.

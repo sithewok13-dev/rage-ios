@@ -179,7 +179,7 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
         const Vec3 to = s.spot ? s.at : e->origin;
         const float left = flat(to - motion_.feet), close = std::max(s.distance, kThere);
         if (t <= 0 || !told_.going) {
-            told_.going = true, told_.lost = false, told_.under = 0, told_.expected = left / kWalk;
+            told_.going = true, told_.must = s.number & 2, told_.ahead = told_.held = 0, told_.under = 0, told_.expected = left / kWalk;
             told_.clip.clear(), told_.then.clear(), told_.settle = told_.turn = 0;
             path_.points.clear(), repath_ = 0;
             // Nobody walks while something carries him.
@@ -189,7 +189,7 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
         const bool there = left <= close && std::fabs(to.z - motion_.feet.z) < 100;
         if (!there && told_.under < told_.expected * 1.5f + 6) return false;
         if (state_ == State::Traverse) return false;
-        told_.going = false, wish_ = {};
+        told_.going = false, told_.held = 0, wish_ = {};
         if (!there) {
             game.log("scene: no way to " + (e ? e->name : std::string("a point")) + (s.number & 2 ? "; put there" : ""));
             if ((s.number & 2) && (s.spot || !isPlayer(s.entity))) motion_.feet = before_ = standing(game, to), motion_.velocity = {};
@@ -223,10 +223,16 @@ void Bandit::serve(Game& game, float dt) {
         const float speed = std::min(maxSpeed_, told_.gait == 3 ? kSprint : told_.gait == 2 || (told_.gait == 0 && told_.knows) ? run_ : kWalk);
         told_.under += dt;
         const bool near = flat(told_.goal - motion_.feet) < 60;
-        if (!near) follow(game, dt, told_.goal, speed);
-        // The path data end at some edges, such as that of a lift.
-        if (state_ == State::Idle && lengthSq(wish_) < 1 && flat(told_.goal - motion_.feet) > 4 && (near || path_.points.empty() || next_ >= path_.points.size()))
+        // The path data end at some edges, such as that of a lift, or where one steps down to a stand. From there straight on
+        // for a while: asked for a path at once, they would only lead back to that end.
+        told_.ahead -= dt;
+        if (!near && told_.ahead <= 0) follow(game, dt, told_.goal, speed);
+        const bool off = near || told_.ahead > 0 || path_.points.empty() || next_ >= path_.points.size();
+        if (state_ == State::Idle && lengthSq(wish_) < 1 && flat(told_.goal - motion_.feet) > 4 && off) {
             wish_ = normalize(Vec3{told_.goal.x - motion_.feet.x, told_.goal.y - motion_.feet.y, 0}) * std::min(speed, flat(told_.goal - motion_.feet) / dt * 0.5f);
+            if (!near && told_.ahead <= 0) told_.ahead = 1.5f;
+        }
+        if (told_.must && off && lengthSq(wish_) > 1 && (passes() || actual_ < 5)) told_.held += dt;
         return;
     }
     if (told_.settle > 0) {
@@ -245,7 +251,7 @@ void Bandit::serve(Game& game, float dt) {
                                                 dt);
     if (!told_.trigger || weapon_.melee || (!player && !e)) return;
     if ((pause_ -= dt) > 0) return;
-    pause_ = std::max(0.05f, weapon_.interval);
+    pause_ = std::max(0.05f, weapon_.interval) + (pause_ > -dt ? pause_ : 0);
     if (!weapon_.automatic) told_.trigger = false;
     clip_ = std::max(clip_, 2);
     volley(game, eye(), player ? game.playerFeet() + (game.playerEye() - game.playerFeet()) * 0.75f : e->origin, 2);

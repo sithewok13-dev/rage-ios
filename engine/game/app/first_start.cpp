@@ -71,10 +71,10 @@ CopyOffer copyOffer(const CopyFacts& f) {
         const uint64_t least = parts ? f.first : f.all;
         o.everything = f.all + kSpare <= f.room;
         o.first = parts && f.first + kSpare <= f.room;
-        o.firstIsBest = o.first && (f.storyIsFirst || !o.everything);
+        o.firstIsBest = o.first && !o.everything;  // or the story stops after the first
         o.title = o.everything || o.first ? "Copy your game?" : "Not enough free space";
         if (f.zip) o.body = "The game is in a zip file, and the app can unpack it.\n\nUnpacked: " + takes(f.all) + ".\n";
-        else if (parts) o.body = "The first part of the story: " + takes(f.first) + ".\nEverything: " + takes(f.all) + ".\n";
+        else if (parts) o.body = "Everything: " + takes(f.all) + ".\nOnly the first part: " + takes(f.first) + ".\n";
         else o.body = (f.first == 0 ? "The rest of the game: " : "The game: ") + takes(f.all) + ".\n";
         o.body += "Free on this device: " + sizeText(f.room) + ".\n\n";
         if (!o.everything && !o.first) {
@@ -82,12 +82,13 @@ CopyOffer copyOffer(const CopyFacts& f) {
             named();
             return o;
         }
-        if (parts && !o.everything) o.body += "There is not enough space for everything. ";
-        if (parts) o.body += f.storyIsFirst ? "In this version of the app the story needs only the first part. The rest are places to look around in. You can copy them later." : "The story continues after the first part, but that is enough to begin with. You can copy the rest later.";
-        else if (f.first == 0 && f.storyIsFirst) o.body += "In this version of the app the story does not lead there yet. These are places to look around in.";
+        if (parts) o.body += o.everything ? "With everything you can play the story to the end. " : "There is not enough space for everything, but the first part is enough to begin with. ";
+        if (parts) o.body += "With only the first part, the story stops after the first wasteland, about two thirds of the way through. The towns, side jobs, and races of the second one are missing too. You can copy the rest later and go on from there.";
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
         o.body += "Keep the app open, and do not lock the screen. If it stops, you can continue later. The app changes nothing in the folder you chose.";
+        if (f.memory && f.memory < kMemoryNeeded)
+            o.body = "This " + f.device + " may be too small for the game: it gives an app " + sizeText(f.memory) + " of memory, and the largest places need about " + sizeText(kMemoryNeeded) + ". iOS may close the app there.\n\n" + o.body;
         if (f.zip && f.room >= f.all + kSpare) o.title = "Unpack your game?";
     }
     if (f.languages.empty()) o.body += "\n\nThis copy has no voices, so you will not hear anyone talk. " + std::string(kRepair);
@@ -101,7 +102,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
 std::string addFilesText(const std::string& device) {
     return "You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.\n\n"
            "Put the game's folder on a drive, or share it from your computer, so that the Files app shows it. Then choose it here: open the folder and tap “Open” at the top. A zip of it is fine too: choose the folder it is in. "
-           "The app copies what it needs: about 9 GB to begin with, or 15 GB for everything. From a drive that takes a few minutes, "
+           "The app copies what it needs: about 15 GB, or 10 GB for only the first part of the story. From a drive that takes a few minutes, "
            "over a slow network up to an hour. You see the size and the time before it starts.\n\n"
            "Or copy the folder by hand: in the Files app, open " + appFolder(device) + " (the folder of this app), and put it there. "
            "The folders “base” and “virtualtextures” must be inside it. You can also put a zip there; the app unpacks it.\n\n"

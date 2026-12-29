@@ -83,6 +83,7 @@ struct GameAssets {
         Vec4 tint{1, 1, 1, 1};
         bool blinks = false;  // only marks where something can be put
         double flared = -1;   // when, in seconds of the game: gets brighter and goes out
+        bool scenery = false;  // DynamicInstance::scenery
     };
     std::set<std::string> switched;             // surfaces that the level hides and shows, in lower case
     std::map<ClothShape, uint32_t> cloths;      // their meshes
@@ -97,6 +98,7 @@ struct GameAssets {
     // Reads their files, also from several threads. Empty: they stay dark.
     std::function<bool(const std::string& path, std::vector<uint8_t>& out, std::string& error)> screenFiles;
     EffectMeshes effects;
+    uint32_t roundLight = kNone;  // Scene::roundLight
     ParticleLibrary particles;  // may be empty
     SenseAssets senses;         // may be empty
     EffectLibrary effectDecls;  // may be empty

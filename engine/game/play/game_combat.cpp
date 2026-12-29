@@ -734,6 +734,8 @@ void Game::fireGun() {
         glow(end - dir * 4, 26, {0.35f, 0.75f, 1, 0.9f}, 0.16f);
     } else if (w.boltAction) {
         tracer(side + dir * 40, end, {0.9f, 0.9f, 0.95f, 0.35f}, 1.2f);
+    } else if (w.tracerEvery > 0 && shots_ % uint32_t(w.tracerEvery) == 0) {
+        tracer(side + dir * 40, end);
     }
 }
 
@@ -1024,7 +1026,7 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
                 if (const float s = share(b.chest()); s > 0) b.throwBody(normalize(b.chest() - at + Vec3{0, 0, 20}, {0, 0, 1}) * (s * throwOf(*assets_.decls, def.blastDecl)));
             continue;
         }
-        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm, def.blastDecl);
+        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) || (b.electric() && (def.blastHarm & kHarmEmp)) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm, def.blastDecl);
     }
     // From here on nothing is left of `def` if it belonged to one that is gone.
     const std::vector<Target*> machines = by == world_->player() ? targets_ : std::vector<Target*>();
@@ -1136,7 +1138,9 @@ void Game::animateHands(float dt) {
         const WeaponDef::Kick& k = gun_.def().kick;
         kick_ = std::min(kickTo_, kick_ + k.up * dt);
         kickYaw_ += clampf(kickYawTo_ - kickYaw_, -k.side * dt, k.side * dt);
-        if (kick_ >= kickTo_) kicking_ = false;
+        if (kick_ >= kickTo_) kicking_ = false, kickHold_ = k.hold;
+    } else if (kickHold_ > 0) {
+        kickHold_ -= dt;
     } else {
         kick_ = std::max(0.0f, kick_ - gun_.def().kick.back * dt);
         kickYaw_ -= clampf(kickYaw_, -gun_.def().kick.sideBack * dt, gun_.def().kick.sideBack * dt);

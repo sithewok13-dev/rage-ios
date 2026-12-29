@@ -100,8 +100,15 @@ TEST(armour_shields) {
     CHECK_NEAR(b.damage, 10, 1e-4);
     CHECK(b.shieldBroke);
     CHECK_NEAR(held.block(30).damage, 30, 1e-4);
+    CHECK(!held.showsShield());
     held.setShield(500);
-    CHECK(held.shield() == 200);
+    CHECK(held.shield() == 200 && held.showsShield());
+}
+
+TEST(lights_of_a_suit_without_a_shield) {
+    Armour a, never;
+    a.read(fields("")), never.read(fields("renderModelInfo = { color = { a = 0; } }"));
+    CHECK(a.showsShield() && !never.showsShield());  // as the game's data has it
 }
 
 TEST(armour_state) {

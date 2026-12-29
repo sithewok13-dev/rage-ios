@@ -272,7 +272,7 @@ void Person::say(People& all, const std::string& voiceOver, Reason why) {
     nextGesture_ = 0;
     line_ = VoiceLine();
     // Without a recording the line counts as said: `speaking_` stays, and the next step ends it.
-    if (!voiceOver.empty() && all.sources_.line) all.sources_.line(voiceOver, all.rng_(), line_);
+    if (!voiceOver.empty() && all.sources_.line) all.sources_.line(voiceOver, uint32_t(all.rng_()), line_);
     speaking_ = true;
     if (!line_.sample.empty()) all.cue(*this, line_.sample);
     if (!line_.gesture.empty()) line_.gestures.insert(line_.gestures.begin(), {0, line_.gesture, 0, 0.25f, 0.25f});
@@ -643,7 +643,7 @@ void People::enter(World& world) {
         if (isFriendly(e)) people_.emplace_back().entity_ = e.id;
 }
 
-void People::cue(const Person& p, const std::string& sample) { cues_.push_back({p.entity_, sample, p.head()}); }
+void People::cue(const Person& p, const std::string& sample) { cues_.push_back({p.entity_, sample, p.head(), p.why_ != Person::Reason::Greeting && p.why_ != Person::Reason::Bye, kNoEntity}); }
 
 Person* People::find(EntityId entity) {
     for (Person& p : people_)
