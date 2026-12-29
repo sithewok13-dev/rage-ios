@@ -325,6 +325,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     out = GameAssets();
     const Clock::time_point begun = Clock::now();
     out.wishes = wishes, out.race = !wishes.raceVehicle.empty();
+    out.opening = opening, out.tripLayers = tripLayers;
     out.map = map;
     if (map == "game/wasteland1/ghost_hideout") out.playerStart = "player_start_1";
     auto game = std::make_shared<GameData>();
