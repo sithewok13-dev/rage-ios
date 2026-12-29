@@ -150,8 +150,8 @@ const char* pauseText(Pause why) {
 // The rows of the page on top, with the focus on one that can have it.
 MenuRow Menu::report() const {
     MenuRow r = action("Copy a report", MenuCommand::Kind::CopyReport,
-                       facts_.reportCopied ? "Now paste it where you write to us, and answer the three questions at the top"
-                                           : "App version, device, your place in the game, what you did last and the log, but not who you are");
+                       facts_.reportCopied ? copiedText()
+                                           : std::string("App version, device, your place in the game, what you did last and the log, but not who you are"));
     if (facts_.reportCopied) r.value = "Copied";
     return r;
 }

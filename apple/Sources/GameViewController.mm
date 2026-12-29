@@ -1321,7 +1321,7 @@ static uint64_t ownState(uint64_t* bytes) {
             if (!me) return;
             [me copyReport];
             me->_tellEnd = NO;
-            [me showPanel:@"Copied" body:@"Now paste the report where you write to us, and answer the three questions at the top."];
+            [me showPanel:@"Copied" body:str(app::copiedText())];
             [me->_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         }];
     }

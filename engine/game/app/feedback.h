@@ -39,7 +39,8 @@ std::string reportText(const FeedbackFacts& facts);
 // After a bad end the app offers the report by itself, but not again and again for the same: this names an end, without what
 // differs each time. To be compared with the one that was offered last.
 std::string endKey(const std::string& version, const std::string& lastEnd);
-// What it says then.
+// What it says then, and once the report was copied.
 std::string endedText();
+std::string copiedText();
 
 }  // namespace rage::app

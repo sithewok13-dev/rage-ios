@@ -77,7 +77,7 @@ from a computer or a drive.
 | half a file or half a zip | named; copying again goes on from there |
 | files that are only in iCloud or the like | counted, with how to load them in the Files app |
 | RAGE 2, a console version, a version without the story | named |
-| no updates (from a disc) | taken; it loads, but nobody has played it through |
+| no updates (from a disc) | taken; it should load, but there was no such copy to try |
 | voices in another language | all that are there are taken. People and texts are in that language; with more than one it is English, and the player can choose in the settings. The archive has the texts of nine languages and the lengths of the voices of eight, in the same format; only the English voices were ever heard |
 | large letters in names | do not matter |
 | too little room | says how much is missing, and looks again when the player comes back |

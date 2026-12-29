@@ -97,6 +97,8 @@ std::string endKey(const std::string& version, const std::string& lastEnd) {
     return s;
 }
 
-std::string endedText() { return "Sorry, the app stopped by itself last time. A report helps us find out why: copy it, then paste it where you write to us."; }
+std::string endedText() { return "Sorry, the app stopped by itself last time. A report helps us find out why: copy it, then paste it " + std::string(kWhereToWrite) + "."; }
+
+std::string copiedText() { return "Now paste it " + std::string(kWhereToWrite) + ", and answer the three questions at the top."; }
 
 }  // namespace rage::app
