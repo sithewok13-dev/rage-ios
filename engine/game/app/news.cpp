@@ -8,7 +8,7 @@ const std::vector<News>& news() {
          "December 29, 2026",
          {
              "The light is closer to the original: more detail in sand and rock, and dark places are really dark.",
-             "Too dark? Settings > Picture has a new Brightness slider, and the menu steps aside while you move it.",
+             "Too dark? Settings > Graphics has a new Brightness slider, and the menu steps aside while you move it.",
              "Something wrong? In Help and log, \"Copy a report\" copies all we need to know. You paste it where you write to us.",
              "Whoever gives you a job is easier to hear over noise. EMP grenades now hurt Enforcers and sentry bots.",
              "The arrow leads right to Sally and Captain Marshall, and rivals make it over the gap in the race tracks.",
