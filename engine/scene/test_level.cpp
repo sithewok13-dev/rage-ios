@@ -380,6 +380,13 @@ Scene makeTestLevel() {
     panelLit.virtualTexture = 0, panelLit.reflects = true, panelLit.grazing = {0.1f, 0.05f, 0, 0.6f}, panelLit.grazingShine = {0.2f, 0.3f, 0.6f};
     s.virtualTextures.push_back(std::make_shared<PanelPages>());
     s.environment.around.push_back(panelSurroundings()), s.environment.look.around = 0;
+    // Seen from the middle of the yard everything is graded, less so far away. No other place has any grading.
+    LookArea yard;
+    yard.center = {22, 24, 1.7f}, yard.extent = {0.8f, 0.8f, 0.8f}, yard.look = s.environment.look;
+    Grading& g = yard.look.grading;
+    g.desaturate = 0.3f, g.midtone = {20, -10, -30}, g.dodge = {0.1f, 0.1f, 0}, g.burn = {0.9f, 0.85f, 0.9f}, g.multiply = {1, 0.9f, 0.7f}, g.screen = {0.05f, 0.05f, 0.15f};
+    yard.look.exposure = 1.2f, yard.look.depthOfField = {0, 3, 16, 0.8f}, yard.look.gradedLess = 1;
+    s.environment.areas.push_back(yard);
     const float T = 0.3f;  // wall thickness
     // Wall with a doorway, running along y at x0..x0+T.
     auto wallX = [&](uint32_t m, float x0, float y0, float y1, float z0, float z1, float d0, float d1, float dz0, float dz1) {
