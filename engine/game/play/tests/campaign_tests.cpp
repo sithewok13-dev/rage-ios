@@ -1132,6 +1132,36 @@ TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
     }
 }
 
+// A footbridge is built too narrow for a vehicle. Whoever keeps trying is told to get off, but not where nobody gets on on foot either.
+TEST(who_drives_against_what_is_built_too_narrow_is_told_to_walk) {
+    for (const bool walks : {true, false}) {
+        Trip t;
+        std::vector<Box> all{{{-14000, -5000, -50}, {14000, 5000, 0}}, {{1000, -900, 0}, {1400, -35, 300}}, {{1000, 35, 0}, {1400, 900, 300}}};
+        if (!walks) all.push_back({{1600, -900, 0}, {1640, 900, 300}});
+        t.rig.assets.solids.build(boxes(all));
+        t.rig.assets.nav = floorTo(12500);
+        t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{1000, 0, 0}}, {{3000, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(3000, 0, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.campaign.story().give(kKey, 1);
+        Vehicle& v = t.game().car()->vehicle;
+        t.rig.run(1);
+        CHECK(v.moveTo({600, 0, 0}, 0));
+        t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        t.rig.run(1);
+        CHECK(t.game().driving());
+        const auto told = [&] { return t.rig.logged("too narrow for a vehicle"); };
+        t.rig.run(6, forward());
+        CHECK(told() == 0);
+        t.rig.run(14, forward());
+        CHECK(v.position().x < 1100 && told() == (walks ? 1 : 0));
+    }
+}
+
 // The road comes down from a hill to them, and he is put back to somewhere up there: he still comes out behind them.
 TEST(who_gets_stuck_below_a_hill_comes_out_behind_the_narrow_place) {
     Trip t;

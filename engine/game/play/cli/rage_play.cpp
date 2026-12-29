@@ -1677,6 +1677,8 @@ int main(int argc, char** argv) {
                 elsewhere = true;
                 break;
             }
+            // He is told to go on on foot.
+            if (arrow && length(v.position() - s.game->onFootFrom()) < 800 && length(v.position() - p) < 6000) break;
             // Near enough to walk, when something is in the way.
             if (const float away = length(v.position() - p); away < nearest - 40) nearest = away, since = s.time();
             else if (away < 1500 && s.time() - since > patience) break;
@@ -4684,7 +4686,9 @@ int main(int argc, char** argv) {
             while (const Entity* e = before(end) ? there() : nullptr) {
                 fends(5);
                 const Vec3 at = s.game->gripOf(*e), d = at - s.game->playerFeet();
-                s.step(length(Vec3{d.x, d.y, 0}) > 600 && !s.game->driving() ? s.bot->toward(at, false) : s.bot->reach(at));
+                GameInput in = length(Vec3{d.x, d.y, 0}) > 600 && !s.game->driving() ? s.bot->toward(at, false) : s.bot->reach(at);
+                if (s.game->hud().prompt == "Drive") in.use = false;
+                s.step(in);
             }
             if (there() && !s.game->leaving()) fail("fetch: it is still there"), s.state();
         } else if (c == "arrive") {
