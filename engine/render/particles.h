@@ -90,6 +90,7 @@ struct ParticlePlay {
     Vec3 spread{1, 1, 1};                // factor on where they begin
     Vec4 color{1, 1, 1, 1};
     float largest = 1e9f;                // stages whose pictures get larger than this are left out
+    float longest = 0;                   // nothing narrow is drawn longer than that; 0: as long as it is
     const SunMap* sun = nullptr;         // for ParticleStage::inShade; null: everything is in the sun
 };
 size_t drawParticles(const ParticleDef& def, const ParticlePlay& play, DynamicFrame& frame);  // how many
@@ -116,8 +117,9 @@ class ParticleShow {
 public:
     explicit ParticleShow(uint32_t seed = 1) : seed_(seed) {}
     // The z axis of `axis` is where things fly by default: away from a wall, for example.
-    void start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale = 1);
-    void start(std::shared_ptr<const ParticleDef> def, Vec3 at, Vec3 up, float scale = 1);
+    void start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale = 1, float longest = 0);
+    // `longest`: nothing narrow is drawn longer than that, 0: as long as it is.
+    void start(std::shared_ptr<const ParticleDef> def, Vec3 at, Vec3 up, float scale = 1, float longest = 0);
     // A picture left on a surface. It fades away in the last fifth of its time.
     // What it gives back is only for filling in Sprite::over; null if there is no such material.
     Sprite* mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn);
@@ -134,6 +136,7 @@ private:
         Vec3 at, axis[3];
         float scale, age, seconds;
         uint32_t seed;
+        float longest;
     };
     struct Mark {
         Sprite sprite;
