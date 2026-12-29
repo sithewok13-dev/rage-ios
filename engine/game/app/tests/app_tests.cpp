@@ -1005,7 +1005,7 @@ TEST(the_version_is_at_the_top_of_the_help) {
     CHECK(m.rows()[0].command.kind != Do::CopyVersion);
     f.version = "Version 0.1 (431), 27 Dec 2026, 3a4a8de";
     m.open(f, {}, MenuPage::Help);
-    CHECK(m.rows()[0].title == f.version && m.rows()[0].detail == "Tap to copy");
+    CHECK(m.rows()[0].title == f.version && m.rows()[0].detail == "Copy it");
     CHECK(press(m, f.version).kind == Do::CopyVersion && m.page() == MenuPage::Help);
     f.copied = true;
     m.update(f);

@@ -535,7 +535,7 @@ void Menu::build() {
         break;
     case MenuPage::Help: {
         title_ = "Help";
-        if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
+        if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Copy it"));
         add(heading("Something is wrong?"));
         {
             std::string three;

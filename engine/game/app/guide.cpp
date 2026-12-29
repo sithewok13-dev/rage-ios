@@ -28,6 +28,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"Something else", "Choose “Copy a report” under “Help”, and paste it " + std::string(kWhereToWrite) + "."},
         {"The first steps", ""},
         {"By touch", "Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, a button with a hand appears. “Help” in the menu explains every button."},
+        {"With a controller", "It works for the whole game and its menus: connect it in the Settings app under Bluetooth, and “Help” in the menu explains every button. Only what belongs to iOS is made for touch: choosing the folder, writing a comment and sharing a report. The button that goes back closes these windows."},
         {"Where to go", "The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows."},
         {"Saving", "The game saves by itself. You can keep three separate games."},
         {"Can't get any further?", "In the menu, choose “Stuck? Back to the start of this place”. You lose what you did since you got there. The menu asks first, and shows how much playing time that is."},
