@@ -515,12 +515,28 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     [self updateControlsVisibility];
 }
 
+// On an iPad with windows the app stays active next to the one that somebody is busy with, and is only told that it is
+// not in front. What covers it for a moment or takes it away has its own rules, see setActive.
+- (void)traitCollectionDidChange:(UITraitCollection*)before {
+    [super traitCollectionDidChange:before];
+    const UIUserInterfaceActiveAppearance now = self.traitCollection.activeAppearance;
+    if (now == before.activeAppearance || UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad) return;
+    runlog::line("In front: %s, state %ld", now == UIUserInterfaceActiveAppearanceActive ? "yes" : "no", long(self.view.window.windowScene.activationState));
+    if (now != UIUserInterfaceActiveAppearanceInactive) return;
+    __weak GameViewController* weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+        GameViewController* me = weak;
+        if (!me || me.traitCollection.activeAppearance != UIUserInterfaceActiveAppearanceInactive) return;
+        if (me.view.window.windowScene.activationState == UISceneActivationStateForegroundActive) [me waitForPlayer:app::Pause::Window];
+    });
+}
+
 // How the scene, the window and the device lie, each as it says itself: for the tests, see `launch:` there.
 - (NSString*)wayUp {
     UIWindow* const window = self.view.window;
     const CGRect in = window.bounds, on = window.screen.bounds, fixed = window.screen.fixedCoordinateSpace.bounds;
-    return [NSString stringWithFormat:@"scene %ld, device %ld, window %.0fx%.0f, screen %.0fx%.0f, fixed %.0fx%.0f, state %ld", long(window.windowScene.interfaceOrientation), long(UIDevice.currentDevice.orientation),
-                                      in.size.width, in.size.height, on.size.width, on.size.height, fixed.size.width, fixed.size.height, long(window.windowScene.activationState)];
+    return [NSString stringWithFormat:@"scene %ld, device %ld, window %.0fx%.0f, screen %.0fx%.0f, fixed %.0fx%.0f, state %ld, front %ld", long(window.windowScene.interfaceOrientation), long(UIDevice.currentDevice.orientation),
+                                      in.size.width, in.size.height, on.size.width, on.size.height, fixed.size.width, fixed.size.height, long(window.windowScene.activationState), long(self.traitCollection.activeAppearance)];
 }
 
 // The thumbs are somewhere else on the picture then, and what they hold is not where it was.
