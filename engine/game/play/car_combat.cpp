@@ -584,7 +584,7 @@ private:
             const auto kind = g.assets().foes.find(o.vehicleDef);
             if (kind == g.assets().foes.end() || !kind->second) continue;
             VehicleRound round = roundFrom(w, o.waypoint);
-            auto r = std::make_unique<Rider>(*kind->second, g.assets().solids.model(), VehicleBrain(o, roads_, std::move(round), g.rng()()));
+            auto r = std::make_unique<Rider>(*kind->second, g.assets().solids.model(), VehicleBrain(o, roads_, std::move(round), uint32_t(g.rng()())));
             r->entity = e.id, r->name = e.name, r->car.entity = e.id, r->car.ground.comesOut = true;
             r->home = e.origin, r->homeYaw = std::atan2(e.axis.x.y, e.axis.x.x);
             for (const VehicleOrders::Guard& at : o.guards)
