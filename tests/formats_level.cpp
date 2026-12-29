@@ -307,6 +307,62 @@ TEST(door_has_the_model_of_its_leaf) {
     if (f.entities.size() == 4) CHECK(f.entities[0].renderModel == "leaf" && f.entities[1].renderModel == "frame" && f.entities[2].renderModel == "frame" && f.entities[3].renderModel == "frame");
 }
 
+// Blue while there is a shield, red without: the picture only says how bright.
+TEST(lights_on_armour_tell_of_its_shield) {
+    std::vector<fake::Entry> e = levelEntries();
+    const auto picture = [&](const char* name, uint8_t r, uint8_t g, uint8_t b) {
+        fake::Bytes i;
+        i.be32(0).raw("\x07MIB", 4).be32(0).be32(16).be32(8).be32(1).be32(1).u8(0).be32(3).be32(5).be32(1).u8(0).be32(0).be32(0).be32(16).be32(8).be32(16 * 8 * 4);
+        for (int k = 0; k < 16 * 8; ++k) i.u8(k % 16 < 8 ? 0 : r).u8(k % 16 < 8 ? 0 : g).u8(k % 16 < 8 ? 0 : b).u8(255);
+        e.push_back({"image", name, bimagePath(name), str(i)});
+    };
+    picture("lamp", 200, 200, 200), picture("hot", 250, 60, 0), picture("cold", 0, 90, 240);
+    e.push_back({"material", "suit", "suit.decl", "{\nstageProgram regimeSuitLights\ntransMap lamp\ntransMap1 hot\ntransMap2 cold\n}"});
+    e.push_back({"material", "always", "always.decl", "{\nstageProgram regimeSuitLights\ntransMap lamp\ntransMap1 hot\ntransMap2 hot\n}"});
+    e.push_back({"material", "torn", "torn.decl", "{\nstageProgram regimeSuitLights\ntransMap lamp\ntransMap1 hot\ntransMap2 nowhere\n}"});
+    e.push_back({"renderProg", "regimesuitlights", "renderprogs/regimesuitlights.decl", "{\nstate {\nblend GL_ONE GL_ONE\ndepthmask\n}\n}"});
+    Folder f("suit");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    GameData game;
+    std::string error;
+    CHECK(game.open(f.path.string(), GameData::Mode::SinglePlayer, error));
+    CHECK(showsShield(game, "suit") && !showsShield(game, "always") && !showsShield(game, "crate") && !showsShield(game, "no such"));
+    LoadOptions o;
+    o.blockFormats = BlockFormats::None;
+    LoadOptions::ExtraMesh x;
+    x.mesh.name = "lights";
+    for (int i = 0; i < 3; ++i) {
+        Vertex v;
+        v.position = {float(i == 1), float(i == 2), 0}, v.normal = {0, 0, 1}, v.tangent = {1, 0, 0, 1}, v.uv = {float(i == 1), float(i == 2)};
+        x.mesh.vertices.push_back(v);
+    }
+    x.mesh.indices = {0, 1, 2};
+    x.materials = {"suit", std::string("suit") + kShieldless, "always", "torn"};
+    for (uint32_t i = 0; i < 4; ++i) {
+        Submesh u;
+        u.indexCount = 3, u.material = i;
+        x.mesh.submeshes.push_back(u);
+    }
+    o.extraMeshes = {x};
+    Scene s;
+    CHECK(load(f, o, s, error));
+    const uint32_t at = findMesh(s, "lights");
+    CHECK(at != kNone && s.meshes[at].submeshes.size() == 4);
+    if (at == kNone || s.meshes[at].submeshes.size() != 4) return;
+    const auto lit = [&](size_t submesh) {
+        const Material& m = s.materials[s.meshes[at].submeshes[submesh].material];
+        CHECK(m.glow == 1 && m.unlit && m.alphaMode == AlphaMode::Blend);
+        const std::vector<uint8_t> px = decodeMip(s.textures[m.albedoTexture], 0);
+        CHECK(px.size() == 16 * 8 * 4 && px[0] == 0 && px[1] == 0 && px[2] == 0);
+        const size_t p = 12 * 4;
+        return px.size() > p + 2 ? std::array<int, 3>{px[p], px[p + 1], px[p + 2]} : std::array<int, 3>{};
+    };
+    CHECK((lit(0) == std::array<int, 3>{0, 90, 240}));
+    CHECK((lit(1) == std::array<int, 3>{250, 60, 0}));
+    CHECK((lit(2) == std::array<int, 3>{250, 60, 0}));
+    CHECK((lit(3) == std::array<int, 3>{200, 200, 200}));  // as it is, without its colours
+}
+
 // The colour of an entity, and how strong it is, are for its light. What is solid keeps its own.
 TEST(colour_and_strength_of_an_entity) {
     std::vector<fake::Entry> e = levelEntries();

@@ -142,6 +142,7 @@ struct HudState {
     Vec3 foeAt;                  // here
     std::string weapon, ammo;    // names to show
     bool fists = false;          // nothing to load
+    WeaponDef::Rumble rumble;    // of its shots
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
     int throwables = 0, money = 0;
@@ -243,6 +244,7 @@ public:
     const GameAssets& assets() const { return assets_; }
     World& world() { return *world_; }
     LevelSolids& solids() { return *solids_; }
+    const LevelSolids& solids() const { return *solids_; }
     std::vector<std::unique_ptr<Bandit>>& bandits() { return bandits_; }
     // Sides. `mixed`: there are some here who fight each other.
     bool hostile(EntityId a, EntityId b) { return sides_->hostile(*world_, a, b); }
@@ -519,6 +521,8 @@ public:
     };
     void throwCase(const WeaponDef& w, Vec3 at, Vec3 way, Vec3 along = {});
     std::vector<SpentCase> takeSpentCases() { return std::exchange(spent_, {}); }
+    // The light of a shot of somebody's weapon on what stands around, as its effect has it.
+    void lightUp(EntityId by, const WeaponDef& weapon, Vec3 at);
     void flash(Vec3 at, float size, Vec3 direction = {});  // with a direction: a shot from a gun
     void pace(float share) { pace_ = clampf(share, 0.05f, 1); }  // how fast time goes, of what is usual
     bool burst(const std::string& effect, Vec3 at);  // one of those of addParticles; false if there are no pictures for it
@@ -1148,6 +1152,12 @@ private:
     std::string means_;                       // see deeds.h
     std::map<std::string, int> killsWith_;    // of one turret, bomb car or such
     std::map<std::string, std::vector<ImpactLook>> impacts_;  // by table
+    struct ShotLight {
+        EntityId by;
+        Shine shine;  // when it began
+        float age = 0;
+    };
+    std::vector<ShotLight> shotLights_;
     std::deque<Effect> effects_, marks_;  // where `show_` has nothing
     ParticleShow show_;
     uint64_t shots_ = 0;

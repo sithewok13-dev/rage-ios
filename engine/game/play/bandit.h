@@ -249,6 +249,7 @@ private:
     void lob(Game& game, float spread);
     void ownBlow(Game& game, const KindOrder& o);
     uint64_t bareParts();
+    void drawLaser(DynamicFrame& frame, const Game& game, const Mat4& gun);
     void drawShield(DynamicFrame& frame, const Game& game, const Mat4& at);
     void enter(Game& game, State s);
     bool heeds(Game& game, State s);  // whether orders let it go over to that

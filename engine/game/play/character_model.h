@@ -39,6 +39,10 @@ struct CharacterModel {
     std::string woundedName;
     std::vector<std::string> woundedMaterials;  // for each of model.parts
     uint32_t wounded = kNone;
+    // All of it with the lights of somebody without a shield of energy; kNone if its lights do not tell. See showsShield().
+    std::string shieldlessName;
+    std::vector<std::string> shieldlessMaterials;
+    uint32_t shieldless = kNone;
     std::vector<HitBox> hitBoxes;
     std::vector<JointShare> aim;  // joints that turn towards the target
     std::vector<DeathClip> deaths;

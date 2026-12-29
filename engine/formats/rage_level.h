@@ -42,6 +42,12 @@ bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel&
 // The surface of an idDynamicWaterEntity, by its render model: "maps/game/…/func_dynamicwater_1".
 bool loadWaterModel(const GameData& game, const std::string& name, WaterModel& out, std::string& error);
 
+// The lights on a suit of armour are blue as long as it has a shield of energy, and red without. A material is meant that
+// way if its program is regimeSuitLights and its two scales of colour differ; as ExtraMesh material, with this behind its
+// name, it is red.
+constexpr const char* kShieldless = " (no shield)";
+bool showsShield(const GameData& game, const std::string& material);
+
 // The largest pool for pages with that budget (LoadOptions::memoryBudget; 0: unknown). It only grows where a device has
 // much to spare.
 size_t mostForPages(size_t memoryBudget);

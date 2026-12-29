@@ -9,14 +9,29 @@ namespace rage {
 void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now, const Look& look, const RenderQuality& quality, float time,
                  const Mat4& viewProjection, Vec3 eye, float fovY, std::vector<ThrownDraw>& out) {
     out.clear();
-    if (!quality.thrown || lights.empty()) return;
+    const size_t shines = now ? now->shines.size() : 0;
+    if (!quality.thrown || (lights.empty() && !shines)) return;
     const Frustum frustum = Frustum::fromViewProjection(viewProjection);
     const bool told = now && now->lightsThere.size() == lights.size();
     const float wide = std::max(0.01f, std::tan(fovY * 0.5f));
+    std::vector<ThrownLight> brief(shines);
+    for (size_t i = 0; i < shines; ++i) {
+        const Shine& s = now->shines[i];
+        if (!(s.radius > 1e-3f) || s.picture == kNone || !isFinite(s.at)) {
+            brief[i].there = false;
+            continue;
+        }
+        // Not as bright where it is much of the picture: shots come many times a second.
+        const float calm = quality.calm ? 1 : clampf((s.radius / std::max(1e-3f, length(s.at - eye) * wide) - 0.6f) / 0.9f, 0, 1);
+        const Vec3 c = s.color * (1 + (kLeastShine - 1) * calm);
+        brief[i].center = s.at, brief[i].extent = {s.radius, s.radius, s.radius}, brief[i].picture = brief[i].falloff = s.picture;
+        brief[i].color = Motion(Vec4{c.x, c.y, c.z, 1});
+    }
+    const auto light = [&](size_t i) -> const ThrownLight& { return i < lights.size() ? lights[i] : brief[i - lights.size()]; };
     std::vector<std::pair<float, uint32_t>> order;  // height in the picture, number
-    for (uint32_t i = 0; i < lights.size(); ++i) {
-        const ThrownLight& l = lights[i];
-        if (!(told ? now->lightsThere[i] != 0 : l.there)) continue;
+    for (uint32_t i = 0; i < lights.size() + shines; ++i) {
+        const ThrownLight& l = light(i);
+        if (!(told && i < lights.size() ? now->lightsThere[i] != 0 : l.there)) continue;
         Aabb box;
         for (int k = 0; k < 8; ++k)
             box.add(l.center + l.axis[0] * (k & 1 ? l.extent.x : -l.extent.x) + l.axis[1] * (k & 2 ? l.extent.y : -l.extent.y) + l.axis[2] * (k & 4 ? l.extent.z : -l.extent.z));
@@ -30,7 +45,7 @@ void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now
     std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     for (const auto& [size, i] : order) {
         if (out.size() == kMostThrown) break;
-        const ThrownLight& l = lights[i];
+        const ThrownLight& l = light(i);
         ThrownDraw t;
         // The game multiplies with alpha as well. The exposure counts once, and still many of those that shade would leave
         // nothing at all: half of a room would be a black area. The stronger ones take more, but never everything.

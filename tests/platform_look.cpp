@@ -827,6 +827,44 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     CHECK(out.empty());
 }
 
+// A shot lights what stands around it, less where that is much of the picture.
+TEST(a_shot_lights_the_wall) {
+    const RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    Look look;
+    look.exposure = 1;
+    look.fogColor = {1, 1, 1};
+    DynamicFrame f;
+    const auto light = [&](float away, bool calm = false) {
+        f.shines = {{p.eye + Vec3{away, 0, 0}, 2, {0.8f, 0.8f, 0.8f}, 3}};
+        RenderQuality q = p.quality;
+        q.calm = calm;
+        std::vector<ThrownDraw> out;
+        throwLights({}, &f, look, q, 0, vp, p.eye, p.fovY, out);
+        CHECK(out.size() == 1 && out[0].picture == 3 && out[0].falloff == 3 && !out[0].shades);
+        return out.empty() ? 0 : out[0].color.x;
+    };
+    CHECK_NEAR(light(30), 0.8, 1e-3);
+    CHECK_NEAR(light(1), 0.8 * kLeastShine, 1e-3);
+    CHECK_NEAR(light(30, true), 0.8 * kLeastShine, 1e-3);
+    // Without its picture there is none, and the lights of the level keep their numbers.
+    std::vector<ThrownDraw> out;
+    f.shines[0].picture = kNone;
+    throwLights({}, &f, look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.empty());
+    f.shines[0].picture = 3;
+    ThrownLight l;
+    l.center = p.eye + Vec3{30, 0, 0}, l.extent = {2, 2, 2}, l.picture = 5;
+    f.lightsThere = {0};
+    throwLights({l}, &f, look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == 1 && out[0].picture == 3);
+    f.lightsThere = {1};
+    throwLights({l}, &f, look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == 2);
+    f.clear();
+    CHECK(f.shines.empty());
+}
+
 // From outside the near sides are enough, and a wall before them spares all the work.
 TEST(a_lamp_behind_a_wall_costs_nothing) {
     const RenderParams p = ahead();
