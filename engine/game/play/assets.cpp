@@ -474,7 +474,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             if (const std::string m = lowerName(f.text("meshName")); !m.empty()) out.switched.insert(m);
         }
         if (e.className == "idVehicle_Car" && edit && !out.race) {
-            if (opening && onlyInOpening(e.layers)) {
+            // One that never comes, from what was shown before the game was out, has the same key as the one that waits for him.
+            if (!e.layers.empty() && std::all_of(e.layers.begin(), e.layers.end(), [](const std::string& l) { return lowerName(l).compare(0, 11, "layer/demo/") == 0; })) return;
+            const std::string key = lowerName(fieldsFrom(edit).text("keys"));
+            const bool his = key.compare(0, 15, "inventory/keys/") == 0;
+            if (opening && !his && onlyInOpening(e.layers)) {
                 auto car = std::make_shared<GameAssets::Car>();
                 car->entity = e.name;
                 if (readVehicleSpec(*out.decls, declReader(*game), e.inherit, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.openingCars[e.name] = std::move(car);
@@ -491,8 +495,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 return;
             }
             // Those that wait for the player need a key. The same vehicle can stand in several places.
-            const std::string key = lowerName(fieldsFrom(edit).text("keys"));
-            if (key.compare(0, 15, "inventory/keys/") != 0 || out.carFor(key)) return;
+            if (!his || out.carFor(key)) return;
             if (std::shared_ptr<GameAssets::Car> car = readCar(e.inherit, key)) {
                 car->entity = e.name, car->key = key;
                 if (out.car) out.laterCars.push_back(std::move(car));

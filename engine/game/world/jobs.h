@@ -69,6 +69,8 @@ public:
     // Adds a note and removes the one it follows. False if it was there already or its job is over.
     // `replaced` gets the removed note, or becomes empty.
     bool giveNote(std::string_view note, std::string* replaced = nullptr);
+    // Whether that one would come in place of one that is there.
+    bool isNext(std::string_view note);
     bool removeNote(const std::string& note);  // in lower case; false if it was not there
     // Active notes, oldest first.
     const std::vector<std::string>& notes() const { return notes_; }
