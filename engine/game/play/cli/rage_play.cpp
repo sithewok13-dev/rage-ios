@@ -955,6 +955,20 @@ public:
     bool carDone() const { return !leaves && game->deeds() && game->deeds()->count("RAGE_STAT_BOMBCAR_SINGLE_MAX_KILLS") >= 3; }
     bool ledDone() const { return game->deeds() && game->deeds()->count("RAGE_STAT_MIND_CONTROLLED_SINGLE_MAX_KILLS") >= 3; }
 
+    // At the workbench that he carries along.
+    bool makes(const char* item, const char* plan) {
+        game->openWorkbench();
+        Screen* const bench = game->screen();
+        if (!bench) return false;
+        const int had = own(item);
+        for (const char* id : {"make", plan, "do make"}) bench->page({874, 402}), bench->press(id);
+        step({});  // what was made is counted a moment later
+        bench->page({874, 402}), bench->press("close");
+        if (own(item) <= had) return false;
+        std::printf("%8.2f  makes %s\n", time(), item);
+        return true;
+    }
+
     // Puts out a sentry bot or turret where somebody fights him, and makes the next out of the parts in the bag once it is
     // quiet. Two of what a lock grinder needs are kept.
     void puts() {
@@ -989,18 +1003,6 @@ public:
         }
         if (time() - quietSince < 4 || time() - made < 20) return;
         made = time();
-        const auto makes = [&](const char* item, const char* plan) {
-            game->openWorkbench();
-            Screen* const bench = game->screen();
-            if (!bench) return false;
-            const int had = own(item);
-            for (const char* id : {"make", plan, "do make"}) bench->page({874, 402}), bench->press(id);
-            step({});  // what was made is counted a moment later
-            bench->page({874, 402}), bench->press("close");
-            if (own(item) <= had) return false;
-            std::printf("%8.2f  makes %s\n", time(), item);
-            return true;
-        };
         if (!carDone() && own("inventory/recipes/rcbomb") > 0 && own("vehicle/rcbombcontroller") < 1 && own("inventory/ingredients/rc_carkit") > 0 && makes("vehicle/rcbombcontroller", "inventory/recipes/rcbomb")) return;
         if (!ledDone() && own("inventory/recipes/mindsnare_bolt") > 0 && own("ammo/crossbow/controller") < 2 && own("inventory/ingredients/ghost_toxin") > 0 && own("ammo/crossbow/steeltip") >= 12 && makes("ammo/crossbow/controller", "inventory/recipes/mindsnare_bolt")) return;
         for (const auto& [item, plan] : kKinds) {
@@ -1759,6 +1761,7 @@ int main(int argc, char** argv) {
     std::set<std::string> entered;  // see "entrances": levels, each with what was to be done there
     Vec3 stoodAt;
     double stoodSince = 0, asideUntil = 0, upSince = -9;
+    double benchAt = -99;
     float aside = 1;
     int tries = 0;
     std::set<std::string> doors;  // where the arrow has led to, see "arrow"
@@ -1770,6 +1773,11 @@ int main(int argc, char** argv) {
             GameInput up;
             up.use = int(s.time() * 5) % 2 == 0;
             return s.step(up);
+        }
+        // Before a lock he is told that he needs a grinder, and to make one.
+        if (std::fabs(s.time() - benchAt) > 20 && s.game->hud().prompt == "Grind the lock open" && s.own("inventory/lockgrinder") < 1 && s.own("inventory/recipes/lockgrinder") > 0 && !s.bot->nearest(true)) {
+            benchAt = s.time();
+            if (s.makes("inventory/lockgrinder", "inventory/recipes/lockgrinder")) return;
         }
         // On a lift under way.
         if (way.line().empty() && !s.game->driving() && !s.game->assets().nav.empty()) return s.step({});
