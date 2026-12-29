@@ -61,6 +61,7 @@ constexpr size_t kPartsNear = 12;         // parts of one thing, in the list of 
 constexpr float kWalkAhead = 260;        // the same on foot, indoors
 constexpr int kSearch = 800;                 // rays a step for the way over the ground: about half a millisecond here
 constexpr int kSearchLost = 5 * kSearch / 2;  // as long as there is no arrow at all
+constexpr int kLostLong = 3 * 60, kSearchLostLong = 6 * kSearch;  // and after so many steps without
 constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of a zipline; how near one has to be
 constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
@@ -488,7 +489,8 @@ void Game::stepStory(const GameInput& in) {
         if (carWedged_ && driving() && v.looked()) carWedged_ = false, readyCar(true);
     }
     // Nobody should stand about in a new level without an arrow for long.
-    if (!looks) floorWay_.step(motion_.feet, wayKnown_ ? kSearch : kSearchLost), lastStretch_.step(motion_.feet, kSearch);
+    lost_ = wayKnown_ || !floorWay_.seeking() ? 0 : lost_ + 1;
+    if (!looks) floorWay_.step(motion_.feet, wayKnown_ ? kSearch : lost_ > kLostLong ? kSearchLostLong : kSearchLost), lastStretch_.step(motion_.feet, kSearch);
     tellNews();
 }
 

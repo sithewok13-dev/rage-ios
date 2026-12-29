@@ -1014,6 +1014,7 @@ private:
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
+    int lost_ = 0;  // for so many steps it has looked while there was no arrow
     LastStretch lastStretch_;
     std::vector<Vec3> overLand();
     bool straightOn();
