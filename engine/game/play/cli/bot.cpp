@@ -728,7 +728,10 @@ bool Bot::takesLauncher(GameInput& in, const Bandit& who) {
         const int bursts = launcher(rounds), gun = bursts >= 0 && game_.inventory().weapons()[size_t(bursts)].name == game_.inventory().heldName() ? strongest(0) : -1;
         if (gun >= 0) return in.weapon = gun, change_ = 1.5f, true;
     }
-    if ((!shield && !big) || away > (shield ? 1200 : 1500)) return false;
+    return (shield || big) && away <= (shield ? 1200 : 1500) && drawsLauncher(in, away);
+}
+
+bool Bot::drawsLauncher(GameInput& in, float away) {
     const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
     for (size_t i = 0; i < all.size(); ++i) {
         WeaponDef d;
@@ -898,6 +901,9 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     }
     gunFor_ = gunFor_ > 3 ? (gunFor_ > 23 ? 0 : gunFor_ + kStep) : gunFor_;
     const Target* gun = able && gunFor_ <= 3 && fight && !enemy && hud.clip + hud.reserve > 0 ? this->gun() : nullptr;
+    // One on a wall that fires at him comes before somebody farther off, or behind a shield.
+    if (person_ && enemy && gunFor_ <= 3 && sore_ > 0)
+        if (const Target* t = this->gun(); t && (enemy->behindShield() || length(t->middle() - feet) < length(enemy->feet() - feet))) gun = t, enemy = nullptr;
     // A bomb that comes nearer is shot before anybody else is.
     if (able && fight && hud.clip + hud.reserve > 0)
         for (const Target* t : game_.targets()) {
@@ -908,7 +914,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         }
     if (enemy || gun) {
         watching_ += kStep;
-        if (gun) gunFor_ += kStep;
+        if (gun) gunFor_ = person_ && hud.hitMark > 0 ? 0 : gunFor_ + kStep;  // as long as it does something
         // Shots that do nothing for a while: he is too far away.
         vain_ = hud.hitMark > 0 ? 0 : vain_ + kStep;
         if (vain_ > 6) vain_ = 0, closer_ = 8;
@@ -932,6 +938,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
             in.fire = watching_ > 0.3f && off < wide && hud.clip > 0 && !hud.reloading && std::fmod(watching_, 0.75f) < 0.5f;
         } else if (watching_ > 0.3f && off < (person_ ? person_->fires : 0.04f) && trigger_ <= 0 && hud.clip > 0 && !hud.reloading) in.fire = true, trigger_ = 0.32f;
         // What bursts is not for somebody close by, nor for a railing right before him that he only sees past.
+        const Target* const aimedGun = gun;
         const WeaponDef& gun = game_.gun().def();
         const auto burstsHere = [&](float radius) {
             const Vec3 eye = game_.playerEye(), way = d * std::min(1.0f, 1.3f * radius / std::max(1.0f, length(d)));
@@ -944,6 +951,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
             else if (change_ <= 0) in.nextWeapon = true, change_ = 1.5f;
         }
         if (able && enemy && takesLauncher(in, *enemy)) return in;
+        if (const Entity* const e = person_ && aimedGun ? game_.world().get(aimedGun->entity()) : nullptr; e && e->className != "idSplineFollower" && change_ <= 0 && length(d) < 1500 && drawsLauncher(in, length(d))) return in;
         if (able && enemy && outflanks(in, *enemy)) {
             in.reload = !in.fire && hud.reserve > 0 && !hud.reloading && 2 * hud.clip < gun.clipSize;
             path_.points.clear();
