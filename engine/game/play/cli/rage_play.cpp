@@ -291,7 +291,7 @@ const char* const kLoop[] = {
     "wait", "1", "talk", "60", "answer", "yes", "wait", "0.5", "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "ACCEPTED", "resume", "expect", "way", "dan_pistol_1",
     "take", "dan_pistol_1", "take", "dan_sixpack_1", "take", "dan_sixpack_2", "take", "dan_sixpack_3", "take", "prop_health_bandages_dan_2", "wait", "12",
     "expect", "item", "weapon/pistol", "1", "expect", "item", "inventory/keys/jetter", "1", "resume", "expect", "way", "vehicle_jetter_hagar", "state",
-    "go", "vehicle_jetter_hagar", "20", "board", "expect", "driving", "yes", "ride", "info_null_ghostreturn", "20", "resume", "drive", "info_null_ghostreturn", "90", "leave", "resume", "state",
+    "go", "vehicle_jetter_hagar", "20", "board", "expect", "driving", "yes", "expect", "way", "volume_showgui_leveltransition_ghost_hideout", "ride", "info_null_ghostreturn", "20", "resume", "drive", "info_null_ghostreturn", "90", "leave", "resume", "state",
     "walk", "volume_showgui_leveltransition_ghost_hideout", "60", "travel", "game/wasteland1/ghost_hideout", "resume", "state",
     "hideout",
     "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "READYTOTURNIN", "resume", "expect", "way", "volume_showgui_leveltransition_1", "state",

@@ -11,8 +11,7 @@
 #   OPTIONS=..  instead of "--person --damage 0.6 --files"; leave out --files where virtualtextures is not there
 #   FROM=FILE   on from this save instead of from the Ark
 #   STILL=S     seconds of the game without a new level or a change of any job after which a run counts as standing still; 5400
-#   ONEGO=1     all in one process that never reads its save, as in the app while it runs, and by the arrow from the Ark on (the list
-#               of steps names what it drives, and so it hid an arrow that led nowhere); without it every change of level and
+#   ONEGO=1     all in one process that never reads its save, as in the app while it runs; without it every change of level and
 #               every "resume" goes through the save. What is right only after loading, or only without, shows by the difference
 #   KEEP=1      keeps a save of every level as it was entered, so that a place can be played again from there
 #
@@ -33,7 +32,7 @@ one() {
         if [ -n "${ONEGO:-}" ]; then common="$common --loads never"; fi
     elif [ -n "${ONEGO:-}" ]; then
         rm -f "$save" && : > "$log"
-        common="$common --loads never" first="ark"
+        common="$common --loads never" first="ark loop story town things resume"
     else
         rm -f "$save"
         "$play" "$game" step:ark --save "$save" $common ark loop story town things resume > "$log" 2>&1
