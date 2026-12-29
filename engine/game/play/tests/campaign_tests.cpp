@@ -301,6 +301,25 @@ TEST(the_arrow_leads_to_the_way_out_that_is_not_locked) {
     CHECK(pointed() == w.find("near")->id);
 }
 
+// The nearer one is where nobody gets back to: he has jumped down from there, say.
+TEST(the_arrow_leads_to_the_way_out_that_he_gets_to) {
+    Trip t;
+    twoRooms(t.rig.assets.nav, false, true);
+    t.rig.assets.solids.build(boxes({{{-1000, -500, -50}, {1000, 500, 0}}, {{-20, -2000, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}, {{20, -20, 0}, {2000, 20, 300}}}));
+    t.rig.files["job/m"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"elsewhere\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; } }";
+    const auto exit = [](const std::string& name, int y) { return entity(name, "idVolume_ShowGui_Leveltransition", at(600, y, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + target("to_wild")); };
+    t.more = entity("world", "idWorldspawn", "") + exit("near", -300) + exit("other", 400) + entity("to_wild", "idTarget_LevelTransition", at(0, 0, 0) + "mapName = \"game/wild/wild\"; spawnSpot = \"mouth\";");
+    CHECK(t.enter());
+    World& w = t.game().world();
+    t.game().placePlayer({-500, -300, 1}, 0);
+    w.applyJob("m", JobState::Accepted);
+    const auto pointed = [&] { return t.campaign.story().objective(w).entity; };
+    CHECK(pointed() == w.find("near")->id);
+    t.rig.run(25);
+    CHECK(pointed() == w.find("other")->id && t.game().hud().way && t.game().guide().known());
+}
+
 // The core of a field stands behind it, and can be shot from this side, over a wall that nobody gets over.
 TEST(on_the_way_to_a_console_the_core_of_another_gate_is_shot_first) {
     Trip t;

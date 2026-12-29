@@ -1131,6 +1131,9 @@ void Game::findWay() {
     // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) {
         guide_.clear(), wayLever_ = kNoEntity, wayOnto_.reset();
+        // The way out behind him is no use to whoever has jumped down from there: then another one.
+        if (const Entity* const out = world_->get(o.entity); out && wayNone_ && wayStill_ && playerGrounded() && wayDoor_ == kNoEntity && wayOpener_ == kNoEntity && !driving() && out->className == "idVolume_ShowGui_Leveltransition")
+            options_.story->exitIsBarred(out->id, kNoEntity);
         // But whoever has to die is only to be hit, and may stand where nobody gets to.
         if (const Bandit* const man = wayMan(); man && length(man->feet() - motion_.feet) < kShotFrom) way_ = man->chest(), wayTo_ = man->feet();
         else if (wayStill_ || driving()) wayKnown_ = false;
