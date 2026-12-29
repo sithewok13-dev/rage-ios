@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 29, 2026",
          {
+             "Leaving the app in a fight now saves nearly every time, and enemies still know you after loading.",
+             "The wingstick flies farther, hits more often and comes back.",
+             "Levels load faster, and the arrow finds its way to Sally and around Dan's house.",
+             "Help is clearer, works better with a controller, and tells the truth about energy cores.",
+             "Boosts, the state of your car and the gadget you chose come along to the next level.",
+         }},
+        {1548,
+         "December 29, 2026",
+         {
              "Locked doors are really locked now, and more levels have their own music and moving things.",
              "Every gun, on foot and on the car, fires as fast as in the original.",
              "Enemies in dark places are easier to see, and lights flash less.",
