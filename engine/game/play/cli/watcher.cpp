@@ -63,7 +63,14 @@ void Watcher::hear(Game& game, const std::string& line) {
             One& one = of(*b);
             one.seen = visible(game, b->chest());
             if (!open(b->eye()) && !open(b->chest())) tell(game, *b, one, "shoots through", "away " + number(length(b->feet() - game.playerFeet())));
-            else if (!open(b->barrel())) tell(game, *b, one, "barrel in a wall", "away " + number(length(b->feet() - game.playerFeet())));
+            else if (const Vec3 tip = b->barrel(); !open(tip)) {
+                // Either the gun itself sticks in something, or what he looks over is in front of it.
+                const Vec3 body = {b->feet().x, b->feet().y, tip.z};
+                const float away = length(b->feet() - game.playerFeet());
+                TraceHit hit;
+                if (game.solids().trace(body, tip, kShotContents, hit)) tell(game, *b, one, "barrel in a wall", "deep " + number(length(tip - hit.position)) + ", gun " + number(length(tip - body)) + ", away " + number(away));
+                else if (game.solids().trace(tip, mine[1], kShotContents, hit)) tell(game, *b, one, "barrel behind an edge", "wall after " + number(length(hit.position - tip)) + ", away " + number(away));
+            }
         }
         return;
     }
