@@ -210,6 +210,37 @@ TEST(the_arrow_leads_to_who_is_left_when_a_round_has_gone_quiet) {
     CHECK(r.game->hud().wayName.empty());
 }
 
+// Some of them stand where he does not get to, and the round lasts until they have fallen.
+TEST(whoever_has_nothing_left_to_shoot_in_a_round_finds_a_magazine) {
+    AllyRig r;
+    r.files["job/jobs/test/show"] = "{ edit = { } }";
+    CHECK(r.begin(entity("nothing", "idTarget_JobTimerIncrementScore", "") + entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + entity("first", "idTarget_JobTimerStart", "phaseName = \"One\"; parTime = 1; numPhases = 2;") +
+                  entity("over", "idTarget_JobTimerStop", "") + entity("foe", "idAI2", at(2500, 0, 0) + facing(1, 0) + "health = 40;" + carries("weapon/rifle"))));
+    r.game->give("weapon/pistol", 1), r.game->give("ammo/a", 6);
+    const auto left = [&] {
+        int n = r.game->inventory().count("ammo/a");
+        for (const Inventory::Weapon& g : r.game->inventory().weapons()) n += g.clip;
+        return n;
+    };
+    r.activate("first");
+    r.run(40);
+    const int had = left();
+    CHECK(had > 0 && r.logged("a last magazine") == 0);
+    r.game->spend("ammo/a", had);
+    CHECK(left() == 0);
+    r.run(20);
+    r.game->world().damage(r.game->world().find("foe")->id, 1, r.game->world().player());
+    r.run(20);
+    CHECK(left() == 0);  // he gets on with his fists
+    // That they hit him meanwhile, and all else that goes on, puts nothing off.
+    for (int i = 0; i < 20; ++i) r.game->world().damage(r.game->world().player(), 1, r.game->world().find("foe")->id), r.activate("nothing"), r.run(1);
+    CHECK(left() > 0 && r.logged("a last magazine") == 1);
+    r.game->spend("ammo/a", left());
+    r.activate("over");
+    r.run(70);
+    CHECK(left() == 0 && r.logged("a last magazine") == 1);
+}
+
 TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {
     AllyRig r;
     r.files["job/jobs/test/show"] = "{ edit = { completion = { num = 1; item[0] = { triggerMessage = \"Win\"; } } } }";

@@ -97,11 +97,11 @@ struct SoundCue {
     Vec3 position;
     bool positioned = false;  // false: heard at the listener
     uint64_t owner = 0;       // stopping goes by owner and channel
-    std::string channel;      // for Announce the entity of the loudspeaker
+    std::string channel;      // for Announce the entity of the loudspeaker, for Speech too if it comes out of one
     bool loop = false;
     float volumeDb = 0;            // for Fade what is added from now on, within `seconds`
     float seconds = 0;
-    EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
+    EntityId follows = kNoEntity;  // that it goes along with: one of otherCars(), or an entity
     bool loudspeaker = false;      // an entity that is only there to be heard plays it
     bool task = false;             // for Speech and Voice: it says what is to be done, and all else gives way further
 };
@@ -397,6 +397,7 @@ public:
     std::vector<OpenJob> openJobs() const;
     // Returns how many were taken. `quiet`: without a message and a sound.
     int give(const std::string& item, int count = 1, bool quiet = false);
+    bool lastMagazine();  // for whoever has nothing left to shoot or to throw, and a gun: false for anybody else
     bool readArm(const std::string& weapon, WeaponDef& out, const std::string& ammo, Upgraded* upgraded = nullptr) const;  // with the player's upgrades of it
     bool spend(const std::string& item, int count);  // false if there are not enough
     void emptyBag();                                 // to try whether one gets on with nothing: weapons, plans and what a job needs stay
@@ -787,7 +788,7 @@ private:
     MotionTuning tuning_;
     Vec3 before_;
     float eyeBefore_ = 0;
-    float yaw_ = 0, pitch_ = 0, kick_ = 0, kickYaw_ = 0, kickTo_ = 0, kickYawTo_ = 0;
+    float yaw_ = 0, pitch_ = 0, kick_ = 0, kickYaw_ = 0, kickTo_ = 0, kickYawTo_ = 0, kickHold_ = 0;
     bool kicking_ = false;
     float eyeHeight_ = 0, standEye_ = 0, crouchEye_ = 0;
     bool crouching_ = false, jumpHeld_ = false, useHeld_ = false, healHeld_ = false, fireHeld_ = false;

@@ -76,7 +76,7 @@ struct Decls {
         files["projectile/b"] = "{ edit = { damageDecl = \"b\"; spread = 3; } }";
         files["projectile/r"] =
             "{ edit = { hitscan = false; damageDecl = \"r\"; splashDamageDecl = \"s\"; clientModelName = \"shell.lwo\"; notHitscanInfo = { speed = 2200; explodeSound = \"boom\"; } } }";
-        files["damage/b"] = "{ edit = { maxDamage = 30; } }";
+        files["damage/b"] = "{ edit = { minDamage = 20; maxDamage = 30; } }";
         files["damage/r"] = "{ edit = { maxDamage = 900; } }";
         files["damage/s"] = "{ edit = { maxDamage = 105; radius = 300; } }";
         files["entitydef/vehicle/foe"] =
@@ -158,6 +158,7 @@ TEST(vehicle_weapons_from_decls) {
     CHECK_NEAR(gun.spread, radians(3), 1e-5);
     CHECK(gun.fireLoop == "loop" && gun.fireEnd == "end" && gun.pitchJoint == "pitch" && gun.displayName == "#str_b" && gun.ammo == "ammo/vehicle/b");
     CHECK(readVehicleWeapon(d.library, "weapon/vehicle/tube", tube));
+    CHECK(gun.damage == 30 && gun.damageLeast == 20 && tube.damageLeast == tube.damage);
     CHECK(tube.missile && tube.slot == 2 && tube.clipSize == 2 && tube.missileModel == "shell.lwo" && tube.explodeSound == "boom");
     CHECK_NEAR(tube.blast, 105, 1e-5);
     CHECK_NEAR(tube.blastRadius, 300, 1e-5);
@@ -185,6 +186,15 @@ TEST(a_pair_of_guns_takes_turns_and_rockets_reload) {
     // Every 60 ms.
     CHECK(std::abs(shots[0] - shots[1]) <= 1 && shots[0] + shots[1] >= 15 && shots[0] + shots[1] <= 17);
     CHECK(began == 1 && ended == 1);
+    // As many as that makes in the long run, at whatever rate the steps come.
+    for (const float interval : {0.053f, 0.1f, 0.15f, 2.0f}) {
+        VehicleWeaponDef quick = gun;
+        quick.interval = interval;
+        t.reset({&quick, &quick});
+        int all = 0;
+        for (int i = 0; i < 60 * 30; ++i) all += t.step(1 / 60.0f, true, -1).weapon >= 0;
+        CHECK_NEAR(double(all), 30 / double(interval), 1.01);
+    }
     t.reset({&tube});
     int fired = 0, reloads = 0;
     for (int i = 0; i < 190; ++i) {

@@ -23,7 +23,7 @@ public:
     EntityId room() const { return rooms_.id(); }  // the one whose echo is heard; kNoEntity: none
 
 private:
-    void play(const SoundCue& cue);
+    void play(const SoundCue& cue, Game& game);
     const GameAssets& assets_;
     Mixer mixer_;
     std::unique_ptr<SoundLibrary> library_;
@@ -46,7 +46,12 @@ private:
     };
     std::unordered_map<uint64_t, Hum> hums_;  // see Game::hum
     uint32_t turn_ = 0;
-    std::vector<std::pair<SoundHandle, EntityId>> riding_;  // sounds that go along with a vehicle
+    struct Riding {
+        SoundHandle sound;
+        EntityId on;
+        Vec3 beside;  // from where it is
+    };
+    std::vector<Riding> riding_;  // sounds that go along with a vehicle or an entity
 };
 
 }  // namespace rage::game

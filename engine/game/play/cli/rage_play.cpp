@@ -36,6 +36,7 @@
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/on_foot.h"
+#include "engine/game/play/cli/gun_table.h"
 #include "engine/game/play/cli/race_life.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
@@ -181,6 +182,7 @@ const char* kUsage =
     "  floor ENTITY|X,Y,Z          the floor nearest to it, and whether the level knows a way there from here\n"
     "  ladders                     where they are\n"
     "  lifts                      stands on many points of every lift and tells where there is no arrow\n"
+    "  arrows [EVERY]              puts the player all over the floor that he gets to from here, and tells where no arrow leads on\n"
     "  around                      what stands around him, as far as 150 units\n"
     "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
     "  trek ENTITY|X,Y,Z           drives as near to it as a vehicle gets, over open ground too\n"
@@ -219,6 +221,8 @@ const char* kUsage =
     "  entry RACE                  as if somebody had taken the entry for it; then travel\n"
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
+    "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
+    "  carguntable                 the same for the guns and rockets of vehicles\n"
     "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
     "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
     "                              with --memory the system wants some back at the worst moments\n"
@@ -1348,10 +1352,8 @@ private:
     int filmed = 0;
 };
 
-// Pictures of a whole level, to look through for what is wrong with it.
-void sweep(Session& s, const std::string& name, float every, int first, int count) {
-    const NavMesh& nav = s.assets.nav;
-    every = std::max(every, 50.0f);
+// Places all over the floor of the characters, one each so many units.
+std::vector<Vec3> floorPlaces(const NavMesh& nav, float every) {
     std::vector<Vec3> places;
     const auto free = [&](Vec3 p) {
         return std::none_of(places.begin(), places.end(), [&](Vec3 q) { return std::abs(q.z - p.z) < 120 && length(q - p) < every; });
@@ -1369,6 +1371,80 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
                 if (const Vec3 p = middle + normalize(way) * d; free(p)) places.push_back(p);
         }
     }
+    return places;
+}
+
+// Whether somebody with something to do is led there from wherever he may be: on every piece of floor that he gets to from
+// here, as things are now.
+void arrows(Session& s, float every) {
+    const NavMesh& nav = s.assets.nav;
+    std::vector<Vec3> all = floorPlaces(nav, every), places;
+    const auto reached = [&](const Vec3 home) {
+        places.clear();
+        const std::vector<Aabb> shut = s.game->solids().obstacles(Mover::Player);
+        NavOptions options;
+        options.moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+        options.obstacles = shut.data(), options.obstacleCount = shut.size();
+        NavScratch scratch;
+        for (const Vec3 p : all)
+            if (NavPath path; nav.findPath(home, p, options, scratch, path) && path.complete) places.push_back(p);
+    };
+    reached(s.game->playerFeet());
+    int asked = 0, none = 0;
+    size_t stood = 0;
+    float longest = 0;
+    const std::string map = s.game->assets().map;
+    while (!places.empty()) {
+        const Vec3 p = places.front();
+        places.erase(places.begin());
+        all.erase(std::find_if(all.begin(), all.end(), [&](Vec3 a) { return lengthSq(a - p) < 1; }));
+        for (int i = 0; i < 1200 && !s.game->playerAlive(); ++i) s.step({});
+        if (s.game->assets().map != map || s.game->leaving() || !s.game->playerAlive() || s.game->driving()) break;
+        s.game->placePlayer(p, 0);
+        ++stood;
+        const double from = s.time();
+        HudState h;
+        // A film may take him to where there is no way back from: then it is about the places there.
+        bool taken = false;
+        Vec3 last = p;
+        const auto step = [&] {
+            s.step({});
+            const Vec3 now = s.game->playerFeet();
+            taken |= std::hypot(now.x - last.x, now.y - last.y) > 200;
+            last = now;
+        };
+        do {
+            for (int i = 0; i < 15; ++i) step();
+            h = s.game->hud();
+        } while (!h.way && s.time() - from < 6 && s.game->playerAlive() && !s.game->leaving());
+        if (taken) {
+            for (int i = 0; i < 1200 && s.game->hud().film; ++i) s.step({});
+            reached(s.game->playerFeet());
+            continue;
+        }
+        if (h.objective.empty() || h.film || h.remote || !s.game->playerAlive() || s.game->screen() || s.game->leaving()) continue;
+        ++asked;
+        if (h.way) {
+            longest = std::max(longest, float(s.time() - from));
+            continue;
+        }
+        ++none;
+        const Entity* const opener = s.game->world().get(s.game->wayOpener());
+        const std::string by = opener ? opener->name : "-";
+        while (!s.game->hud().way && s.time() - from < 40 && s.game->playerAlive() && !s.game->leaving()) step();
+        const Vec3 at = s.game->playerFeet();
+        const Entity* const goal = s.campaign ? s.game->world().get(s.campaign->story().objective(s.game->world()).entity) : nullptr;
+        std::printf("NO ARROW %s at (%.0f %.0f %.0f) \"%s\" to %s, opener %s, %s, then at (%.0f %.0f %.0f)\n", map.c_str(), double(p.x), double(p.y), double(p.z), h.objective.c_str(), goal ? goal->name.c_str() : "nothing", by.c_str(),
+                    s.game->hud().way ? (std::to_string(int(s.time() - from)) + " s").c_str() : "never", double(at.x), double(at.y), double(at.z));
+    }
+    std::printf("ARROWS %s: %zu places, %d asked, %d without, %.1f s at most\n", map.c_str(), stood, asked, none, double(longest));
+}
+
+// Pictures of a whole level, to look through for what is wrong with it.
+void sweep(Session& s, const std::string& name, float every, int first, int count) {
+    const NavMesh& nav = s.assets.nav;
+    every = std::max(every, 50.0f);
+    std::vector<Vec3> places = floorPlaces(nav, every);
     // Along the roads of an open level, with more between.
     for (const RoadNetwork::Road& r : s.assets.roads.roads())
         for (const RoadPoint& p : r.points)
@@ -1910,7 +1986,7 @@ int main(int argc, char** argv) {
     };
     int spent = 0;  // what was left in the purse after the last shop
     // To a store of bombs: with a car from where the way on foot ends, and one lies about if there is none in the bag.
-    double cleared = -1e9;
+    double cleared = -1e9, lacked = -1e9;
     int sent = 0;
     EntityId missed = kNoEntity;  // the car that it did not get to
     auto blowUp = [&](const Entity& store) {
@@ -1921,7 +1997,7 @@ int main(int argc, char** argv) {
         };
         if (!s.game->playerAlive()) return run(0.5f, {});
         // From the parts in the bag, at the workbench, which opens anywhere.
-        if (cars() == 0 && s.campaign && s.campaign->story().count("inventory/recipes/rcbomb") > 0 && !s.game->driving() && !s.bot->nearest(true)) {
+        if (cars() == 0 && s.campaign && s.campaign->story().count("inventory/recipes/rcbomb") > 0 && !s.game->driving() && !s.bot->nearest(true) && std::fabs(s.time() - lacked) > 30) {
             s.game->openWorkbench();
             if (Screen* const bench = s.game->screen()) {
                 const auto press = [&](const char* id) { bench->page({874, 402}), bench->press(id); };
@@ -1929,6 +2005,7 @@ int main(int argc, char** argv) {
                 run(0.3f, {});
             }
             if (cars() > 0) std::printf("%8.2f  makes a bomb car\n", s.time());
+            else lacked = s.time();  // some part is missing, and he may find it on the way
         }
         if (cars() == 0) {
             const Entity* near = nullptr;
@@ -2760,6 +2837,8 @@ int main(int argc, char** argv) {
             const float every = number(400);
             const int first = int(number(0)), count = int(number(100000));
             sweep(s, name, every, first, count);
+        } else if (c == "arrows") {
+            arrows(s, std::max(100.0f, number(400)));
         } else if (c == "shotof") {
             const std::string who = word(), name = word();
             const float angle = radians(number(30)), distance = number(170);
@@ -4133,6 +4212,10 @@ int main(int argc, char** argv) {
             Monkey monkey(host, seed, wild);
             failures += (c == "monkey" ? monkey.play(seconds) : monkey.commute()) + std::exchange(s.broken, 0);
             std::printf("%8.2f  the monkey is done\n", s.time());
+        } else if (c == "guntable") {
+            printGunTable(*s.game);
+        } else if (c == "carguntable") {
+            printCarGunTable(*s.assets.decls);
         } else if (c == "racelife") {
             const std::string name = word();
             RaceLife life;

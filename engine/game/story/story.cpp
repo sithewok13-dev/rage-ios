@@ -1206,6 +1206,7 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     const Entity* player = world.get(world.player());
     const auto barred = [&](const Entity& exit) {
         const auto it = barred_.find(exit.id);
+        if (it != barred_.end() && it->second == kNoEntity) return true;
         const Entity* door = it == barred_.end() ? nullptr : world.get(it->second);
         const DoorLogic* d = door && door->present() ? dynamic_cast<const DoorLogic*>(door->logic.get()) : nullptr;
         return d && d->locked() && d->state() == DoorLogic::State::Closed;

@@ -20,7 +20,7 @@ struct VehicleWeaponDef {
     float interval = 0.1f, reload = 2;  // seconds
     float range = 65535;
     float spread = 0;               // half angle, radians
-    float damage = 0;               // to what it hits
+    float damage = 0, damageLeast = 0;  // to what it hits; anything between the two
     float blast = 0, blastRadius = 0;   // to everything around
     float speed = 2200;             // of a missile
     float lockSeconds = 0, unlockYaw = radians(45);  // until it follows a target; how far to the side it still does

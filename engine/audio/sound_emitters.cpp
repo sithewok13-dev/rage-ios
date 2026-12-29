@@ -57,6 +57,11 @@ int SoundEmitters::load(const Decl& entities) {
         if (!decl && e.recordings.empty() && !def.waitForTrigger) continue;  // its recordings are not in the data
         for (const DeclNode& p : def.overrides) e.parms.apply(p);
         sounds_.library().resolve(e.parms);
+        e.ownWords = !def.overrides.empty();
+        if (const auto line = e.recordings.empty() ? nullptr : sounds_.library().find(e.recordings[0])) e.words = line->parms;
+        for (const DeclNode& p : def.overrides) e.words.apply(p);
+        e.words.group = SoundGroup::Voice;
+        sounds_.library().resolve(e.words);
         e.entity = def.entity;
         e.layers = std::move(def.layers);
         e.position = def.position;
@@ -128,6 +133,16 @@ SoundHandle SoundEmitters::say(std::string_view entity, const std::string& sound
     o.parms = &e->parms, o.loudspeaker = true;
     sounds_.stop(e->handle);
     return e->handle = sounds_.play(sound, o);
+}
+
+bool SoundEmitters::speak(std::string_view entity, const std::string& recording, SoundHandle& sound) {
+    Emitter* e = find(entity);
+    if (!e || !e->active || !e->ownWords) return false;
+    PlayOptions o = at(e->position);
+    o.parms = &e->words, o.loudspeaker = true;
+    sounds_.stop(e->handle);
+    sound = e->handle = sounds_.play(recording, o);
+    return true;
 }
 
 void SoundEmitters::on(std::string_view entity, const std::string& sound) {
