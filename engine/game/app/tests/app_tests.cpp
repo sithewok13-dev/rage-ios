@@ -592,6 +592,11 @@ TEST(the_offer_to_copy_tells_what_it_takes) {
     CopyOffer o = copyOffer(f);
     CHECK(o.everything && o.first && !o.firstIsBest && o.body.find("stops after the first") != std::string::npos);
     CHECK(o.body.find("9.2 GB, about 5 minutes") != std::string::npos && o.body.find("14.5 GB, about 7 minutes") != std::string::npos && o.body.find("60.0 GB") != std::string::npos);
+    // A device that gives an app little memory: said before anything is copied, and it can be tried all the same.
+    for (const uint64_t memory : {uint64_t(0), kMemoryNeeded, uint64_t(1'400'000'000)}) f.memory = memory, CHECK(copyOffer(f).body == o.body);
+    f.memory = 1'000'000'000;
+    CHECK(copyOffer(f).everything && copyOffer(f).body.find("This iPhone may be too small for the game") == 0 && copyOffer(f).body.find("1.0 GB of memory") != std::string::npos);
+    f.memory = 0;
     // Room for the first part only.
     f.room = 10'000'000'000;
     o = copyOffer(f);
