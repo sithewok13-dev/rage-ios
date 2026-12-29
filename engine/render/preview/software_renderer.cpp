@@ -607,13 +607,13 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     std::vector<float> depth(size_t(W) * H, 0.0f);
     // What shines there, for the glare: what is drawn over it hides it, what shines adds to it.
     const float glare = shaded && p.quality.glare ? glareStrength(look) * p.quality.extras : 0;
-    const bool glares = glare > 0 && std::any_of(tris.begin(), tris.end(), [](const RasterTriangle& t) { return t.glare != Glare::None; });
+    const bool glares = glare > 0 && std::any_of(tris.begin(), tris.end(), [&](const RasterTriangle& t) { return glareShare(t.glare, look) > 0; });
     std::vector<float> shine(glares ? size_t(W) * size_t(H) : 0, 0.0f);
     auto shineAt = [&](size_t at, float covers, Vec3 light, float alpha, Glare how, float w, bool sky) {
         if (!glares) return;
         shine[at] *= 1 - covers;
         if (how == Glare::None) return;
-        const float left = shines(light * look.exposure, alpha, how, look.glareOfParticles) * (terms.fog && !sky ? fogLeft(look, w) : 1);
+        const float left = shines(light * look.exposure, alpha, how, look) * (terms.fog && !sky ? fogLeft(look, w) : 1);
         shine[at] = 1 - (1 - shine[at]) * (1 - left);
     };
 
@@ -761,6 +761,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     if (mat.alphaMode == AlphaMode::Blend && shaded) {
                         float alpha = clampf(c.w, 0, 1) * (mat.nearFade > 0 ? std::min(1.0f, float(w) * mat.nearFade) : 1.0f);
                         const float whole = alpha;
+                        if (mat.glare == Glare::Sky) alpha = 0;  // only its light is wanted
                         alpha *= left(t, depth[at], float(w));
                         if (mat.edgeFade) {
                             // The back of a surface counts as its back even if it is two-sided.
