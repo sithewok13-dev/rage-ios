@@ -49,6 +49,7 @@ constexpr float kLookAbout = 3;           // seconds that somebody has who goes 
 constexpr float kSaveEvery = 60;          // seconds
 constexpr float kFitToGoOn = 0.4f;         // of the health: with less nobody goes on in the middle of a fight
 constexpr float kJumpBack = 200, kDropBack = 120;  // of whoever is saved in the air
+constexpr float kCarBack = 4000;           // the same of a vehicle
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kThrownOff = 480;          // so much speed lost at once is a crash that throws one off, 27 mph. Guess
@@ -361,6 +362,7 @@ void Game::store() {
         StateIo io;
         CarState c;
         c.map = assets_.map, c.at = car_->vehicle.position(), c.yaw = car_->vehicle.yaw(), c.boost = car_->vehicle.boostLeft();
+        if (const std::optional<Vec3> stood = driving() ? stoodLast() : std::nullopt) c.at = *stood, c.yaw = carStood_.yaw;
         c.driven = car_->driven, c.started = car_->started, c.key = car_->kind->key;
         c.io(io);
         extras[kCarPart] = std::move(io.bytes());
@@ -381,13 +383,21 @@ const char* Game::unsettled(bool leaves) const {
     if (!leaves && std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return "something flies";
     if (options_.story && options_.story->leaving()) return "leaving";
     for (const auto& p : parts_)
-        if (p->failing() || p->busy()) return p->name();
-    if (driving()) return car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() ? nullptr : "the vehicle is off the ground";
+        if (p->failing() || (p->busy() && !(leaves && p->startsOver()))) return p->name();
+    if (driving()) return carStands() || (leaves && stoodLast()) ? nullptr : "the vehicle is off the ground";
     return (motion_.grounded && ride_.empty()) || (leaves && stoodLast()) ? nullptr : "in the air";
 }
 
+bool Game::carStands() const { return car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck(); }
+
 std::optional<Vec3> Game::stoodLast() const {
-    if (!world_ || !stoodKnown_ || (motion_.grounded && ride_.empty()) || driving() || seat_) return {};
+    if (!world_ || seat_) return {};
+    if (driving()) {
+        // With all of a jump before it once more.
+        if (carStands() || !carStood_.known || length(car_->vehicle.position() - carStood_.at) > kCarBack) return {};
+        return carStood_.at;
+    }
+    if (!stoodKnown_ || (motion_.grounded && ride_.empty())) return {};
     Vec3 at = stood_;
     if (stoodOn_ != kNoEntity) {
         const Entity* on = world_->get(stoodOn_);

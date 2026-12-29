@@ -1073,6 +1073,8 @@ void Game::step(const GameInput& input) {
         if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
     };
     // Also who has fallen: back on his feet he would be below, and the lift gone.
+    if (!driving()) carStood_.known = false;
+    else if (carStands()) carStood_ = {car_->vehicle.position(), car_->vehicle.yaw(), true};
     if (motion_.grounded && !driving() && !seat_ && ride_.empty()) {
         const size_t others = stands.size();
         standsOn(nullptr, tuning_.capsule, motion_.feet);

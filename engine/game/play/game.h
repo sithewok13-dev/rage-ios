@@ -854,6 +854,12 @@ private:
     float rideSpeed_ = 0;
     Vec3 stood_, stoodLocal_;  // with both feet on something, and where on it
     EntityId stoodOn_ = kNoEntity;
+    struct CarStood {
+        Vec3 at;
+        float yaw = 0;
+        bool known = false;
+    } carStood_;  // the vehicle that he drives, when it was last on its wheels
+    bool carStands() const;
     bool stoodKnown_ = false;
     Vec3 safePlace_;
     bool shutBehind_ = false;  // a door, for good; time to remember the place

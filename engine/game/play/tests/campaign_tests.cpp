@@ -1734,7 +1734,7 @@ TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
         CHECK(t.game().phase() == Game::Phase::Playing && t.game().playerFeet().z > -40 && t.game().hud().health > 90);
         if (t.game().playerFeet().z <= -40) std::printf("moment %d: %f %f\n", moment, t.game().playerFeet().x, t.game().playerFeet().z);
     }
-    CHECK(saved > 5);
+    CHECK(saved > 20);  // over the edge as well: it is put back to where it was last on its wheels
 }
 
 // The app can be put away at any moment, in the middle of a jump too, and with something in the air.
