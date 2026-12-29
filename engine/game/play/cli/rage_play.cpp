@@ -83,7 +83,8 @@ const char* kUsage =
     "                 with what it has in mind, and so does this without it. It should make no difference\n"
     "  --unbroken     \"resume\" does nothing: the game goes on as if it had never been saved and loaded\n"
     "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
-    "                 heard; of two runs that should be the same it shows where they part\n"
+    "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
+    "  --sums-from SECONDS  the same at every step from then on\n"
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
@@ -525,9 +526,11 @@ public:
     void forget() { bot.reset(), sound.reset(), game.reset(); }
     // What this program itself remembers of before.
     void anew() {
-        steps = asked = 0, listened_ = 0, trailed = 0, still = 0, lies = within = false;
+        pressed = 0, steps = asked = 0, listened_ = 0, trailed = 0, still = 0, lies = within = false;
         tried = putOut = turretOut = made = loaded = -1e9, quietSince = 0;
         if (deedsFile.empty()) deeds = Deeds();
+        shutOnce.clear(), shutOut.clear(), shutMap.clear(), shutLast = 1e9, shutNow.clear(), shutIn = nullptr, shutBy.clear(), shutWhen = 0, shutFalls = 0;
+        thumbs = 0, flows.clear(), flowsOf.clear(), cardNear.clear(), wandered.reset();
         led.clear(), left_.clear(), waitingFor.clear(), room = kNoEntity;
     }
     void addUp() {
@@ -564,7 +567,7 @@ public:
             for (const std::string& name : all) heard = text(heard, name);
             heard = hashBytes(&room, sizeof room, heard);
         }
-        std::printf("%8.2f  sums: kept %08x, seen %08x, heard %08x\n", time(), unsigned(kept ^ kept >> 32), unsigned(seen ^ seen >> 32), unsigned(heard ^ heard >> 32));
+        std::printf("%8.2f  sums: kept %08x, seen %08x, heard %08x, pressed %08x\n", time(), unsigned(kept ^ kept >> 32), unsigned(seen ^ seen >> 32), unsigned(heard ^ heard >> 32), unsigned(pressed ^ pressed >> 32));
     }
 
     bool startGame(std::string& error) {
@@ -1083,6 +1086,10 @@ public:
         const double worked = atWork();
         const bool alive = game->playerAlive();
         const double before = time();
+        if (sums) {
+            for (const float v : {in.forward, in.right, in.yaw, in.pitch, in.throttle}) pressed = hashBytes(&v, sizeof v, pressed);
+            for (const bool b : {in.fire, in.aim, in.jump, in.use, in.reload, in.heal, in.sprint, in.crouch, in.throwItem, in.melee}) pressed = hashBytes(&b, sizeof b, pressed);
+        }
         game->step(in);
         if (doingsToo) {
             if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
@@ -1125,7 +1132,7 @@ public:
             const std::vector<SoundCue> cues = game->takeSounds();
             if (told) tell(cues);
         }
-        if (sums && steps % size_t(kTicksPerSecond) == 0) addUp();
+        if (sums && (steps % size_t(kTicksPerSecond) == 0 || time() >= sumsFrom)) addUp();
         if (flashes) measureFlashes();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
@@ -1341,6 +1348,8 @@ public:
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
     bool sums = false;  // see addUp
+    double sumsFrom = 1e9;
+    uint64_t pressed = 0;
     bool asks = false;  // see askAll
     size_t asked = 0;
     std::string first;  // what the menu does in a race before the first step
@@ -1550,6 +1559,7 @@ int main(int argc, char** argv) {
         } else if (o == "--reloads") reloads = true;
         else if (o == "--unbroken") unbroken = true;
         else if (o == "--sums") s.sums = true;
+        else if (o == "--sums-from") s.sums = true, s.sumsFrom = std::atof(next());
         else if (o == "--asks") s.asks = true;
         else if (o == "--slow") s.slow = std::atof(next());
         else if (o == "--first") s.first = next(), s.asks = true;
@@ -1580,12 +1590,14 @@ int main(int argc, char** argv) {
     int failures = 0, oncemore = 0;
     std::shared_ptr<Campaign> own = s.campaign && s.campaign->keeps() ? s.campaign : nullptr;  // where the app goes back to from what is only tried
     // What follows is to be the same as in a program that has just been started.
+    std::vector<std::function<void()>> afresh;  // what the commands remember of before, as it was at first
     std::shared_ptr<Campaign> loadedFor;  // that the level was loaded for
     const auto fromMenu = [&](const std::string& what) {
         // The app keeps the level only for the same game, and for one more try.
         const bool again = s.game && (loadedFor == s.campaign || (!loadedFor->keeps() && !s.campaign->keeps())) && s.campaign->fits(s.assets);
         if (!again) s.forget();
         s.anew();
+        for (const auto& f : afresh) f();
         std::printf("===== %s, %s\n", what.c_str(), again ? "in the level that is there" : "with a level to load");
         return s.begin(error, again);
     };
@@ -1826,6 +1838,7 @@ int main(int argc, char** argv) {
     float aside = 1;
     int tries = 0;
     std::set<std::string> doors;  // where the arrow has led to, see "arrow"
+    afresh.push_back([&] { stoodSince = asideUntil = 0, upSince = -9, aside = 1, tries = 0, doors.clear(), passedBy.clear(), wasDead = elsewhere = false, garageKey.clear(); });
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
         const Vec3 feet = s.game->playerFeet();
@@ -1967,6 +1980,7 @@ int main(int argc, char** argv) {
     double cleared = -1e9;
     int sent = 0;
     EntityId missed = kNoEntity;  // the car that it did not get to
+    afresh.push_back([&] { spent = sent = 0, cleared = -1e9, missed = kNoEntity; });
     auto blowUp = [&](const Entity& store) {
         const auto cars = [&] {
             int n = 0;
