@@ -206,8 +206,9 @@ void Story::arrive() {
 
 // ---- Trips, see job_trip.h.
 
-void Story::planTrip(const std::string& job) {
-    const JobState s = jobs_.state(job);
+void Story::planTrip(const std::string& job, bool lost) {
+    // One that was done before counts as done again when it is lost, but leads where a lost one does.
+    const JobState s = lost && jobs_.state(job) == JobState::Completed ? JobState::Failed : jobs_.state(job);
     if (s == JobState::None || (s != JobState::Accepted && !(trip_ && trip_->job == job))) return;
     // One that is over in passing, as when being ready is all it takes, goes by its last state.
     if (const JobSpawn to = jobSpawn(decls_, job, s)) ahead_ = TripAhead{job, s, to.delay, false};
@@ -219,7 +220,8 @@ void Story::stepTrip(World& world) {
     if ((a.wait -= 1.0f / kTicksPerSecond) > 0) return;
     const std::string job = a.job;
     const JobSpawn to = jobSpawn(decls_, job, a.state);
-    if (jobs_.state(job) != a.state || !to) return void(ahead_.reset());
+    const JobState now = jobs_.state(job);
+    if (!to || (now != a.state && !(a.state == JobState::Failed && now == JobState::Completed))) return void(ahead_.reset());
     if (!a.asked) {
         // As through a door, so that whoever knows why there is no going there can say so.
         a.asked = true, a.wait = 0;
@@ -446,9 +448,10 @@ void Story::handle(const std::vector<Event>& events) {
             case Event::Type::JobChanged: {
                 // Jobs without a name are bookkeeping.
                 const std::string name = jobs_.jobName(e.text);
-                const JobState s = jobs_.state(e.text);
-                handOver(e.text);
-                planTrip(lowerName(e.text));
+                const bool lost = e.text2 == jobStateName(JobState::Failed);
+                const JobState s = lost && jobs_.state(e.text) == JobState::Completed ? JobState::Failed : jobs_.state(e.text);
+                if (!lost) handOver(e.text);
+                planTrip(lowerName(e.text), lost);
                 // A step of the main story without a note is still newer than what came off a board before it.
                 if (const Field* d = s == JobState::Accepted ? decls_.find("job", e.text) : nullptr) {
                     const std::string type = d->text("edit.jobType");

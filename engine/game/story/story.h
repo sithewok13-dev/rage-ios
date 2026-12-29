@@ -180,7 +180,7 @@ private:
         std::string map, spot;
         std::optional<JobTrip> trip = {};
     };
-    void planTrip(const std::string& job);
+    void planTrip(const std::string& job, bool lost);
     void stepTrip(World& world);
     void beginTrip(JobTrip trip);
     void endTrip(const World& world);
