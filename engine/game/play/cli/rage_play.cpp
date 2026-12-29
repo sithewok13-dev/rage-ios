@@ -4823,6 +4823,7 @@ int main(int argc, char** argv) {
             } else if (!s.game->leaving() && (!s.game->hud().way || s.game->driving() || (!atGoal() && !byCar))) fail("arrow: did not arrive"), s.state();
         } else if (c == "errand") {
             // All that a mission asks for in one place: whoever is near first, then what the arrow leads to, and the way there.
+            if (!s.campaign) return std::fprintf(stderr, "errand: only with a story, as from \"step:NAME\"\n"), 1;
             const double end = std::isfinite(errandEnd) ? errandEnd : s.time() + double(number(600));
             errandEnd = std::numeric_limits<double>::infinity();
             if (std::exchange(s.begins, false)) {
