@@ -964,8 +964,8 @@ TEST(who_is_down_there_with_an_enemy_is_put_back_up_too) {
 // A lift came down over the hollow he had dropped into, and its lever is up there. He might crawl out by a low gap, but who would know. Not
 // where no lever moves it, nor where he can walk out.
 TEST(who_is_shut_in_under_a_lift_is_put_onto_it) {
-    enum { Lid, NoLever, WayOut };
-    for (const int how : {Lid, NoLever, WayOut}) {
+    enum { Lid, NoLever, WayOut, Crouches };
+    for (const int how : {Lid, NoLever, WayOut, Crouches}) {
         Rig r;
         const float low = how == WayOut ? -40.f : -90.f;  // the ceiling of the way out
         r.assets.solids.build(boxes({{{-2000, -2000, -20}, {500, 2000, 0}}, {{1300, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
@@ -977,8 +977,10 @@ TEST(who_is_shut_in_under_a_lift_is_put_onto_it) {
                       (how == NoLever ? std::string() : entity("lever", "idMover", at(300, 0, 50) + "targets = { num = 1; item[0] = \"lift\"; }"))));
         r.run(3);
         r.game->placePlayer({650, 0, -139}, 0);
+        GameInput in = forward();
+        in.crouch = how == Crouches;
         bool shut = false;
-        for (int i = 0; i < 90; ++i) r.run(0.5, forward()), shut |= r.logged("put onto it") > 0;
+        for (int i = 0; i < 90; ++i) r.run(0.5, in), shut |= r.logged("put onto it") > 0;
         CHECK(shut == (how == Lid));
         if (how == Lid) CHECK(r.logged("put onto it") == 1);
     }

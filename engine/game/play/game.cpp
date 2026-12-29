@@ -375,7 +375,8 @@ void Game::stepLid(float wish) {
     constexpr int kAcross = 9, kDecks = 6;
     constexpr float kTries = 25, kHigh = 250, kAside = 60;  // seconds; from his feet to where one stands on it. Guesses
     Lid& l = lid_;
-    if (length(motion_.feet - l.at) > kPitWide) return void((l.at = motion_.feet, l.tried = 0, l.room.drop()));
+    // Who crouches may be on the way out through a low gap.
+    if (crouching_ || length(motion_.feet - l.at) > kPitWide) return void((l.at = motion_.feet, l.tried = 0, l.room.drop()));
     if (l.room.state() != PitSearch::State::Searching) {
         if (wish < 0.5f || !motion_.grounded || (l.tried += kStep) < kTries) return;
         l.tried = 0, l.lift = kNoEntity;
