@@ -1730,6 +1730,8 @@ static uint64_t ownState(uint64_t* bytes) {
             const BOOL there = !error && [me gamepad];
             runlog::line("A controller for the test: %s", error ? error.localizedDescription.UTF8String : there ? "there" : "not there");
             [me setUsingPad:YES];
+            // Before iOS 17 nothing can push its stick, so it would never be the one in use.
+            if (GCController* mine = me->_virtualPad.controller) me->_padInUse = mine;
             if (@available(iOS 17.0, *)) [me->_virtualPad setPosition:CGPointMake(0, 1) forDirectionPadElement:GCInputLeftThumbstick];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak endController:there]; });
         });
@@ -2565,7 +2567,9 @@ static uint64_t ownState(uint64_t* bytes) {
     // Another one that only lay there: nothing changes. But if it was the one in use, the game waits even if there is
     // another: that one is in nobody's hands.
     GCController* const used = _padInUse;
-    if (note.object && used && note.object != used) return;
+    const BOOL there = used && [GCController.controllers containsObject:used];
+    if (note.object && note.object != used && there) return;
+    runlog::line("The controller in use is gone");
     if (_usingPad) [self waitForPlayer:app::Pause::Controller];
     [self setUsingPad:NO];
 }
