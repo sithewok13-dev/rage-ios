@@ -4298,7 +4298,8 @@ int main(int argc, char** argv) {
             if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || (!s.neverLoads && !s.campaign->resume(error)))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
-            if (s.loadsOften) {
+            // Not on a race track: nothing is saved there, and waiting for that would lose the race.
+            if (s.loadsOften && s.campaign->map().compare(0, 12, "game/tracks/") != 0) {
                 const std::vector<std::string> more{"wait", "2", "try", "resume"};
                 todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
             }
