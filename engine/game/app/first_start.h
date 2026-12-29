@@ -17,7 +17,6 @@ struct CopyFacts {
     uint64_t all = 0, first = 0;            // bytes that are still to be copied, for everything and for the first part
     uint64_t room = 0;                      // free on this device
     double bytesPerSecond = 0;              // as fast as the folder was read just now; 0: not known
-    bool storyIsFirst = false;              // the story of this version of the app needs no more than the first part
     std::string device = "iPhone";
     std::vector<std::string> languages{"english"};  // whose voices are there
     size_t files = 0;                       // that a whole game has

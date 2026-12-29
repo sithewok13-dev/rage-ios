@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 29, 2026",
          {
+             "The light is closer to the original: more detail in sand and rock, and dark places are really dark.",
+             "Too dark? Settings > Picture has a new Brightness slider, and the menu steps aside while you move it.",
+             "Something wrong? In Help and log, \"Copy a report\" copies all we need to know. You paste it where you write to us.",
+             "Whoever gives you a job is easier to hear over noise. EMP grenades now hurt Enforcers and sentry bots.",
+             "The arrow leads right to Sally and Captain Marshall, and rivals make it over the gap in the race tracks.",
+         }},
+        {1355,
+         "December 29, 2026",
+         {
              "Plants sway in the wind, shadows are softer, and gun edges and faraway colors look closer to the original.",
              "Losing a Mutant Bash TV show that you had won before no longer locks you in the studio.",
              "The game needs less memory, which helps most in races and on older iPhones.",

@@ -59,10 +59,10 @@ from a computer or a drive.
    the simulator opens the picker and copies a made-up game of a few bytes. Not tried yet: a real drive, a shared folder,
    gigabytes, and leaving the app in the middle of it. The time that is told beforehand comes from reading the folder for a
    second; the check knows a full device, a wrong folder, and a copy that broke off and goes on (`first_start.h` has the texts).
-3. On the same panel, only the first part of the world to begin with (9.3 GB), the rest later: "Copy more of the game" in the
+3. On the same panel, only the first part of the world to begin with (9.7 GB, 9.3 GB without the sewers), the rest later: "Copy more of the game" in the
    menu, or where the story leads to a place that is not there yet. The first part includes the race that the story asks for,
-   which is kept with the tracks. As long as the way to the second part of the world is closed (`Campaign::finished`), the
-   first part is what the app recommends.
+   which is kept with the tracks. The app recommends everything wherever there is room for it: with the first part alone
+   the story stops after the first wasteland.
 4. Say which edition it is. Other editions may have other patches or languages; the tool lists what it finds, but only the
    one above has been looked at.
 
@@ -77,7 +77,7 @@ from a computer or a drive.
 | half a file or half a zip | named; copying again goes on from there |
 | files that are only in iCloud or the like | counted, with how to load them in the Files app |
 | RAGE 2, a console version, a version without the story | named |
-| no updates (from a disc) | taken; it loads, but nobody has played it through |
+| no updates (from a disc) | taken; it should load, but there was no such copy to try |
 | voices in another language | all that are there are taken. People and texts are in that language; with more than one it is English, and the player can choose in the settings. The archive has the texts of nine languages and the lengths of the voices of eight, in the same format; only the English voices were ever heard |
 | large letters in names | do not matter |
 | too little room | says how much is missing, and looks again when the player comes back |

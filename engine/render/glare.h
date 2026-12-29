@@ -30,10 +30,20 @@ constexpr float kGlareGain = 1;
 inline float glareStep(uint32_t smallHeight) { return float(smallHeight) / 180; }
 inline float glareStrength(const Look& look) { return look.glare * kGlareGain; }
 
-// How much a surface shines that shows `encoded` with this opacity; `particles` is Look::glareOfParticles.
-inline float shines(Vec3 encoded, float alpha, Glare how, float particles) {
+// Of skies, nothing where it would be too little to see (their pictures for it are dark, and it costs another layer of the
+// whole sky), all of it from twice that on. Streets have about 0.3 of this, rooms with holes in the wall 2.6.
+constexpr float kLeastSkyGlare = 0.5f;
+inline float skyGlareShare(const Look& look) {
+    return look.glareOfSky * clampf(look.glareOfSky * glareStrength(look) / kLeastSkyGlare - 1, 0, 1);
+}
+// How much of what a surface shows goes into the glare.
+inline float glareShare(Glare how, const Look& look) {
+    return how == Glare::Light ? 1 : how == Glare::Particle ? look.glareOfParticles : how == Glare::Sky ? skyGlareShare(look) : 0;
+}
+// How much a surface shines that shows `encoded` with this opacity.
+inline float shines(Vec3 encoded, float alpha, Glare how, const Look& look) {
     const float most = encoded.x > encoded.y ? (encoded.x > encoded.z ? encoded.x : encoded.z) : encoded.y > encoded.z ? encoded.y : encoded.z;
-    return how == Glare::None ? 0 : clampf(clampf(most, 0, 1) * clampf(alpha, 0, 1) * (how == Glare::Particle ? particles : 1), 0, 1);
+    return clampf(clampf(most, 0, 1) * clampf(alpha, 0, 1) * glareShare(how, look), 0, 1);
 }
 
 // Steps 1 to 3 for an RGBA picture. `shine` has one value per pixel, 0 to 1.

@@ -7,6 +7,9 @@ namespace rage::app {
 
 inline constexpr const char kAppName[] = "Serenity Now";
 
+// Where a report is to be pasted, as part of a sentence. Only here, so that an address can take its place.
+inline constexpr const char kWhereToWrite[] = "where you write to us";
+
 // Where the player finds the app's own folder in the Files app; `device` is "iPhone" or "iPad".
 inline std::string appFolder(const std::string& device) { return "On My " + device + ", then " + kAppName; }
 

@@ -187,7 +187,7 @@ PlaceLight LightField::at(Vec3 p) const {
 
 PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p) { return field ? field->at(p) : placeLight(env); }
 
-PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away, bool portrait) {
+PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away, bool portrait, float least) {
     PlaceLight l, own;
     const float counts = portrait && field ? field->portraitAt(p, own) : 0;
     if (counts < 1) l = lightAt(field, env, p);
@@ -199,7 +199,7 @@ PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p
         for (Vec3& c : l.cube) c = c * (1 - near + near * std::min(1.0f, kMostLightHeld / std::max(gray(c), 1e-3f)));
     Vec3 sum;
     for (const Vec3& c : l.cube) sum += c * (1.0f / 6);
-    const float have = gray(sum) + gray(l.sun) * 0.2f, missing = (held ? kLeastLightHeld : kLeastLight) - have;
+    const float have = gray(sum) + gray(l.sun) * 0.2f, missing = (held ? kLeastLightHeld : least) - have;
     // Mostly gray, with a touch of the colour that is there, and a little more from above.
     const Vec3 tone = lerp(Vec3{1, 1, 1}, (sum + Vec3{0.02f, 0.02f, 0.02f}) * (1 / (gray(sum) + 0.02f)), 0.5f);
     if (missing > 0)

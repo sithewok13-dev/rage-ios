@@ -1026,7 +1026,7 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
                 if (const float s = share(b.chest()); s > 0) b.throwBody(normalize(b.chest() - at + Vec3{0, 0, 20}, {0, 0, 1}) * (s * throwOf(*assets_.decls, def.blastDecl)));
             continue;
         }
-        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm, def.blastDecl);
+        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) || (b.electric() && (def.blastHarm & kHarmEmp)) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm, def.blastDecl);
     }
     // From here on nothing is left of `def` if it belonged to one that is gone.
     const std::vector<Target*> machines = by == world_->player() ? targets_ : std::vector<Target*>();

@@ -55,9 +55,6 @@ bool hasPictures(const Installation& what);
 // Whether the first part of the world is among the levels: a demo or the like may do without.
 bool hasStory(const Installation& what);
 
-// Whether of `maps`, as "game/wasteland1/well", all that `whole` has are in `part` as well.
-bool holdsAll(const Installation& part, const Installation& whole, const std::vector<std::string>& maps);
-
 // Whether a .pages file is as long as it says; true for what is no such file at all.
 bool pagesWhole(const std::string& path);
 
