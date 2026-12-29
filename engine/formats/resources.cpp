@@ -4,6 +4,8 @@
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
+#include <map>
+#include <mutex>
 #include <system_error>
 
 #include <fcntl.h>
@@ -90,11 +92,20 @@ std::string normalized(std::string_view s) {
     return out;
 }
 
-std::string nameKey(std::string_view type, std::string_view name) {
-    std::string key = normalized(type);
-    key.push_back('\0');
-    key += normalized(name);
-    return key;
+char plain(char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c == '\\' ? '/' : c; }
+
+bool sameText(std::string_view a, std::string_view b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return plain(x) == plain(y); });
+}
+
+// Of two names as sameText() sees them.
+size_t hashOf(std::string_view type, std::string_view name) {
+    uint32_t h = 2166136261u;  // FNV-1a
+    const auto add = [&](char c) { h = (h ^ uint8_t(plain(c))) * 16777619u; };
+    for (char c : type) add(c);
+    add(0);
+    for (char c : name) add(c);
+    return h ^ h >> 15;
 }
 
 }  // namespace
@@ -206,24 +217,33 @@ bool ResourceArchive::open(const std::string& path, std::string& error) {
 
     while (sortedById_ < count && (sortedById_ == 0 || entries_[sortedById_ - 1].id <= entries_[sortedById_].id))
         ++sortedById_;
-    byFile_.reserve(count);
-    byName_.reserve(count);
+    size_t places = 16;
+    while (places < size_t(count) * 2) places *= 2;
+    byFile_.assign(places, 0), byName_.assign(places, 0);
+    // Whoever comes first is found first.
+    const auto add = [&](std::vector<uint32_t>& to, size_t at, uint32_t i) {
+        for (at &= places - 1; to[at]; at = (at + 1) & (places - 1)) {}
+        to[at] = i + 1;
+    };
     for (uint32_t i = 0; i < count; ++i) {
-        // Every stored name is lower case already, so byFile_ can use views of the directory.
-        if (!entries_[i].file.empty()) byFile_.emplace(entries_[i].file, i);
-        byName_.emplace(nameKey(entries_[i].type, entries_[i].name), i);
+        if (!entries_[i].file.empty()) add(byFile_, hashOf({}, entries_[i].file), i);
+        add(byName_, hashOf(entries_[i].type, entries_[i].name), i);
     }
     return true;
 }
 
 const ResourceEntry* ResourceArchive::findFile(std::string_view file) const {
-    const auto it = byFile_.find(std::string_view(normalized(file)));
-    return it == byFile_.end() ? nullptr : &entries_[it->second];
+    if (byFile_.empty() || file.empty()) return nullptr;
+    for (size_t at = hashOf({}, file) & (byFile_.size() - 1); byFile_[at]; at = (at + 1) & (byFile_.size() - 1))
+        if (const ResourceEntry& e = entries_[byFile_[at] - 1]; sameText(e.file, file)) return &e;
+    return nullptr;
 }
 
 const ResourceEntry* ResourceArchive::find(std::string_view type, std::string_view name) const {
-    const auto it = byName_.find(nameKey(type, name));
-    return it == byName_.end() ? nullptr : &entries_[it->second];
+    if (byName_.empty()) return nullptr;
+    for (size_t at = hashOf(type, name) & (byName_.size() - 1); byName_[at]; at = (at + 1) & (byName_.size() - 1))
+        if (const ResourceEntry& e = entries_[byName_[at] - 1]; sameText(e.type, type) && sameText(e.name, name)) return &e;
+    return nullptr;
 }
 
 std::pair<const ResourceEntry*, const ResourceEntry*> ResourceArchive::findId(uint32_t id) const {
@@ -297,6 +317,32 @@ bool MapResources::parse(const uint8_t* data, size_t size, std::string& error) {
     return true;
 }
 
+namespace {
+
+// The campaign and every level have the game open at the same time: one directory in memory is enough, and it is read once.
+// Not if the file is another one by now.
+std::shared_ptr<const ResourceArchive> sharedArchive(const std::string& path, std::string& error) {
+    struct Known {
+        std::weak_ptr<const ResourceArchive> archive;
+        uint64_t file = 0, size = 0;
+        int64_t written = 0;
+    };
+    static std::mutex lock;
+    static std::map<std::string, Known> all;
+    struct stat s {};
+    const bool there = ::stat(path.c_str(), &s) == 0;
+    const std::lock_guard<std::mutex> hold(lock);
+    for (auto it = all.begin(); it != all.end();) it = it->second.archive.expired() ? all.erase(it) : std::next(it);
+    if (const auto it = all.find(path); there && it != all.end() && it->second.file == uint64_t(s.st_ino) && it->second.size == uint64_t(s.st_size) && it->second.written == int64_t(s.st_mtime))
+        if (std::shared_ptr<const ResourceArchive> a = it->second.archive.lock()) return a;
+    auto a = std::make_shared<ResourceArchive>();
+    if (!a->open(path, error)) return nullptr;
+    if (there) all[path] = {a, uint64_t(s.st_ino), uint64_t(s.st_size), int64_t(s.st_mtime)};
+    return a;
+}
+
+}  // namespace
+
 bool GameData::open(const std::string& root, Mode mode, std::string& error) {
     namespace fs = std::filesystem;
     archives_.clear();
@@ -304,8 +350,8 @@ bool GameData::open(const std::string& root, Mode mode, std::string& error) {
     modeRoot_ = mode == Mode::Multiplayer ? root + "/mp" : root;
     const std::string base = realPath(modeRoot_, "base");
 
-    auto archive = std::make_unique<ResourceArchive>();
-    if (!archive->open(realPath(base, "gameresources.resources"), error)) return false;
+    std::shared_ptr<const ResourceArchive> archive = sharedArchive(realPath(base, "gameresources.resources"), error);
+    if (!archive) return false;
     archives_.push_back(std::move(archive));
 
     std::error_code ec;
@@ -345,8 +391,8 @@ bool GameData::open(const std::string& root, Mode mode, std::string& error) {
     // Patches are numbered (gameresources_sp_01.patch), so name order is release order.
     std::sort(patches.begin(), patches.end());
     for (const std::string& path : patches) {
-        archive = std::make_unique<ResourceArchive>();
-        if (!archive->open(path, error)) {
+        archive = sharedArchive(path, error);
+        if (!archive) {
             archives_.clear();
             return false;
         }
