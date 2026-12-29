@@ -43,7 +43,7 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
         output_ = [[AudioOutput alloc] initWithMixer:&sound_->mixer()];
         output_.ignoresSilentSwitch = YES;
         output_.onChange = ^{ this->applyVolume(); };
-        output_.onLost = ^{ if (this->soundLost_) this->soundLost_(); };
+        output_.onLost = ^(BOOL unplugged) { if (this->soundLost_) this->soundLost_(unplugged); };
     }
     sound_->begin(*game_);
     applyVolume();

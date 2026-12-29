@@ -4,6 +4,7 @@
 #include "engine/game/town/town_part.h"
 
 #include "engine/audio/sound_library.h"
+#include "engine/render/screen.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/script_machine.h"
 
@@ -129,7 +130,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -839,7 +840,8 @@ void Game::step(const GameInput& input) {
         return;
     }
     stepSenses();
-    if (phase_ != Phase::Dead) fade_ = decay(fade_, 0.7f);
+    if (phase_ != Phase::Dead) fade_ = decay(fade_, comesUp_);
+    if (fade_ <= 0) comesUp_ = kComesUp;
 
     before_ = motion_.feet;
     eyeBefore_ = eyeHeight_;
@@ -2433,6 +2435,10 @@ float Game::goesOff() {
 
 void Game::draw(DynamicFrame& frame) {
     drawAll(frame);
+    if (!frame.bends.empty()) {
+        const GameView v = picture();
+        showBends(frame.bends, viewMatrix(v), v.eye, v.fovY, [&](Vec3 at) { return solids_->sees(v.eye, at); }, frame.screen);
+    }
     // See goesOff(). The first of a row shines as it should. Three a second would be more than people with photosensitive epilepsy can stand.
     constexpr double kFirst = 0.12;
     if (!world_ || !(calm_ || (seconds() > rowFrom_ + kFirst && seconds() < rowUntil_))) return;

@@ -35,6 +35,7 @@
 #include "engine/formats/game_files.h"
 #include "engine/formats/wrong_folder.h"
 #include "engine/formats/rage_level.h"
+#include "engine/game/app/app_name.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
 #include "engine/game/app/first_start.h"
@@ -74,6 +75,7 @@ struct Level {
     MovingPicture film, console;  // see RageEffects
     uint32_t hurt = kNone;        // the same
     MadeUpBlasts blasts;          // see RageBlasts
+    uint32_t air = kNone;         // see RageAir
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -229,6 +231,8 @@ struct SavingTo {
     NSString* _happened;
     float _happensIn;
     GCVirtualController* _virtualPad;
+    BOOL _unasked;               // the menu is open, and not because the player wanted it
+    app::Pause _pausedBy;        // what the menu says of that
     CFTimeInterval _quietUntil;  // the menu came unasked: a thumb may still be at work where it is now
     CFTimeInterval _checkedAt;   // when the last look at the whole folder began
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
@@ -236,7 +240,7 @@ struct SavingTo {
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
     __weak GCController* _padInUse;  // the one that was used last, as there may be several
     BOOL _awake;  // the screen is kept on, see updateSleep
-    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts;
+    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts, _air;
     BOOL _copied;  // the version, a moment ago
     double _autoWalk;
 }
@@ -345,7 +349,7 @@ struct SavingTo {
     _scriptWait = 2;
     if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
     _hudPreview = [args boolForKey:@"RageHudPreview"];
-    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"], _blasts = [args boolForKey:@"RageBlasts"];
+    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"], _blasts = [args boolForKey:@"RageBlasts"], _air = [args boolForKey:@"RageAir"];
     if ([args stringForKey:@"RageTestSound"]) [self testSound];
     if (NSString* how = [args stringForKey:@"RageTestCrash"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [Diagnostics crashForTesting:how]; });
@@ -410,7 +414,7 @@ struct SavingTo {
     _testSound = [[AudioOutput alloc] initWithMixer:_testMixer.get()];
     _testSound.ignoresSilentSwitch = YES;
     __weak GameViewController* weak = self;
-    _testSound.onLost = ^{ [weak waitForPlayer:"The sound was taken away"]; };
+    _testSound.onLost = ^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; };
     _testLosses = -1;
 }
 
@@ -675,6 +679,9 @@ static const char* heatName() {
     if (_renderer) {
         RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on(), _extras.least());
         q.calm = _calm;
+        // What is far out of focus: only with this launch argument, not for players yet.
+        static const bool focus = [NSUserDefaults.standardUserDefaults boolForKey:@"RageFocus"];
+        q.focus = focus && _extras.on() && _renderer->prepareFocus();
         _renderer->setQuality(q);
     }
     // Until the view is on a screen it does not know how fine that is.
@@ -827,7 +834,7 @@ static bool regionHasMiles() {
     if (!active && _level && _level->play) {
         _level->play->setPaused(true);  // drawing goes on with playing
         if (_level->campaign && _level->play->game().canLeave()) [self save], [self finishSaving];
-        if (!_loading && !_hudPreview && [self uncovered]) [self openMenu];  // nobody is ready the moment the app comes back
+        if (!_loading && !_hudPreview && [self uncovered]) [self openMenu], _unasked = !_menuView.hidden;  // nobody is ready the moment the app comes back
     }
     [_gameButtons releaseAll];
     [_controls input].cancelAll();
@@ -1188,7 +1195,7 @@ static uint64_t ownState(uint64_t* bytes) {
             me->_copying = NO;
             if (left == 0) return [me checkFolder];
             [me showPanel:zips.count == 1 ? @"The zip file was not deleted" : [NSString stringWithFormat:@"%lu of %lu zip files were not deleted", (unsigned long)left, (unsigned long)zips.count]
-                     body:@"A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.\n\nYou can delete it yourself in the Files app."];
+                     body:[NSString stringWithFormat:@"A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.\n\nYou can delete it yourself in the Files app: open %s.", app::appFolder(deviceWord()).c_str()]];
             [me->_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         });
     });
@@ -1300,6 +1307,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)closeMenu {
     if (!_menuView || _menuView.hidden) return;
     _menuView.hidden = YES;
+    _unasked = NO, _pausedBy = app::Pause::None;
     _menuView.menu.close();
     [_menuView setNeedsLayout];
 }
@@ -1307,6 +1315,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (app::MenuFacts)facts {
     app::MenuFacts f;
     f.playing = !_panelBlocksPlay && _level;
+    f.paused = _pausedBy;
     f.notHere = _notHere;
     f.languages = _languages, f.miles = regionHasMiles();
     f.place = _level ? _level->name : "";
@@ -2000,7 +2009,8 @@ static uint64_t ownState(uint64_t* bytes) {
         _level.reset();
     }
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
-    const BOOL effects = _effects, onGlass = _onGlass, blasts = _blasts;
+    const BOOL effects = _effects, onGlass = _onGlass, blasts = _blasts, air = _air;
+    const bool haze = [NSUserDefaults.standardUserDefaults boolForKey:@"RageHaze"];  // hot air bends what is behind it; not for players yet
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     const std::string language = [self language];
     BOOL builtIn = !entry;
@@ -2027,6 +2037,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 scene = makeTestLevel();
                 if (effects) level->hurt = showWounded(scene), showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
                 if (blasts) level->blasts = showBlasts(scene);
+                if (air) level->air = showAir(scene);
                 if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
@@ -2044,6 +2055,7 @@ static uint64_t ownState(uint64_t* bytes) {
                     tell(Part::Mission, 0);
                     level->play = std::make_unique<PlaySession>();
                     ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, language, error);
+                    options.bends = haze;
                     if (ok) level->play->addTo(options);
                     options.collision = false;  // that is for looking around
                 }
@@ -2087,6 +2099,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 if (self->_view.paused && level->play && !self->_hudPreview && [self uncovered]) {
                     level->play->setPaused(true);
                     [self openMenu];
+                    self->_unasked = !self->_menuView.hidden;
                 }
                 return;
             }
@@ -2114,7 +2127,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _haptics.reset();
     if (level->play) {
         __weak GameViewController* weak = self;
-        level->play->onSoundLost(^{ [weak waitForPlayer:"The sound was taken away"]; });
+        level->play->onSoundLost(^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; });
     }
     _gameButtons.aiming = NO;
     if (_gameButtons.crouching) [_gameButtons toggleCrouch];
@@ -2410,15 +2423,22 @@ static uint64_t ownState(uint64_t* bytes) {
     // another: that one is in nobody's hands.
     GCController* const used = _padInUse;
     if (note.object && used && note.object != used) return;
-    if (_usingPad) [self waitForPlayer:"The controller is disconnected"];
+    if (_usingPad) [self waitForPlayer:app::Pause::Controller];
     [self setUsingPad:NO];
 }
 
 // Something took the game out of the player's hands: it waits in its menu.
-- (void)waitForPlayer:(const char*)why {
+- (void)waitForPlayer:(app::Pause)why {
+    // With a call that fills the screen, the app has left the front before it is told why.
+    if (_unasked && !_menuView.hidden) {
+        if (_pausedBy == app::Pause::None) _pausedBy = why, [self refreshMenuUnasked];
+        return;
+    }
     if (_loading || _hudPreview || !_level || (!_level->play && !_testSound) || ![self uncovered] || self.presentedViewController) return;
-    runlog::line("%s: the game waits", why);
+    runlog::line("%s", app::pauseText(why));
+    _pausedBy = why;
     [self openMenu];
+    _unasked = YES;
     // Whoever was just shooting would press what is under the thumb now.
     _quietUntil = CACurrentMediaTime() + kQuiet;
     _menuView.userInteractionEnabled = NO;
@@ -2568,7 +2588,8 @@ static uint64_t ownState(uint64_t* bytes) {
         cam.view = _camera.view();
         cam.eye = _camera.eye();
     }
-    if (!moving && (_effects || _onGlass || _blasts)) moving = &_show;
+    if (!moving && _air && _level && _level->air != kNone) _show.screen.clear(), showAir(_level->air, cam.view, cam.eye, cam.fovY, _show.screen);
+    if (!moving && (_effects || _onGlass || _blasts || _air)) moving = &_show;
     // The capture is taken in the first frame, at time 0.
     cam.time = pictureTime(_time);
     _time += dt;
@@ -2682,7 +2703,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
-        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
+        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting), @"pausedBy" : @(app::pauseText(_pausedBy)),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
         // What was asked for, what the system says, and what may be in the way of going dark.

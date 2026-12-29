@@ -57,6 +57,7 @@ public:
         float yaw = 0, pitch = 0, roll = 0;
     };
     Shaken shaken() const;
+    float shaking() const { return shaking_; }
     void setShaking(float share) { shaking_ = clampf(share, 0, 1); }  // 0..1 of the usual
 
     struct State {

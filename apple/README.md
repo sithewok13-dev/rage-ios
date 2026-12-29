@@ -8,7 +8,9 @@ Build on a Mac with Xcode and CMake 3.22 or newer:
 Set your team on the `RageApp` target to run it on a device. CI (`.github/workflows/ios.yml`)
 produces an unsigned `.ipa` to sign yourself.
 
-The app looks for a folder named `Rage` in its Documents (Files app: On My iPhone > Rage).
+The app looks for a folder named `Rage` in its Documents (Files app: On My iPhone > Serenity Now).
+The app is called Serenity Now, which stands only in `engine/game/app/app_name.h`; RAGE is always the game. Files, folders and
+the target keep the name Rage, so that a new version finds what an older one left.
 Zips of the game next to it are unpacked into it at launch. They stay: the app asks whether to delete them, and does it only after reading every file that came from them once more.
 The app has to stay open for that and needs as much free room as is in the largest zip. If it is ended
 in between it goes on where it was, and a zip goes only when all of it is there with the right checksums.
@@ -66,7 +68,7 @@ and stays the one that "Continue" and "Back to my game" lead to, also after the 
 
 ## When something goes wrong
 
-The app keeps a small text file, `Rage log.txt`, next to the game folder (Files app: On My iPhone > Rage). The
+The app keeps a small text file, `Rage log.txt`, next to the game folder (Files app: On My iPhone > Serenity Now). The
 menu puts it into one file with what the player writes, the version, the device and the place ("Send feedback" under
 "Help and log"), for the player to send wherever they like, and shows how the app ended last time: closed, crashed, stuck, or most likely
 ended by iOS for its memory. At the top is
@@ -102,6 +104,7 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityL` | the system's own: it writes this large, and what is said and hinted while playing follows |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |
 | `-RageTestFilm PATH` | show this film first |
+| `-RageTestFilmReset SECONDS` | so long after the first "Continue" the system's part for sound and films starts again, and the film has to be picked up |
 | `-RageTestHappens call,memory` | what can come between while a level is played, one each time that a thumb was on the stick for a second: `call`, `alarm`, `unplugged`, `plugged`, `memory`, `controller`; see `watchForThumb` |
 | `-RageTestRings YES` | somebody is calling as the first level starts: the system refuses the sound once, and the game waits in its menu |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |

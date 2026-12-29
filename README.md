@@ -9,6 +9,7 @@ the game:
     cmake -B build && cmake --build build --target rage_pages
     build/engine/formats/rage_pages ROOT _vmtr_small.pages
 
-`ROOT` is the folder that holds `base/`. Copy the result to `virtualtextures/_vmtr_small.pages` in the app's folder. It is
+`ROOT` is the folder that holds `base/`. Copy the result to `virtualtextures/_vmtr_small.pages` in the game's folder on
+the device (Files app: On My iPhone > Serenity Now, which is the app, > `Rage`). It is
 read only when `_vmtr.pages` is not there; whoever has that needs nothing else. Without either, the screens work but show no
 pictures. Do not pass the file on: it holds the game's own pictures.

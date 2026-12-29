@@ -159,7 +159,7 @@ public:
     }
 
     void step(Game& g, const GameInput& in) override {
-        ++ticks_;
+        ++ticks_, guarded_ = std::max(0.0f, guarded_ - kDt);
         if (search_) search_ = false, find(g);
         ease(g);
         solids_ = &g.solids();
@@ -233,15 +233,28 @@ public:
             if (!d.out) out.push_back({d.entity, d.car->vehicle.middle(), d.car->vehicle.velocity()});
     }
     void fire(Game& g, const VehicleWeaponDef& gun, Vec3 from, Vec3 way) override { bullet(g, gun, from, way, g.world().player(), 1, true); }
-    void fling(Game& g, Vec3 at, float radius, float speed, float damage) override {
+    void fling(Game& g, Vec3 at, float radius, float speed, float damage, EntityId by) override {
+        const EntityId who = by == kNoEntity ? g.world().player() : by;
+        const auto toss = [&](Vehicle& v, float d) {
+            const Vec3 away = normalize(Vec3{v.middle().x - at.x, v.middle().y - at.y, 0}, {1, 0, 0});
+            // Below its middle and to one side, so that it turns over.
+            v.shove(v.middle() + v.forward() * 20 - Vec3{0, 0, 10}, (away * 0.7f + Vec3{0, 0, 1}) * (speed * (1 - 0.5f * d)));
+        };
+        for (size_t i = 0; i < racers_.size() && !held_; ++i) {
+            Vehicle& v = racers_[i].car->vehicle;
+            const float d = distanceTo(v, at) / std::max(1.0f, radius);
+            if (racers_[i].entity == who || racers_[i].out || racers_[i].guarded > 0 || d >= 1) continue;
+            toss(v, d);
+            hurtRacer(g, i, v.middle(), damage * (1 - 0.5f * d), who, true);
+        }
+        if (who != g.world().player() && g.car() && !out_ && !held_ && guarded_ <= 0)
+            if (const float d = distanceTo(g.car()->vehicle, at) / std::max(1.0f, radius); d < 1) toss(g.car()->vehicle, d);
         for (const std::unique_ptr<Rider>& r : riders_) {
             const float d = r->solid() ? distanceTo(r->car.vehicle, at) / std::max(1.0f, radius) : 1;
             if (d >= 1) continue;
             Vehicle& v = r->car.vehicle;
-            const Vec3 away = normalize(Vec3{v.middle().x - at.x, v.middle().y - at.y, 0}, {1, 0, 0});
-            // Below its middle and to one side, so that it turns over.
-            v.shove(v.middle() + v.forward() * 20 - Vec3{0, 0, 10}, (away * 0.7f + Vec3{0, 0, 1}) * (speed * (1 - 0.5f * d)));
-            hurt(g, *r, v.middle(), damage * (1 - 0.5f * d), g.world().player(), true);
+            toss(v, d);
+            hurt(g, *r, v.middle(), damage * (1 - 0.5f * d), who, true);
         }
     }
     bool shield(Game& g, float amount, Vec3 from, EntityId by) override {
@@ -310,6 +323,19 @@ public:
         }
     }
     void hold(bool fire) override { held_ = fire; }
+    std::vector<Racer> racers() const override {
+        std::vector<Racer> out;
+        for (const Driver& d : racers_) out.push_back({d.entity, d.name, d.car});
+        return out;
+    }
+    float health(size_t racer) const override {
+        const VehicleHull* h = racer == 0 ? &hull_ : racer <= racers_.size() ? &racers_[racer - 1].hull : nullptr;
+        return h ? clampf(h->health / std::max(1.0f, h->maxHealth), 0, 1) : 0;
+    }
+    void guard(size_t racer, float seconds) override {
+        if (racer == 0) guarded_ = seconds;
+        else if (racer <= racers_.size()) racers_[racer - 1].guarded = seconds;
+    }
     bool wrecked(size_t racer) const override { return racer == 0 ? out_ : racer <= racers_.size() && racers_[racer - 1].out; }
     void whole(size_t racer) override {
         if (racer == 0) hull_.repair(), out_ = false, kind_ = nullptr, spared_ = 3, arms_.rounds = std::max(arms_.rounds, full_ / 2);
@@ -470,7 +496,7 @@ private:
         Mounted guns;
         int rounds = 0;
         bool out = false;
-        float pause = 1, burst = 0, smoke = 0;
+        float pause = 1, burst = 0, smoke = 0, guarded = 0;
     };
     // Vehicles that a controller sends, and the job that counts them.
     struct Squad {
@@ -1156,6 +1182,7 @@ private:
         Driver& d = racers_[index];
         const Vehicle& v = d.car->vehicle;
         const float left = d.hull.health / std::max(1.0f, d.hull.maxHealth);
+        d.guarded = std::max(0.0f, d.guarded - kDt);
         if (left < 0.5f && (d.smoke += kDt) > 0.12f && length(v.position() - player_) < 6000) {
             d.smoke = 0, puff(v.middle(), v.velocity() * 0.3f + Vec3{0, 0, 60}, d.out ? 70 : 40, 1.2f, {0.08f, 0.08f, 0.08f});
             if (d.out) flame(g, v.middle());
@@ -1203,7 +1230,7 @@ private:
     }
     void hurtRacer(Game& g, size_t index, Vec3 at, float damage, EntityId by, bool all = false) {
         Driver& d = racers_[index];
-        if (d.out || held_) return;
+        if (d.out || held_ || d.guarded > 0) return;
         std::vector<VehicleHull::Piece> lost;
         if (all) d.hull.blast(damage, &lost);
         else d.hull.hit(toLocal(d.car->vehicle, at), damage, &lost);
@@ -1434,6 +1461,7 @@ private:
     std::vector<Wrecked> wrecked_;
     RaceArms arms_;
     bool warned_ = false;
+    float guarded_ = 0;  // seconds that nothing throws the player's vehicle about
     bool racing_ = false, held_ = false, out_ = false;  // out_: the player's vehicle is a wreck in a race
     int full_ = 0;
     EntityId me_ = kNoEntity;

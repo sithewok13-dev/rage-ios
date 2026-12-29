@@ -136,6 +136,16 @@ MenuRow Menu::nextQuestion(size_t after) const {
     return opens("Done", MenuPage::Questions);
 }
 
+const char* pauseText(Pause why) {
+    switch (why) {
+    case Pause::None: return "";
+    case Pause::Call: return "Paused: a call, an alarm or Siri";
+    case Pause::Headphones: return "Paused: headphones disconnected";
+    case Pause::Controller: return "Paused: controller disconnected";
+    }
+    return "";
+}
+
 // The rows of the page on top, with the focus on one that can have it.
 void Menu::build() {
     rows_.clear();
@@ -146,7 +156,7 @@ void Menu::build() {
         title_ = facts_.playing ? (facts_.place.empty() ? "Paused" : facts_.place) : kAppName;
         const int latest = latestSlot(facts_.slots, facts_.lastSlot);
         if (facts_.playing) {
-            add(action("Resume", Do::Resume));
+            add(action("Resume", Do::Resume, pauseText(facts_.paused)));
             rows_.back().primary = true;
         } else if (latest >= 0 && facts_.story) {
             add(action("Continue", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)] + ", " + facts_.slotDetail[size_t(latest)]));
@@ -440,7 +450,7 @@ void Menu::build() {
         const bool now = !facts_.campaign || facts_.canSave;
         add(action("Choose the game's folder", Do::CopyMore, now ? "On the drive or the computer. Only what is missing is copied. Your saved games stay" : "Not now: your game cannot be saved. Try again when things are quiet"));
         rows_.back().enabled = now, rows_.back().primary = now;
-        add(text("", "To copy by hand, use the Files app: put the files into the game's folder, in the same places as on the computer."));
+        add(text("", "To copy by hand, open the Files app, then " + appFolder(facts_.device) + ", then the game's folder. Put the files in the same places as on the computer."));
         const auto group = [&](const char* name, const auto& is) {
             bool any = false;
             for (const MenuFacts::Place& p : facts_.notHere) {

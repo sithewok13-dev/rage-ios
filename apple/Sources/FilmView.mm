@@ -10,6 +10,9 @@ using namespace rage;
 
 namespace {
 constexpr float kPatience = 10;  // for the first picture
+
+// The system's own part for sound and films has started again, and what was made before is dead.
+bool isReset(NSError* e) { return [e.domain isEqualToString:AVFoundationErrorDomain] && e.code == AVErrorMediaServicesWereReset; }
 }  // namespace
 
 @implementation FilmView {
@@ -19,6 +22,9 @@ constexpr float kPatience = 10;  // for the first picture
     UILabel* _status;
     float _buttonsFor, _since;
     BOOL _begun, _onSkip;
+    NSURL* _file;
+    double _at;   // seconds, at the last look
+    int _lost;    // how often the player died since a film last moved
 }
 
 + (Class)layerClass {
@@ -42,6 +48,7 @@ constexpr float kPatience = 10;  // for the first picture
         [nc addObserver:self selector:@selector(putAway) name:UIApplicationWillResignActiveNotification object:nil];
         [nc addObserver:self selector:@selector(interrupted:) name:AVAudioSessionInterruptionNotification object:nil];
         [nc addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
+        [nc addObserver:self selector:@selector(servicesReset:) name:AVAudioSessionMediaServicesWereResetNotification object:nil];
         [nc addObserver:self selector:@selector(ended:) name:AVPlayerItemDidPlayToEndTimeNotification object:nil];
         [nc addObserver:self selector:@selector(ended:) name:AVPlayerItemFailedToPlayToEndTimeNotification object:nil];
     }
@@ -76,16 +83,9 @@ constexpr float kPatience = 10;  // for the first picture
 - (void)play:(NSURL*)file volume:(float)volume then:(void (^)(void))over {
     [self finish];
     _over = over;
-    // As the game does it: heard with the switch on silent, and beside the music of other apps.
-    NSError* error = nil;
-    AVAudioSession* session = AVAudioSession.sharedInstance;
-    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error] || ![session setActive:YES error:&error])
-        runlog::line("Film: no sound: %s", error.localizedDescription.UTF8String ?: "");
-    _player = [AVPlayer playerWithURL:file];
-    _player.volume = volume;
-    _player.allowsExternalPlayback = NO;
-    _player.actionAtItemEnd = AVPlayerActionAtItemEndPause;
-    ((AVPlayerLayer*)self.layer).player = _player;
+    _file = file, _at = 0, _lost = 0;
+    [self makeSound];
+    [self makePlayer:volume];
     runlog::line("Film: %s", file.lastPathComponent.UTF8String);
     _waiting = _begun = NO, _since = 0;
     self.hidden = NO;
@@ -95,19 +95,54 @@ constexpr float kPatience = 10;  // for the first picture
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self);
 }
 
+- (void)makeSound {
+    // As the game does it: heard with the switch on silent, and beside the music of other apps.
+    NSError* error = nil;
+    AVAudioSession* session = AVAudioSession.sharedInstance;
+    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error] || ![session setActive:YES error:&error])
+        runlog::line("Film: no sound: %s", error.localizedDescription.UTF8String ?: "");
+}
+
+- (void)makePlayer:(float)volume {
+    _player = [AVPlayer playerWithURL:_file];
+    _player.volume = volume;
+    _player.allowsExternalPlayback = NO;
+    _player.actionAtItemEnd = AVPlayerActionAtItemEndPause;
+    ((AVPlayerLayer*)self.layer).player = _player;
+}
+
+// A new player, where the film was. It waits, as after a call.
+- (void)startOver {
+    if (!_player) return;
+    runlog::line("Film: the player has to be made again, at %.0f s", _at);
+    ++_lost;
+    const float volume = _player.volume;
+    [self putAway];
+    [self makePlayer:volume];
+    [_player seekToTime:CMTimeMakeWithSeconds(_at, 600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    _begun = NO;
+}
+
+- (void)servicesReset:(NSNotification*)n {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self startOver]; });
+}
+
 - (void)step:(float)dt {
     if (!_player) return;
     if (_player.currentItem.status == AVPlayerItemStatusFailed) {
+        if (isReset(_player.currentItem.error) && _lost < 3) return [self startOver];
         runlog::line("Film: it cannot be played: %s", _player.currentItem.error.localizedDescription.UTF8String ?: "");
         return [self finish];
     }
     if (_waiting) return;
+    if (_begun && self.seconds > 0) _at = self.seconds;
     if (!_begun) {
-        _begun = CMTimeGetSeconds(_player.currentTime) > 0;
+        _begun = CMTimeGetSeconds(_player.currentTime) > _at;
         if (!_begun && (_since += dt) > kPatience) {
             runlog::line("Film: it does not begin");
             return [self finish];
         }
+        if (_begun) _lost = 0;
     }
     if (_buttonsFor > 0 && (_buttonsFor -= dt) <= 0) [self showButtons:0];
 }
@@ -174,8 +209,15 @@ constexpr float kPatience = 10;  // for the first picture
     if (!_player || !_waiting) return;
     _waiting = NO, _since = 0;
     [self showButtons:0];
-    [AVAudioSession.sharedInstance setActive:YES error:nil];
+    [self makeSound];  // what it was set to may be gone, see servicesReset
     [_player play];
+    // For the test in the simulator.
+    static double resets = [NSUserDefaults.standardUserDefaults doubleForKey:@"RageTestFilmReset"];
+    if (resets <= 0) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(resets * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:AVAudioSessionMediaServicesWereResetNotification object:AVAudioSession.sharedInstance];
+    });
+    resets = 0;
 }
 
 - (void)interrupted:(NSNotification*)n {
@@ -191,7 +233,9 @@ constexpr float kPatience = 10;  // for the first picture
 - (void)ended:(NSNotification*)n {
     AVPlayerItem* const item = n.object;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (self->_player && item == self->_player.currentItem) [self finish];
+        if (!self->_player || item != self->_player.currentItem) return;
+        if (isReset(n.userInfo[AVPlayerItemFailedToPlayToEndTimeErrorKey]) && self->_lost < 3) return [self startOver];
+        [self finish];
     });
 }
 

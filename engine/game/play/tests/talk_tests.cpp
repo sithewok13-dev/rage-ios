@@ -128,3 +128,24 @@ TEST(one_of_several_comes_round_the_side) {
         CHECK((r.logged("comes round") >= 1) == (many == 3));
     }
 }
+
+// The words for a place come in the place of the general ones, from its group only.
+TEST(bandits_call_out_the_place_where_the_player_is) {
+    for (const std::string group : {"near", "far"}) {
+        // The player goes into a room without a door and comes out again.
+        Rig r({{{-160, 240, 0}, {160, 250, 300}}, {{-160, 550, 0}, {160, 560, 300}}, {{-160, 240, 0}, {-150, 560, 300}}, {{150, 240, 0}, {160, 560, 300}}});
+        r.files["aibehaviorvo/gang"] = "{ edit = { squadEnemyTracking = { enemyInCover = { shader = \"hides\"; interval = 2000; } } } }";
+        GameOptions o;
+        o.damageToPlayer = 0;
+        const auto one = [&](const char* name, int x, int y) { return guy(name, x, y, carries("weapon/pistol") + "health = 100; aiEditable = { groupName = \"near\"; behaviors = { declBehaviorVo = \"gang\"; } }"); };
+        CHECK(r.start(one("a", 600, 0) + one("b", 700, 100) + entity("crate", "idVolume_LocationCalling", at(0, 400, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } locationSs = \"by the crate\"; groupName = \"" + group + "\";"), o));
+        int place = 0, general = 0;
+        for (int n = 0; n < 120 * 60; ++n) {
+            if (n % 360 == 0) r.game->placePlayer({0, n % 720 ? 400.f : 0.f, 4}, 0);
+            r.run(1 / 60.0);
+            for (const SoundCue& c : r.game->takeSounds()) place += c.sound == "by the crate", general += c.sound == "hides";
+        }
+        CHECK(general > 0 || place > 0);
+        CHECK((place > 0) == (group == "near") && place <= 6 && place == r.logged(" by crate"));
+    }
+}

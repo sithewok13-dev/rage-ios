@@ -13,7 +13,7 @@ namespace {
 const char* const kLook =
     "{\n inherit { base }\n renderParms {\n exposure 1.5\n fogColor { 0.1, 0.2, 0.3 }\n fogScale 0.001\n fogStart 100\n fogEnd 5000.0\n"
     " cbShadow { 10, -20, 30 }\n cbDesaturate 0.25\n cbBrightness { 0.5, 0.5, 0.5, 1 }\n cbColorDodge { 0.1, 0.2, 0.3, 0 }\n"
-    " envBlendTime 4\n somethingElse env/what_px\n }\n}\n";
+    " envBlendTime 4\n depthOfField { 5, 10, 637, 0.48 }\n somethingElse env/what_px\n }\n}\n";
 
 const char* const kParticle =
     "{\n bounds \"-1.0\" \"-1.0\" \"-1.0\" \"1.0\" \"1.0\" \"1.0\"\n \"first\" {\n\n count 12\n material toy/smoke\n cycles 1\n bunching 0.000\n"
@@ -36,6 +36,7 @@ TEST(env_declarations) {
     CHECK(l.exposure == 1.5f && l.fogDensity == 0.001f && l.fogStart == 100 && l.fogEnd == 5000 && l.blendTime == 4);
     CHECK(l.fogColor.y == 0.2f && l.grading.shadow.y == -20 && l.grading.shadow.z == 30);
     CHECK(l.grading.desaturate == 0.25f && l.grading.brightness == 0.5f && l.grading.dodge.z == 0.3f);
+    CHECK(l.depthOfField.x == 5 && l.depthOfField.y == 10 && l.depthOfField.z == 637 && l.depthOfField.w == 0.48f);
     CHECK(l.grading.burn.x == 1);  // what is not mentioned stays
     CHECK(!parseLook("{ renderParms {", l, parents, error));
 }

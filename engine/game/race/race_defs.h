@@ -22,6 +22,13 @@ struct RaceDef {
     } arms, rivalArms;
     std::string armsUpgrade;  // the player's own vehicle has to have this one
     int repairs = 0;          // how often one can repair it on the way
+    // What else everybody is given for this race, whatever the player owns; see car_gadgets.h.
+    struct Item {
+        std::string item;
+        int count = 1;
+        bool playerOnly = false;
+    };
+    std::vector<Item> items;
     int points = 50;          // that win a rally
     int vehicleClass = 2;     // that one needs
     std::string map;

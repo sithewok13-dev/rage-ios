@@ -37,7 +37,8 @@ public:
     virtual void send(const std::string& foe, Vec3 to) = 0;  // one that has nothing else to do goes there, see VehicleOrders::Mode::Errand
     // For what the vehicle can carry besides its weapons; see car_gadgets.cpp. All of it is the player's doing.
     virtual void fire(Game& game, const VehicleWeaponDef& gun, Vec3 from, Vec3 way) = 0;       // one round
-    virtual void fling(Game& game, Vec3 at, float radius, float speed, float damage) = 0;  // throws the others up and away
+    // Throws the others up and away. `by`: whose doing it is, if not the player's; then he is thrown as well, but not hurt.
+    virtual void fling(Game& game, Vec3 at, float radius, float speed, float damage, EntityId by = kNoEntity) = 0;
     // A race with weapons: only those who take part in it shoot and are shot at, all with the same weapons and with so
     // many rounds; what the player owns does not count. A wreck does not die, it waits until whole() is called.
     struct Racer {
@@ -53,6 +54,9 @@ public:
     };
     virtual void race(Game& game, const RaceArms& arms, const std::vector<Racer>& rivals) = 0;  // 0 is the player from then on, 1 the first of these
     virtual void hold(bool fire) = 0;  // nobody shoots, as before the start
+    virtual std::vector<Racer> racers() const = 0;  // the others, 1 the first of them
+    virtual float health(size_t racer) const = 0;   // 0 to 1
+    virtual void guard(size_t racer, float seconds) = 0;  // nothing hurts or throws this one for so long; for the player see GamePart::shield as well
     virtual bool wrecked(size_t racer) const = 0;
     virtual void whole(size_t racer) = 0;
     virtual void reload(size_t racer, const std::string& ammo, int rounds) = 0;  // of a kind that nobody has here: nothing

@@ -155,6 +155,11 @@ class TransitionVolumeLogic : public EntityLogic {
     }
 };
 
+// idVolume_LocationCalling: a place that has its own words for the player being there; see Bandit::spot.
+class PlaceLogic : public EntityLogic {
+    void spawn(World& world, Entity& self) override { world.useClip(self); }
+};
+
 // idVolume_ItemGroup fires its targets when the player takes something that lies in it; see World::itemTaken.
 class ItemGroupLogic : public EntityLogic {
     void spawn(World& world, Entity& self) override { world.useClip(self); }
@@ -740,6 +745,7 @@ DoorLogic* doorOf(Entity* e) { return e && e->active ? dynamic_cast<DoorLogic*>(
 void registerMissionClasses(World& w) {
     w.registerClass("idPlayerStart", make<InertLogic>());
     w.registerClass("idTrigger", make<TriggerLogic>());
+    w.registerClass("idSoundTrigger", make<TriggerLogic>());  // two, each for a loudspeaker
     w.registerClass("idTrigger_Hurt", make<HurtTriggerLogic>());
     w.registerClass("idTarget_Count", make<CountLogic>());
     w.registerClass("idTarget_Show", make<ShowHideLogic>(false));
@@ -760,6 +766,7 @@ void registerMissionClasses(World& w) {
     w.registerClass("idTarget_RemoveJobNote", make<RemoveNoteLogic>());
     w.registerClass("idVolume_ShowGui_Leveltransition", make<TransitionVolumeLogic>());
     w.registerClass("idVolume_ItemGroup", make<ItemGroupLogic>());
+    w.registerClass("idVolume_LocationCalling", make<PlaceLogic>());
     w.registerClass("idMover", make<MoverLogic>());
     w.registerClass("idDoor_Parametric", make<DoorLogic>());
     w.registerClass("idSound", make<SoundLogic>());
