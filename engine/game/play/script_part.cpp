@@ -32,7 +32,7 @@ public:
         SoundCue c;
         c.position = self->id == game.world().player() ? game.playerEye() : self->origin;
         c.positioned = self->id != game.world().player();
-        c.owner = uint64_t(self->id), c.sound = e.text2;
+        c.owner = uint64_t(self->id), c.sound = e.text2, c.loudspeaker = self->className == "idSound";
         std::string channel;
         if (e.text == "speaker on" || e.text == "speaker off") {
             const std::string flags = self->fields.text("parms.soundShaderFlags");

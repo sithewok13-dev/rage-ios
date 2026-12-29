@@ -5,6 +5,24 @@ namespace rage::app {
 const std::vector<News>& news() {
     static const std::vector<News> kNews = {
         {0,
+         "December 29, 2026",
+         {
+             "Crates are solid, and you can smash them. In Jackal Canyon, bombs hang from balloons.",
+             "Races hand out mines, shields and repairs, and boost refills come back at each race's own pace.",
+             "Bandits call out where they see you, and if the game pauses by itself, the menu says why.",
+             "Lights keep their glow behind raindrops and blood, and sounds stop when they should.",
+             "The arrow no longer points through a closed gate, and more places where you could get stuck are fixed.",
+         }},
+        {1259,
+         "December 29, 2026",
+         {
+             "The app is now called Serenity Now, also in the Files app. Your game and your saves are still there.",
+             "Bandits shout where you are, dodge when you aim at them, lose their nerve, and come around the side.",
+             "People are easier to hear over a fight, and wingsticks can take heads off.",
+             "Blood is no longer pink, gas tanks and barrels blow up, and bone piles and crates no longer hide.",
+             "A call or an alarm pauses the game, and more places where you could get stuck are fixed.",
+         }},
+        {1182,
          "December 28, 2026",
          {
              "Guns look bigger and closer. Speed in mph and distance in feet, if your iPhone uses them.",

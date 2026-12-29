@@ -266,10 +266,11 @@ private:
         } else {
             if (stood_ < kSearches || quiet_ < kQuiet) return;
             const HudState hud = g.hud();
-            if (!hud.objective.empty() || hud.way) return;
+            if (!hud.objective.empty()) return;
             h.name = kOutHint, h.walking = true, h.control = Control::Use, h.whileTold = false, h.seconds = 14;
-            h.touch = "Look for a way out. Go close to doors: if one opens, a button with a hand appears.";
-            h.pad = "Look for a way out. Go close to doors: if one opens, a word appears. Then press [Y].";
+            const std::string first = hud.way ? "The arrow leads you out. " : "Look for a way out. ";
+            h.touch = first + "Go close to doors: if one opens, a button with a hand appears.";
+            h.pad = first + "Go close to doors: if one opens, a word appears. Then press [Y].";
         }
         want(g, std::move(h));
     }

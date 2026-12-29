@@ -6,6 +6,7 @@
 
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/car_combat.h"
+#include "engine/game/play/car_gadgets.h"
 #include "engine/game/race/race_driver.h"
 #include "engine/game/race/race_screens.h"
 #include "engine/game/vehicle/vehicle_combat.h"
@@ -16,7 +17,7 @@ namespace {
 constexpr float kDt = 1.0f / kTicksPerSecond;
 constexpr float kWait = 2.2f;          // before the first light
 constexpr float kResultAfter = 2.2f;   // seconds, after the finish
-constexpr float kCrateReach = 95, kCrateBack = 18;  // of a boost crate; seconds until there is another
+constexpr float kCrateReach = 95, kCrateBack = 18;  // of a boost crate; seconds until there is another where the level does not say
 constexpr float kPitDepth = 420;       // below the road
 constexpr float kFarOff = 2600;        // from the road
 constexpr float kResetSpeed = 700;
@@ -91,10 +92,13 @@ public:
             ++seed;
         }
         for (const Entity& e : g.world().entities())
-            if (e.className == "idProp_Boost" && e.active) crates_.push_back({e.id, e.origin, 0});
-            else if (e.className == "idProp_VehicleAmmo" && e.active && race_.weapons)
-                crates_.push_back({e.id, e.origin, 0, lowerName(e.fields.text("inventoryDecl")), int(clampf(float(e.fields.number("inventoryCount", 1)), 0, 10000)),
-                                   clampf(float(e.fields.number("minRespawnDelay", 60)), 5, 600), clampf(float(e.fields.number("maxRespawnDelay", 90)), 5, 600)});
+            if (const bool fuel = e.className == "idProp_Boost"; e.active && (fuel || (e.className == "idProp_VehicleAmmo" && race_.weapons))) {
+                Crate c{e.id, e.origin};
+                c.least = clampf(float(e.fields.number("minRespawnDelay", fuel ? kCrateBack : 60)), 5, 600);
+                c.most = clampf(float(e.fields.number("maxRespawnDelay", fuel ? c.least : 90)), 5, 600);
+                if (!fuel) c.ammo = lowerName(e.fields.text("inventoryDecl")), c.rounds = int(clampf(float(e.fields.number("inventoryCount", 1)), 0, 10000));
+                crates_.push_back(std::move(c));
+            }
         pilot_ = RaceDriver(course_.line, 0, 1);
         text_ = [&a = g.assets()](const std::string& key) { return key.empty() ? std::string() : a.strings.get(key); };
         line_ = "race " + race_.name + ": a lap of " + std::to_string(int(course_.line.length() / 39.37f)) + " m, " + std::to_string(course_.gates.size()) + (race_.type == RaceDef::Type::Rally ? " points, " : " gates, ") + std::to_string(rivals_.size()) + " rivals";
@@ -181,7 +185,7 @@ public:
                 g.sound(now < 3 ? course_.beep : course_.lastBeep, g.playerEye(), uint64_t(g.world().player()));
                 if (now >= 3) {
                     state_ = State::Running, since_ = 0;
-                    if (race_.weapons) guns(g)->hold(false);
+                    if (fights()) guns(g)->hold(false);
                     g.music(course_.music, true);
                     g.log("the race has begun");
                 }
@@ -191,7 +195,7 @@ public:
         if (state_ == State::Running || state_ == State::Over) clock_ += kDt;
         move(g);
         if (state_ == State::Running || state_ == State::Over) {
-            if (race_.weapons) fight(g);
+            if (fights()) fight(g);
             if (rally()) points(g);
             else gates(g);
             crates(g);
@@ -232,7 +236,8 @@ public:
         h.race.countdown = state_ == State::Countdown ? 3 - std::min(2, int(since_)) : 0;
         h.race.wrongWay = state_ == State::Running && wrong_ > 1.2f;
         h.stuck = state_ == State::Running && (v.stuck() || lost_ > 2);
-        if (!race_.weapons) h.vehicleWeapon.clear(), h.vehicleWeapons = 0, h.vehicleHealth = h.vehicleMaxHealth = 0, h.repairs = 0;
+        if (!race_.weapons) h.vehicleWeapon.clear(), h.vehicleWeapons = 0;
+        if (!fights()) h.vehicleHealth = h.vehicleMaxHealth = 0, h.repairs = 0;
         if (rally()) {
             h.race.points = me.points, h.race.needed = race_.points;
             for (const Racer& r : racers_)
@@ -310,8 +315,10 @@ private:
     bool rally() const { return race_.type == RaceDef::Type::Rally; }
     static CarCombat* guns(Game& g) { return CarCombat::of(g); }
     size_t gateOf(const Racer& r) const { return rally() ? active_ : size_t(r.passed) % course_.gates.size(); }
+    // Somebody can be a wreck: by weapons, or by the mines that are handed out in races without any.
+    bool fights() const { return race_.weapons || !race_.items.empty(); }
     void arm(Game& g) {
-        CarCombat* c = race_.weapons ? guns(g) : nullptr;
+        CarCombat* c = fights() ? guns(g) : nullptr;
         if (!c) return;
         CarCombat::RaceArms a;
         a.weapons = race_.arms.weapons, a.ammo = race_.arms.ammo, a.rounds = race_.arms.rounds, a.repairs = race_.repairs;
@@ -319,6 +326,7 @@ private:
         std::vector<CarCombat::Racer> all;
         for (size_t i = 0; i < rivals_.size(); ++i) all.push_back({course_.starts[i + 1].entity, racers_[i + 1].name, rivals_[i].car.get()});
         c->race(g, a, all);
+        if (CarGadgets* own = CarGadgets::of(g)) own->race(g, race_.items);
     }
     // Whoever is a wreck gets another vehicle after a moment, on the road.
     void fight(Game& g) {
@@ -537,7 +545,7 @@ private:
         Racer& me = racers_[0];
         if (race_.type == RaceDef::Type::TimeTrial && race_.par > 0) me.place = me.finished <= race_.par ? 1 : me.finished <= race_.par * kSecond ? 2 : me.finished <= race_.par * kThird ? 3 : 4;
         state_ = State::Over, since_ = 0;
-        if (race_.weapons) guns(g)->hold(true);
+        if (fights()) guns(g)->hold(true);
         pilot_.moved();
         g.sound(course_.endSound, g.playerEye(), uint64_t(g.world().player()));
         // At once, so that nothing is lost whatever comes next.

@@ -1,0 +1,79 @@
+#include "engine/game/play/jointed_part.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "engine/anim/pose.h"
+#include "engine/game/play/balloon_part.h"
+#include "engine/game/play/part.h"
+
+namespace rage::game {
+
+bool standsJointed(std::string_view className, std::string_view model) {
+    // Not idAnimatedInteractable: those levers are the makers' own, outside the walls. Nor idSpringEntity: toys in a car that is gone.
+    constexpr std::string_view kKinds[] = {"idProp_Moveable", "idDynamicEntity", "idAnimated"};
+    return model.size() > 4 && lowerName(std::string(model.substr(model.size() - 4))) == ".md6" && std::find(std::begin(kKinds), std::end(kKinds), className) != std::end(kKinds);
+}
+
+namespace {
+
+constexpr float kSeenWithin = 4000;
+
+// All in the pose that the model was made in. Theirs would be in clips, which are not looked for.
+class JointedPart : public GamePart {
+    const char* name() const override { return "jointed things"; }
+
+    void begin(Game& g) override {
+        for (const Entity& e : g.world().entities()) add(g, e);
+    }
+
+    // Those of a layer that is switched on later.
+    void event(Game& g, const Event& e) override {
+        if (e.type != Event::Type::Spawned) return;
+        if (const Entity* const self = g.world().get(e.entity)) add(g, *self);
+    }
+
+    void add(Game& g, const Entity& e) {
+        const std::string model = e.fields.text("renderModelInfo.model");
+        if ((!standsJointed(e.className, model) && !drifts(e)) || std::any_of(things_.begin(), things_.end(), [&](const Thing& t) { return t.id == e.id; })) return;
+        const CharacterModel* const m = g.assets().model(model);
+        if (!m || m->mesh == kNone) return;
+        Thing t;
+        t.id = e.id, t.mesh = m->mesh;
+        std::vector<JointMatrix> joints;
+        modelMatrices(m->model.skeleton, m->model.skeleton.bind, joints);
+        skinningPalette(m->model.skeleton, joints, t.joints);
+        const auto scale = [&](const char* axis) {
+            const float s = float(e.fields.number(std::string("renderModelInfo.scale.") + axis, 1));
+            return std::isfinite(s) && s != 0 ? clampf(s, -10, 10) : 1;
+        };
+        t.scale = {scale("x"), scale("y"), scale("z")};
+        if (!t.joints.empty()) things_.push_back(std::move(t));
+    }
+
+    void draw(Game& g, DynamicFrame& frame, float) override {
+        const Vec3 eye = g.picture().eye;
+        for (const Thing& t : things_) {
+            const Entity* const e = g.world().get(t.id);
+            if (!e || !e->present() || lengthSq(e->origin - eye) > kSeenWithin * kSeenWithin) continue;
+            Mat4 m;
+            const Vec3 rows[4] = {e->axis.x * t.scale.x, e->axis.y * t.scale.y, e->axis.z * t.scale.z, e->origin};
+            for (int i = 0; i < 4; ++i) m.m[i * 4] = rows[i].x, m.m[i * 4 + 1] = rows[i].y, m.m[i * 4 + 2] = rows[i].z;
+            frame.pose(frame.add(t.mesh, m), t.joints.data(), t.joints.size());
+        }
+    }
+
+    struct Thing {
+        EntityId id = kNoEntity;
+        uint32_t mesh = kNone;
+        Vec3 scale;
+        std::vector<JointMatrix> joints;
+    };
+    std::vector<Thing> things_;
+};
+
+}  // namespace
+
+std::unique_ptr<GamePart> makeJointedPart() { return std::make_unique<JointedPart>(); }
+
+}  // namespace rage::game

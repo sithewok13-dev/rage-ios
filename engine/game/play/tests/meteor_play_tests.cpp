@@ -1,4 +1,6 @@
 // Meteors to be collected, in a made-up level; see meteor_part.cpp.
+#include <algorithm>
+
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/play/part.h"
 #include "engine/game/story/story.h"
@@ -16,7 +18,7 @@ struct Sky : Rig {
     Sky(const char* cls, const char* list, int many, const std::string& more, const char* each = "") {
         assets.solids.build(boxes({{{-20000, -20000, -50}, {20000, 20000, 0}}}));
         files[std::string("job/") + kJob] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } readyRewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBCOMPLETION\"; jobDecl = \"" + std::string(kJob) + "\"; } } } }";
-        files["entitydef/prop/vehicle/meteorite"] = "{ edit = { inventoryDecl = \"thing/crystal\"; clipModelInfo = { size = { x = 240; } } } }";
+        files["entitydef/prop/vehicle/meteorite"] = "{ edit = { inventoryDecl = \"thing/crystal\"; fallingSound = \"rock/fall\"; landedSound = \"rock/hit\"; clipModelInfo = { size = { x = 240; } } } }";
         files["inventoryitem/thing/crystal"] = "{ edit = { maxInventoryCount = 99; } }";
         std::string points;
         level = entity("good", "idTarget_Job", "jobDecl = \"" + std::string(kJob) + "\"; action = \"TARGETJOB_READYTOTURNIN\";") + entity("bad", "idTarget_Job", "jobDecl = \"" + std::string(kJob) + "\"; action = \"TARGETJOB_FAILED\";");
@@ -92,4 +94,28 @@ TEST(one_of_a_shower_of_meteors_is_enough) {
     r.game->placePlayer({-19500, 0, 0}, 0);
     r.run(0.2);
     CHECK(r.job() == JobState::Completed);
+}
+
+TEST(a_meteor_is_no_longer_heard_falling_once_it_lies_or_all_is_over) {
+    Sky r("idVehicleMeteorRunEncounter", "checkpoints", 2, "totalTime = 9; ", "dropTime = 1;");
+    std::vector<uint64_t> falls;  // owners of what goes on and on
+    int hits = 0;
+    const auto listen = [&] {
+        for (const SoundCue& c : r.game->takeSounds()) {
+            if (c.sound == "rock/fall") CHECK(c.owner != 0), falls.push_back(c.owner);
+            else if (c.kind != SoundCue::Kind::Play) falls.erase(std::remove(falls.begin(), falls.end(), c.owner), falls.end());
+            else hits += c.sound == "rock/hit";
+        }
+    };
+    r.begin(), r.run(1.2), listen();
+    CHECK(falls.size() == 2 && hits == 0);
+    r.run(1), listen();
+    CHECK(falls.empty() && hits == 2);
+    // Away from them while they fall.
+    r.game->world().activateByName("sky", r.game->world().player());
+    r.run(0.1), r.begin(), r.run(1.2), listen();
+    CHECK(falls.size() == 2);
+    r.game->world().activateByName("sky", r.game->world().player());
+    r.run(0.1), listen();
+    CHECK(r.job() == JobState::Failed && falls.empty() && hits == 2);
 }

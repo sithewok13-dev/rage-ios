@@ -70,7 +70,7 @@ struct SolidShape {
 using ShapeSource = std::function<std::shared_ptr<const SolidShape>(const std::string& name)>;
 ShapeSource shapesFromGame(const GameData& game);
 std::shared_ptr<const SolidShape> makeShape(BcmModel model);
-std::shared_ptr<const SolidShape> boxShape(const Aabb& box);
+std::shared_ptr<const SolidShape> boxShape(const Aabb& box, uint32_t surfaceType = 0);
 std::shared_ptr<const SolidShape> scaledShape(const SolidShape& shape, Vec3 scale);  // null if that is no scale
 
 class LevelSolids {

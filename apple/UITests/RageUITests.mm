@@ -31,7 +31,9 @@
         return all.size.width > all.size.height;
     };
     for (int i = 0; i < 2 && ![self within:5 comes:^BOOL { return lies(); }]; ++i) {
-        [self note:@"the simulator takes the app for upright; turned to and fro"];
+        XCUIElement* const window = _app.windows.firstMatch;
+        const CGRect all = window.exists ? window.frame : CGRectZero;
+        [self note:[NSString stringWithFormat:@"TURNED: the test sees a window of %.0fx%.0f, the device is told to lie %ld; the app says: %@", all.size.width, all.size.height, long(XCUIDevice.sharedDevice.orientation), [self statusNow][@"way"] ?: @"nothing yet"]];
         XCUIDevice.sharedDevice.orientation = UIDeviceOrientationPortrait;
         [NSThread sleepForTimeInterval:1];
         XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;

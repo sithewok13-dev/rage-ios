@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
+#include <sstream>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 
@@ -39,6 +41,7 @@ constexpr uintmax_t kEmptyPageFile = 4096;     // no page fits into less
 // Plants: how far they are drawn, small ones and tall ones, and the squares of ground that they are drawn by.
 constexpr size_t kPlantPieces = 4;            // that a picture is cut into, see cutout(). More hardly save anything
 constexpr float kPlantPieceSaves = 0.03f;     // of a picture, by one more
+constexpr size_t kPlantBytes = size_t(20) << 20;  // of all plants of a level; with more, their pictures are cut into fewer pieces
 constexpr float kNearPlants = 60, kFarPlants = 170, kPlantSquare = 40;  // metres
 constexpr float kTallPlant = 55;                                        // units
 constexpr uint32_t kPlantPicture = 256;                                 // most pixels along a side
@@ -86,13 +89,14 @@ public:
 
     size_t maxImageSize = 16384;
     bool forSprites = false;  // for now; see kSpriteMeshes
+    bool bends = false;       // LoadOptions::bends
     std::string around;       // what drops of water reflect: see loadSurroundings()
     std::string screenOf;     // for now: the entity whose screen it is; empty: screens are left out
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
     // stands for a picture that is missing. `pieces`: those parts of each that show something, see cutout().
-    // Returns the material, or kNone without any picture.
-    uint32_t plantMaterial(const std::vector<std::string>& decls, std::vector<Vec4>& rects, std::vector<std::vector<Vec4>>& pieces) {
+    // `cards`: how many show each. Returns the material, or kNone without any picture.
+    uint32_t plantMaterial(const std::vector<std::string>& decls, std::vector<Vec4>& rects, std::vector<std::vector<Vec4>>& pieces, const std::vector<size_t>& cards) {
         struct Picture {
             uint32_t w = 0, h = 0, x = 0, y = 0;
             std::vector<uint8_t> px;
@@ -150,8 +154,17 @@ public:
         for (size_t i = 0; i < decls.size(); ++i) {
             if (images[i].empty()) continue;
             const Picture& p = pictures[images[i]];
-            pieces[i] = cutout(p.px, p.w, p.h, kPlantPieces, kPlantPieceSaves);
             rects[i] = {(float(p.x) + 1) / float(wide), (float(p.y) + 1) / float(high), (float(p.w) - 2) / float(wide), (float(p.h) - 2) / float(high)};
+        }
+        // One piece needs no more memory than the whole picture, and is most of the gain.
+        for (size_t most = kPlantPieces, bytes = 2 * kPlantBytes; most > 0 && bytes > kPlantBytes; --most) {
+            bytes = 0;
+            for (size_t i = 0; i < decls.size(); ++i) {
+                if (images[i].empty()) continue;
+                const Picture& p = pictures[images[i]];
+                pieces[i] = cutout(p.px, p.w, p.h, most, kPlantPieceSaves);
+                bytes += cards[i] * pieces[i].size() * (4 * sizeof(Vertex) + 6 * sizeof(uint32_t));
+            }
         }
         Texture full = makeTextureRGBA8("", wide, high, std::move(px)), t;
         const uint32_t levels = std::min<uint32_t>(5, uint32_t(full.mips.size()));
@@ -322,6 +335,15 @@ private:
                     if (look.material == kNone) look.kind = SurfaceLook::Kind::Hidden;
                     break;
                 }
+                if (forSprites && bends && stage && *stage == "particleheathaze" && decl.mainImage()) {
+                    look.material = imageMaterial(name, *decl.mainImage(), SurfaceBlend::Alpha, false, true, false);
+                    if (look.material == kNone) break;
+                    look.kind = SurfaceLook::Kind::Plain, look.blended = true;
+                    float scale[4] = {1, 0, 0, 0};
+                    decl.constant("distortionscale", scale);
+                    scene_.materials[look.material].bends = clampf(scale[0], 0.01f, 1);
+                    break;
+                }
                 const std::string* blend = decl.program("blendprogram");
                 RenderProg prog;
                 if (stage && blend && startsWith(*stage, "environment") && programs_.resolve(*blend, prog))
@@ -343,6 +365,8 @@ private:
                 // Some are nothing but a reflection.
                 const bool clear = !image && mirror.x + mirror.y + mirror.z > 0;
                 if (clear) image = decl.image("sparespecularmap");
+                // Splinters and the like, whose program does not say how it blends: their pictures say by alpha where there is something.
+                if (forSprites && stage && startsWith(*stage, "particlestaticmesh") && state.blend == SurfaceBlend::Opaque) state.blend = SurfaceBlend::Alpha, state.alphaTest = false;
                 if (!image || state.blend == SurfaceBlend::Other) break;
                 // A light without a picture, meant for the glow around bright things: here it would be a white board.
                 if (forSprites && stage && *stage == "softparticleaddemissive") break;
@@ -660,13 +684,6 @@ private:
                     for (int c = 0; c < 3; ++c) p[c] = uint8_t(p[3] ? std::min(255, p[c] * 255 / p[3]) : 0);
                     break;
                 case SurfaceBlend::InverseMultiply: black(luma); break;
-                case SurfaceBlend::Stain: {
-                    // As a colour that covers: what all channels take away together is how much it does.
-                    const int least = std::min({p[0], p[1], p[2]}), covers = 255 - least;
-                    for (int c = 0; c < 3; ++c) p[c] = uint8_t(covers ? (p[c] - least) * 130 / covers : 0);
-                    p[3] = uint8_t(covers < 10 ? 0 : covers);
-                    break;
-                }
                 default: break;
             }
         }
@@ -1201,6 +1218,24 @@ std::string levelTitle(const std::string& map) {
     return t;
 }
 
+std::string brokenModelOf(const GameData& game, const std::string& name) {
+    constexpr std::string_view kEnd = ".break";
+    if (name.size() <= kEnd.size() || name.compare(name.size() - kEnd.size(), kEnd.size(), kEnd) != 0) return name;
+    std::vector<uint8_t> bytes;
+    std::string ignored;
+    const GameData::Hit hit = game.find("breakable", name.substr(0, name.size() - kEnd.size()));
+    if (!hit || !game.read(hit, bytes, ignored)) return {};
+    // "{ model path", before anything else that could be called so.
+    std::istringstream words(std::string(bytes.begin(), bytes.end()));
+    for (std::string w; words >> w;)
+        if (w == "model" || w == "{model") {
+            words >> w;
+            for (char& c : w) c = c == '\\' ? '/' : c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
+            return w;
+        }
+    return {};
+}
+
 bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel& out, std::string& error) {
     const GameData::Hit hit = game.find("discreteAnimation", name);
     std::vector<uint8_t> bytes;
@@ -1320,6 +1355,20 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             measure(pieces.back());
             return true;
         }
+        // What will fall to pieces has no other model.
+        if (const std::string whole = brokenModelOf(game, name); whole != name) {
+            const auto [known, first] = brokenPieces.try_emplace(name, pieces.size());
+            piece = known->second;
+            if (!first) return true;
+            const auto [it, fresh] = broken.try_emplace(whole);
+            std::string why;
+            if (fresh && !loadBrokenModel(game, whole, it->second, why)) ++report.missingModels, it->second = BrokenModel();
+            pieces.emplace_back();
+            pieces.back().name = name;
+            pieces.back().model = allPieces(it->second);
+            measure(pieces.back());
+            return true;
+        }
         GameData::Hit hit = game.find("model", name);
         if (!hit) hit = game.find("model", name + ".bmodel");
         if (!hit) return false;
@@ -1374,6 +1423,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     // Materials, and with them the ordinary images.
     Materials materials(game, out, options.blockFormats, report);
     if (options.memoryBudget) materials.maxImageSize = 512;
+    materials.bends = options.bends;
     if (Look look; mood.look.empty() || !loadLook(game, mood.look, look, &materials.around) || materials.around.empty()) loadLook(game, "default", look, &materials.around);
     size_t vertices = 0, indices = 0;
     auto prepare = [&](const Model& m) {
@@ -1505,7 +1555,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     if (game.readFile(foliagePath(map), plantBytes, why) && parseFoliage(plantBytes.data(), plantBytes.size(), plants, why) && !plants.plants.empty()) {
         std::vector<Vec4> rects;
         std::vector<std::vector<Vec4>> pieces;
-        const uint32_t material = materials.plantMaterial(plants.names, rects, pieces);
+        std::vector<size_t> cards(plants.names.size());
+        for (const FoliagePlant& p : plants.plants) cards[plants.types[p.type].name] += plants.types[p.type].crossed ? 1 : 2;
+        const uint32_t material = materials.plantMaterial(plants.names, rects, pieces, cards);
         if (material != kNone) report.plants = addPlants(plants, rects, pieces, material, out);
     }
     applyMood(game, map, mood, entities, playable, out);

@@ -8,6 +8,7 @@
 #include <set>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <functional>
@@ -25,6 +26,8 @@ public:
     bool scripted(const std::string& name) const { return functions_.count(lowerName(name)) != 0; }  // that the script opens it at all
     // The triggers whose own function of the script opens it, also those that still wait for something else to wake them.
     std::vector<EntityId> callers(const World& world, const Entity& door) const;
+    // And those whose function shows it, as it does with a bar that falls behind him; also when they have been set off.
+    std::vector<EntityId> showers(const World& world, const Entity& bar) const;
     // An energy core that has power and that shots can take it from.
     static bool isLiveCore(World& world, const Entity& e);
     static bool isTarget(World& world, const Entity& e);
@@ -38,6 +41,8 @@ public:
     const std::map<std::string, std::vector<std::string>>& functions() const { return functions_; }  // by what they open
     // Whether a script moves it: by its name, or as a part of another thing that has a script.
     bool scripted(World& world, const Entity& e) const;
+    // A part of the level that neither the script nor anything else in there knows by name: it stays as it is.
+    bool untouched(const World& world, const Entity& e) const;
     // The objects of the script, in lower case, that go up when they are set off and down the next time, and how far.
     const std::map<std::string, float>& lifts() const { return lifts_; }
 
@@ -50,7 +55,10 @@ private:
     void know(const World& world) const;
 
     std::map<std::string, std::vector<std::string>> functions_;  // all lower case
+    std::map<std::string, std::set<std::string>> shows_;         // what is shown, by which functions
     std::map<std::string, float> lifts_;
+    std::unordered_set<std::string> mentioned_;                  // by the script, for whatever reason
+    mutable std::unordered_set<std::string> named_;              // of the parts of the level, by anything else
     mutable const World* known_ = nullptr;
     mutable size_t count_ = 0;
     // What a group sets off once so many of it are dead, or only so many still alive.

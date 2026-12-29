@@ -125,6 +125,8 @@ public:
     bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
+    const HitBox* headBox() const;  // null: its model has none
+    Vec3 head();                    // the middle of that, as he holds it now; without one where the eyes are
     Vec3 chest() const { return trunk_ ? *trunk_ : motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : middle_)}; }
     const Capsule& capsule() const { return tuning_.capsule; }
     const WeaponDef& weapon() const { return weapon_; }
@@ -137,7 +139,15 @@ public:
     const Ragdoll& ragdoll() const { return doll_; }
     // The place it is in or on its way to; null if none.
     const Vec3* coverSpot() const { return state_ == State::Cover ? &spot_ : nullptr; }
+    bool afraid() const { return afraid_ > 0; }
+    bool comingRound() const { return flank_.has_value(); }  // on its way to the player's side
     void comment(Game& game, const char* event, float chance) { say(game, event, chance); }
+    // He saw a comrade die.
+    void lost(const Bandit& other) {
+        if (other.traits_.clan == traits_.clan) ++felled_, fear_ += 0.5f;
+        bodies_.push_back(other.entity_);
+    }
+    void missed(Game& game, Vec3 from, Vec3 to);  // a shot of the player's went that way
     bool searched = false;  // the player took what the body had
 
     // See bandit_kind.cpp.
@@ -155,6 +165,7 @@ public:
     // Comes down on a jet pack from there, and fights when it is on the ground. False if it cannot, or that is too low.
     // For drop ships: show the soldier first (World::setHidden), then call this. `land`: where, near to below it.
     bool dropFrom(Game& game, Vec3 from, const Vec3* land = nullptr);
+    void fallOn(Game& game, Vec3 land);  // what he was about to come down on is no longer there
     bool packed() const { return pack_; }  // with the jet pack on the back
     void shortOut(Game& game);  // an electric pulse
     void turnOn(Game& game, EntityId who);
@@ -214,8 +225,13 @@ private:
         Vec3 at;
         float yaw = 0, sway = 0;     // how it looks about there
         float on = 0, there = 0;     // seconds on the way, and since it is there
+        bool body = false;           // of a comrade, about whom it has not said anything yet
     } corner_;
     std::vector<EntityId> corners_;  // since it lost him
+    float searched_ = 0;             // for how long since then
+    std::vector<EntityId> bodies_;   // that it knows of
+    bool searching(const Game& game) const;  // it may leave its place for that
+    bool mourns(Game& game);         // see bandit_talk.cpp
     bool looked_ = false;            // for the first of them
     float bored_ = 0;              // below 0: has had enough of waiting there
     float falling_ = 0;            // seconds in which it runs to its post first
@@ -262,6 +278,13 @@ private:
     bool react(Game& game, std::initializer_list<const char*> what);  // false if it has no animation for any
     bool dive(Game& game);
     bool stagger(Game& game, bool front);
+    bool shuns(Game& game);
+    bool evades(Game& game, float ahead, float aside);  // a dive, if there is room, with these chances
+    void minds(Game& game, float dt);                   // that it is being aimed at, and that its comrades die
+    bool comesRound(Game& game, float dt);              // goes out of the player's sight to a place at his side
+    float aimedAt_ = 0, fear_ = 0, afraid_ = 0, flankWait_ = 0, flankFor_ = 0;
+    std::optional<Vec3> flank_, flankOf_;  // where it goes to come from the side, and where the player was then
+    bool reels(Game& game, const HitBox* where, Vec3 from);  // the same for people, by how hard and where they were hit
     const NavMesh& nav(const Game& game) const;
     // Moves over things and into the level: clips played one after another with nothing in the way, bent so that they
     // end at `to` if that is known.
@@ -288,12 +311,18 @@ private:
     void play(Game& game, const std::string& alias, bool loop, float fade = 0.2f);
     std::shared_ptr<const AnimClip> clip(const Game& game, const std::string& alias, size_t variation = 0) const;
     void events(Game& game);
+    void hum(Game& game, const std::string& type);  // a sound of the clip it plays, that may go on and on
+    void hushClip(Game& game);
     void pose();
     Mat4 placement(float ahead) const;
     Vec3 local(Vec3 p) const;  // of a point in the world, without what placement() smooths
     Vec3 muzzle();
     // "awareness.enemySighted"; silent if its kind has no such line.
-    void say(Game& game, const char* event, float chance = 1);
+    bool say(Game& game, const char* event, float chance = 1, bool where = false);  // where: it says where the player is
+    const Entity* spot(Game& game) const;
+    // See bandit_talk.cpp.
+    void remark(Game& game, float dt);
+    Bandit* comrade(Game& game, float within, bool blind = false) const;  // the nearest one of his clan; blind: who does not see the enemy
     // The alias of an animation for the weapon it holds, or the one for any weapon; empty if neither exists.
     const std::string& named(const Game& game, const std::string& what);
 
@@ -313,7 +342,10 @@ private:
     int grenades_ = 0;
     BanditTraits traits_;
     std::map<std::string, std::string> names_;     // see named()
-    std::map<std::string, double> said_;           // seconds since the level began
+    std::map<std::string, double> said_;           // from when on he may say it again, for what each has his own time for
+    int felled_ = 0;                               // of his comrades, before his eyes
+    float remarkWait_ = 0, comes_ = 0;             // comes_: for how long the enemy has come nearer; below 0, gone further away
+    bool calledCharge_ = false, calledFew_ = false, calledLimp_ = false;
     double speaking_ = 0;
     int speakingPriority_ = 0;
     bool telling_ = false;  // a line of a scene, which goes on
@@ -325,6 +357,8 @@ private:
     // Wounded: which part was hit most, and the clip and share of the speed it leaves for running.
     bool canLimp_ = false, limps_ = false;
     float healthBefore_ = 0, limp_ = 1;
+    float shunWait_ = 0;
+    float felt_ = 0;  // share of the full health that the last hit took
     std::map<std::string, float> harmed_;
     std::string limping_;
     bool blind_ = false;  // until it is hit, touched, sent or hears something
@@ -343,6 +377,7 @@ private:
     const CharacterModel* ownSecond_ = nullptr;
     std::optional<Vec3> errand_;
     std::string death_;     // clip of its end there
+    std::string hums_, humType_;  // the clip of the last sound that may go on and on, and what event it was
     Vec3 barrel_;
     std::vector<EntityId> patrol_;
     std::string group_;

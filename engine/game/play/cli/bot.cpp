@@ -298,6 +298,8 @@ GameInput Bot::reach(Vec3 thing) {
     const Entity* there = game_.world().get(game_.useTarget());
     const bool held = flat(d) < 150 && stuck_ >= 0.3f && there && length(game_.gripOf(*there) - thing) < 5;
     if (flat(d) > 85 && !at && !held) return toward(thing, false);
+    // Below the floor he stands on it is near, too, but the way there is down the stairs.
+    if (thing.z < game_.playerFeet().z - 60 && !(there && length(game_.gripOf(*there) - thing) < 5)) return toward(thing, false);
     GameInput in;
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     // Straight above him nobody has to look at it.
@@ -456,7 +458,7 @@ bool Bot::breaks(GameInput& in, Vec3 to) {
     if ((boards_ -= kStep) <= 0 || game_.hud().clip <= 0) return false;
     const Vec3 eye = game_.playerEye(), feet = game_.playerFeet(), on = normalize(Vec3{to.x - feet.x, to.y - feet.y, 0}, {1, 0, 0});
     for (const Entity& e : game_.world().entities()) {
-        if (e.className != "idProp_Breakable" || !e.present()) continue;
+        if ((e.className != "idProp_Breakable" && e.className != "idDamageableEntity") || !e.present()) continue;
         Aabb box = game_.solids().boxOf(e.id);
         if (!box.valid()) continue;
         const Vec3 middle = box.center();
@@ -896,6 +898,14 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     }
     gunFor_ = gunFor_ > 3 ? (gunFor_ > 23 ? 0 : gunFor_ + kStep) : gunFor_;
     const Target* gun = able && gunFor_ <= 3 && fight && !enemy && hud.clip + hud.reserve > 0 ? this->gun() : nullptr;
+    // A bomb that comes nearer is shot before anybody else is.
+    if (able && fight && hud.clip + hud.reserve > 0)
+        for (const Target* t : game_.targets()) {
+            const Entity* const e = game_.world().get(t->entity());
+            const Vec3 way = game_.playerEye() - t->middle();
+            const float d = length(way);
+            if (e && e->className == "idSplineFollower" && d < 1100 && d > t->radius() && (!enemy || d < 1.5f * length(enemy->feet() - feet)) && game_.solids().sees(t->middle() + way * (t->radius() / d), game_.playerEye()) && (!gun || enemy || d < length(gun->middle() - game_.playerEye()))) gun = t, enemy = nullptr;
+        }
     if (enemy || gun) {
         watching_ += kStep;
         if (gun) gunFor_ += kStep;

@@ -114,7 +114,7 @@ TEST(settings_mean_something) {
 TEST(difficulty_reaches_the_enemies) {
     rig::Rig r;
     r.files["aibehavior/some"] =
-        "{ edit = { minWaitInCoverTime = { setting = { setting[0] = 2500; setting[1] = 1000; } } maxWaitInCoverTime = { setting = { setting[2] = 3000; setting[3] = 2500; } }"
+        "{ edit = { takeCoverBehaviors = { minWaitInCoverTime = { setting = { setting[0] = 2500; setting[1] = 1000; } } maxWaitInCoverTime = { setting = { setting[2] = 3000; setting[3] = 2500; } } }"
         " maxThrowError = { setting = { setting[0] = 192; setting[1] = 192; setting[2] = 128; setting[3] = 64; } } } }";
     game::Field edit;
     Decl decl;

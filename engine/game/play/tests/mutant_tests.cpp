@@ -529,6 +529,91 @@ TEST(a_mutant_has_a_show_of_its_own) {
     CHECK(s.bandit("far").feet().x < x - 60);
 }
 
+// A man staggers if the hit took enough of his health, by the part that was hit. Where nothing is said about him: a quarter.
+TEST(a_man_staggers_from_a_hard_hit) {
+    for (const char* least : {"0.1", "0.9", "1", ""}) {
+        MutantRig r;
+        r.files["aibehavior/bandit"] = "{ edit = { damageBehaviors = { " + (*least ? "staggerThresholdStanding = " + std::string(least) + "; staggerThresholdWalking = " + least + "; staggerThresholdRunning = " + least + ";" : std::string()) + " minStaggerPainInterval = 2000; } } }";
+        for (const char* c : {"club/pain/stagger/front/chest", "club/pain/moving/front/upper"}) r.clip(c, 20, [](float) { return Vec3{}; });
+        CHECK(r.start(r.clubman(1500, "")));
+        Bandit& b = r.bandit("man");
+        b.turnOn(*r.game, r.game->world().player());
+        r.run(1.5);
+        const auto hit = [&](float share) {
+            bool stopped = false;
+            b.takes(*r.game, nullptr, share * 100, {}, false, stopped), b.hurt(*r.game, nullptr, {});
+        };
+        hit(0.05f), r.run(0.1);
+        CHECK(r.logged("react man") == 0);
+        hit(0.3f), r.run(0.1);
+        CHECK(r.logged("react man club/pain/") == (std::string(least) == "0.1" || !*least ? 1 : 0));
+        r.run(1), hit(0.3f), r.run(0.1);
+        CHECK(r.logged("react man") <= 1);  // not again so soon
+    }
+}
+
+TEST(a_man_dives_away_from_a_grenade) {
+    for (const char* avoids : {"usesAvoid = true;", "usesAvoid = false;"}) {
+        MutantRig r;
+        r.files["aibehavior/bandit"] = "{ edit = { usesAvoidDive = true; dodging = { avoidDiveChance = 100; } " + std::string(avoids) + " } }";
+        r.clip("club/combat/diveback", 30, [](float t) { return Vec3{-200 * t, 0, 0}; });
+        CHECK(r.start(r.clubman(900, "")));
+        Bandit& b = r.bandit("man");
+        b.turnOn(*r.game, r.game->world().player());
+        r.run(0.5);
+        ProjectileDef g;
+        g.kind = ProjectileDef::Kind::Grenade, g.blast = 1, g.blastRadius = 200, g.fuse = g.fuseLeast = 3;
+        const Vec3 ahead{std::cos(b.yaw()), std::sin(b.yaw()), 0};
+        r.game->launch(g, r.game->world().player(), b.feet() + ahead * 600.0f + Vec3{0, 0, 10}, {});
+        r.run(0.1);
+        CHECK(r.logged("react man") == 0);  // too far away to matter
+        r.game->launch(g, r.game->world().player(), b.feet() + ahead * 100.0f + Vec3{0, 0, 10}, {});
+        r.run(0.2);
+        CHECK(r.logged("react man club/combat/diveback") == (avoids[12] == 't' ? 1 : 0));
+    }
+}
+
+// Shot at he throws himself to a side, hit or not, and then not again for some seconds.
+TEST(a_man_dives_when_he_is_shot_at) {
+    for (const char* chance : {"100", "0"}) {
+        MutantRig r;
+        r.files["aibehavior/bandit"] = "{ edit = { dodging = { gunfireForwardDiveChance = " + std::string(chance) + "; minAimDodgeInterval = 3000; maxAimDodgeInterval = 3000; } } }";
+        r.clip("club/combat/diveforward", 30, [](float t) { return Vec3{200 * t, 0, 0}; });
+        CHECK(r.start(r.clubman(1900, "")));
+        Bandit& b = r.bandit("man");
+        b.turnOn(*r.game, r.game->world().player());
+        r.run(1.6);
+        const Vec3 side = normalize(cross(b.chest() - r.game->playerEye(), Vec3{0, 0, 1}));
+        r.shoot(b.chest() + side * 300.0f);
+        CHECK(r.logged("react man") == 0);  // nowhere near him
+        r.shoot(b.chest() + side * 40.0f);
+        CHECK(r.logged("react man club/combat/diveforward") == (chance[0] == '1' ? 1 : 0));
+        r.run(0.8), r.shoot(b.chest() + side * 40.0f);
+        CHECK(r.logged("react man") == (chance[0] == '1' ? 1 : 0));
+    }
+}
+
+// The same when the player only takes aim, but not if he looks elsewhere.
+TEST(a_man_dives_when_he_is_aimed_at) {
+    for (const bool aims : {true, false}) {
+        MutantRig r;
+        r.files["aibehavior/bandit"] = "{ edit = { dodging = { aimForwardDiveChance = { setting = { setting[0] = 100; setting[1] = 100; setting[2] = 100; setting[3] = 100; } } minAimDodgeInterval = 3000; maxAimDodgeInterval = 3000; } } }";
+        r.clip("club/combat/diveforward", 30, [](float t) { return Vec3{200 * t, 0, 0}; });
+        CHECK(r.start(r.clubman(1900, "")));
+        Bandit& b = r.bandit("man");
+        b.turnOn(*r.game, r.game->world().player());
+        r.run(1.5);
+        for (int i = 0; i < 40; ++i) {
+            const Vec3 d = b.chest() + Vec3{0, aims ? 0.0f : 300.0f, 0} - r.game->playerEye();
+            GameInput in;
+            in.yaw = std::remainder(std::atan2(d.y, d.x) - r.game->yaw(), 2 * kPi), in.pitch = std::atan2(d.z, flat(d)) - r.game->pitch();
+            r.run(1 / 60.0, in);
+        }
+        CHECK(r.logged("dodges the aim") == (aims ? 1 : 0));
+        CHECK(r.logged("react man club/combat/diveforward") == (aims ? 1 : 0));
+    }
+}
+
 // Hurt from afar some stop and roar at the player, before they would stagger; none does near by.
 TEST(a_mutant_that_is_hurt_may_rage) {
     for (const int from : {900, 250}) {
@@ -722,4 +807,33 @@ TEST(who_is_let_down_from_a_hook_stands_on_the_first_floor) {
     CHECK(r.bandit("hung").feet().z > 110 && r.bandit("hung").feet().z < 290);
     r.run(1.5);
     CHECK(std::fabs(r.bandit("hung").feet().z - 100) < 2);
+}
+
+// Data never say when it is over, and whoever died with the motor of a minigun running was heard until the level was left.
+TEST(what_goes_on_and_on_in_a_motion_ends_with_it) {
+    MutantRig r;
+    AnimEvent motor;
+    motor.type = "ae_soundWeapon", motor.frame = 4, motor.parameters = {{"sound", "gun/motor"}};
+    r.events("club/combat/runforward", {motor});
+    r.clip("club/death/front", 30, [](float) { return Vec3{}; }), r.events("club/death/front", {motor});
+    DeathClip end;
+    end.alias = "club/death/front", end.side = "front";
+    r.body->deaths.push_back(end);
+    CHECK(r.start(r.mutant("runs", {1500, 0, 0}, kAware)));
+    const EntityId id = r.game->world().find("runs")->id;
+    int going = 0, begun = 0;
+    const auto listen = [&] {
+        for (const SoundCue& c : r.game->takeSounds())
+            if (c.sound == "gun/motor") CHECK(c.owner == uint64_t(id)), ++going, ++begun;
+            else if (c.kind == SoundCue::Kind::StopLoops && c.owner == uint64_t(id)) going = 0;
+    };
+    for (int i = 0; i < 210; ++i) r.run(1 / 60.0), listen(), CHECK(going <= 1);  // never two at once, however often it comes round
+    CHECK(going == 1 && begun >= 2);
+    r.game->world().damage(id, 1000, kNoEntity);
+    r.run(0.05), listen();
+    CHECK(r.bandit("runs").dead() && going == 0);
+    // Nor what the fall itself brings along.
+    const int before = begun;
+    r.run(3), listen();
+    CHECK(begun == before + 1 && going == 0);
 }

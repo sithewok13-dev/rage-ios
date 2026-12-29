@@ -188,6 +188,50 @@ TEST(a_wide_road_is_led_round_a_rock_in_its_middle) {
     CHECK(r.bend(free, ground) == 0 && r.roads()[0].points.size() == 3);  // no room
 }
 
+// Three roads meet inside of a rock: they meet beside it, and each leads there.
+TEST(where_roads_meet_inside_of_a_rock_the_place_moves_out_of_it) {
+    const Aabb rock{{700, -600, -100}, {1300, 250, 300}};
+    const auto in = [&](Vec3 p) { return p.x > rock.min.x && p.x < rock.max.x && p.y > rock.min.y && p.y < rock.max.y; };
+    const auto free = [&](Vec3 a, Vec3 b) { return !RoadNetwork::crosses(rock, a, b); };
+    const auto ground = [](Vec3& p) { return p.z = 0, true; };
+    RoadNetwork r;
+    const RoadPoint middle{{1000, 0, 40}, 500};
+    const auto build = [&] { r.build({{"west", {{{-1000, 0, 0}, 500}, middle}}, {"east", {middle, {{3000, 0, 0}, 500}}}, {"north", {middle, {{1000, 2000, 0}, 500}}}, {"path", {{{1000, 0, 40}}, {{1000, 100, 40}}}, true}}); };
+    build();
+    CHECK(r.unbury([](Vec3) { return false; }, free, ground) == 0);
+    CHECK(r.unbury(in, free, ground) == 1);
+    const Vec3 at = r.roads()[0].points[1].position;
+    CHECK(!in(at) && at.y > 250 && length(at - Vec3{1000, 0, 0}) < 600);
+    CHECK(length(r.roads()[1].points[0].position - at) < 1 && length(r.roads()[2].points[0].position - at) < 1);
+    CHECK(r.unbury(in, free, ground) == 0);
+    r.bend(free, ground);
+    for (int i = 0; i < 3; ++i)
+        for (size_t k = 1; k < r.roads()[size_t(i)].points.size(); ++k) CHECK(free(r.roads()[size_t(i)].points[k - 1].position, r.roads()[size_t(i)].points[k].position));
+    CHECK(!r.route({-900, 0, 0}, {2900, 0, 0}).empty());
+    // No place that all of them lead to: it stays.
+    build();
+    CHECK(r.unbury(in, [](Vec3, Vec3) { return false; }, ground) == 0 && r.roads()[0].points[1].position.x == 1000);
+}
+
+TEST(a_point_of_a_road_that_hangs_in_the_air_comes_down) {
+    const auto ground = [](Vec3& p) { return p.z = p.x > 7000 ? -300.f : 0.f, true; };
+    bool open = true;
+    const auto free = [&](Vec3, Vec3) { return open; };
+    RoadNetwork r;
+    // One that hangs, one that nearly lies on the ground, and the two ends, where others may join.
+    const auto build = [&](bool onFoot) { r.build({{"high", {{{0, 0, 350}}, {{1000, 0, 340}}, {{2000, 0, 60}}, {{3000, 0, 350}}}, onFoot}}); };
+    build(false);
+    open = false;
+    CHECK(r.lower(free, ground) == 0 && r.roads()[0].points[1].position.z == 340);  // a bridge, say, that nothing under it joins
+    open = true;
+    CHECK(r.lower(free, ground) == 1);
+    const std::vector<RoadPoint>& p = r.roads()[0].points;
+    CHECK(p.size() == 4 && p[0].position.z == 350 && p[1].position.z == 0 && p[2].position.z == 60 && p[3].position.z == 350);
+    CHECK(r.lower(free, ground) == 0);
+    build(true);
+    CHECK(r.lower(free, ground) == 0);
+}
+
 TEST(one_gets_off_where_only_people_get_through) {
     RoadNetwork r;
     r.build({{"in", {{{0, 0, 0}}, {{1000, 0, 0}}, {{3000, 0, 0}}}}});
@@ -201,6 +245,14 @@ TEST(one_gets_off_where_only_people_get_through) {
     CHECK(way.size() > 3 && off > 1300 && off < 1501 && std::fabs(way.back().position.x - 2900) < 1);
     CHECK(r.route({100, 0, 0}, {2900, 0, 0}, RoadNetwork::Use::Walk).size() > 3);
     CHECK(!r.route({1700, 0, 0}, {2900, 0, 0}).empty());  // behind it one may drive again
+    // Nor does one drive through that wall from another road that ends right before it, though the piece behind is near.
+    r.build({{"in", {{{1000, 0, 0}}, {{2000, 0, 0}}, {{3000, 0, 0}}}}, {"to it", {{{1380, 3000, 0}}, {{1380, 1000, 0}}, {{1380, 0, 0}}}}});
+    r.part([](const RoadPoint& a, const RoadPoint& b, Vec3& at) { return at = {1500, 0, 0}, a.position.y == 0 && b.position.y == 0 && a.position.x < 1500 && b.position.x > 1500; });
+    CHECK(r.route({1380, 2900, 0}, {2900, 0, 0}).empty() && !r.route({1380, 2900, 0}, {1100, 0, 0}).empty());
+    off = 0;
+    for (const RoadPoint& p : r.route({1380, 2900, 0}, {2900, 0, 0}, RoadNetwork::Use::DriveThenWalk))
+        if (p.onFoot && off == 0) off = p.position.x;
+    CHECK(off > 1300 && off < 1501);
     // Round by another road rather than on foot for long, but not for a few steps.
     const auto whole = [&](float end) {
         r.build({{"in", {{{0, 0, 0}}, {{1000, 0, 0}}, {{end, 0, 0}}}}, {"round", {{{0, 0, 0}}, {{0, 6000, 0}}, {{end, 6000, 0}}, {{end, 0, 0}}}}});

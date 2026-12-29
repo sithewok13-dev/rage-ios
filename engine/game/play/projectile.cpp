@@ -136,8 +136,8 @@ Vec3 lobVelocity(Vec3 from, Vec3 to, float gravity, float seconds) {
     return (to - from) * (1 / t) + Vec3{0, 0, 0.5f * gravity * t};
 }
 
-Projectile::Projectile(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target)
-    : def_(def), thrower_(thrower), target_(target), at_(from), before_(from), velocity_(velocity) {}
+Projectile::Projectile(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target, bool atHead)
+    : def_(def), thrower_(thrower), target_(target), at_(from), before_(from), velocity_(velocity), atHead_(atHead) {}
 
 bool Projectile::gone(Game& game) {
     if (humming_) game.silence(sound_);
@@ -183,7 +183,7 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         dir = steer(dir, way, (kSteer * 1.6f + 400 / std::max(100.0f, length(to)) * 4) * dt);
     } else if (target_ != kNoEntity) {
         Bandit* b = game.banditAt(target_);
-        if (b && !b->dead()) dir = steer(dir, normalize(b->chest() - at_, dir), (kSteer + 4 * age_) * dt);
+        if (b && !b->dead()) dir = steer(dir, normalize((atHead_ ? b->head() : b->chest()) - at_, dir), (kSteer + 4 * age_) * dt);
         else if (const Game::Dummy* d = b ? nullptr : game.dummyOf(target_)) dir = steer(dir, normalize(d->at - at_, dir), (kSteer + 4 * age_) * dt);
         else target_ = kNoEntity;
     }
@@ -205,7 +205,8 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         }
     // Its blades are wide.
     if (!who && !returning_ && target_ != kNoEntity)
-        if (Bandit* b = game.banditAt(target_); b && !b->dead() && length(b->chest() - end) < 26) who = b, body.fraction = 1;
+        if (Bandit* b = game.banditAt(target_); b && !b->dead() && length((atHead_ ? b->head() : b->chest()) - end) < (atHead_ ? 18 : 26))
+            who = b, body.fraction = 1, body.box = atHead_ ? b->headBox() : nullptr;
     Game::TargetHit met;
     Target* const machine = mine && !returning_ ? game.targetOn(at_, end, met) : nullptr;
     if (machine && (!who || met.fraction < body.fraction)) {
@@ -220,7 +221,7 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         if (!def_.fleshSound.empty()) game.sound(def_.fleshSound, at);
         const Means means(game, thrower_ == game.world().player() ? def_.name : "");
         game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm, def_.damageDecl);
-        target_ = kNoEntity;
+        target_ = kNoEntity, atHead_ = false;
         victims_.push_back(struck_);
         if (int(victims_.size()) < def_.victims) {
             // On to the next enemy close by that it has not hit yet.

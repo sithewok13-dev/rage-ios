@@ -175,6 +175,7 @@ float Bandit::takes(Game& game, const HitBox* where, float damage, Vec3 from, bo
     }
     // A blast in front of the shield leaves him whole but throws him all the same: there are clips for it from all sides.
     const float felt = blast && heldOff_ ? damage : b.damage;
+    felt_ = health_ > 0 ? b.damage / health_ : 0;
     if (kind_ && fighting() && health_ > 0) kind_->hurt(felt / health_, std::cos(off) >= 0, where ? where->painGroup : std::string(), blast);
     stopped = b.stopped;
     return b.damage;

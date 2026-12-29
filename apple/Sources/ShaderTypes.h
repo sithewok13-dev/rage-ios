@@ -3,7 +3,7 @@
 #include <simd/simd.h>
 
 enum { BufferVertices = 0, BufferFrame = 1, BufferInstances = 2, BufferMaterial = 3, BufferSkin = 4, BufferJoints = 5 };
-enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2, TextureBehind = 3, TextureOther = 4, TextureScene = 5, TextureGlare = 6, TextureShine = 7, TextureAround = 8, TextureAroundBefore = 9 };
+enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2, TextureBehind = 3, TextureOther = 4, TextureScene = 5, TextureGlare = 6, TextureShine = 7, TextureAround = 8, TextureAroundBefore = 9, TextureDepth = 10 };
 enum { SamplerRepeat = 0, SamplerPages = 1 };
 enum { ConstantMask = 0, ConstantVirtual = 1, ConstantSkinned = 2, ConstantBlend = 3, ConstantReflects = 4 };
 
@@ -73,6 +73,9 @@ struct ScreenUniforms {
     simd_float4 levels;  // blur, radialReach, radialShare, drained
     simd_float4 places;  // doubleVision, radialAt
     simd_float4 glare;   // how strong it is
+    // rage::FocusTerms; screenFocusFragment only
+    simd_float4 focus;   // focus, byNear, byFar, most
+    simd_float4 depths;  // depth 1 is so far away, from which depth on it is in the hands, tall
 };
 
 // ThrownDraw in engine/render/thrown.h
@@ -96,5 +99,5 @@ struct ScreenPictureUniforms {
     simd_float4 color;  // and strength
     float bend, blur;
     unsigned int kind;
-    float pad;
+    float glare;  // how strong it is
 };

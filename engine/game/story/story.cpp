@@ -729,6 +729,8 @@ bool Story::overHere() const {
     return done;
 }
 
+constexpr float kBeforeGate = 300;  // from it
+
 // The main story may only have a mark in some other level. Whoever is done with a side job then needs the way out.
 Objective Story::objective(World& world) {
     Objective o = nextGoal(world);
@@ -736,6 +738,22 @@ Objective Story::objective(World& world) {
         const Entity* out = wayOut(world, isOpenCountry);
         placeIs(world, out ? out : wayOut(world, [&](const std::string& map) { return map != map_; }), o);
     }
+    // The way out may be shut, and somebody before it who has it opened.
+    const Entity* const mark = world.get(o.entity);
+    const Entity* const gate = !mark || mark->className == "idVolume_ShowGui_Leveltransition" ? mark : wayOutUnder(world, *mark);
+    if (!o.hasPlace || !gate || transitionAvailable(world, *gate)) return o;
+    const Entity* guard = nullptr;
+    float near = kBeforeGate;
+    for (const Entity& e : world.entities()) {
+        const std::string talks = isFriendly(e) && e.present() && !(e.actor && e.actor->dead) ? e.fields.text("aiEditable.interactions.playerInteraction") : "";
+        const float far = length(e.origin - mark->origin);
+        if (talks.empty() || far >= near) continue;
+        const Interactions all = interactions(talks, e.fields.text("npcName"));
+        const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
+        const Field* const job = t.what == TalkChoice::What::Offer ? decls_.find("job", t.item->job) : nullptr;
+        if (job && job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") != 0) guard = &e, near = far;
+    }
+    if (guard && placeIs(world, guard, o)) o.personKey = guard->fields.text("npcName");
     return o;
 }
 

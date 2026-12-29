@@ -75,6 +75,8 @@ struct Level {
     ScreenEffects glass;  // see RageScreen
     MovingPicture film, console;  // see RageEffects
     uint32_t hurt = kNone;        // the same
+    MadeUpBlasts blasts;          // see RageBlasts
+    uint32_t air = kNone;         // see RageAir
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -242,7 +244,7 @@ struct SavingTo {
     BOOL _withoutZips;  // since the app was opened: one of them cannot be used
     __weak GCController* _padInUse;  // the one that was used last, as there may be several
     BOOL _awake;  // the screen is kept on, see updateSleep
-    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
+    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts, _air;
     BOOL _copied;  // the version, a moment ago
     BOOL _reportCopied;  // since the menu was opened
     BOOL _tellEnd;       // the app ended badly the last time, and that was not told yet
@@ -356,7 +358,7 @@ struct SavingTo {
     _scriptWait = 2;
     if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
     _hudPreview = [args boolForKey:@"RageHudPreview"];
-    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"];
+    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"], _blasts = [args boolForKey:@"RageBlasts"], _air = [args boolForKey:@"RageAir"];
     if ([args stringForKey:@"RageTestSound"]) [self testSound];
     if (NSString* how = [args stringForKey:@"RageTestCrash"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [Diagnostics crashForTesting:how]; });
@@ -503,6 +505,14 @@ struct SavingTo {
     [_topButtons.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12].active = YES;
     [_actionButtons.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-24].active = YES;
     [self updateControlsVisibility];
+}
+
+// How the scene, the window and the device lie, each as it says itself: for the tests, see `launch:` there.
+- (NSString*)wayUp {
+    UIWindow* const window = self.view.window;
+    const CGRect in = window.bounds, on = window.screen.bounds, fixed = window.screen.fixedCoordinateSpace.bounds;
+    return [NSString stringWithFormat:@"scene %ld, device %ld, window %.0fx%.0f, screen %.0fx%.0f, fixed %.0fx%.0f, state %ld", long(window.windowScene.interfaceOrientation), long(UIDevice.currentDevice.orientation),
+                                      in.size.width, in.size.height, on.size.width, on.size.height, fixed.size.width, fixed.size.height, long(window.windowScene.activationState)];
 }
 
 // The thumbs are somewhere else on the picture then, and what they hold is not where it was.
@@ -708,6 +718,9 @@ static const char* heatName() {
     if (_renderer) {
         RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on(), _extras.least());
         q.calm = _calm;
+        // What is far out of focus: only with this launch argument, not for players yet.
+        static const bool focus = [NSUserDefaults.standardUserDefaults boolForKey:@"RageFocus"];
+        q.focus = focus && _extras.on() && _renderer->prepareFocus();
         _renderer->setQuality(q);
     }
     // Until the view is on a screen it does not know how fine that is.
@@ -2084,7 +2097,8 @@ static uint64_t ownState(uint64_t* bytes) {
         _level.reset();
     }
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
-    const BOOL effects = _effects, onGlass = _onGlass;
+    const BOOL effects = _effects, onGlass = _onGlass, blasts = _blasts, air = _air;
+    const bool haze = [NSUserDefaults.standardUserDefaults boolForKey:@"RageHaze"];  // hot air bends what is behind it; not for players yet
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     const std::string language = [self language];
     BOOL builtIn = !entry;
@@ -2110,6 +2124,8 @@ static uint64_t ownState(uint64_t* bytes) {
             if (builtIn) {
                 scene = makeTestLevel();
                 if (effects) level->hurt = showWounded(scene), showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene), level->console = showFilm(scene, "tiles", true);
+                if (blasts) level->blasts = showBlasts(scene);
+                if (air) level->air = showAir(scene);
                 if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
@@ -2127,6 +2143,7 @@ static uint64_t ownState(uint64_t* bytes) {
                     tell(Part::Mission, 0);
                     level->play = std::make_unique<PlaySession>();
                     ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, language, error);
+                    options.bends = haze;
                     if (ok) level->play->addTo(options);
                     options.collision = false;  // that is for looking around
                 }
@@ -2212,6 +2229,7 @@ static uint64_t ownState(uint64_t* bytes) {
                       CameraController::Mode::Fly);
     _show.clear();
     if (_onGlass) _show.screen = level->glass;
+    if (_blasts) showBlasts(_show, level->blasts);
     if (_effects) {
         showWounded(_show, level->hurt, {5.5f, 6.4f, 0});
         if (level->film.pixels) _show.pictures.push_back(level->film);
@@ -2661,7 +2679,8 @@ static uint64_t ownState(uint64_t* bytes) {
         cam.view = _camera.view();
         cam.eye = _camera.eye();
     }
-    if (!moving && (_effects || _onGlass)) moving = &_show;
+    if (!moving && _air && _level && _level->air != kNone) _show.screen.clear(), showAir(_level->air, cam.view, cam.eye, cam.fovY, _show.screen);
+    if (!moving && (_effects || _onGlass || _blasts || _air)) moving = &_show;
     // The capture is taken in the first frame, at time 0.
     cam.time = pictureTime(_time);
     _time += dt;
@@ -2781,6 +2800,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // What was asked for, what the system says, and what may be in the way of going dark.
         @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
         @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_usingPad) ],
+        @"way" : [self wayUp],
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
         @"more" : @[

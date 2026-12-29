@@ -1,5 +1,6 @@
 #include "engine/formats/particle_decl.h"
 
+#include "engine/formats/bmodel.h"
 #include "engine/formats/decl_lines.h"
 
 #include <algorithm>
@@ -82,10 +83,11 @@ void readStage(const Words& w, const ParticleTables& tables, const std::vector<P
         s.facing = w[1] == "trail" ? Facing::Trail : w[1] == "aimed" ? Facing::Along : w[1] == "x" ? Facing::AcrossX : w[1] == "y" ? Facing::AcrossY : w[1] == "z" ? Facing::Flat : w[1] == "xyz" ? Facing::Tumbling : Facing::Viewer;
         if (s.facing == Facing::Trail) s.trail = clampf(number(w, 3), 0, 2);
     } else if (key == "sizex") parm(s.size);
+    else if (key == "sizey") parm(s.high);
     else if (key == "aspect") parm(s.aspect);
     else if (key == "anglex") parm(s.angle), s.angled = true;
-    else if (key == "angley" || key == "anglez") s.angled = true;
-    else if (key == "staticmesh") s.mesh = true;
+    else if (key == "angley" || key == "anglez") parm(s.tilt[key == "anglez"]), s.angled = true;
+    else if (key == "staticmesh" && w.size() > 1) s.model = w[1];
     else if (key == "rotationspeedx") parm(s.turning);
     else if (key == "rotationspeedy") parm(s.rolling[0]);
     else if (key == "rotationspeedz") parm(s.rolling[1]);
@@ -167,6 +169,17 @@ ParticleTable parseParticleTable(std::string_view text) {
     return points;
 }
 
+// Half the sides of a model that is nothing but a rectangle around its middle, across z.
+void flatSides(const Model& m, float (&out)[2]) {
+    if (m.surfaces.size() != 1 || m.surfaces[0].vertices.size() != 4) return;
+    float most[2] = {0, 0};
+    for (const ModelVertex& v : m.surfaces[0].vertices)
+        for (int k = 0; k < 2; ++k) most[k] = std::max(most[k], std::fabs(v.position[k]));
+    for (const ModelVertex& v : m.surfaces[0].vertices)
+        if (!(std::fabs(v.position[2]) < 0.01f) || !(std::fabs(v.position[0]) > most[0] - 0.01f) || !(std::fabs(v.position[1]) > most[1] - 0.01f)) return;
+    if (most[0] > 0 && most[1] > 0 && most[0] < 4096 && most[1] < 4096) out[0] = most[0], out[1] = most[1];
+}
+
 std::shared_ptr<ParticleDef> loadParticle(const GameData& game, const std::string& name) {
     std::vector<uint8_t> bytes;
     std::string error;
@@ -181,7 +194,10 @@ std::shared_ptr<ParticleDef> loadParticle(const GameData& game, const std::strin
     auto tables = [&](const std::string& table) {
         return read("table", table) ? parseParticleTable({reinterpret_cast<const char*>(bytes.data()), bytes.size()}) : nullptr;
     };
-    return parseParticle(text, tables, *def, error) ? def : nullptr;
+    if (!parseParticle(text, tables, *def, error)) return nullptr;
+    for (ParticleStage& s : def->stages)
+        if (Model m; !s.model.empty() && read("model", s.model) && parseBModel(bytes.data(), bytes.size(), m)) flatSides(m, s.plate);
+    return def;
 }
 
 void ParticleLibrary::add(const GameData& game, const std::string& name) {
@@ -229,6 +245,8 @@ void ParticleLibrary::bind(const Scene& scene) {
         for (ParticleStage& s : def->stages) {
             s.sceneMaterial = at(s.material);
             s.additive = s.sceneMaterial != kNone && scene.materials[s.sceneMaterial].glow > 0.5f;
+            s.bends = s.sceneMaterial != kNone ? scene.materials[s.sceneMaterial].bends : 0;
+            s.bendTexture = s.bends > 0 ? scene.materials[s.sceneMaterial].albedoTexture : kNone;
         }
     for (auto& [name, index] : marks_) index = at(name);
 }

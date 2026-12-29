@@ -48,7 +48,8 @@ std::string wordBefore(const std::string& s, size_t at) {
 }  // namespace
 
 void Openers::read(std::string_view script) {
-    functions_.clear(), known_ = nullptr;
+    functions_.clear(), shows_.clear(), known_ = nullptr;
+    mentioned_.clear();
     const std::string s = withoutComments(script);
     std::string function;
     std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other, and of functions
@@ -79,11 +80,13 @@ void Openers::read(std::string_view script) {
             size_t end = i + 1;
             while (end < s.size() && letter(s[end])) ++end;
             const std::string name = lowerName(s.substr(i + 1, end - i - 1));
+            mentioned_.insert(name);
             const size_t at = s.find_first_not_of(" \t", end);
             bool does = false;
             if (at != s.npos && s[at] == '.')
                 for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove", ".rotate", ".rotateonce", ".rotatedownto"})
                     does |= lowerName(s.substr(at, what.size())) == what && at + what.size() < s.size() && !letter(s[at + what.size()]);
+            if (at != s.npos && lowerName(s.substr(at, 5)) == ".show" && at + 5 < s.size() && !letter(s[at + 5])) shows_[name].insert(function);
             // A screen is switched on for use.
             if (at != s.npos && lowerName(s.substr(at, 15)) == ".enableinteract")
                 if (const size_t in = s.find_first_not_of(" \t(", at + 15); in != s.npos) does |= lowerName(s.substr(in, 4)) == "true";
@@ -157,8 +160,17 @@ static bool sendsTo(World& world, const Entity& orders, const Aabb& place) {
 // Who points at whom, the other way round. That only changes when something new comes into the level.
 void Openers::know(const World& world) const {
     if (known_ == &world && count_ == world.entities().size()) return;
-    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), losses_.clear(), spawns_.clear();
+    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), losses_.clear(), spawns_.clear(), named_.clear();
+    std::unordered_set<std::string> parts;
+    for (const Entity& e : world.entities())
+        if (e.className == "idDynamicEntity") parts.insert(lowerName(e.name));
+    const std::function<void(const Field&, const std::string&)> look = [&](const Field& f, const std::string& self) {
+        for (const Field& c : f.children)
+            if (c.block) look(c, self);
+            else if (std::string to = lowerName(c.value); to != self && parts.count(to)) named_.insert(std::move(to));
+    };
     for (const Entity& e : world.entities()) {
+        if (!parts.empty()) look(e.fields, lowerName(e.name));
         if (e.className == "idEncounterGroupMgr")
             for (const Field* g : e.fields.list("groups")) {
                 const std::string group = lowerName(g->text("groupName"));
@@ -191,6 +203,12 @@ void Openers::know(const World& world) const {
     }
 }
 
+bool Openers::untouched(const World& world, const Entity& e) const {
+    know(world);
+    const std::string name = lowerName(e.name);
+    return e.className == "idDynamicEntity" && e.bindParent == kNoEntity && e.targets.empty() && !mentioned_.count(name) && !named_.count(name);
+}
+
 std::vector<EntityId> Openers::callers(const World& world, const Entity& door) const {
     know(world);
     std::vector<EntityId> out;
@@ -199,6 +217,15 @@ std::vector<EntityId> Openers::callers(const World& world, const Entity& door) c
             if (const auto by = calls_.find(function); by != calls_.end())
                 for (const EntityId id : by->second)
                     if (const Entity& e = world.entities()[size_t(id)]; e.active && e.clipBounds.valid() && (e.className == "idTrigger" || e.className == "idTrigger_Facing")) out.push_back(id);
+    return out;
+}
+
+std::vector<EntityId> Openers::showers(const World& world, const Entity& bar) const {
+    know(world);
+    std::vector<EntityId> out;
+    if (const auto f = shows_.find(lowerName(bar.name)); f != shows_.end())
+        for (const std::string& function : f->second)
+            if (const auto by = calls_.find(function); by != calls_.end()) out.insert(out.end(), by->second.begin(), by->second.end());
     return out;
 }
 

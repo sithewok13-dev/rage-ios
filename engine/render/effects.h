@@ -148,5 +148,13 @@ void showWater(Scene& scene, Vec3 middle);
 // Something with wounds, before the scene goes to the renderer, and then in every frame. Nothing if the scene has no such box.
 uint32_t showWounded(Scene& scene);
 void showWounded(DynamicFrame& frame, uint32_t mesh, Vec3 at);
+// Made-up blood on a wall and the floor, each kind of blast, a tank that bursts and a crate that breaks, at places of the
+// test level: made_up_blasts.cpp. The first before the scene goes to the renderer, the second in every frame.
+struct MadeUpBlasts {
+    uint32_t blood = kNone, fire = kNone, light = kNone, smoke = kNone, scorch = kNone, splinter = kNone;  // materials
+    uint32_t tank = kNone, shell = kNone, crate = kNone;                                    // meshes
+};
+MadeUpBlasts showBlasts(Scene& scene);
+void showBlasts(DynamicFrame& frame, const MadeUpBlasts& blasts);
 
 }  // namespace rage

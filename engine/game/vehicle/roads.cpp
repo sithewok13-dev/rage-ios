@@ -13,6 +13,7 @@ constexpr float kWalkCost = 10;  // of a unit on foot, for one who would rather 
 constexpr float kNarrow = 170, kNarrowCost = 2.5f;  // where one drives at walking pace, and how much longer that takes (guess)
 constexpr float kWalledCost = 8;
 constexpr float kClimbs = 130, kTooSteep = 0.5f, kClimbCost = 20;  // so high and so steep nobody walks up to a road; and how much further it counts for that. Guess
+constexpr float kWallWide = 350;  // to either side of a road that is parted at a wall
 constexpr float kJoin = 420;  // ends of roads this close to another road meet it
 }
 
@@ -53,6 +54,16 @@ void RoadNetwork::build(std::vector<Road> roads) {
         const float drive = width < kNarrow ? kNarrowCost : 1;
         links_[a].push_back({b, cost, drive}), links_[b].push_back({a, cost, drive});
     };
+    // Where a road is parted others may end as well, and the piece behind the wall is near enough to be taken for a crossing.
+    const auto throughWall = [&](const Road& one, const Road& other, Vec3 a, Vec3 b) {
+        return !one.onFoot && !other.onFoot && std::any_of(roads_.begin(), roads_.end(), [&](const Road& gap) {
+            if (!gap.onFoot || !gap.whole) return false;
+            const Vec3 before = gap.points.front().position, d = gap.points.back().position - before;
+            const auto along = [&](Vec3 p) { return dot(p - before, d) / std::max(1.0f, dot(d, d)) - 0.5f; };
+            const float from = along(a), to = along(b);
+            return (from < 0) != (to < 0) && length(lerp(a, b, from / (from - to)) - (before + d * 0.5f)) < std::min(gap.points.front().width, kWallWide);
+        });
+    };
     for (size_t i = 0; i < roads_.size(); ++i) {
         const std::vector<RoadPoint>& p = roads_[i].points;
         // They are followed from the goal back.
@@ -64,7 +75,7 @@ void RoadNetwork::build(std::vector<Road> roads) {
                 size_t best = 0;
                 float distance = FLT_MAX;
                 for (size_t k = 0; k < roads_[j].points.size(); ++k)
-                    if (const float d = length(roads_[j].points[k].position - p[end].position); d < distance) distance = d, best = k;
+                    if (const float d = length(roads_[j].points[k].position - p[end].position); d < distance && d <= kJoin && !throughWall(roads_[i], roads_[j], p[end].position, roads_[j].points[k].position)) distance = d, best = k;
                 if (distance <= kJoin) join(first_[i] + uint32_t(end), first_[j] + uint32_t(best), distance, kNarrow);
             }
     }
@@ -149,6 +160,70 @@ int RoadNetwork::bend(const std::function<bool(Vec3, Vec3)>& free, const std::fu
     }
     if (bent) build(std::move(roads));
     return bent;
+}
+
+int RoadNetwork::lower(const std::function<bool(Vec3, Vec3)>& free, const std::function<bool(Vec3&)>& ground) {
+    constexpr float kHangs = 100;
+    int lowered = 0;
+    std::vector<Road> roads = roads_;
+    for (Road& r : roads) {
+        if (r.onFoot || r.leap) continue;
+        for (size_t k = 1; k + 1 < r.points.size(); ++k) {
+            Vec3 at = r.points[k].position, before = r.points[k - 1].position, behind = r.points[k + 1].position;
+            if (!ground(at) || r.points[k].position.z - at.z < kHangs || !ground(before) || !ground(behind)) continue;
+            if (!free(before, at) || !free(at, behind)) continue;
+            r.points[k].position = at, ++lowered;
+        }
+    }
+    if (lowered) build(std::move(roads));
+    return lowered;
+}
+
+int RoadNetwork::unbury(const std::function<bool(Vec3)>& buried, const std::function<bool(Vec3, Vec3)>& free, const std::function<bool(Vec3&)>& ground) {
+    constexpr float kEvery = 100, kFar = 1200, kSame = 10;
+    int moved = 0;
+    std::vector<Road> roads = roads_;
+    const auto leads = [&](Vec3 a, Vec3 b) {
+        if (free(a, b)) return true;
+        for (const float side : {300.0f, 700.0f, 1300.0f})
+            if (!roundabout(a, b, side, free, ground).empty()) return true;
+        return false;
+    };
+    std::vector<Vec3> done;
+    for (size_t r = 0; r < roads.size(); ++r) {
+        if (roads[r].onFoot || roads[r].leap) continue;
+        for (size_t k = 0; k < roads[r].points.size(); ++k) {
+            const Vec3 at = roads[r].points[k].position;
+            if (std::any_of(done.begin(), done.end(), [&](Vec3 p) { return length(p - at) < kSame; }) || !buried(at)) continue;
+            done.push_back(at);
+            std::vector<Vec3> beside;  // on all the roads that lead there
+            for (const Road& o : roads)
+                for (size_t i = 0; i < o.points.size() && !o.onFoot && !o.leap; ++i) {
+                    if (length(o.points[i].position - at) >= kSame) continue;
+                    for (const size_t j : {i - 1, i + 1})
+                        if (Vec3 p; j < o.points.size() && (p = o.points[j].position, !buried(p) && ground(p))) beside.push_back(p);
+                }
+            if (beside.empty()) continue;
+            std::vector<std::pair<float, Vec3>> places;
+            const int most = int(kFar / kEvery);
+            for (int x = -most; x <= most; ++x)
+                for (int y = -most; y <= most; ++y)
+                    if (const Vec3 d{float(x) * kEvery, float(y) * kEvery, 0}; length(d) <= kFar && length(d) > 0) places.push_back({length(d), at + d});
+            std::sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (const auto& place : places) {
+                const float far = place.first;
+                Vec3 to = place.second;  // ground() sets it down
+                if (buried(to) || !ground(to) || std::fabs(to.z - at.z) > std::max(100.0f, far / 2) || !std::all_of(beside.begin(), beside.end(), [&](Vec3 p) { return leads(p, to); })) continue;
+                for (Road& o : roads)
+                    for (RoadPoint& p : o.points)
+                        if (length(p.position - at) < kSame) p.position = to;
+                done.push_back(to), ++moved;
+                break;
+            }
+        }
+    }
+    if (moved) build(std::move(roads));
+    return moved;
 }
 
 int RoadNetwork::part(const std::function<bool(const RoadPoint&, const RoadPoint&, Vec3&)>& shut) {
