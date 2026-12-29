@@ -746,6 +746,8 @@ private:
     bool cutsOff(const Entity& mover) const;
     bool atAnEdge() const;
     bool underGuns() const;
+    bool guarded(Vec3 feet);
+    void leaveGuardedPlace();
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
     bool handsHave(const std::string& alias) const;

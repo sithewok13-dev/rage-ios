@@ -45,6 +45,8 @@ public:
 
     // What of it can be hit now. Asked for in every step, after step(); the pointers have to last until the next.
     virtual void targets(Game&, std::vector<Target*>&) {}
+    // Whether something of it that waits for the player would fire at him there, also what is still folded away.
+    virtual bool guards(Game&, Vec3 /*feet*/) { return false; }
     // Something went off in the level. Its targets in reach have been struck already; this is for whatever else minds.
     virtual void blast(Game&, const ProjectileDef&, Vec3 /*at*/, EntityId /*by*/) {}
 
