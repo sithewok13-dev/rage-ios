@@ -2,6 +2,7 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
 #include "engine/game/play/zipline.h"
+#include "engine/game/town/crafting.h"
 #include "engine/game/town/town_part.h"
 
 #include "engine/audio/sound_library.h"
@@ -722,6 +723,129 @@ void Game::stepShutOut(float wish) {
     }
 }
 
+// With what is in the bag.
+bool Game::canMake(const std::string& item) const {
+    Recipe r;
+    for (const auto& [plan, count] : inventory_.state().items)
+        if (plan.rfind("inventory/recipes/", 0) == 0 && count > 0 && readRecipe(*assets_.decls, plan, r) && r.makes == lowerName(item))
+            return std::all_of(r.parts.begin(), r.parts.end(), [&](const Recipe::Part& p) { return inventory_.count(p.item) >= p.count; });
+    return false;
+}
+
+// He stands in a room all of whose doors are locked, and nothing that he has or finds there opens one. An older save may
+// have him there, from when one still walked through them. He is let out by the door that the arrow leads through.
+void Game::stepShutIn(float wish) {
+    constexpr float kTries = 20, kTriesMore = 60, kNearDoor = 70, kWidest = 1200, kAhead = 800;
+    ShutIn& s = shutIn_;
+    using State = PitSearch::State;
+    if (length(motion_.feet - s.at) > kPitWide) return void((s.at = motion_.feet, s.tried = s.all = 0, s.room.drop()));
+    const std::vector<Vec3>& way = guide_.line();
+    const auto leads = [&](const Aabb& box) {
+        float gone = 0;
+        for (size_t i = 1; i < way.size() && gone < kAhead; gone += length(way[i] - way[i - 1]), ++i)
+            if (FloorWay::crosses(way[i - 1], way[i], box)) return true;
+        return false;
+    };
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
+    // On the side of the door that `beyond` says.
+    const auto passes = [&](EntityId door, const Aabb& box, const std::function<bool(Vec3)>& beyond) {
+        const Vec3 wide = box.extent(), across = wide.x < wide.y ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
+        for (const float far : {50.0f, 70.0f, 90.0f, 120.0f})
+            for (const float side : {1.0f, -1.0f}) {
+                Vec3 p = Vec3{box.center().x, box.center().y, box.min.z} + across * (side * far);
+                Contact in;
+                if (!beyond(p) || !treadAt(p, p.z) || std::fabs(p.z - box.min.z) > 60) continue;
+                p.z += 1;
+                if (solid.deepest({tuning_.capsule.radius, kStandHeight}, p, 3, in)) continue;
+                s.through.push_back(door);
+                safePlace_ = p, safeYaw_ = std::atan2(across.y * side, across.x * side), safeOn_ = kNoEntity;
+                earlier_.clear(), lately_.clear(), staysShut_.forget();
+                placePlayer(safePlace_, safeYaw_);
+                fade_ = 1;
+                return true;
+            }
+        return false;
+    };
+    if (s.room.state() != State::Searching) {
+        if (wish < 0.5f || !motion_.grounded || (s.tried += kStep) < kTries) return;
+        s.all += std::exchange(s.tried, 0.f);
+        const Entity* const on = world_->get(solids_->under(tuning_.capsule, motion_.feet));
+        if (foughtHere() || (on && on->className == "idMover")) return;  // a lift may go on
+        // As the game was saved one could still walk through locked doors, and what is behind this one may be as large as it likes.
+        if (olderDoors_) {
+            const Locks locks = locksOnTheWay();
+            for (size_t i = 0; i < locks.doors.size(); ++i) {
+                const Aabb box = locks.shut[i].box;
+                const Vec3 mid = box.center(), here = motion_.feet - mid;
+                if (!locks.shut[i].forGood || !doorOf(world_->get(locks.doors[i])) || std::find(s.through.begin(), s.through.end(), locks.doors[i]) != s.through.end() || !leads(box)) continue;
+                if (passes(locks.doors[i], box, [&](Vec3 p) { return (p.x - mid.x) * here.x + (p.y - mid.y) * here.y < 0; })) return log("behind a door that he once walked through: put before it");
+            }
+        }
+        s.shut.clear();
+        for (const Entity& e : world_->entities())
+            if (const DoorLogic* const d = e.present() ? doorOf(world_->get(e.id)) : nullptr; d && d->state() == DoorLogic::State::Closed) solids_->boxesOf(e.id, s.shut);
+        s.room.begin(motion_.feet, true, false);
+    }
+    // A line gets through bars where he does not.
+    const auto through = [](Vec3 a, Vec3 b, const Aabb& box) {
+        float in = 0, out = 1;
+        for (int k = 0; k < 3; ++k) {
+            const float from = (&a.x)[k], way = (&b.x)[k] - from, low = (&box.min.x)[k], high = (&box.max.x)[k];
+            if (std::fabs(way) < 0.01f) {
+                if (from < low || from > high) return false;
+                continue;
+            }
+            in = std::max(in, std::min((low - from) / way, (high - from) / way)), out = std::min(out, std::max((low - from) / way, (high - from) / way));
+        }
+        return in <= out;
+    };
+    const auto trace = [&](Vec3 a, Vec3 b, TraceHit& hit) {
+        return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit) || std::any_of(s.shut.begin(), s.shut.end(), [&](const Aabb& box) { return through(a, b, box); });
+    };
+    const State found = s.room.step(trace);
+    if (found == State::Searching) return;
+    const PitSearch room = std::exchange(s.room, {});
+    if (found != State::Pit) return;
+    // In what is larger than a room the arrow may well not know the way.
+    const Vec3 size = room.reached().max - room.reached().min;
+    if (!room.has(motion_.feet) || std::max(size.x, size.y) > kWidest) return;
+    for (const Ladder& l : solids_->ladders())
+        if (room.has(l.foot) || room.has(l.landing)) return;
+    for (const World::Passage& p : world_->passages())
+        if (room.has(p.a) || room.has(p.b)) return;
+    const Locks locks = locksOnTheWay();
+    const auto beside = [&](const Aabb& b) {
+        const Aabb wide{b.min - Vec3{kNearDoor, kNearDoor, 60}, b.max + Vec3{kNearDoor, kNearDoor, 0}};
+        return b.valid() && wide.overlaps(room.reached());
+    };
+    std::vector<std::pair<EntityId, Aabb>> shut;
+    for (const Entity& e : world_->entities()) {
+        if (!e.present() || !doorOf(world_->get(e.id)) || !beside(solids_->boxOf(e.id))) continue;
+        const auto it = std::find(locks.doors.begin(), locks.doors.end(), e.id);
+        const Aabb box = solids_->boxOf(e.id);
+        if (it != locks.doors.end()) {
+            if (!locks.shut[size_t(it - locks.doors.begin())].forGood) {
+                // By something in there, or by a script that takes its time.
+                const Entity* const by = world_->get(openerOf(e));
+                if ((by && room.has(by->origin)) || s.all < kTriesMore) return;
+            }
+        } else {
+            const auto k = std::find_if(locks.keys.begin(), locks.keys.end(), [&](const auto& l) { return l.first.overlaps(box); });
+            const Entity* const key = k == locks.keys.end() ? nullptr : world_->get(k->second);
+            if (!key || room.has(key->origin)) return;  // he only has to open it, or to look for the key
+        }
+        // Whoever can make what opens the lock on it is told so there.
+        if (Openers::lockOn(*world_, e, [&](const std::string& item) { return canMake(item); }) != kNoEntity) return;
+        if (std::find(s.through.begin(), s.through.end(), e.id) == s.through.end()) shut.push_back({e.id, box});
+    }
+    if (shut.empty()) return;
+    const auto led = std::find_if(shut.begin(), shut.end(), [&](const auto& d) { return leads(d.second); });
+    if (led != shut.end()) std::iter_swap(shut.begin(), led);
+    else if (way.size() > 1) return;  // another way is known
+    for (const auto& [door, box] : shut)
+        if (passes(door, box, [&](Vec3 p) { return !room.has(p); })) return log("shut in for good: put before the door");
+}
+
 // One step from a deep fall: no place to wake up and run from.
 bool Game::atAnEdge() const {
     for (const Vec3 d : {Vec3{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0.7f, 0.7f, 0}, {0.7f, -0.7f, 0}, {-0.7f, 0.7f, 0}, {-0.7f, -0.7f, 0}}) {
@@ -992,7 +1116,7 @@ void Game::step(const GameInput& input) {
     if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
-    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_)), stepLedge(length(wish_));
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_)), stepShutIn(length(wish_)), stepLedge(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 

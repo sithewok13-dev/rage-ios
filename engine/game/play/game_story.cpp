@@ -113,6 +113,7 @@ constexpr float kNoCamp = 1200;              // from where somebody hostile stan
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr int kInVain = 3;           // so often put back about the same place
 constexpr float kRoadNear = 900;  // so near a vehicle that got caught is put on it
+constexpr const char* kOlderDoors = "walked through doors";
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
 
 const char* const kPlayerPart = "player";
@@ -200,6 +201,10 @@ void Game::beginStory() {
     else
         options_.inventory = Inventory::State(), health_ = 0;
 
+    // Older saves do not say how doors are.
+    const auto& kept = story.extras();
+    const auto older = kept.find(kOlderDoors);
+    olderDoors_ = older != kept.end() ? std::string(older->second.begin(), older->second.end()) == assets_.map : kept.count("level " + assets_.map) > 0;
     // How the level was left, as far as the World does not know it.
     std::set<std::string> opened, searched;
     std::vector<Travel> travels;
@@ -325,6 +330,9 @@ void Game::store() {
         inventoryState(io, things);
         extras[kPlayerPart] = std::move(io.bytes());
     }
+    // The level in which he may still be behind one of them, or none.
+    const std::string older = olderDoors_ ? assets_.map : "";
+    extras[kOlderDoors] = {older.begin(), older.end()};
     // Nothing of a level that is only visited is kept, and what stands there is not where he left his vehicle.
     if (options_.story->visiting()) return storeParts();
     {

@@ -413,6 +413,73 @@ TEST(who_is_shut_in_by_what_never_moves_is_let_out) {
     }
 }
 
+// An older save may have him in a room whose door is solid only now, and locked for good. He is let out, but not where
+// something opens it, nor where he can make what grinds the lock open. And nobody gets in like that.
+TEST(who_is_locked_in_for_good_is_let_out_but_not_in) {
+    enum { Locked, Opened, Grinder, Outside };
+    for (const int how : {Locked, Opened, Grinder, Outside}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.files["inventoryitem/inventory/ingredients/gears"] = "{ edit = { maxInventoryCount = 9; } }";
+        t.rig.files["inventoryitem/inventory/recipes/lockgrinder"] = "{ edit = { recipe = \"grinder\"; } }";
+        t.rig.files["recipe/grinder"] = "{ edit = { produces = \"inventory/lockgrinder\"; ingredients = { num = 1; item[0] = { inventoryDecl = \"inventory/ingredients/gears\"; count = 2; } } } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-900, -200, 0}, {-500, -190, 200}}, {{-900, 190, 0}, {-500, 200, 200}}, {{-900, -200, 0}, {-890, 200, 200}},
+                                         {{-510, -200, 0}, {-500, -40, 200}}, {{-510, 40, 0}, {-500, 200, 200}}}));
+        const auto was = t.rig.assets.shapes;
+        t.rig.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/door" ? makeShape(boxes({{{-4, -40, 0}, {4, 40, 200}}})) : was(name); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", how == Outside ? at(-800, 0, 0) : at(600, -300, 0)) +
+                 entity("door", "idDoor_Parametric", at(-505, 0, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/door\"; }") +
+                 (how == Opened ? entity("switch", "idTrigger", at(900, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("door")) : "") +
+                 (how == Grinder ? entity("lock", "idProp_LockGrinder", at(-520, 0, 50)) : "");
+        CHECK(t.enter());
+        t.game().give("inventory/recipes/lockgrinder", 1), t.game().give("inventory/ingredients/gears", how == Grinder ? 2 : 1);
+        CHECK(t.game().inventory().count("inventory/ingredients/gears") == (how == Grinder ? 2 : 1));
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({how == Outside ? -420.f : -600.f, 0, 1}, how == Outside ? kPi : 0);
+        t.rig.run(10);
+        const auto inside = [&] { return t.game().playerFeet().x < -500; };
+        CHECK(inside() == (how != Outside));
+        GameInput go;
+        go.forward = 1;
+        t.rig.run(50, go);
+        CHECK(inside() == (how == Opened || how == Grinder));
+    }
+}
+
+// The same in a wide hall, where nothing shows that he is shut in. Only a save from when one still walked through locked
+// doors lets him out of there; so it does once more if he saves again before that.
+TEST(a_save_from_when_locked_doors_let_everybody_through_lets_him_out) {
+    for (const int how : {0, 1, 2}) {  // an older save; one from today; an older one that is saved again
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(800, 0, 0)) + entity("door", "idDoor_Parametric", at(0, 0, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/wide\"; }");
+        CHECK(t.enter());
+        auto& kept = t.campaign.story().extras();
+        const auto again = [&] {
+            t.game().store();
+            return t.enter();
+        };
+        CHECK(again());
+        if (how != 1) {
+            t.game().store();
+            CHECK(kept.erase("walked through doors") == 1);
+            CHECK(t.enter());
+        }
+        if (how == 2) CHECK(again());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-100, 0, 1}, 0);
+        GameInput go;
+        go.forward = 1;
+        t.rig.run(50, go);
+        CHECK((t.game().playerFeet().x > 0) == (how != 1));
+    }
+}
+
 // While the gate to the hall is still shut, the only way seems to lead through a barrier that opens from its other side.
 // Once the hall is open the arrow goes there, though the barrier still stands.
 TEST(a_barrier_on_the_long_way_is_forgotten_once_the_hall_is_open) {
