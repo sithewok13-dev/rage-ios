@@ -185,7 +185,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
-    floorWay_ = {}, lastStretch_ = {}, straight_ = notStraight_ = false;
+    floorWay_ = {}, lost_ = 0, lastStretch_ = {}, straight_ = notStraight_ = false;
     solids_->collect(*world_, assets_.shapes);
     for (const Entity& e : world_->entities())
         if (openers_.untouched(*world_, e)) solids_->stay(e.id);
@@ -303,6 +303,7 @@ Axis Game::playerAxis() const { return Axis::fromAngles(0, yaw_ * 180 / kPi, 0);
 void Game::placePlayer(Vec3 feet, float yaw) {
     motion_ = CharacterMotion();
     motion_.feet = before_ = feet;
+    stoodKnown_ = false;
     yaw_ = yaw, pitch_ = 0, fallSpeed_ = thrownFor_ = 0;
     fall_.top = feet.z, fall_.asks = false;
     ride_.clear();
@@ -1072,7 +1073,13 @@ void Game::step(const GameInput& input) {
         if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
     };
     // Also who has fallen: back on his feet he would be below, and the lift gone.
-    if (motion_.grounded && !driving() && !seat_ && ride_.empty()) standsOn(nullptr, tuning_.capsule, motion_.feet);
+    if (motion_.grounded && !driving() && !seat_ && ride_.empty()) {
+        const size_t others = stands.size();
+        standsOn(nullptr, tuning_.capsule, motion_.feet);
+        const Entity* on = stands.size() > others ? world_->get(stands.back().floor) : nullptr;
+        stood_ = motion_.feet, stoodOn_ = on ? on->id : kNoEntity, stoodKnown_ = true;
+        if (on) stoodLocal_ = on->axis.toLocal(stood_ - on->origin);
+    }
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (const Entity* e = world_->get(b->entity()); e && e->present() && e->bindParent == kNoEntity && b->stands()) standsOn(b.get(), b->capsule(), b->feet());
     world_->step();
@@ -1426,13 +1433,30 @@ void Game::tendHealth(const GameInput& in) {
 }
 
 void Game::take(size_t i) {
-    const Pickup p = pickups_[i];
-    const Entity* e = world_->get(p.entity);
+    std::vector<Pickup> all{pickups_[i]};
+    const Entity* e = world_->get(all[0].entity);
     const std::string own = e ? e->fields.text("sound_pickup") : std::string();
-    take(std::vector<LootItem>{{p.item, p.count}}, own == "NULL" ? std::string() : own);
-    log("took " + p.item);
-    world_->itemTaken(p.entity);
-    pickups_.erase(pickups_.begin() + std::ptrdiff_t(i));
+    for (const EntityId other : world_->itemsWith(all[0].entity))
+        for (const Pickup& p : pickups_)
+            if (p.entity == other && canCarryMore(p.item) && (!options_.story || options_.story->canTake(*world_, other)) && !behindHatch(*world_->get(other))) {
+                all.push_back(p);
+                break;  // one whose layer came later is listed twice
+            }
+    // The weapon before its rounds: those are for something then.
+    std::stable_partition(all.begin(), all.end(), [](const Pickup& p) { return isWeapon(p.item); });
+    std::vector<LootItem> items;
+    for (const Pickup& p : all) items.push_back({p.item, p.count});
+    take(items, own == "NULL" ? std::string() : own);
+    for (const Pickup& p : all) {
+        log("took " + p.item);
+        world_->itemTaken(p.entity);
+        pickups_.erase(std::remove_if(pickups_.begin(), pickups_.end(), [&](const Pickup& o) { return o.entity == p.entity; }), pickups_.end());
+    }
+}
+
+bool Game::canCarryMore(const std::string& item) const {
+    const Field* decl = findItem(*assets_.decls, item);
+    return inventory_.count(item) < (decl ? int(decl->number("maxCount", 999999)) : 999999);
 }
 
 Vec3 Game::gripOf(const Entity& e) const {
@@ -1456,8 +1480,7 @@ void Game::useThings(const GameInput& in) {
         const Vec3 d = e->origin - middle;
         if (d.x * d.x + d.y * d.y >= kTakeRadius * kTakeRadius || std::fabs(d.z) >= 75) continue;
         // Not what one cannot carry more of.
-        const Field* decl = findItem(*assets_.decls, pickups_[i].item);
-        if (inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
+        if (!canCarryMore(pickups_[i].item)) continue;
         if (options_.story && !options_.story->canTake(*world_, e->id)) continue;
         if (behindHatch(*e)) continue;
         return take(i);
@@ -2393,6 +2416,11 @@ void Game::tracer(Vec3 from, Vec3 to, Vec4 tint, float width) {
     if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, width, tint});
 }
 
+void Game::flare(EntityId object) {
+    for (auto& [id, o] : objects_)
+        if (id == object) o.flared = seconds();
+}
+
 void Game::glow(Vec3 at, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Glow, at, {}, 0, seconds, size, tint}); }
 
 void Game::puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Puff, at, drift, 0, seconds, size, tint}); }
@@ -2612,6 +2640,10 @@ void Game::drawAll(DynamicFrame& frame) {
         drawn.scenery = object.scenery;
         Vec4& tint = drawn.tint;
         tint = object.tint;
+        if (object.flared >= 0) {
+            const float t = float(seconds() - object.flared), k = t < 3 ? 1 + 4 * t / 3 : std::max(0.0f, 5 * (4 - t));
+            tint = {tint.x * k, tint.y * k, tint.z * k, tint.w};
+        }
         if (object.blinks && !(e.logic && e.logic->idle())) {
             const float glow = 0.5f + 0.5f * std::sin(float(std::fmod(seconds(), 60.0)) * 2 * kPi);
             tint = {tint.x * (0.4f + 2.6f * glow), tint.y * (0.4f + 1.8f * glow), tint.z * (0.4f + 0.6f * glow), tint.w};

@@ -297,6 +297,34 @@ TEST(a_car_is_steered_from_afar_and_set_off) {
     CHECK(r.logged("lost the car") == 1 && !r.hud().remote && r.hud().gadgets == 0);
 }
 
+// As when he is sent elsewhere while it drives about.
+TEST(a_car_that_was_out_is_with_him_in_the_next_level) {
+    Yard r;
+    CHECK(r.start(""));
+    Story story(*r.assets.decls);
+    GameOptions options;
+    std::string error;
+    options.story = &story;
+    const auto enter = [&](const char* map) {
+        story.goTo(map, "");
+        if (r.game->story()) r.game->store(), story.leave(r.game->world());
+        else story.goThere();
+        r.assets.map = map;
+        r.game = std::make_unique<Game>(r.assets);
+        return r.game->start(options, error);
+    };
+    CHECK(enter("game/one"));
+    r.game->give("vehicle/rcbombcontroller", 2), r.game->give("damageboost/twice", 1);
+    r.run(0.2);
+    CHECK(r.game->useItem("vehicle/rcbombcontroller"));
+    r.run(0.1);
+    CHECK(r.hud().remote && r.game->inventory().count("vehicle/rcbombcontroller") == 1);
+    CHECK(enter("game/two") && r.game->inventory().count("vehicle/rcbombcontroller") == 2);
+    r.run(0.2);
+    CHECK(r.hud().gadgets == 2);  // still the chosen one
+    CHECK(enter("game/one") && r.game->inventory().count("vehicle/rcbombcontroller") == 2);
+}
+
 // The real one is modelled with its middle at zero, not its wheels.
 TEST(a_car_drawn_lower_drives_too) {
     Yard r;

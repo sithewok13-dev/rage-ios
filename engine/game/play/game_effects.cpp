@@ -36,6 +36,9 @@ constexpr Muzzle kMuzzles[] = {
     {"", "weapons/muzzleflash/pistol_base", 0.4f},
 };
 
+// A streak of light at a hit is there for a picture or two and comes back with each shot of an automatic gun. The pulse cannon has
+// some of ten metres, up to four flashes in a second; with this it is half a one (rage_play --flashes in a dark place).
+constexpr float kLongestAtHit = 70;
 constexpr uint32_t kSeen = kContentsSolid | kContentsOpaque;  // in some levels the ground one sees is not what one stands on
 constexpr size_t kMostShadows = 24;
 constexpr size_t kMostShotLights = 4;
@@ -83,7 +86,7 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark, const std::string&
     if (hole == kNone) hole = assets_.particles.mark(kBulletHole);
     if (def) {
         // Of a load of shot only some raise dust: one cloud hides the next.
-        if (!quiet || looks(0, 1) < 0.25f) show_.start(def, hit.position + hit.normal, hit.normal, 0.6f);
+        if (!quiet || looks(0, 1) < 0.25f) show_.start(def, hit.position + hit.normal, hit.normal, 0.6f, kLongestAtHit);
     } else {
         effects_.push_back({Effect::Kind::Dust, hit.position + hit.normal * 3, hit.normal * 30, 0, 0.5f, 14});
         effects_.push_back({Effect::Kind::Spark, hit.position + hit.normal, hit.normal, 0, 0.07f, 6});

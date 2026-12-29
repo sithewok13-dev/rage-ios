@@ -37,6 +37,7 @@ struct PageFeedback {
     id<MTLBuffer> result;
     NSUInteger width = 0, height = 0;
     std::atomic<int> state{0};  // 0 idle, 1 being drawn, 2 ready to read
+    size_t wanted = 0;          // pages that the last one asked for
 };
 
 // A scene living on the GPU. Independent of the rage::Scene it was made from.
@@ -163,6 +164,8 @@ public:
 
     const FrameStats& stats() const { return stats_; }
     std::string lastGpuError();
+    // Only the simulator knows: what its GPU reads out of a page and out of an ETC2 texture, for its test. Waits for it.
+    std::string lookAtPages(const std::shared_ptr<GpuScene>& scene);
     bool nativeBC() const { return nativeBC_; }
     // For LoadOptions::blockFormats. Other formats still work: they are expanded to RGBA8.
     rage::BlockFormats blockFormats() const {
@@ -192,6 +195,9 @@ private:
     void streamPages(id<MTLCommandBuffer> cmd, GpuScene& scene, const rage::DynamicFrame* dynamic, NSUInteger height,
                      float fovY, FrameSlot& slot);
     void encodeFeedback(id<MTLCommandBuffer> cmd, GpuScene& scene, NSUInteger width, NSUInteger height, FrameSlot& slot);
+    // Has a compute function read out of two textures into two colours. False if that does not work.
+    bool readBack(NSString* function, id<MTLTexture> first, id<MTLTexture> second, simd_uint4 at, simd_float4 out[2]);
+    void tryETC2();  // in the simulator: without it pages are not compressed
     std::string tryOnePass(id<MTLLibrary> lib);  // what is wrong with it, if anything
     void checkFirstFrame();
     // Everything that is to be seen, in one pass or in two.
@@ -254,6 +260,7 @@ private:
     FrameSlot slots_[kFramesInFlight];
     int slot_ = 0;
     bool nativeBC_ = false, nativeETC_ = false;
+    std::string triedETC2_;
     // Filled by prepare().
     rage::VisibleSet visible_;
     std::vector<rage::BlendedDraw> blended_;

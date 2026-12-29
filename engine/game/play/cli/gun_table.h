@@ -9,5 +9,7 @@ namespace rage::game {
 void printGunTable(Game& game);
 // The same for what is on vehicles: what the triggers do when they are held, and how the shots scatter.
 void printCarGunTable(DeclLibrary& decls);
+// What else is in the bag, as it is read and as it does in a level: thrown things, bolts, gadgets, medicine and plans.
+void printBagTable(Game& game);
 
 }  // namespace rage::game
