@@ -65,7 +65,9 @@ Vec3 applyGrading(Vec3 c, const GradingTerms& g) {
 }
 
 FinishTerms finishTerms(const Look& look, const RenderQuality& quality) {
-    FinishTerms f{look, gradingTerms(look.grading, look.exposure), {}, quality.fog && look.fogDensity > 0, quality.grading};
+    FinishTerms f;
+    f.look = look, f.grading = gradingTerms(look.grading, look.exposure);
+    f.fog = quality.fog && look.fogDensity > 0, f.graded = quality.grading, f.lift = liftOf(quality.brightness);
     f.bend = bendOf(look.exposure, f.grading.from);
     f.under = applyGrading({kUnderGlow, kUnderGlow, kUnderGlow}, f.grading);
     if (const Vec4& d = look.depthOfField; d.w * look.gradedLess > 0)
@@ -84,6 +86,10 @@ Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f
             const float share = std::min(clampf(away < 0 ? -away * f.less.y : away * f.less.z, 0, 1) * f.less.w, 1.0f);
             c = lerp(c, lerp(all, {gray, gray, gray}, f.grading.desaturate) - one * (kUnderGlow * glow), share);
         }
+    }
+    if (f.lift != 1) {
+        const Vec3 one{1, 1, 1}, under = one * (kUnderLift * glow);
+        c = lifted(vmin(vmax(c + under, {}), one), f.lift) - lifted(under, f.lift);
     }
     return vmin(vmax(c, {}), {1, 1, 1});
 }

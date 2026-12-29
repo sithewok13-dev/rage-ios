@@ -717,7 +717,7 @@ static const char* heatName() {
     // Where the phone cannot keep up, less smoke as well.
     if (_renderer) {
         RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!(_extras.share() > 0), _extras.least());
-        q.calm = _calm, q.extras = _extras.share();
+        q.calm = _calm, q.extras = _extras.share(), q.brightness = _settings.brightness;
         if (UIAccessibilityIsReduceMotionEnabled()) q.sways = false;
         // What is far out of focus: only with this launch argument, not for players yet.
         static const bool focus = [NSUserDefaults.standardUserDefaults boolForKey:@"RageFocus"];

@@ -79,9 +79,27 @@ struct Folder {
 
 // ---- Settings.
 
+TEST(brightness_goes_from_dim_to_bright_and_back_to_usual) {
+    CHECK(Settings().brightness == 1 && Settings::parse("brightness 900").brightness == Settings::kBrightest && Settings::parse("brightness 0").brightness == Settings::kDimmest);
+    Settings s;
+    s.brightness = 1.05f;
+    s = Settings::parse(s.text());
+    CHECK_NEAR(s.brightness, 1.05, 1e-6);
+    Menu m;
+    m.open(playing(), {}, MenuPage::Picture);
+    const int row = find(m, "Brightness");
+    while (m.step(row, 1).kind == Do::Settings) {}
+    CHECK_NEAR(m.settings().brightness, Settings::kBrightest, 1e-6);
+    for (int i = 0; i < 10; ++i) m.step(row, -1);
+    CHECK(m.settings().brightness == 1);  // exactly, or something would change in every picture
+    while (m.step(row, -1).kind == Do::Settings) {}
+    for (int i = 0; i < 6; ++i) m.step(row, 1);
+    CHECK(m.settings().brightness == 1);
+}
+
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.calm = Calm::On, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.calm = Calm::On, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off, s.brightness = 1.25f;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -895,10 +913,10 @@ TEST(a_display_that_can_do_more_offers_more) {
     Settings s;
     s.framesPerSecond = 120;  // from another device
     m.open(f, s, MenuPage::Picture);
-    CHECK(m.rows()[0].value == "60");
+    CHECK(m.rows()[size_t(find(m, "Frames per second"))].value == "60");
     f.displayRate = 120;
     m.open(f, s, MenuPage::Picture);
-    CHECK(m.rows()[0].value == "120");
+    CHECK(m.rows()[size_t(find(m, "Frames per second"))].value == "120");
 }
 
 TEST(news_are_short_and_told_once) {

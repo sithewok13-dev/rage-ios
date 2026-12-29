@@ -130,6 +130,41 @@ TEST(grading_steps) {
     for (int i = 0; i < 3; ++i) CHECK(wild[i] >= 0 && wild[i] <= 1);
 }
 
+TEST(brightness_lifts_the_dark_end_most) {
+    CHECK(liftOf(1) == 1 && liftOf(0) == 1 && liftOf(-3) == 1 && liftOf(9) == liftOf(kBrightest) && liftOf(0.1f) == liftOf(kDimmest));
+    Look l;
+    l.exposure = 1.3f, l.fogDensity = 0.001f, l.fogColor = {0.2f, 0.3f, 0.4f}, l.grading.dodge = {0.2f, 0.1f, 0}, l.grading.burn = {0.9f, 0.95f, 1};
+    const auto with = [&](float brightness, bool graded) {
+        RenderQuality q;
+        q.brightness = brightness, q.grading = graded;
+        return finishTerms(l, q);
+    };
+    for (bool graded : {true, false}) {
+        const FinishTerms usual = with(1, graded), more = with(1.5f, graded), less = with(0.7f, graded);
+        float a = -1, b = -1;
+        for (float v = 0; v <= 1; v += 0.05f)
+            for (float glow : {0.0f, 1.0f}) {
+                const Vec3 c{v, v, v}, now = finishColor(c, 50, glow, false, usual), up = finishColor(c, 50, glow, false, more), down = finishColor(c, 50, glow, false, less);
+                for (int i = 0; i < 3; ++i) CHECK(up[i] >= 0 && up[i] <= 1 && down[i] >= 0 && down[i] <= 1);
+                if (glow > 0) continue;
+                for (int i = 0; i < 3; ++i) CHECK(up[i] >= now[i] && down[i] <= now[i]);
+                CHECK(up.x >= a && down.x >= b);
+                a = up.x, b = down.x;
+            }
+        // Light of which there is none adds nothing.
+        for (const FinishTerms* f : {&more, &less}) CHECK(near(finishColor({}, 50, 1, false, *f), finishColor({}, 50, 1, false, usual), 1e-3f));
+    }
+    const float up = liftOf(1.5f), down = liftOf(0.7f);
+    CHECK_NEAR(lifted({0.25f, 0, 1}, up).x, std::pow(0.25f, 1 / 1.5f), 1e-4);
+    CHECK_NEAR(lifted({0.25f, 0, 1}, down).x, std::pow(0.25f, 1 / 0.7f), 1e-4);
+    CHECK(lifted({0, 0, 1}, up).x == 0 && lifted({0, 0, 1}, up).z == 1 && lifted({0, 0, 1}, down).z == 1);
+    CHECK(lifted({0.05f, 0.9f, 0}, up).x / 0.05f > 1.7f && lifted({0.05f, 0.9f, 0}, up).y / 0.9f < 1.1f);
+    // Not where the device decides: as warm as it may be, what the player chose stays.
+    RenderQuality q;
+    q.brightness = 1.3f;
+    CHECK(q.spared(true, true).with(0.5f).brightness == 1.3f);
+}
+
 TEST(what_only_adds_light_brings_neither_fog_nor_grey) {
     Look l;
     l.fogDensity = 0.01f, l.fogColor = {0.5f, 0.6f, 0.7f}, l.grading.screen = {0.3f, 0.3f, 0.3f};
