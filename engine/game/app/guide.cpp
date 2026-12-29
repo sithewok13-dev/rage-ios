@@ -49,7 +49,7 @@ std::vector<GuidePart> whatWorks() {
         {"The story", "From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so."},
         {"Everything else", "Side jobs, job boards, the sewers, races, the garage, shops, the workbench, Mutant Bash TV, and the card, dice, knife and banjo games."},
         {"Achievements", "Our test player has reached all 44. They stay in this app: there is no Game Center."},
-        {"Playing", "By touch or with a controller. The game saves by itself, and you can keep three separate games."},
+        {"Playing", "By touch or with a controller. Keyboard and mouse do not work in the game; use touch or a controller. The game saves by itself, and you can keep three separate games."},
         {"Not yet, or different", ""},
         {"Multiplayer", "Not included. Only the story for one player."},
         {"The Scorchers", "We have not tried this add-on. The sewers, which came separately, work."},
