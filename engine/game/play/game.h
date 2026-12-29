@@ -62,6 +62,7 @@ struct GameInput {
     // While HudState::rise is on: which way each thumb or stick went, 1 up, 2 right, 3 down, 4 left, and that both hold on.
     uint8_t riseLeft = 0, riseRight = 0;
     bool riseHold = false;
+    bool riseHalf = false;         // only one of them: that takes twice as long
     // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
     float throttle = 0;            // 1 ahead, -1 brakes and backwards
     bool boost = false, handbrake = false, recover = false;
@@ -121,6 +122,7 @@ struct HudState {
     std::string objective;       // the mission's current note
     std::string prompt;          // what the use button does here, empty for nothing
     std::string title, text;     // a message over the picture
+    std::string textPad;         // the same for a controller, if it is not the same
     // The defibrillator: how full it is, 0..1, and how often it helps; below 0: he has none.
     float defib = -1;
     int defibs = 0;

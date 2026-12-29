@@ -10,7 +10,7 @@
     UIStackView* _buttons;
     UIScrollView* _scroll;
     NSMutableArray<void (^)(void)>* _actions;
-    NSInteger _focus;
+    NSInteger _focus, _back;  // _back: what the controller's button for the way back presses; below 0: nothing
     CFTimeInterval _from;  // before that, no touch and no key
 }
 
@@ -47,6 +47,7 @@
         [scroll addSubview:text];
         _scroll = scroll;
         _actions = [NSMutableArray array];
+        _back = -1;
 
         _buttons = [UIStackView new];
         _buttons.axis = UILayoutConstraintAxisHorizontal;
@@ -128,7 +129,7 @@
 - (void)removeButtons {
     for (UIView* v in _buttons.arrangedSubviews.copy) [v removeFromSuperview];
     [_actions removeAllObjects];
-    _focus = 0;
+    _focus = 0, _back = -1;
     _from = CACurrentMediaTime() + kSettle;
 }
 
@@ -154,6 +155,10 @@
     [self paintFocus];
 }
 
+- (void)lastButtonGoesBack {
+    _back = NSInteger(_actions.count) - 1;
+}
+
 - (void)setShowsFocus:(BOOL)on {
     _showsFocus = on;
     [self paintFocus];
@@ -173,6 +178,10 @@
     if (most > 1 && (key == MenuKey::Up || key == MenuKey::Down)) {
         const CGFloat now = _scroll.contentOffset.y, to = std::clamp<CGFloat>(now + (key == MenuKey::Up ? -60 : 60), 0, most);
         if (std::fabs(to - now) > 0.5) return [_scroll setContentOffset:CGPointMake(0, to) animated:NO];
+    }
+    if (key == MenuKey::Back && _back >= 0 && _back < n) {
+        void (^action)(void) = _actions[NSUInteger(_back)];
+        return action();
     }
     if (key == MenuKey::Left || key == MenuKey::Up) _focus = std::max<NSInteger>(0, _focus - 1);
     if (key == MenuKey::Right || key == MenuKey::Down) _focus = std::min(n - 1, _focus + 1);

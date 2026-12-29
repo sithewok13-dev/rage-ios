@@ -20,7 +20,8 @@ endif()
 find_package(Threads REQUIRED)
 
 function(rage_warnings target)
-  target_compile_options(${target} PRIVATE -Wall -Wextra $<$<BOOL:${RAGE_WERROR}>:-Werror>)
+  # Xcode asks for the last one by itself: so it is found here, before the Macs.
+  target_compile_options(${target} PRIVATE -Wall -Wextra $<$<CXX_COMPILER_ID:Clang>:-Wshorten-64-to-32> $<$<BOOL:${RAGE_WERROR}>:-Werror>)
 endfunction()
 
 file(GLOB RAGE_ENGINE_SOURCES CONFIGURE_DEPENDS
