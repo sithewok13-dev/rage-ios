@@ -514,7 +514,7 @@ void Game::stepStory(const GameInput& in) {
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav, outSearch_.toPlaces() ? kTracesAtAnEdge : kTracesPerStep);
     const bool looks = ticks_ % 30 == 1;
     seekRounds();
-    if (looks) findCar(), findWay(), watchArrow(), missWay(), stepParked();
+    if (looks) findCar(), findWay(), watchArrow(), missWay(), lastGrinder(), stepParked();
     // Where to put it if it stands in something is known before he gets in.
     if (car_ && (driving() ? carWedged_ : length(car_->vehicle.position() - motion_.feet) < kToCar)) {
         Vehicle& v = car_->vehicle;

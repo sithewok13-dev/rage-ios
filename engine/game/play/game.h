@@ -725,6 +725,9 @@ private:
     bool hasBombCar() const;
     EntityId lastBombCar(const Entity& store);  // the same for the car that blows that up
     float noBombCar_ = 0;
+    void lastGrinder();                 // and for the lock before him
+    EntityId grindsAt_ = kNoEntity;     // the one that the arrow led to
+    float noGrinder_ = 0;               // seconds beside it without the tool
     EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp
     void seekRounds();                          // one look per step
     void lineUpRounds();

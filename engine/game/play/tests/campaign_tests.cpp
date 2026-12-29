@@ -672,6 +672,33 @@ TEST(who_has_no_bomb_car_left_is_led_to_one) {
     }
 }
 
+// The lock is on the only way on, and what the tool for it is made of may have been sold. Not while he has one, nor for a lock that the arrow
+// does not lead through.
+TEST(who_has_no_tool_for_the_lock_on_the_only_way_finds_a_last_one) {
+    enum { Needed, Has, Beside };
+    for (const int how : {Needed, Has, Beside}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        // The gap that the way leads through has a door, and there is no other.
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, 445, 0}, {20, 2000, 300}}, {{-20, -2000, 0}, {20, 355, 300}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(how == Beside ? -600 : 600, 400, 0)) +
+                 entity("door", "idDoor_Parametric", at(0, 400, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }") + entity("lock", "idProp_LockGrinder", at(-40, 400, 50) + target("door"));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (how == Has) t.game().give("inventory/lockgrinder", 1);
+        t.game().placePlayer({-150, 400, 1}, 0);
+        const auto tools = [&] { return t.game().inventory().count("inventory/lockgrinder"); };
+        t.rig.run(30);
+        CHECK(tools() == (how == Has));
+        t.rig.run(25);
+        CHECK(tools() == (how != Beside) && t.rig.logged("a last one") == (how == Needed));
+        t.rig.run(60);
+        CHECK(tools() == (how != Beside));
+    }
+}
+
 // While he steers his last one it is in the bag no more, but still on its way to the store.
 TEST(who_steers_his_last_bomb_car_is_not_given_another) {
     Trip t;
