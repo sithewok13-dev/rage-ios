@@ -142,6 +142,22 @@ MenuRow Menu::entranceRow(int slot, size_t which) const {
     return r;
 }
 
+// `row` goes on with the game of `slot`. If its story is over there is nothing to do in its last save: then it leads to before
+// the last mission, and another row to the end. What was the last save is kept among the earlier ones.
+std::vector<MenuRow> Menu::goOn(MenuRow row, int slot) const {
+    row.command.slot = slot;
+    const WayOn on = wayOn(facts_.slots[size_t(slot)]);
+    if (!on.there()) return {row};
+    MenuRow end = action("See the end again", MenuCommand::Kind::Continue, slotName(slot) + ": the last room, and the names");
+    end.command.slot = slot, end.enabled = row.enabled;
+    if (facts_.playing) end.ask = row.ask, end.answer = row.answer;
+    row.command.entrance = on.entrance, row.command.earlier = on.earlier;
+    const auto& said = on.entrance >= 0 ? facts_.entrances[size_t(slot)] : facts_.earlier[size_t(slot)];
+    const size_t n = size_t(on.entrance >= 0 ? on.entrance : on.earlier);
+    row.detail = slotName(slot) + ": the story is over. Go on before the last mission" + (n < said.size() ? ": " + said[n].first + ", " + said[n].second : "");
+    return {row, end};
+}
+
 bool Menu::asks(size_t i) const {
     const std::string& id = questions()[i].id;
     return !facts_.answers.find(id) && std::find(facts_.met.begin(), facts_.met.end(), id) != facts_.met.end();
@@ -186,9 +202,10 @@ void Menu::build() {
             add(action("Resume", Do::Resume, pauseText(facts_.paused)));
             rows_.back().primary = true;
         } else if (latest >= 0 && facts_.story) {
-            add(action("Continue", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)] + ", " + facts_.slotDetail[size_t(latest)]));
-            rows_.back().primary = true, rows_.back().command.slot = latest;
-            if (facts_.slots[size_t(latest)].fromEarlier()) rows_.back().detail += ". The last save cannot be used, so this is the one before.";
+            MenuRow r = action("Continue", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)] + ", " + facts_.slotDetail[size_t(latest)]);
+            r.primary = true;
+            if (facts_.slots[size_t(latest)].fromEarlier()) r.detail += ". The last save cannot be used, so this is the one before.";
+            for (MenuRow& way : goOn(std::move(r), latest)) add(std::move(way));
         }
         if (facts_.news && !facts_.playing && !news().empty()) {
             add(opens("New in this version", MenuPage::News));
@@ -222,8 +239,7 @@ void Menu::build() {
         } else if (facts_.trying) {
             if (!facts_.race) add(action("Start over", Do::Restart));
             if (latest >= 0 && facts_.story) {
-                add(action("Back to my game", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)]));
-                rows_.back().command.slot = latest;
+                add(goOn(action("Back to my game", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)]), latest).front());
             }
         } else if (facts_.mission) {
             add(action("Start the mission over", Do::Restart));
@@ -423,9 +439,11 @@ void Menu::build() {
         else if (!s.there) add(text("Empty"));
         else if (!s.good) add(text("It cannot be read", s.problem));
         MenuRow go = action("Play this one", playing ? Do::LastSave : Do::Continue);
-        go.command.slot = place.number, go.enabled = s.good && facts_.story;
+        go.enabled = s.good && facts_.story;
         if (facts_.playing) go.ask = playing ? "Go back to the last save?" : "Leave this game and play the one in " + title_ + "?", go.answer = playing ? "Go back" : "Play it";
-        add(std::move(go));
+        // Not in the middle of it: the way there is among the places below.
+        if (playing) go.command.slot = place.number, add(std::move(go));
+        else for (MenuRow& way : goOn(std::move(go), place.number)) add(std::move(way));
         if (facts_.campaign) {
             MenuRow save = action("Save the game here", playing ? Do::SaveNow : Do::SaveTo, facts_.canSave ? "" : "You cannot save during a fight or in the air. Try again when things are quiet.");
             save.command.slot = place.number, save.enabled = facts_.canSave;

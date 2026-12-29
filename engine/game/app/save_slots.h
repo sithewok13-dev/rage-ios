@@ -17,6 +17,7 @@ struct SaveSlot {
     bool good = false;         // `info` says what it is; otherwise `problem` why not
     game::SaveInfo info;
     std::string problem;
+    bool over = false;  // the story has ended there: whoever goes on with it only sees the end again
     // Where the game came into its level, and into the one before that. One that is not `good` is not there.
     std::vector<SaveSlot> entrances;
     std::vector<SaveSlot> earlier;  // the saves before it that can be read, the newest first; see story/save_history.h
@@ -24,6 +25,13 @@ struct SaveSlot {
     bool fromEarlier() const { return good && !problem.empty(); }
     const std::string& goOnWith() const { return fromEarlier() ? earlier.front().file : file; }
 };
+// Where a game whose story is over can be gone on with: the last place before that of the end, as the number of one of its
+// `entrances`, or else of one of its `earlier`. Both -1: nowhere, or it is not over.
+struct WayOn {
+    int entrance = -1, earlier = -1;
+    bool there() const { return entrance >= 0 || earlier >= 0; }
+};
+WayOn wayOn(const SaveSlot& slot);
 using SaveSlots = std::array<SaveSlot, kSaveSlots>;
 
 std::string slotFile(const std::string& folder, int slot);  // slot from 0

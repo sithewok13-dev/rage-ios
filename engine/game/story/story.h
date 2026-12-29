@@ -80,6 +80,7 @@ public:
     // Where the campaign starts when the drive that opens the game is left out: next to Dan Hagar. See newGameInArk.
     static constexpr const char* kFirstMap = "game/wasteland1/wasteland1";
     static constexpr const char* kFirstSpot = "player_start_dan_1";
+    static constexpr const char* kLastJob = "jobs/wasteland2/subwaytown/assault_capital_prime";  // the story ends with it
 
     // Starts over in a level of choice. The layers come from the job that the game begins with.
     void newGame(const std::string& map = kFirstMap, const std::string& spot = kFirstSpot);
@@ -178,7 +179,7 @@ public:
     // Where this game came in, the newest first. A save tells it too, so that one can say which files belong to it.
     std::vector<Entrance> entrances() const;
     void forgetEntrances();
-    static std::vector<Entrance> readEntrances(const std::vector<uint8_t>& bytes);
+    static std::vector<Entrance> readEntrances(const std::vector<uint8_t>& bytes, bool* over = nullptr);
     // Replaces everything, or nothing if the bytes are no good. Then load map() and call entered(): the level
     // goes on where it was, the player in the same place.
     bool load(const std::vector<uint8_t>& bytes, std::string& error);
