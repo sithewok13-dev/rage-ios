@@ -237,6 +237,9 @@ struct SavingTo {
     std::vector<std::string> _happens;  // for the check in the simulator, see happen:
     NSString *_happened, *_pagesTold;  // the last that was said of the room for pages
     int _pagesCopied;                  // how often into larger ones
+    NSString* _pagesKept;              // why there is no less room for them, the last that was said of it
+    NSString* _pagesSeen;              // what the simulator's GPU reads out of them
+    CFTimeInterval _warned;            // when the system wanted memory back
     float _happensIn;
     GCVirtualController* _virtualPad;
     BOOL _unasked;               // the menu is open, and not because the player wanted it
@@ -346,6 +349,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _view.delegate = self;
 
     NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
+    [nc addObserver:self selector:@selector(memoryIsShort) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
     [nc addObserver:self selector:@selector(heatChanged) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
     UIDevice.currentDevice.batteryMonitoringEnabled = YES;  // for the report on how it runs
     _lowPower = NSProcessInfo.processInfo.lowPowerModeEnabled;
@@ -702,28 +706,43 @@ static const char* heatName() {
     runlog::line("Heat: %s", heatName());
 }
 
+// The system says so in two ways, and in the simulator the notification alone did not come to didReceiveMemoryWarning.
 - (void)didReceiveMemoryWarning {
     [super didReceiveMemoryWarning];
+    [self memoryIsShort];
+}
+
+- (void)memoryIsShort {
+    if (_warned > 0 && CACurrentMediaTime() - _warned < 1) return;  // the same one, told the other way
+    _warned = CACurrentMediaTime();
     runlog::memoryWarning();
     [self giveUpPages:[Diagnostics bytesFree]];
 }
 
 // Everything else is needed, but with fewer pages the picture only gets less sharp.
 - (void)giveUpPages:(size_t)left {
-    if (!_level || !_level->gpu || !_level->gpu->streamer || !_renderer) return;
+    if (!_level || !_level->gpu || !_level->gpu->streamer || !_renderer) return [self keepPages:@"there is no level with pages"];
     if (_inBackground) {
         _giveUpLater = YES;  // iOS lets nobody use the GPU there
-        return;
+        return [self keepPages:@"in the background, so it waits"];
     }
     const size_t now = [self bytesOfPages], wanted = _pageRoom.cut(CACurrentMediaTime(), now);
-    if (!wanted) return;
+    if (!wanted) return [self keepPages:[NSString stringWithFormat:@"%zu MB are as few as can be", now / kMegabyte]];
     // Copying needs both for a moment.
     const bool keep = left == 0 || left > wanted + 48 * kMegabyte;
     _poolTime = CACurrentMediaTime();
-    if (!_renderer->shrinkPages(_level->gpu, wanted, keep)) return;
+    if (!_renderer->shrinkPages(_level->gpu, wanted, keep)) return [self keepPages:[NSString stringWithFormat:@"%zu MB cannot be made %zu", now / kMegabyte, wanted / kMegabyte]];
+    _pagesKept = nil;
     _pagesTold = [NSString stringWithFormat:@"Room for pages cut from %zu to %zu MB, %@, %zu MB free before", now / kMegabyte, [self bytesOfPages] / kMegabyte,
                                             keep ? @"keeping what fits" : @"starting empty", left / kMegabyte];
     runlog::line("%s", _pagesTold.UTF8String);
+}
+
+// Once for each reason: with little memory left it is tried again and again.
+- (void)keepPages:(NSString*)why {
+    if ([why isEqualToString:_pagesKept]) return;
+    _pagesKept = why;
+    runlog::line("Room for pages not cut: %s", why.UTF8String);
 }
 
 - (size_t)bytesOfPages {
@@ -1703,6 +1722,11 @@ static uint64_t ownState(uint64_t* bytes) {
     _happens.erase(_happens.begin());
     PlaySession& play = *_level->play;
     __weak GameViewController* weak = self;
+    if (_renderer && _level) {
+        NSString* const seen = str(_renderer->lookAtPages(_level->gpu));
+        if (seen.length && ![seen isEqualToString:_pagesSeen]) runlog::line("Pages: %s", seen.UTF8String);
+        _pagesSeen = seen;
+    }
     if ([what isEqualToString:@"memory"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];
     } else if ([what isEqualToString:@"scarce"]) {
@@ -2870,7 +2894,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"yaw" : @(_camera.yaw()), @"pitch" : @(_camera.pitch()), @"flying" : @(_camera.mode() == CameraController::Mode::Fly),
         @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
-        @"scale" : @([self pictureScale]), @"pages" : @([self bytesOfPages]), @"pagesTold" : _pagesTold ?: @"", @"pagesCopied" : @(_pagesCopied), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
+        @"scale" : @([self pictureScale]), @"pages" : @([self bytesOfPages]), @"pagesTold" : _pagesTold ?: @"", @"pagesKept" : _pagesKept ?: @"", @"pagesSeen" : _pagesSeen ?: @"", @"pagesCopied" : @(_pagesCopied), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
         @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"cancelledBy" : PressLog.shared.why ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting), @"pausedBy" : @(app::pauseText(_pausedBy)),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
