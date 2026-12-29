@@ -354,6 +354,10 @@ TEST(poses_can_be_held_and_are_saved) {
 TEST(what_a_clip_sets_off_comes_once_whenever_it_is_saved) {
     for (int ticks = 1; ticks < 45; ++ticks) {
         Set s;
+        // At each frame up to where it goes over into the next one.
+        AnimEvents all{"walk", {}};
+        for (int f = 0; f < 20; ++f) all.events.push_back(happening("ae_trigger", f, {"steps"}));
+        s.puppet("test/man.md6", "head")->model.def.events = {all};
         Story story(*s.assets.decls);
         story.newGame("game/test", "start");
         GameOptions o;
@@ -368,7 +372,7 @@ TEST(what_a_clip_sets_off_comes_once_whenever_it_is_saved) {
         o.story = &again;
         CHECK(s.start(Set::counters() + Set::man(), o));
         s.run(1.5);
-        CHECK(s.calls("steps") == 2);
+        CHECK(s.calls("steps") == 20);
     }
 }
 
