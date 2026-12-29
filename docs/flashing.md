@@ -15,6 +15,11 @@ number, "of light alone", leaves out who and what moves by itself as well: someb
 wall is counted as a flash, though no light flashes. `--calm` is the switch
 "Reduce flashing". It is a measurement by a rule in the software preview, not on a phone, and no medical guarantee.
 
+**What was counted.** Every level but Subway Town, about two minutes of each: walking, fighting where a story step starts there,
+and firing where one may. Of light alone there were never more than two flashes in a second, and with any of the player's guns
+held down in a dark room three at most. With what moves there were up to seven for a few seconds in six levels: attackers who
+swing their arms right before the eye. Nothing of that is light, and it is left as it is.
+
 **What is limited for everybody**
 
 - flickering lamps stay closer to their mean, in `engine/render/look.h`
