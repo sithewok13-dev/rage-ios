@@ -527,7 +527,9 @@ TEST(jobs_that_follow_jobs_and_keep_what_they_asked_for) {
     r.world->applyJob("jobs/bring", JobState::Accepted);
     r.steps(20);
     CHECK(r.story.jobs().state("jobs/parent") == JobState::Accepted && r.story.jobs().state("jobs/bring") == JobState::Accepted);
-    r.story.give("inventory/coin", 4);
+    r.story.give("inventory/coin", 2);
+    CHECK(r.story.tallyOf("jobs/bring").have == 2 && r.story.tallyOf("jobs/bring").of == 3 && r.story.tallyOf("jobs/parent").of == 0 && r.story.tallyOf("jobs/none").of == 0);
+    r.story.give("inventory/coin", 2);
     r.world->applyJob(kJob, JobState::Completed);
     r.steps(20);
     const int coins = r.story.count("inventory/coin");
