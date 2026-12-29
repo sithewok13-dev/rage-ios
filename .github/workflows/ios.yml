@@ -165,8 +165,8 @@ jobs:
         run: python3 apple/scripts/check_symbols.py 15.0 apple/Sources engine/game
       - name: An old iOS
         run: |
-          xcrun simctl list runtimes  # wakes the service; without it the first one asked for failed, whatever it was
-          for version in 15.5 15.5 15.4 15.2 15.0 16.4 17.5; do
+          xcrun simctl list runtimes  # wakes the service, or the first one asked for may fail
+          for version in 16.4 17.5; do  # none of iOS 15 can be had any more
             echo "== $version"
             if xcodebuild -downloadPlatform iOS -buildVersion "$version" > download.log 2>&1; then break; fi
             tail -3 download.log
