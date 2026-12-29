@@ -1,7 +1,9 @@
 #include "engine/render/page_streamer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <exception>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -147,15 +149,29 @@ void PagePlan::build(const Scene& s) {
         Use use;
     };
     std::vector<std::vector<Raw>> raw(s.virtualTextures.size());
+    // This takes long in large levels: every submesh by itself on a few threads, put together in their order.
+    struct Part {
+        uint32_t mesh;
+        const Submesh* submesh;
+        std::vector<Raw> list;
+    };
+    std::vector<Part> parts;
+    for (uint32_t mi = 0; mi < s.meshes.size(); ++mi)
+        for (const Submesh& u : s.meshes[mi].submeshes)
+            if (s.materials[u.material].virtualTexture != kNone && !(u.nearDistance > 0)) parts.push_back({mi, &u, {}});
     std::vector<VirtualTextureInfo> infos;
     for (const auto& t : s.virtualTextures) infos.push_back(t->info());
-    std::unordered_map<uint32_t, Touched> touched;
-    std::vector<std::pair<uint32_t, Touched>> pages;
-    for (uint32_t mi = 0; mi < s.meshes.size(); ++mi) {
-        const Mesh& m = s.meshes[mi];
-        for (const Submesh& u : m.submeshes) {
+    std::atomic<size_t> next{0};
+    std::exception_ptr failure;
+    std::mutex lock;
+    const auto work = [&] {
+        std::unordered_map<uint32_t, Touched> touched;
+        std::vector<std::pair<uint32_t, Touched>> pages;
+        for (size_t part; (part = next++) < parts.size();) {
+            const uint32_t mi = parts[part].mesh;
+            const Mesh& m = s.meshes[mi];
+            const Submesh& u = *parts[part].submesh;
             const Material& mat = s.materials[u.material];
-            if (mat.virtualTexture == kNone || u.nearDistance > 0) continue;
             const VirtualTextureInfo& info = infos[mat.virtualTexture];
             const float wide = float(info.widthPages), payload = float(info.pageSize - 2 * info.border);
             touched.clear();
@@ -192,7 +208,7 @@ void PagePlan::build(const Scene& s) {
                 }
                 if (!found) joined.push_back({code >> 4, kNone, {t.bounds, density, 0, bit}});
             }
-            std::vector<Raw>& list = raw[mat.virtualTexture];
+            std::vector<Raw>& list = parts[part].list;
             for (Raw& r : joined) {
                 for (uint32_t i : instances[mi]) {
                     const Mat4& to = s.instances[i].transform;
@@ -201,6 +217,24 @@ void PagePlan::build(const Scene& s) {
                 if (instances[mi].empty()) r.mesh = mi, list.push_back(r);
             }
         }
+    };
+    const auto guarded = [&] {
+        try {
+            work();
+        } catch (...) {
+            std::lock_guard<std::mutex> l(lock);
+            failure = std::current_exception();
+        }
+    };
+    std::vector<std::thread> pool;
+    for (unsigned k = 1; k < std::min<size_t>(4, parts.size()); ++k) pool.emplace_back(guarded);
+    guarded();
+    for (std::thread& t : pool) t.join();
+    if (failure) std::rethrow_exception(failure);
+    for (Part& part : parts) {
+        std::vector<Raw>& list = raw[s.materials[part.submesh->material].virtualTexture];
+        list.insert(list.end(), part.list.begin(), part.list.end());
+        std::vector<Raw>().swap(part.list);
     }
 
     for (uint32_t t = 0; t < raw.size(); ++t) {
