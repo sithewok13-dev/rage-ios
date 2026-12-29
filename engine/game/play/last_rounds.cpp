@@ -13,13 +13,14 @@ namespace {
 constexpr float kAtHand = 90;     // from there to a thing, to take it or to strike it
 constexpr float kHighUp = 110;    // the same, above or below the floor
 constexpr double kAnew = 3;        // seconds until it is looked for again
+constexpr double kOutOfReach = 120;  // seconds until something out of reach may be offered again: a gate may have opened
 constexpr size_t kLookedAt = 24;  // of the things that lie about, the nearest
 
 bool forHand(const std::string& item) { return item.compare(0, 5, "ammo/") == 0 && item.compare(0, 8, "ammo/ai/") != 0 && item.compare(0, 13, "ammo/vehicle/") != 0; }
 
 }  // namespace
 
-// On the floor, and not through anything that is solid for the player.
+// On the floor, and not through anything that is solid for the player or shut just now, unless he has the tool for its lock.
 bool Game::walksUpTo(Vec3 there, float& far) {
     NavOptions o;
     o.snapDistance = 100, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
@@ -27,6 +28,16 @@ bool Game::walksUpTo(Vec3 there, float& far) {
     // Without those that the player touches, or no way would lead out of them.
     const Aabb body{motion_.feet - Vec3{20, 20, 0}, motion_.feet + Vec3{20, 20, 80}};
     boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [&](const Aabb& b) { return b.overlaps(body); }), boxes.end());
+    Locks locks = locksOnTheWay();
+    std::map<EntityId, bool> grinds;  // a door may have several pieces
+    for (size_t i = locks.shut.size(); i-- > 0;) {
+        const Entity* const door = world_->get(locks.doors[i]);
+        const auto [it, fresh] = grinds.try_emplace(locks.doors[i], false);
+        if (fresh) it->second = door && door->className == "idDoor_Parametric" && lockOn(*door) != kNoEntity;
+        if (it->second) locks.shut.erase(locks.shut.begin() + std::ptrdiff_t(i)), locks.doors.erase(locks.doors.begin() + std::ptrdiff_t(i));
+    }
+    for (const FloorWay::Shut& s : locks.shut) boxes.push_back(s.box);
+    for (const auto& k : locks.keys) boxes.push_back(k.first);
     o.obstacles = boxes.data(), o.obstacleCount = boxes.size();
     NavPath path;
     NavScratch scratch;
@@ -35,13 +46,37 @@ bool Game::walksUpTo(Vec3 there, float& far) {
     std::vector<Vec3> line{motion_.feet};
     for (const auto& p : path.points) line.push_back(p.position);
     const Vec3 d = there - line.back();
-    if (std::hypot(d.x, d.y) > kAtHand || std::fabs(d.z) > kHighUp || plunges(line) || throughWall(line) || locksOnTheWay().on(line, true)) return false;
+    if (std::hypot(d.x, d.y) > kAtHand || std::fabs(d.z) > kHighUp || plunges(line) || throughWall(line) || locks.on(line, false) || locks.keyFor(line) != kNoEntity) return false;
     TraceHit hit;
     const Vec3 eye = line.back() + Vec3{0, 0, 60};
     if (solids_->trace(eye, there + normalize(eye - there) * 24, kContentsSolid, hit)) return false;
     far = 0;
     for (size_t i = 1; i < line.size(); ++i) far += length(line[i] - line[i - 1]);
     return true;
+}
+
+bool Game::outOfReach(EntityId rounds) const {
+    const auto it = outOfReach_.find(rounds);
+    return it != outOfReach_.end() && seconds() < it->second;
+}
+
+// They may lie behind something shut all the same. What the arrow leads to for one certain switch is not asked about
+// before: a lever on the way may open it.
+void Game::getsToRounds(const Entity& rounds) {
+    constexpr double kGivesUp = 45;
+    const float left = guide_.known() ? guide_.length() : length(rounds.origin - motion_.feet);
+    if (std::exchange(roundsAt_, rounds.id) != rounds.id || left < roundsLeft_ - 30) return void((roundsLeft_ = left, roundsNearer_ = seconds()));
+    if (seconds() - roundsNearer_ < kGivesUp) return;
+    // Not whoever only has to grind open the lock before him.
+    const Locks locks = locksOnTheWay();
+    const std::vector<Vec3>& line = guide_.line();
+    for (size_t i = 0; i < locks.shut.size(); ++i)
+        for (size_t k = 1; k < line.size(); ++k)
+            if (FloorWay::crosses(line[k - 1], line[k], locks.shut[i].box))
+                if (const Entity* const door = world_->get(locks.doors[i]); door && door->className == "idDoor_Parametric" && lockOn(*door) != kNoEntity) return void(roundsNearer_ = seconds());
+    log("never gets to these rounds: " + rounds.name);
+    outOfReach_[rounds.id] = seconds() + kOutOfReach, roundsAt_ = kNoEntity;
+    if (lastRounds_ == rounds.id) lastRounds_ = kNoEntity;
 }
 
 EntityId Game::lastRounds(const Entity& target) {
@@ -103,7 +138,7 @@ void Game::seekRounds() {
         const auto [straight, id] = s.left.back();
         s.left.pop_back();
         const Entity* e = world_->get(id);
-        if (!e || straight >= s.least) continue;
+        if (!e || straight >= s.least || outOfReach(id)) continue;
         if (walksUpTo(e->origin, far) && far < s.least) s.least = far, s.best = id;
         return;
     }

@@ -51,6 +51,7 @@ void throwLights(const std::vector<ThrownLight>& lights, const DynamicFrame* now
             for (int k = 0; k < kLooks; ++k) mean = mean + vmin(colorAt(time - float(k) / kLooks), {1, 1, 1}) * (1.0f / kLooks);
             t.color = lerp(t.color, mean + (vmin(t.color, {1, 1, 1}) - mean) * kCalmSwing, calm);
         }
+        t.color = t.color * clampf(quality.extras, 0, 1);
         if (!isFinite(t.color) || !(std::max({t.color.x, t.color.y, t.color.z}) > 0.004f)) continue;
         t.picture = l.picture, t.falloff = l.falloff, t.shades = l.shades, t.fogged = l.fogged && quality.fog;
         const auto row = [&](int a, float half) {

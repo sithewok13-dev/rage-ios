@@ -42,8 +42,11 @@ struct RenderQuality {
     bool thrown = true;           // lights that flicker on the walls: engine/render/thrown.h
     bool softSmoke = true;        // smoke fades where it meets what is solid; every sample of it is shaded then
     bool reflections = true;      // of floors and walls: engine/render/shine.h
+    float extras = 1;             // how much of glare, thrown and reflections there is, so that they fade and do not jump; 0 looks as without them
     bool focus = false;           // what is far is blurred as the level says; see FocusTerms. Prepared: no player has it yet
     bool shadows = true;          // the soft ones under what moves
+    bool sways = true;            // plants in the wind, as far as `extras` says
+    float wind() const { return sways ? extras : 0; }
     uint32_t particles = 500;     // most sprites in a frame
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
@@ -56,7 +59,7 @@ struct RenderQuality {
         if (spare || least) q.glare = q.thrown = q.reflections = q.softSmoke = q.focus = false;
         if (!least) return q;
         const RenderQuality low = of(EffectLevel::Low);
-        q.shadows = false;
+        q.shadows = q.sways = false;
         q.particles = std::min(particles, low.particles), q.marks = std::min(marks, low.marks), q.particleSize = std::min(particleSize, low.particleSize);
         return q;
     }
@@ -109,6 +112,7 @@ struct FinishTerms {
     Vec3 under;  // what the grading makes of kUnderGlow
     bool fog = true, graded = true;
     float bend = 0;  // after exposure
+    Vec4 less{0, 0, 0, 0};  // Look::gradedLess: the distance where the grading is whole, how fast it gets less before and behind that, and by how much at most
 };
 // How much steeper the edge of a leaf gets, by how often its texture is made smaller, as a power of two: below 0 it is
 // made larger. Right before the eye one pixel of it is wide, and its soft edge would show as four steps, which is as many

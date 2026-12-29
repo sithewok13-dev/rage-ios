@@ -33,7 +33,7 @@ constexpr uint32_t kNone = 0xffffffffu;  // "no texture", "no virtual texture"
 struct Vertex {
     Vec3 position;
     Vec3 normal;                          // unit length
-    Vec4 tangent;                         // xyz unit length, w = +-1 handedness: B = cross(N, T) * w
+    Vec4 tangent;                         // xyz unit length, w = +-1 handedness: B = cross(N, T) * w; with Material::sways, x: how much of that
     Vec2 uv;
     uint8_t color[4] = {255, 255, 255, 255};  // sRGB encoded with linear alpha, multiplies the albedo
 };
@@ -163,6 +163,7 @@ struct Look {
     // How far it is sharp, for engine/render/screen.h: up to x all is as blurred as can be, at y nothing is, from z on
     // again all of it. w: how much that is, in halvings of a picture of 720 lines; 0: none.
     Vec4 depthOfField{0, 0, 0, 0};
+    float gradedLess = 0;             // what depthOfField blurs is graded less, by this times how much it is blurred
     Grading grading;
 };
 
@@ -364,6 +365,7 @@ struct Material {
     AlphaMode alphaMode = AlphaMode::Opaque;
     float alphaCutoff = 0.5f;        // Mask only
     bool softEdge = false;           // Mask only: instead of the cutoff, alpha is the share of a pixel that is covered
+    float sways = 0;                 // plants: the wind moves them by so many units at most; see swayNow() in engine/render/effects.h
     bool twoSided = false;
     bool unlit = false;              // lighting is already baked into the albedo or vertex colours
     bool litByVertex = false;        // with unlit: the vertex colour is the light, times kBakedScale (light_field.h)
@@ -380,6 +382,10 @@ struct Material {
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     bool reflects = false;            // what is around it, as the second picture of the pages says: engine/render/shine.h
+    // With `reflects`, seen from the side: its colour and how much it reflects go over to these. grazing.w: from which
+    // cosine of the angle to the eye on, all of it at 0; 0: never.
+    Vec4 grazing{0, 0, 0, 0};
+    Vec3 grazingShine;
     Vec4 mirror{0, 0, 0, 0};          // Blend only, no virtual texture: so much of what is around it is added, linear; w: 1 times the picture as well
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 

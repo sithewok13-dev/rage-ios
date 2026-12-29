@@ -37,8 +37,10 @@ void DrawList::build(const Scene& s) {
         for (uint32_t k = 0; k < m.submeshes.size(); ++k) {
             const Submesh& u = m.submeshes[k];
             if (!u.indexCount) continue;
+            Aabb bounds = u.bounds;
+            if (const float by = s.materials[u.material].sways; by > 0) bounds.min = bounds.min - Vec3{by, by, 0}, bounds.max = bounds.max + Vec3{by, by, 0};
             items_.push_back({inst.mesh, k, u.material, i, u.firstIndex, u.indexCount,
-                              transformAabb(inst.transform, u.bounds), mirrored, u.nearDistance, u.drawDistance, s.materials[u.material].sky});
+                              transformAabb(inst.transform, bounds), mirrored, u.nearDistance, u.drawDistance, s.materials[u.material].sky});
         }
     }
     auto key = [&](const DrawItem& d) {

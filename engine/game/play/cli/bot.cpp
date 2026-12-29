@@ -436,7 +436,7 @@ GameInput Bot::straight(Vec3 goal) {
     if (game_.climbing() && d.z < -20) in.forward = -in.forward, in.right = -in.right;  // down a ladder leads away from it
     watchProgress();
     if (breaks(in, goal)) return in;
-    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(time() * 6) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock" || p == "Grind the lock open")) in.use = int(time() * 6) % 2 == 0;
     if (stuck_ > 0.4f) in.jump = int(time() * 3) % 2 == 0;
     if (stuck_ > 1.2f) startAround();
     goAround(in);
@@ -904,7 +904,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
             const Entity* const e = game_.world().get(t->entity());
             const Vec3 way = game_.playerEye() - t->middle();
             const float d = length(way);
-            if (e && e->className == "idSplineFollower" && d < 1100 && d > t->radius() && (!enemy || d < 1.5f * length(enemy->feet() - feet)) && game_.solids().sees(t->middle() + way * (t->radius() / d), game_.playerEye()) && (!gun || enemy || d < length(gun->middle() - game_.playerEye()))) gun = t, enemy = nullptr;
+            if (e && e->className == "idSplineFollower" && d < 1100 && d > t->radius() && (!enemy || d < 1.5f * length(enemy->feet() - feet)) && game_.solids().sees(t->middle() + way * (t->radius() / d), game_.playerEye()) && game_.solids().shootsPast(game_.playerEye(), t->middle() + way * (t->radius() / d)) && (!gun || enemy || d < length(gun->middle() - game_.playerEye()))) gun = t, enemy = nullptr;
         }
     if (enemy || gun) {
         watching_ += kStep;
@@ -931,9 +931,14 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
             const float wide = std::max(person_ ? person_->fires : 0.04f, 14 / std::max(60.0f, length(d)));
             in.fire = watching_ > 0.3f && off < wide && hud.clip > 0 && !hud.reloading && std::fmod(watching_, 0.75f) < 0.5f;
         } else if (watching_ > 0.3f && off < (person_ ? person_->fires : 0.04f) && trigger_ <= 0 && hud.clip > 0 && !hud.reloading) in.fire = true, trigger_ = 0.32f;
-        // What bursts is not for somebody close by.
+        // What bursts is not for somebody close by, nor for a railing right before him that he only sees past.
         const WeaponDef& gun = game_.gun().def();
-        if (ProjectileDef what; !gun.hitscan && readProjectile(*game_.assets().decls, gun.projectile, what) && what.blast > 0 && length(d) < 1.3f * what.blastRadius) {
+        const auto burstsHere = [&](float radius) {
+            const Vec3 eye = game_.playerEye(), way = d * std::min(1.0f, 1.3f * radius / std::max(1.0f, length(d)));
+            const float far = length(way), level = std::cos(game_.pitch()) * far;
+            return length(d) < 1.3f * radius || !game_.solids().shootsPast(eye, eye + way) || !game_.solids().shootsPast(eye, eye + Vec3{std::cos(game_.yaw()) * level, std::sin(game_.yaw()) * level, std::sin(game_.pitch()) * far});
+        };
+        if (ProjectileDef what; !gun.hitscan && readProjectile(*game_.assets().decls, gun.projectile, what) && what.blast > 0 && burstsHere(what.blastRadius)) {
             in.fire = false;
             if (change_ <= 0 && hud.ammoKinds > 1) in.nextAmmo = true, change_ = 1.5f;
             else if (change_ <= 0) in.nextWeapon = true, change_ = 1.5f;
@@ -1028,7 +1033,7 @@ void Bot::follow(GameInput& in, Vec3 goal) {
     // Doors, and whatever else stops it.
     watchProgress();
     if (breaks(in, to)) return;
-    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(time() * 6) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock" || p == "Grind the lock open")) in.use = int(time() * 6) % 2 == 0;
     if (stuck_ > 0.7f) in.jump = int(time() * 3) % 2 == 0;
     if (stuck_ > 1.4f) startAround();
     goAround(in);

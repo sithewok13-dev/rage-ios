@@ -41,6 +41,7 @@
 #include "engine/game/world/job_board.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
+#include "engine/render/resolution_scaler.h"
 #include "engine/render/preview/flash_meter.h"
 #include "engine/render/preview/software_renderer.h"
 
@@ -83,6 +84,8 @@ const char* kUsage =
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
+    "  --warm N       pictures as on a device that has too much to do: 1 without the extra effects, 2 to 5 smaller as well and\n"
+    "                 from 3 on with the least of all effects; 6 that at full size, as when it is hot but keeps up\n"
     "  --haze         hot air and blasts bend what is behind them, which the app does not do yet\n"
     "  --focus        what is far is blurred as the level says; the same\n"
     "  --effects L    low, medium or high: the switch in the settings\n"
@@ -176,6 +179,7 @@ const char* kUsage =
     "  around                      what stands around him, as far as 150 units\n"
     "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
     "  trek ENTITY|X,Y,Z           drives as near to it as a vehicle gets, over open ground too\n"
+    "  takeoff DRONE X,Y,Z>X,Y,Z...  [N]  along a line at full power and off its end, until the drone was hit, at most N times\n"
     "  reaches DRONE               whether the vehicle can get to a drone in the air at all, with nobody at the wheel\n"
     "  leap DRONE [RUNS]           put the vehicle down all round a drone in the air and drive at it, until that works; with\n"
     "                              RUNS only on roads, and what is printed then can be given to vault\n"
@@ -340,6 +344,22 @@ double atWork() {
     timespec t{};
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return double(t.tv_sec) * 1e3 + double(t.tv_nsec) / 1e6;
+}
+
+// As a display shows a smaller picture.
+Image stretched(const Image& from, uint32_t width, uint32_t height) {
+    const auto mixed = [](float a, float b, float t) { return a + (b - a) * t; };
+    Image to;
+    to.width = width, to.height = height, to.rgba.resize(size_t(width) * height * 4);
+    for (uint32_t y = 0; y < height; ++y)
+        for (uint32_t x = 0; x < width; ++x) {
+            const float u = std::clamp((float(x) + 0.5f) * float(from.width) / float(width) - 0.5f, 0.0f, float(from.width - 1)), v = std::clamp((float(y) + 0.5f) * float(from.height) / float(height) - 0.5f, 0.0f, float(from.height - 1));
+            const uint32_t x0 = uint32_t(u), y0 = uint32_t(v), x1 = std::min(x0 + 1, from.width - 1), y1 = std::min(y0 + 1, from.height - 1);
+            const auto at = [&](uint32_t i, uint32_t k, size_t c) { return float(from.rgba[(size_t(k) * from.width + i) * 4 + c]); };
+            for (size_t c = 0; c < 4; ++c)
+                to.rgba[(size_t(y) * width + x) * 4 + c] = uint8_t(mixed(mixed(at(x0, y0, c), at(x1, y0, c), u - float(x0)), mixed(at(x0, y1, c), at(x1, y1, c), u - float(x0)), v - float(y0)) + 0.5f);
+        }
+    return to;
 }
 
 class Session {
@@ -873,7 +893,9 @@ public:
         return true;
     }
     // A bolt for somebody who has not noticed him.
+    bool atStand = false;  // the rifle is what he has been given for this
     bool stalks() {
+        if (atStand) return false;
         if (!game->deeds() || game->deeds()->count("RAGE_STAT_STEALTH_KILLS_CROSSBOW") >= 10 || own("weapon/crossbow") <= 0 || own("ammo/crossbow/steeltip") <= 0) return false;
         const Bandit* aim = nullptr;
         float best = 1500;
@@ -1095,6 +1117,7 @@ public:
     float turned = 0, lightLow = 0, lightHigh = 0, flashMost = 0, faintMost = 0;
     int flashSeconds = 0, faintSeconds = 0;
     bool flashes = false, calm = false, haze = false, focus = false;
+    int warm = 0;  // see --warm
 
     Image paint(const GameView& v, const DynamicFrame& frame, double time, uint32_t w, uint32_t h, RenderStats& r) {
         RenderParams p;
@@ -1127,7 +1150,8 @@ public:
         game->draw(frame);
         if (from) frame.viewModel.clear();
         RenderParams p;
-        p.width = width, p.height = height;
+        const float scale = ResolutionScaler::kSteps[warm < 1 || warm > 5 ? 0 : warm - 1];
+        p.width = std::max(16u, uint32_t(std::lround(float(width) * scale))), p.height = std::max(16u, uint32_t(std::lround(float(height) * scale)));
         p.threads = 2;
         p.eye = v.eye;
         p.view = viewMatrix(v);
@@ -1141,7 +1165,8 @@ public:
         draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(width) / float(height), p.nearPlane) * p.view, p.eye);
         const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
-        p.quality = quality, p.quality.calm = calm, p.quality.focus = focus;
+        // The same as the app's updateResolution: ResolutionScaler::effectShare() goes with the size.
+        p.quality = quality.with(warm > 2 && warm < 6 ? 1 - 0.2f * float(warm - 2) : 1).spared(warm > 0, warm > 2), p.quality.calm = calm, p.quality.focus = focus && warm == 0;
         RenderStats r;
         if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
@@ -1159,6 +1184,7 @@ public:
         if (fade > 0)
             for (size_t i = 0; i < image.rgba.size(); ++i)
                 if (i % 4 != 3) image.rgba[i] = uint8_t(float(image.rgba[i]) * (1 - fade));
+        if (image.width != width || image.height != height) image = stretched(image, width, height);
         const std::string path = out + "/" + name + ".png";
         if (!writePng(path, image)) std::printf("could not write %s\n", path.c_str());
     }
@@ -1413,6 +1439,7 @@ int main(int argc, char** argv) {
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--calm") s.calm = true;
+        else if (o == "--warm") s.warm = std::clamp(std::atoi(next()), 0, 6);
         else if (o == "--haze") s.haze = true;
         else if (o == "--focus") s.focus = true;
         else if (o == "--effects") {
@@ -2631,14 +2658,17 @@ int main(int argc, char** argv) {
             const JobTrip* trip = s.campaign ? s.campaign->story().trip() : nullptr;
             const std::string job = trip ? trip->job : "";
             double busy = 0;
-            bool pressed = false;
+            bool pressed = false, first = true;
+            s.atStand = true;
             while (before(end) && !(trip && s.game->story()->jobs().state(job) != JobState::Accepted)) {
                 // Whoever has come up to the stand is a matter for another weapon.
                 const Bandit* b = s.bot->nearest(true);
                 const bool near = b && length(b->feet() - s.game->playerFeet()) < 500 && s.game->inventory().count(close);
-                if (near != pressed && s.time() > busy) pressed = near, busy = s.time() + 2, s.game->selectWeapon(near ? close : far);
+                // He may have come with another in his hands.
+                if ((near != pressed || first) && s.time() > busy) first = false, pressed = near, busy = s.time() + 2, s.game->selectWeapon(near ? close : far);
                 s.step(pressed ? s.bot->stay() : s.bot->fromStand());
             }
+            s.atStand = false;
         } else if (c == "shot") {
             s.shot(word());
         } else if (c == "sweep") {
@@ -2877,11 +2907,20 @@ int main(int argc, char** argv) {
                 // It may stand some way off.
                 const Vec3 car = s.game->car()->vehicle.position();
                 const auto far = [&](Vec3 q) { return length(Vec3{q.x - s.game->playerFeet().x, q.y - s.game->playerFeet().y, 0}); };
-                if (const double late = s.time() + 90; far(car) > 250 && far(car) < 8000) {
+                if (const double late = s.time() + 60 + far(car) / 100; far(car) > 250 && far(car) < 25000) {
                     std::vector<RoadPoint> way = s.assets.roads.route(s.game->playerFeet(), car, RoadNetwork::Use::Walk);
                     way.push_back({car, 200});
-                    for (const RoadPoint& r : way)
-                        while (far(r.position) > 60 && far(car) > 150 && before(late) && s.game->playerAlive()) s.step(s.bot->straight(r.position));
+                    double closer = s.time();  // when he last was, to the next place on it
+                    for (const RoadPoint& r : way) {
+                        float least = 1e9f;
+                        while (far(r.position) > 60 && far(car) > 150 && before(late) && s.game->playerAlive() && s.time() < closer + 6) {
+                            if (far(r.position) < least - 20) least = far(r.position), closer = s.time();
+                            s.step(s.bot->straight(r.position));
+                        }
+                        if (s.time() < closer + 6) closer = s.time();
+                    }
+                    // Straight on there was something in the way: round it then.
+                    while (far(car) > 150 && s.time() < late + 60 && s.game->playerAlive()) s.step(s.bot->toward(car, false));
                 }
             }
             const double end = s.time() + 10;
@@ -2908,6 +2947,7 @@ int main(int argc, char** argv) {
             p.x = number(0), p.y = number(0), p.z = number(0);
             const float yaw = radians(number(0));
             Vehicle& v = s.game->car()->vehicle;
+            if (TraceHit ground; s.game->solids().trace(p, p - Vec3{0, 0, 4000}, kContentsSolid, ground)) p.z = ground.position.z + 10;
             if (!v.place(p, yaw)) v.put({axisAngle({0, 0, 1}, yaw), p + Vec3{0, 0, 40}});
         } else if (c == "ladders") {
             for (const Ladder& l : s.game->solids().ladders()) std::printf("          ladder from (%.0f %.0f %.0f) up to %.0f, off at (%.0f %.0f %.0f)%s\n", double(l.foot.x), double(l.foot.y), double(l.foot.z), double(l.box.max.z), double(l.landing.x), double(l.landing.y), double(l.landing.z), l.floorAbove ? "" : ", no floor above");
@@ -3133,6 +3173,115 @@ int main(int argc, char** argv) {
                 if (!done && fast < 1e8f) speed = fast * (1 + 0.06f * float((n + 2) / 2) * (n % 2 ? -1 : 1));
             }
             if (!done) fail("vault " + name);
+            for (int k = 0; k < 60 * 6 && s.game->driving(); ++k) {
+                GameInput in;
+                in.throttle = s.game->car()->vehicle.speed() > 40 ? -0.6f : 0;
+                s.step(in);
+            }
+        } else if (c == "takeoff" && s.game->car()) {
+            // Along a line that "reaches" has found, from standing and at full power all the way: nothing is slower than that
+            // line, so nothing may brake, and once past its last place the wheel is let go.
+            const std::string name = word();
+            std::vector<Vec3> line;
+            bool known = true;
+            for (std::stringstream all(word()); all.good() && known;) {
+                std::string one;
+                std::getline(all, one, '>');
+                known = place(one, line.emplace_back());
+            }
+            const int tries = int(number(8));
+            const Entity* const e = s.game->world().find(name);
+            if (!e || !known || line.size() < 2 || !s.game->driving()) {
+                fail("takeoff " + name);
+                continue;
+            }
+            const EntityId id = e->id;
+            const Vec3 goal = e->origin;
+            const auto there = [&] {
+                const Entity* const now = s.game->world().get(id);
+                return !now || !now->present();
+            };
+            // Up to where it begins there may be no road: then by whatever ground leads there from one.
+            std::vector<Vec3> up = {line[0]};
+            {
+                std::vector<Vec3> spots = roadsNear(line[0], 0, 9000);
+                std::vector<size_t> onto(spots.size());
+                std::iota(onto.begin(), onto.end(), size_t(0));
+                spreads(spots, onto, line[0], 9000);
+                size_t best = 0;
+                for (size_t i = 0; i < spots.size(); ++i)
+                    if (length(spots[i] - line[0]) < length(spots[best] - line[0])) best = i;
+                if (!spots.empty() && length(spots[best] - line[0]) < 250 && onto[best] != best) up = wayTo(spots, onto, best), up.push_back(line[0]);
+                std::printf("          %zu places on the way up to where it begins, from (%.0f %.0f %.0f)\n", up.size(), double(up[0].x), double(up[0].y), double(up[0].z));
+            }
+            int lost = 0;
+            for (int n = 0; n < tries && !there() && s.game->driving(); ++n) {
+                Vehicle* v = &s.game->car()->vehicle;
+                const float yaw = std::atan2(line[1].y - line[0].y, line[1].x - line[0].x);
+                const auto off = [&] { return std::remainder(yaw - v->yaw(), 2 * kPi); };
+                if (length(v->position() - line[0]) > 60 || std::fabs(off()) > 0.1f) {
+                    if (const float far = length(v->position() - line[0]); far > 60) drives(far > 600 ? up : std::vector<Vec3>{v->position(), line[0]});
+                    if (!s.game->driving()) break;
+                    v = &s.game->car()->vehicle;
+                    // Sent back to a town on the way, or stuck: that was no try, but not for ever.
+                    if (length(v->position() - line[0]) > 600 && ++lost < 40) {
+                        --n;
+                        continue;
+                    }
+                    bool ahead = std::fabs(off()) < 1.5f;
+                    double turned = s.time();
+                    for (const double end = s.time() + 40; s.time() < end && s.game->driving() && std::fabs(off()) > 0.08f;) {
+                        if (s.time() - turned > 1.2) ahead = !ahead, turned = s.time();
+                        GameInput in;
+                        in.throttle = ahead ? (v->speed() < 200 ? 0.7f : 0) : (v->speed() > -160 ? -0.7f : 0);
+                        in.right = clampf((ahead ? -3 : 3) * off(), -1, 1);
+                        s.step(in);
+                    }
+                }
+                for (int k = 0; k < 60 * 60 && s.game->driving() && (std::fabs(v->speed()) > 15 || v->boostLeft() < 0.99f); ++k) {
+                    GameInput in;
+                    in.throttle = v->speed() > 15 ? -0.6f : v->speed() < -15 ? 0.6f : 0, in.handbrake = std::fabs(v->speed()) < 60;
+                    s.step(in);
+                }
+                const Vec3 began = v->position();
+                float near = 1e9f, above = 0, lip = 0;
+                size_t at = 0;  // the piece of the line he is on
+                for (int k = 0; k < 60 * 14 && s.game->driving() && !there(); ++k) {
+                    const Vec3 p = v->position(), to = goal - p;
+                    if (length(to) < near) near = length(to), above = -to.z;
+                    if (v->groundedWheels() > 1) lip = v->speed();
+                    if (k > 120 && (v->speed() < 40 || (at + 1 >= line.size() && dot(to, v->forward()) < -200))) break;
+                    // The place on it so far ahead of him.
+                    float ahead = 90 + 0.14f * v->speed();
+                    Vec3 want = line.back();
+                    while (at + 1 < line.size()) {
+                        const Vec3 d = line[at + 1] - line[at];
+                        const float far = d.x * d.x + d.y * d.y, f = ((p.x - line[at].x) * d.x + (p.y - line[at].y) * d.y) / std::max(1.0f, far);
+                        if (f < 1) {
+                            float from = clampf(f, 0, 1);
+                            for (size_t i = at; i + 1 < line.size(); ++i, from = 0) {
+                                const float whole = std::hypot(line[i + 1].x - line[i].x, line[i + 1].y - line[i].y), left = whole * (1 - from);
+                                if (ahead <= left || i + 2 == line.size()) {
+                                    want = line[i] + (line[i + 1] - line[i]) * (from + ahead / std::max(1.0f, whole));  // on past the end of it
+                                    break;
+                                }
+                                ahead -= left;
+                            }
+                            break;
+                        }
+                        ++at;
+                    }
+                    GameInput in;
+                    in.throttle = 1, in.boost = true;
+                    if (at + 1 < line.size()) in.right = clampf(-3 * std::remainder(std::atan2(want.y - p.y, want.x - p.x) - v->yaw(), 2 * kPi), -1, 1);
+                    s.step(in);
+                }
+                const bool thrown = !s.game->driving() && s.game->playerAlive();
+                flies(goal, near, above, there);
+                if (thrown) remount();
+                std::printf("%8.2f  takeoff %s %s: from (%.0f %.0f %.0f), left the ground with %.0f, passed %.0f away, %.0f above\n", s.time(), name.c_str(), there() ? "HIT" : "missed", double(began.x), double(began.y), double(began.z), double(lip), double(near), double(above));
+            }
+            if (!there()) fail("takeoff " + name);
             for (int k = 0; k < 60 * 6 && s.game->driving(); ++k) {
                 GameInput in;
                 in.throttle = s.game->car()->vehicle.speed() > 40 ? -0.6f : 0;

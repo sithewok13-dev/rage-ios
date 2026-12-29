@@ -67,6 +67,7 @@ bool parseFoliage(const uint8_t* d, size_t size, FoliageFile& out, std::string& 
             if (t.name >= names) return fail("bad type");
             t.width = float(u16(p + 18)), t.height = float(u16(p + 20));
             t.widthVariation = float(p[22]) / 100, t.heightVariation = float(p[23]) / 100;
+            t.sway = float(p[26]) / 100;
             t.mirrored = p[24] != 0, t.crossed = p[25] != 0;
             out.types.push_back(t);
         }

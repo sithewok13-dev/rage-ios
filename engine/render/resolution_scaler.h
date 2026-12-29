@@ -66,15 +66,21 @@ private:
 // does not help for some seconds, much of the smoke, the marks and the shadows go as well, and come back with them.
 class ExtraEffects {
 public:
-    static constexpr float kWait = 60, kLongestWait = 600, kNoHelp = 10;  // seconds
+    static constexpr float kWait = 60, kLongestWait = 600, kNoHelp = 10, kFade = 0.5f;  // seconds
     bool on() const { return on_; }
     bool least() const { return least_; }
+    // How much of them there is on the way to on() or off: shiny metal would turn dark at a stroke. RenderQuality::extras.
+    float share() const { return share_; }
+    bool fading() const { return share_ != (on_ ? 1.0f : 0.0f); }
+    // While they go, a little too slow is no reason yet to make the picture smaller: that may be all it takes.
+    bool mayHelp(float gpuMs, float budgetMs) const { return !on_ && fading() && gpuMs < budgetMs * 1.3f; }
     void reset() { *this = ExtraEffects(); }
     // Once per frame, with the GPU time of the latest finished one and what it may take. `behind`: the picture is made
     // smaller already, `far`: much smaller. `warm`: the device says that it is hot. True if on() or least() has changed.
     bool add(float gpuMs, float budgetMs, bool behind, bool far, bool warm, float dt) {
         if (!(dt > 0)) return false;
         dt = std::min(dt, 0.1f);
+        share_ = on_ ? std::min(1.0f, share_ + dt / kFade) : std::max(0.0f, share_ - dt / kFade);
         if (gpuMs > 0) average_ = average_ > 0 ? average_ + (std::min(gpuMs, budgetMs * 6) - average_) * std::min(1.0f, dt / 0.25f) : gpuMs;
         slow_ = average_ > budgetMs * 0.95f ? slow_ + dt : 0;
         const bool hard = far || warm || slow_ > 0.25f, trouble = hard || behind;
@@ -95,7 +101,7 @@ public:
 
 private:
     bool on_ = true, tried_ = false, least_ = false;
-    float average_ = 0, slow_ = 0, hard_ = 0, calm_ = 0, since_ = 0, wait_ = kWait;
+    float average_ = 0, slow_ = 0, hard_ = 0, calm_ = 0, since_ = 0, wait_ = kWait, share_ = 1;
 };
 
 }  // namespace rage
