@@ -79,7 +79,7 @@ TEST(kick_and_the_rest_come_from_the_decls) {
     r.files["ammo/ammo/g"] = "{ edit = { projectileDecl = \"g\"; ammoSlot = 2; lowAmmoWarningCount = 5; lowAmmoWarningSound = \"low\"; } }";
     r.files["projectile/g"] =
         "{ edit = { damageDecl = \"a\"; aimAssistRange = 512; impactEffectTable = \"Dents\"; weaponFeedBack = { pitchKickAmount = 3; pitchKickAmountDelta = 1; pitchKickSpeedInto = 40;"
-        " pitchKickSpeedFrom = 1e9; yawKick = -1; doUniqueKick = true; } } }";
+        " pitchKickSpeedFrom = 1e9; yawKick = -1; controllerShakeHighMag = 5; controllerShakeHighTime = 50; controllerShakeLowMag = 0.4; doUniqueKick = true; } } }";
     WeaponDef w;
     CHECK(readWeapon(*r.assets.decls, "weapon/gun", w));
     CHECK_NEAR(w.kick.pitch, radians(3.0f), 1e-5f);
@@ -87,6 +87,9 @@ TEST(kick_and_the_rest_come_from_the_decls) {
     CHECK_NEAR(w.kick.up, radians(40.0f), 1e-5f);
     CHECK_NEAR(w.kick.back, radians(500.0f), 1e-3f);  // bounded
     CHECK_NEAR(w.kick.yaw, radians(-1.0f), 1e-5f);
+    CHECK(w.rumble.fast == 1 && w.rumble.slowSeconds == 0);
+    CHECK_NEAR(w.rumble.fastSeconds, 0.05f, 1e-5f);
+    CHECK_NEAR(w.rumble.slow, 0.4f, 1e-5f);
     CHECK(w.kick.oneWay && !w.throwsWhileReloading);
     CHECK(w.fx == "fx/gun" && w.ammoKind == 2 && w.impactTable == "dents");
     CHECK(w.lowAmmo == 5 && w.lowAmmoSound == "low");

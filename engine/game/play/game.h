@@ -142,6 +142,7 @@ struct HudState {
     Vec3 foeAt;                  // here
     std::string weapon, ammo;    // names to show
     bool fists = false;          // nothing to load
+    WeaponDef::Rumble rumble;    // of its shots
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
     int throwables = 0, money = 0;

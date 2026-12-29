@@ -217,6 +217,8 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         if (const Field* f = p->find("weaponFeedBack")) {
             // Read as degrees, and degrees a second.
             const auto angle = [&](const char* key, float fallback, float least, float most) { return radians(clampf(float(f->number(key, double(fallback))), least, most)); };
+            out.rumble = {clampf(float(f->number("controllerShakeHighMag")), 0, 1), clampf(seconds(*f, "controllerShakeHighTime", 0), 0, 1),
+                          clampf(float(f->number("controllerShakeLowMag")), 0, 1), clampf(seconds(*f, "controllerShakeLowTime", 0), 0, 1)};
             WeaponDef::Kick& k = out.kick;
             k.pitch = angle("pitchKickAmount", 2, 0, 20), k.pitchVaries = angle("pitchKickAmountDelta", 0, 0, 20), k.yaw = angle("yawKick", 0, -20, 20);
             k.up = angle("pitchKickSpeedInto", 10, 1, 500), k.back = angle("pitchKickSpeedFrom", 20, 1, 500);
