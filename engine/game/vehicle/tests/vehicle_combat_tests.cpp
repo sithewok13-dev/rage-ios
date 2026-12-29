@@ -76,7 +76,7 @@ struct Decls {
         files["projectile/b"] = "{ edit = { damageDecl = \"b\"; spread = 3; } }";
         files["projectile/r"] =
             "{ edit = { hitscan = false; damageDecl = \"r\"; splashDamageDecl = \"s\"; clientModelName = \"shell.lwo\"; notHitscanInfo = { speed = 2200; explodeSound = \"boom\"; } } }";
-        files["damage/b"] = "{ edit = { maxDamage = 30; } }";
+        files["damage/b"] = "{ edit = { minDamage = 20; maxDamage = 30; } }";
         files["damage/r"] = "{ edit = { maxDamage = 900; } }";
         files["damage/s"] = "{ edit = { maxDamage = 105; radius = 300; } }";
         files["entitydef/vehicle/foe"] =
@@ -158,6 +158,7 @@ TEST(vehicle_weapons_from_decls) {
     CHECK_NEAR(gun.spread, radians(3), 1e-5);
     CHECK(gun.fireLoop == "loop" && gun.fireEnd == "end" && gun.pitchJoint == "pitch" && gun.displayName == "#str_b" && gun.ammo == "ammo/vehicle/b");
     CHECK(readVehicleWeapon(d.library, "weapon/vehicle/tube", tube));
+    CHECK(gun.damage == 30 && gun.damageLeast == 20 && tube.damageLeast == tube.damage);
     CHECK(tube.missile && tube.slot == 2 && tube.clipSize == 2 && tube.missileModel == "shell.lwo" && tube.explodeSound == "boom");
     CHECK_NEAR(tube.blast, 105, 1e-5);
     CHECK_NEAR(tube.blastRadius, 300, 1e-5);

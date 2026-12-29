@@ -70,7 +70,10 @@ bool readVehicleWeapon(DeclLibrary& decls, const std::string& name, VehicleWeapo
     } else {
         out.missile = false;
     }
-    if (const Field* d = edit(decls, "damage", p->text("damageDecl"))) out.damage = within(*d, "maxDamage", 0, 0, 1e6f);
+    if (const Field* d = edit(decls, "damage", p->text("damageDecl"))) {
+        out.damage = within(*d, "maxDamage", 0, 0, 1e6f);
+        out.damageLeast = std::min(out.damage, within(*d, "minDamage", out.damage, 0, 1e6f));
+    }
     if (const Field* d = edit(decls, "damage", p->text("splashDamageDecl")))
         out.blast = within(*d, "maxDamage", 0, 0, 1e6f), out.blastRadius = within(*d, "radius", 0, 0, 5000);
     return out.damage > 0 || out.blast > 0;
