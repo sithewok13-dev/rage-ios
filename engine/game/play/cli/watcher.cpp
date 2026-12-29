@@ -140,6 +140,14 @@ void Watcher::step(Game& game) {
             one.feet = one.stoodAt = feet, one.yaw = b.yaw(), one.stood = now, one.slid = one.walled = one.noFloor = -1, one.slide = one.fell = 0;
             continue;
         }
+        if (one.seen && steps_ % 12 == 0 && !b.weapon().melee && (s == Bandit::State::Shoot || s == Bandit::State::Own || s == Bandit::State::Cover)) {
+            const Vec3 tip = b.barrel(), body = {feet.x, feet.y, tip.z};
+            TraceHit hit;
+            const float deep = game.solids().trace(body, tip, kShotContents, hit) ? length(tip - hit.position) : 0;
+            if (deep < 6) one.stuck = -1;
+            else if (one.stuck < 0) one.stuck = now;
+            else if (now > one.stuck + 0.5) tell(game, b, one, "gun stuck in something", "deep " + number(deep) + ", gun " + number(length(tip - body)) + ", away " + number(length(feet - game.playerFeet())));
+        }
         const float way = level(moved);
         if (length(moved) > 60) tell(game, b, one, "jumps to another place", "by " + number(length(moved)));
         else if (std::fabs(std::remainder(b.yaw() - one.yaw, 2 * kPi)) > 1.2f) tell(game, b, one, "turns at once", "by " + number(std::fabs(std::remainder(b.yaw() - one.yaw, 2 * kPi)) * 180 / kPi));

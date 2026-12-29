@@ -21,7 +21,7 @@ private:
         Vec3 feet, stoodAt;
         float yaw = 0;
         bool known = false, there = false, dead = false, gone = false, seen = false;
-        double died = 0, slid = -1, walled = -1, stood = 0, noFloor = -1, hung = -1;
+        double died = 0, slid = -1, walled = -1, stuck = -1, stood = 0, noFloor = -1, hung = -1;
         float slide = 0, fell = 0;
         double shotSince = 0, shotLast = -9;  // the player fires at him, with no long rest in between
         int shots = 0;
