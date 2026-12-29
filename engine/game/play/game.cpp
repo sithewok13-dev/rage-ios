@@ -1705,12 +1705,31 @@ bool Game::wakeOn(EntityId lift) {
 void Game::leaveDeadlyPlace(bool astray) {
     deadlyPlace_ = 0;
     const Vec3 bad = safePlace_;
+    // Nor to before a door that has locked behind him since: he would never get here again.
+    std::vector<Aabb> locked;
+    for (const FloorWay::Shut& door : earlier_.empty() || assets_.nav.empty() ? std::vector<FloorWay::Shut>() : locksOnTheWay().shut) locked.push_back(door.box);
+    NavScratch search;
+    const auto lockedOut = [&](Vec3 from) {
+        NavOptions how;
+        how.maxDrop = 320, how.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+        NavPath path;
+        if (locked.empty() || !assets_.nav.findPath(from, bad, how, search, path) || !path.complete) return false;  // nothing is known about it
+        how.obstacles = locked.data(), how.obstacleCount = locked.size();
+        return !assets_.nav.findPath(from, bad, how, search, path) || !path.complete;
+    };
+    const auto goTo = [&](const SafePlace& p) { safePlace_ = p.at, safeYaw_ = p.yaw, safeOn_ = p.on, safeLocal_ = p.local, log("nowhere to stand there"); };
+    std::optional<SafePlace> before;
     while (!earlier_.empty()) {
         const SafePlace p = earlier_.back();
         earlier_.pop_back();
         if (lengthSq(p.at - bad) < kEarlier * kEarlier) continue;
-        safePlace_ = p.at, safeYaw_ = p.yaw, safeOn_ = p.on, safeLocal_ = p.local;
-        return log("nowhere to stand there");
+        if (!lockedOut(p.at)) return goTo(p);
+        if (!before) before = p;
+    }
+    if (before) {
+        // Where he dies without a step of his own even that is better.
+        if (astray) return goTo(*before);
+        return log("stays where it is deadly: all before it is locked");
     }
     const Entity* start = nullptr;
     for (const Entity& e : world_->entities())
