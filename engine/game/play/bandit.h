@@ -253,6 +253,9 @@ private:
     void enter(Game& game, State s);
     bool heeds(Game& game, State s);  // whether orders let it go over to that
     void serve(Game& game, float dt);
+    // Walls that are there for characters only do not hold for long whom the level sends through them.
+    static constexpr float kHeld = 0.4f;
+    bool passes() const { return told_.held > kHeld; }
     bool orderedClip(Game& game, bool moves);
     void orderedMotion(const RigidTransform& moved, Game& game);
     void findPost(Game& game, const Entity& self);
@@ -404,7 +407,10 @@ private:
         bool knows = false;      // where the player is: goes for him when it is over
         bool ready = false;      // the weapon is up
         int gait = 0;
-        bool going = false, lost = false;
+        bool going = false;
+        bool must = false;  // the level has it get there in any case
+        float ahead = 0;    // seconds: straight on from where the path data end
+        float held = 0;     // seconds that it has got nowhere by that
         Vec3 goal;
         float under = 0, expected = 0;  // seconds on the way
         float settle = 0, turn = 0;     // seconds left to come to stand exactly where and how it was told; how far that is

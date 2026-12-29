@@ -1188,7 +1188,7 @@ void Bandit::animate(Game& game, float dt) {
     const float speed = length(v);
     if (!busy && reload_ <= 0) {
         if (told_.on && orderedClip(game, speed > 25)) {
-        } else if (speed > 25 && motion_.grounded) {
+        } else if (speed > 25) {  // off the ground too, as over an edge or down a slope
             const float a = std::remainder(std::atan2(v.y, v.x) - yaw_, 2 * kPi);
             const char* way = std::fabs(a) < 0.8f ? "forward" : std::fabs(a) > 2.35f ? "back" : a > 0 ? "left" : "right";
             const bool relaxed = state_ == State::Idle && speed < 130 && !told_.ready;
@@ -1363,7 +1363,7 @@ void Bandit::step(Game& game, float dt) {
     squeeze(game, dt);
     if (!carried) checkFloor(game);
     if (!carried && (lengthSq(wish_) > 0 || !motion_.grounded || lengthSq(motion_.velocity) > 1))
-        motion_.step(dt, wish_, 0, tuning_, LevelSolids::Query(game.solids(), mover_, entity_));
+        motion_.step(dt, wish_, 0, tuning_, LevelSolids::Query(game.solids(), passes() ? Mover::Player : mover_, entity_));
     motion_.settle(dt);
     // Whoever falls for so long does not come back, and nobody should have to look for him.
     plunge_ = motion_.grounded || carried || motion_.velocity.z > -kFallsFast ? 0 : plunge_ + dt;
