@@ -18,6 +18,7 @@ constexpr const char* kStartJob = "jobs/support/support_game_start";
 constexpr const char* kFirstTalk = "jobs/wasteland1/hagar/hidden/talk_to_dan_1";  // what the opening leaves accepted
 constexpr size_t kMaxNotices = 64;
 constexpr int kMostItems = 1000000000;
+constexpr const char* kUntold = "untold";
 constexpr const char* kTripPart = "job trip", *kCarPart = "car";  // among the extras; the car is where the campaign left it
 
 // The decl of something that can be carried: "weapon/pistol" is of the type "weapon", "inventory/..." of one of
@@ -269,7 +270,37 @@ void Story::dropLost() {
             applyLayers(jobs_.setState(job, JobState::Failed, map_));
 }
 
+// What the player was not told yet, as when a job begins on the way to another level.
+void Story::keepNotices() {
+    if (notices_.empty()) return void(extras_.erase(kUntold));
+    StateIo io;
+    uint32_t n = uint32_t(notices_.size());
+    io.io(n);
+    for (Notice& x : notices_) {
+        uint8_t kind = uint8_t(x.kind);
+        io.io(kind), io.io(x.key), io.io(x.decl), io.io(x.count);
+    }
+    extras_[kUntold] = std::move(io.bytes());
+}
+
+void Story::readNotices() {
+    notices_.clear();
+    const auto it = extras_.find(kUntold);
+    if (it == extras_.end()) return;
+    StateIo io(it->second);
+    uint32_t n = 0;
+    io.io(n);
+    for (uint32_t i = 0; i < n && !io.failed(); ++i) {
+        uint8_t kind = 0;
+        Notice x{};
+        io.io(kind), io.io(x.key), io.io(x.decl), io.io(x.count);
+        if (!io.failed() && kind <= uint8_t(Notice::Kind::Note)) x.kind = Notice::Kind(kind), notice(std::move(x));
+    }
+    extras_.erase(it);
+}
+
 void Story::keepTrip() {
+    keepNotices();
     if (!trip_ && !ahead_) return void(extras_.erase(kTripPart));
     StateIo io;
     bool on = trip_.has_value(), ahead = ahead_.has_value();
@@ -1606,7 +1637,7 @@ bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
     layers_ = std::move(fresh.layers_), heard_ = std::move(fresh.heard_), factions_ = std::move(fresh.factions_);
     levels_ = std::move(fresh.levels_), extras_ = std::move(fresh.extras_), resume_ = std::move(fresh.resume_);
     playSeconds_ = fresh.playSeconds_;
-    notices_.clear();
+    readNotices();
     readTrip();
     visit_.reset(), visitNext_.reset(), settled_ = false;
     if (const auto it = extras_.find(kVisit); it != extras_.end()) {

@@ -1112,6 +1112,19 @@ TEST(a_job_that_can_be_done_again) {
     }
 }
 
+TEST(what_was_not_told_yet_is_told_after_a_load) {
+    Rig r;
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.story.takeNotices();
+    r.story.receive("inventory/cup", 2);
+    auto s = r.again();
+    const std::vector<Notice> was = r.story.takeNotices(), now = s->story.takeNotices();
+    CHECK(was.size() == 1 && now.size() == 1 && now[0].kind == was[0].kind && now[0].key == was[0].key && now[0].decl == was[0].decl && now[0].count == was[0].count);
+    // Once.
+    CHECK(s->again()->story.takeNotices().empty() && s->story.extras().count("untold") == 0);
+}
+
 TEST(things_can_bring_more_things) {
     Rig r;
     r.files["vehicleupgrade/inventory/vehicleupgrades/gun"] = "{ edit = { displayName = \"#gun\"; giveItemsOnReceive = { num = 1; item[0] = \"inventory/proof\"; }"

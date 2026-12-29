@@ -65,6 +65,8 @@ std::string Settings::text() const {
 
 Settings Settings::parse(std::string_view text) {
     Settings s;
+    // Of one that was cut off, the last line may be anything: half of "music 100" is silence. A single line was written by hand.
+    if (const size_t last = text.rfind('\n'); last != text.npos) text = text.substr(0, last + 1);
     while (!text.empty()) {
         const size_t end = std::min(text.find('\n'), text.size());
         const std::string_view line = text.substr(0, end);
