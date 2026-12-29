@@ -1,4 +1,5 @@
 // What is taken from an installation, and what is not. All of it is made up.
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -6,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <utility>
 
 #include "engine/formats/installation.h"
 #include "engine/formats/resources.h"
@@ -122,6 +124,22 @@ TEST(installation_takes_sounds_that_seem_too_short) {
     CHECK(copyInstallation(g.root(), all, g.out(), error) && read(g.out() + "/base/english.streamed") == "voices");
 }
 
+TEST(better_sounds_that_are_here_stay) {
+    const Game g;
+    std::string error;
+    Installation all;
+    CHECK(readInstallation(g.root(), {}, all, error));
+    InstallationFile* voices = nullptr;
+    for (InstallationFile& f : all.files)
+        if (f.path == "base/english.streamed") voices = &f;
+    CHECK(voices);
+    if (!voices) return;
+    voices->partly = true;  // the archives say that there is more
+    fs::create_directories(g.out() + "/base");
+    std::ofstream(g.out() + "/base/english.streamed") << "all of the voices";
+    CHECK(copyInstallation(g.root(), all, g.out(), error) && read(g.out() + "/base/english.streamed") == "all of the voices");
+}
+
 TEST(a_copy_speaks_the_language_it_has) {
     const Game g;
     fake::Entry line{"sample", "a", "a", "x"};
@@ -210,6 +228,83 @@ TEST(installation_goes_on_in_the_middle_of_a_file) {
         }
         CHECK(copy(2) < 0.5f && read(to) == big);
     }
+}
+
+// The drive is pulled out, a file on it cannot be read, or this device gets full: what is there stays, and it goes on from it.
+TEST(a_copy_that_breaks_off_goes_on) {
+    const Game g;
+    std::string error;
+    Installation all;
+    for (const char* name : {"cave", "pit", "town"}) std::ofstream(g.root() + "/virtualtextures/" + name + ".pages") << std::string(3 << 20, name[0]);
+    CHECK(readInstallation(g.root(), {}, all, error));
+    const fs::path away = g.path / "away";
+    CHECK(reachOf(g.root()) == Reach::There && reachOf(away.string()) == Reach::Gone);
+    const uint64_t before = all.bytesLeft(g.out());
+    CHECK(!copyInstallation(g.root(), all, g.out(), error, [&](float s) {
+        std::error_code ec;
+        if (s > 0.3f) fs::rename(g.root(), away, ec);
+        return true;
+    }));
+    // The rest is not even tried.
+    CHECK(error.find("cannot be read") != std::string::npos && error.find("other file") == error.npos && reachOf(g.root()) == Reach::Gone);
+    fs::create_directories(g.root());
+    CHECK(reachOf(g.root()) == Reach::Empty);
+    fs::remove(g.root()), fs::rename(away, g.root());
+    const uint64_t left = all.bytesLeft(g.out());
+    CHECK(left < before && left > 0);
+    // Two that end too early do not keep the others back.
+    fs::resize_file(g.root() + "/virtualtextures/pit.pages", (2 << 20) + 5);
+    std::ofstream(g.root() + "/virtualtextures/race.pages") << "r";
+    CHECK(!copyInstallation(g.root(), all, g.out(), error) && error == "virtualtextures/pit.pages cannot be read to its end, and 1 other file");
+    CHECK(read(g.out() + "/virtualtextures/town.pages").size() == 3 << 20 && !fs::exists(g.out() + "/virtualtextures/pit.pages") && fs::file_size(g.out() + "/virtualtextures/pit.pages.part") >= 2 << 20);
+}
+
+TEST(a_copy_never_fills_the_device) {
+    const Game g;
+    std::string error;
+    Installation town;
+    std::ofstream(g.root() + "/virtualtextures/town.pages") << std::string(150 << 20, 't');
+    CHECK(readInstallation(g.root(), {"english", {"town"}}, town, error));
+    uint64_t room = 200'000'000;
+    CHECK(!copyInstallation(g.root(), town, g.out(), error, {}, [&] { return room; }) && error.find("not enough free space: ") != std::string::npos && !fs::exists(g.out() + "/base"));
+    room = 300'000'000;
+    CHECK(!copyInstallation(g.root(), town, g.out(), error, {}, [&] { return std::exchange(room, 90'000'000); }) && error.find("almost full") != std::string::npos);
+    const uint64_t left = town.bytesLeft(g.out());
+    CHECK(left > 80 << 20 && left < 90 << 20);
+    room = 300'000'000;
+    CHECK(copyInstallation(g.root(), town, g.out(), error, {}, [&] { return room; }) && fs::file_size(g.out() + "/virtualtextures/town.pages") == 150 << 20);
+}
+
+// The right size is not enough: a device that lost its power may have kept nothing but zeros.
+TEST(a_file_that_is_no_good_is_brought_again) {
+    const Game g;
+    std::string error, zeros(300000, '\0'), quiet = zeros;
+    quiet[0] = 'x';
+    std::ofstream(g.root() + "/virtualtextures/town.pages", std::ios::binary) << std::string(300000, 't');
+    std::ofstream(g.root() + "/virtualtextures/pit.pages", std::ios::binary) << quiet;  // has zeros of its own
+    Installation all;
+    CHECK(readInstallation(g.root(), {}, all, error) && copyInstallation(g.root(), all, g.out(), error) && markDamaged(g.root(), all, g.out()) == 0);
+    std::ofstream(g.out() + "/virtualtextures/town.pages", std::ios::binary) << std::string(200000, 't') + std::string(100000, '\0');
+    const auto archive = fs::file_size(g.out() + "/base/gameresources.resources");
+    std::ofstream(g.out() + "/base/gameresources.resources", std::ios::binary) << std::string(size_t(archive), 'x');
+    const std::string old = read(g.out() + "/virtualtextures/town.pages");
+    CHECK(all.bytesLeft(g.out()) == 0 && markDamaged(g.root(), all, g.out()) == 2);
+    // The app is ended while the new one comes: the old one is still there, and it goes on.
+    if (const pid_t other = fork(); other == 0) {
+        copyInstallation(g.root(), all, g.out(), error, [&](float) {
+            if (fs::exists(g.out() + "/virtualtextures/town.pages.part")) _exit(7);
+            return true;
+        });
+        _exit(1);
+    } else {
+        int how = 0;
+        CHECK(other > 0 && waitpid(other, &how, 0) == other && WIFEXITED(how) && WEXITSTATUS(how) == 7);
+    }
+    CHECK(read(g.out() + "/virtualtextures/town.pages") == old && markDamaged(g.root(), all, g.out()) == 1);
+    CHECK(all.bytesLeft(g.out()) <= 300000);
+    std::ofstream(g.out() + "/base/gameresources.resources", std::ios::binary) << std::string(size_t(archive), 'x');
+    fs::remove(g.out() + "/virtualtextures/town.pages.part");
+    CHECK(markDamaged(g.root(), all, g.out()) == 2 && all.bytesLeft(g.out()) == archive + 300000 && copyInstallation(g.root(), all, g.out(), error) && markDamaged(g.root(), all, g.out()) == 0 && read(g.out() + "/virtualtextures/town.pages") == std::string(300000, 't'));
 }
 
 TEST(installation_leaves_nothing_half_done_behind) {

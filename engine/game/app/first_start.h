@@ -59,7 +59,14 @@ std::string zipDoneText(size_t zips, const std::string& name, uint64_t bytes, si
 // One could not be unpacked, for the reason `error`.
 std::string zipFailedText(const std::string& name, const std::string& error);
 
-// What to do about a copy that broke off with `error`.
-std::string copyFailedText(const std::string& error);
+// The folder with the game was there before, and is not now.
+std::string outOfReachText();
+// The drive or the computer has not sent anything for so long.
+std::string noAnswerText(int seconds);
+
+// Why a copy broke off with `error`, and what to do about it. `reachable`: its folder still is.
+enum class CopyEnd { OutOfReach, Unreadable, Full, DamagedZip, Other };
+CopyEnd copyEnd(const std::string& error, bool reachable);
+std::string copyFailedText(const std::string& error, bool reachable, const std::string& device);
 
 }  // namespace rage::app

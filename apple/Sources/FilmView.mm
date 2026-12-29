@@ -1,4 +1,5 @@
 #import "FilmView.h"
+#import "PressLog.h"
 
 #import <AVFoundation/AVFoundation.h>
 
@@ -37,7 +38,6 @@ bool isReset(NSError* e) { return [e.domain isEqualToString:AVFoundationErrorDom
         self.hidden = YES;
         _shown = 4;
         ((AVPlayerLayer*)self.layer).videoGravity = AVLayerVideoGravityResizeAspect;
-        [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)]];
         _goOn = [self button:@"Continue" action:@selector(goOn)];
         _skip = [self button:@"Skip" action:@selector(finish)];
         _status = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 1, 1)];
@@ -69,6 +69,7 @@ bool isReset(NSError* e) { return [e.domain isEqualToString:AVFoundationErrorDom
     b.layer.borderColor = UIColor.whiteColor.CGColor;
     b.hidden = YES;
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    [PressLog.shared follow:b];
     [self addSubview:b];
     return b;
 }
@@ -179,9 +180,17 @@ bool isReset(NSError* e) { return [e.domain isEqualToString:AVFoundationErrorDom
     [self paint];
 }
 
-// A touch by accident ends nothing: it only brings the button.
-- (void)tapped {
-    if (!_waiting) [self showButtons:_skip.hidden ? _shown : 0];
+- (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
+    if (!self.hidden) [PressLog.shared came:event];
+    return [super hitTest:point withEvent:event];
+}
+
+// A touch by accident ends nothing: it only brings the button, which goes again by itself. It counts as soon as the finger is
+// down, however long that stays and however busy the phone is: a recognizer for taps gives up on slow ones. And a second one
+// does not take the button away: whoever sees nothing at once taps twice.
+- (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    [PressLog.shared note:_waiting ? @"film touched, it waits" : @"film touched"];
+    if (!_waiting) [self showButtons:_shown];
 }
 
 - (void)key:(app::MenuKey)key {

@@ -15,6 +15,7 @@ struct InstallationFile {
     bool there = false;
     bool partly = false;  // whoever copied or downloaded it was not done. One with pictures says itself how long it is, and does not
                           // count as there then. One with sounds is only shorter than the archives say, so it is taken all the same
+    bool again = false;   // it is below the folder of the copy with the right size, but no good; see markDamaged
     std::vector<std::string> levels;  // that need it; none: all of them do
     std::string from;                 // as `path`, but with the letters as they are on the disk; empty if that is the same
 };
@@ -69,13 +70,25 @@ double readSpeed(const std::string& root, const Installation& what, double secon
 // One line about what is there, for the log: whoever is asked for help has to know which game that is. No names but the game's.
 std::string summaryOf(const Installation& what);
 
+// Finds, of the files that are below `outDir` with the right size, those that are no good all the same: nothing but zeros where
+// the original has something, as after a loss of power, or a main archive that cannot be read. Looks at a few places only.
+// copyInstallation brings them again; the old one stays until the new one is complete. To be called again before every try, as
+// one that was brought would be brought once more. Returns how many there are.
+size_t markDamaged(const std::string& root, Installation& what, const std::string& outDir);
+
+// Whether a folder can be reached. A drive that was pulled out may leave an empty one behind, or none.
+enum class Reach { Gone, Empty, There };
+Reach reachOf(const std::string& folder);
+
 // Throws away what an interrupted copy left of the file it was at.
 void removeUnfinished(const std::string& outDir);
 
 // Copies them below `outDir`. A file appears under its name once it is complete, and one that is there with the right
 // size is left alone, so an interrupted run can be repeated. What there was of a file when it was interrupted is gone on with, if the original
 // has the same size and date and pieces of the two are the same. `progress` gets the share done, and stops it by false.
+// A file that cannot be read does not keep the others back, as long as the folder is still there; `error` names the first.
+// The device is never filled to the brim, or no game could be saved any more; `room` is for tests, and tells what is free.
 bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error,
-                      const std::function<bool(float)>& progress = {});
+                      const std::function<bool(float)>& progress = {}, const std::function<uint64_t()>& room = {});
 
 }  // namespace rage
