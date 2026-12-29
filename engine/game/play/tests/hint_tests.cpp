@@ -387,3 +387,42 @@ TEST(who_faces_a_lock_hears_how_to_make_what_it_takes) {
         CHECK((r.game->hud().hintPad.find("[Options]") != std::string::npos) == (bag == 2));
     }
 }
+
+TEST(who_carries_the_letter_hears_once_what_it_ends) {
+    const std::string radio = "jobs/wasteland1/outrigger/repair_radio_tower", signal = "jobs/wasteland1/outrigger/signaling_the_guard_tower";
+    const std::string gun = "There is still a shotgun to earn: repair the radio tower for A man in the Outrigger settlement. That job is gone once the Mayor has the message.";
+    const std::string fetch = "Get your shotgun from A man in the Outrigger settlement before the Mayor has the message. After that it is lost.";
+    const std::string plan = "There is still a recipe to earn: signal the guard tower for the Outrigger settlement. That job is gone once the Mayor has the message.";
+    for (const int kind : {0, 1, 2, 3, 4, 5}) {  // not begun; not handed in; the second; both done; he has the gun; no letter
+        Outfitter r("game/wasteland1/wasteland1", "jobs/wasteland1/hagar/dans_message");
+        r.game->give("inventory/health/bandages", 9);
+        r.files["job/" + radio] = "{ edit = { completeNPCName = \"#str_man\"; } }", r.files["job/" + signal] = "{ edit = { } }";
+        CHECK(r.assets.strings.load("{ \"#str_man\" \"A man Outrigger\" }") > 0);
+        if (kind == 1) r.game->world().applyJob(radio, JobState::ReadyToTurnIn);
+        if (kind == 2 || kind == 3) r.game->world().applyJob(radio, JobState::Completed);
+        if (kind == 3) r.game->world().applyJob(signal, JobState::Completed);
+        if (kind == 4) r.game->give("weapon/regimeshotgun");
+        if (kind != 5) r.take();
+        r.run(8);
+        CHECK(r.shown() == (kind == 0 ? gun : kind == 1 ? fetch : kind == 2 ? plan : ""));
+        r.run(40);
+        CHECK(r.shown().empty() && r.logged("hint own/last_call/") == (kind < 3 ? 1 : 0));
+    }
+}
+
+TEST(who_leaves_the_things_on_the_table_hears_of_them) {
+    for (const int kind : {0, 1, 2}) {  // walks off; stays there; has taken all
+        Outfitter r("game/wasteland1/wasteland1", "jobs/wasteland1/hagar/quell_bandit_threat");
+        r.game.reset();
+        GameOptions o;
+        o.story = &r.story;
+        CHECK(r.start(kind == 2 ? "" : entity("dan_sixpack_1", "idProp_Moveable", at(kind == 1 ? 100 : 600, 0, 40) + "inventoryDecl = \"ammo/a\";"), o));
+        r.walk();
+        r.game->give("weapon/pistol"), r.game->give("inventory/currency/currency_unit", 50);
+        r.take();
+        r.run(8);
+        CHECK((r.shown().find("on the table") != std::string::npos) == (kind == 0));
+        r.run(20);
+        CHECK(r.shown().empty() && r.told() == 0);  // and nothing of shops
+    }
+}

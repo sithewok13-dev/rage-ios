@@ -1112,8 +1112,14 @@ void World::itemTaken(EntityId id) {
     remove(id);
     for (EntityId t : touchable_) {
         Entity& e = *get(t);
-        if (e.present() && e.clip && e.className == "idVolume_ItemGroup" && e.clip->touches(e.origin, e.axis, {at, at}))
-            activate(t, player_);
+        if (!e.present() || !e.clip || e.className != "idVolume_ItemGroup" || !e.clip->touches(e.origin, e.axis, {at, at})) continue;
+        // What comes of it is about the gun, if there is one: not before he has it.
+        const bool gun = std::any_of(entities_.begin(), entities_.end(), [&](const Entity& i) {
+            if (!i.present()) return false;
+            const std::string what = lowerName(i.fields.text("inventoryDecl"));
+            return what.compare(0, 7, "weapon/") == 0 && e.clip->touches(e.origin, e.axis, {i.origin, i.origin}) && playerQuery().itemCount(what) == 0;
+        });
+        if (!gun) activate(t, player_);
     }
 }
 
