@@ -36,7 +36,10 @@ void GameSound::begin(Game& game) {
     voices_.clear(), hums_.clear();
     emitters_->clear();
     std::string error;
-    if (entities_.root().children.empty()) entities_.parse(assets_.entities, error);
+    if (entities_.root().children.empty()) {
+        Decl all;
+        all.parse(assets_.entities, error), entities_.parse(textOfEmitters(all), error);
+    }
     emitters_->load(entities_);
     World& world = game.world();
     emitters_->setActiveLayers([&world](std::string_view layer) { return world.layerOn(layer); });

@@ -430,6 +430,17 @@ void FloorWay::more(int work) {
     while (stuck() && leapt_ >= cells_.size() && crawled_ < cells_.size() && rays_ < work) crawl(int32_t(crawled_++));
 }
 
+bool FloorWay::nearest(Vec3 from, float within, Vec3& to, const std::function<bool(Vec3)>& fits) const {
+    std::vector<std::pair<float, Vec3>> near;
+    for (const Cell& c : cells_)
+        if (c.closed && !c.car && !c.low && c.cost < kForGoodCost)
+            if (const float d = length(c.at - from); d < within) near.push_back({d, c.at});
+    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [d, at] : near)
+        if (!fits || fits(at)) return to = at, true;
+    return false;
+}
+
 bool FloorWay::low(Vec3 from) const {
     int32_t c = world_ ? cellAt(from) : -1;
     for (int n = 0; n < 3 && c >= 0; ++n, c = cells_[size_t(c)].next)

@@ -2,7 +2,10 @@
 // publishes on its overlay when launched with -RageStatus YES.
 #import <XCTest/XCTest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 #include "app/app_name.h"
 
 @interface RageUITests : XCTestCase
@@ -246,6 +249,54 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue(_app.staticTexts[@"Add your game files"].exists);
     [self pressAway:_app.buttons[@"Explore the test level"]];
     XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:kPatience]);
+}
+
+// The middle of the screen, 64 x 64 points of it from 0 to 1, the same ones each time.
+- (std::vector<double>)middleOfTheScreen {
+    constexpr size_t n = 64;
+    std::vector<uint8_t> px(n * n * 4);
+    UIImage* const picture __attribute__((objc_precise_lifetime)) = XCUIScreen.mainScreen.screenshot.image;  // has what follows
+    CGImageRef const all = picture.CGImage;
+    const CGFloat w = CGImageGetWidth(all), h = CGImageGetHeight(all);
+    CGImageRef const middle = CGImageCreateWithImageInRect(all, CGRectMake(w * 0.3, h * 0.3, w * 0.4, h * 0.4));
+    CGColorSpaceRef const colors = CGImageGetColorSpace(all);  // as they are, not made into others
+    CGContextRef const c = CGBitmapContextCreate(px.data(), n, n, 8, n * 4, colors, uint32_t(kCGImageAlphaNoneSkipLast) | uint32_t(kCGBitmapByteOrder32Big));
+    XCTAssertTrue(middle && c);
+    if (c && middle) CGContextDrawImage(c, CGRectMake(0, 0, n, n), middle);
+    CGContextRelease(c);
+    CGImageRelease(middle);
+    std::vector<double> out;
+    for (size_t i = 0; i < n * n; ++i) out.push_back((px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 765.0);
+    return out;
+}
+
+// The brightness that the player chooses, in numbers: more is brighter, and what is dark gains most.
+- (void)testBrightnessInNumbers {
+    std::vector<double> at[3];
+    const int percent[3] = {70, 100, 150};
+    for (int i = 0; i < 3; ++i) {
+        [self launch:@[ @"-RageAutoStart", @"YES", @"-RageSettings", [NSString stringWithFormat:@"brightness %d", percent[i]] ]];
+        [self status];
+        [NSThread sleepForTimeInterval:3];
+        at[i] = [self middleOfTheScreen];
+        [self screenshot:[NSString stringWithFormat:@"brightness-%d", percent[i]]];
+    }
+    // The darker and the brighter half of it, as it is at 100.
+    std::vector<double> order = at[1];
+    std::nth_element(order.begin(), order.begin() + long(order.size() / 2), order.end());
+    const double half = order[order.size() / 2];
+    double mean[3][2] = {}, count[2] = {};
+    for (size_t k = 0; k < at[1].size(); ++k) {
+        const int side = at[1][k] > half;
+        ++count[side];
+        for (int i = 0; i < 3; ++i) mean[i][side] += at[i][k];
+    }
+    XCTAssertTrue(count[0] > 0 && count[1] > 0);
+    for (auto& m : mean) m[0] /= count[0], m[1] /= count[1];
+    [self note:[NSString stringWithFormat:@"brightness 70, 100, 150: the dark half %.3f %.3f %.3f, the bright half %.3f %.3f %.3f", mean[0][0], mean[1][0], mean[2][0], mean[0][1], mean[1][1], mean[2][1]]];
+    for (int side = 0; side < 2; ++side) XCTAssertTrue(mean[0][side] < mean[1][side] && mean[1][side] < mean[2][side]);
+    XCTAssertGreaterThan(mean[2][0] / mean[1][0], mean[2][1] / mean[1][1]);
+    XCTAssertLessThan(mean[0][0] / mean[1][0], mean[0][1] / mean[1][1]);
 }
 
 // Through the pages of the menu, and settings that take effect.

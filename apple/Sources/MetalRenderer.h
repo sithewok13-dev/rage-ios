@@ -238,7 +238,8 @@ private:
     rage::FocusTerms focus_;                    // in this frame
     float nearPlane_ = 1;                       // the same
     float time_ = 0;
-    float glareStrength_ = 0, particlesShine_ = 1;  // in this frame; 0: nothing that shines is in view
+    float glareStrength_ = 0;         // in this frame; 0: nothing that shines is in view
+    float shares_[4] = {0, 1, 1, 1};  // glareShare(), by Glare
     id<MTLTexture> aside_;
     uint32_t asideUnused_ = 0;  // frames
     bool screenUsed_ = false;   // in this frame

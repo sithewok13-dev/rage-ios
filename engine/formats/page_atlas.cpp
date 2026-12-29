@@ -89,6 +89,28 @@ void halve(const uint8_t* src, uint32_t w, uint8_t* dst) {
             }
 }
 
+// The game's shaders double the stored colour of baked surfaces, in display space. Sunlit ground then is far above white,
+// and just cutting it off leaves nothing of the ground, so the brightest of a pixel's colours bends towards white from
+// kKnee on, and the others keep their share of it.
+void brighten(uint8_t* rgba, size_t pixels) {
+    constexpr float kKnee = 0.6f;
+    struct Table {
+        uint16_t factor[256];  // times 128
+        Table() {
+            for (int i = 0; i < 256; ++i) {
+                const float twice = float(i) * 2 / 255;
+                const float shown = twice <= kKnee ? twice : kKnee + (1 - kKnee) * (1 - std::exp(-(twice - kKnee) / (1 - kKnee)));
+                factor[i] = uint16_t(i ? std::lround(shown * 255 / float(i) * 128) : 256);
+            }
+        }
+    };
+    static const Table table;
+    for (uint8_t* p = rgba; p < rgba + pixels * 4; p += 4) {
+        const uint32_t f = table.factor[std::max({p[0], p[1], p[2]})];
+        for (int c = 0; c < 3; ++c) p[c] = uint8_t(std::min(255u, (p[c] * f + 64) >> 7));
+    }
+}
+
 }  // namespace
 
 bool parallelFor(size_t n, const std::function<bool(size_t, unsigned)>& fn) {
@@ -221,6 +243,7 @@ bool PageFileSource::read(uint32_t level, uint32_t x, uint32_t y, Texture& out, 
         idle_.push_back(std::move(h));
     }
     if (!ok) return false;
+    if (options_.doubled) brighten(px.data(), kVtPagePixels);
     const auto pack = [&half](Texture& to, TextureFormat format, uint32_t size, const uint8_t* texels) {
         to = Texture();
         to.format = format, to.width = to.height = size;
