@@ -43,6 +43,8 @@
 		<string>arm64</string>
 		<string>metal</string>
 	</array>
+	<!-- On an iPad with windows the system scales the picture, and the app keeps its size. Known and open: next to a window
+	     that somebody is busy with, the game most likely goes on. See Apple's TN3192, and the workflow about Xcode. -->
 	<key>UIRequiresFullScreen</key>
 	<true/>
 	<key>UIStatusBarHidden</key>

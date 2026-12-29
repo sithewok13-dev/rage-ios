@@ -62,6 +62,8 @@ void closed();  // the program is about to end in an orderly way
 double sample(size_t usedBytes, size_t freeBytes);
 void beat();
 size_t peakBytes();  // of sample()
+size_t recentPeak();  // the same since forgetPeak()
+void forgetPeak();
 
 // An error that is about to end the program, for example an Objective-C exception. Not for signal handlers.
 void exception(const std::string& name, const std::string& why, const std::vector<uintptr_t>& calls = {});
