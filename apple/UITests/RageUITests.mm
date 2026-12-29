@@ -21,6 +21,21 @@
     _app = [XCUIApplication new];
     _app.launchArguments = [@[ @"-RageStatus", @"YES" ] arrayByAddingObjectsFromArray:arguments];
     [_app launch];
+    // It happens that the simulator goes on to say where things are as if the device stood upright, while the app and the
+    // picture lie on their side: then all that is measured or dragged is turned by a quarter. The app has no upright view.
+    const auto lies = [&]() -> BOOL {
+        if (self->_app.state != XCUIApplicationStateRunningForeground) return YES;  // nothing to ask
+        XCUIElement* const window = self->_app.windows.firstMatch;
+        if (!window.exists) return NO;
+        const CGRect all = window.frame;
+        return all.size.width > all.size.height;
+    };
+    for (int i = 0; i < 2 && ![self within:5 comes:^BOOL { return lies(); }]; ++i) {
+        [self note:@"the simulator takes the app for upright; turned to and fro"];
+        XCUIDevice.sharedDevice.orientation = UIDeviceOrientationPortrait;
+        [NSThread sleepForTimeInterval:1];
+        XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
+    }
 }
 
 // For whoever reads the results, next to the pictures. The workflow shows it.
