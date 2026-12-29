@@ -1886,7 +1886,7 @@ int main(int argc, char** argv) {
     };
     int spent = 0;  // what was left in the purse after the last shop
     // To a store of bombs: with a car from where the way on foot ends, and one lies about if there is none in the bag.
-    double cleared = -1e9;
+    double cleared = -1e9, lacked = -1e9;
     int sent = 0;
     EntityId missed = kNoEntity;  // the car that it did not get to
     auto blowUp = [&](const Entity& store) {
@@ -1897,7 +1897,7 @@ int main(int argc, char** argv) {
         };
         if (!s.game->playerAlive()) return run(0.5f, {});
         // From the parts in the bag, at the workbench, which opens anywhere.
-        if (cars() == 0 && s.campaign && s.campaign->story().count("inventory/recipes/rcbomb") > 0 && !s.game->driving() && !s.bot->nearest(true)) {
+        if (cars() == 0 && s.campaign && s.campaign->story().count("inventory/recipes/rcbomb") > 0 && !s.game->driving() && !s.bot->nearest(true) && std::fabs(s.time() - lacked) > 30) {
             s.game->openWorkbench();
             if (Screen* const bench = s.game->screen()) {
                 const auto press = [&](const char* id) { bench->page({874, 402}), bench->press(id); };
@@ -1905,6 +1905,7 @@ int main(int argc, char** argv) {
                 run(0.3f, {});
             }
             if (cars() > 0) std::printf("%8.2f  makes a bomb car\n", s.time());
+            else lacked = s.time();  // some part is missing, and he may find it on the way
         }
         if (cars() == 0) {
             const Entity* near = nullptr;
