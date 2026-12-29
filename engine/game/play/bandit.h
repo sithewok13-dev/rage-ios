@@ -162,6 +162,8 @@ public:
     EntityId foe() const { return foe_.id; }
     bool firing() const { return firing_ > 0; }
     Vec3 velocity() const { return motion_.velocity; }
+    const ClipPlayer& moves() const { return player_; }
+    Vec3 barrel() { return muzzle(); }  // the end of it
     // Comes down on a jet pack from there, and fights when it is on the ground. False if it cannot, or that is too low.
     // For drop ships: show the soldier first (World::setHidden), then call this. `land`: where, near to below it.
     bool dropFrom(Game& game, Vec3 from, const Vec3* land = nullptr);
