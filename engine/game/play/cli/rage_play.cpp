@@ -160,6 +160,7 @@ const char* kUsage =
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  census                      every fighter that is up, and what he is about\n"
     "  around                      all that is no enemy: where it is, what burns and flies, what is shown\n"
+    "  hollows                     where somebody has room to stand under a lift, wherever it stops: to be shut in there?\n"
     "  outandin                    leaves the level and comes back to it at once\n"
     "  emptybag                    no rounds, bandages, dollars, nothing to throw or to build with; the weapons stay\n"
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
@@ -4795,6 +4796,8 @@ int main(int argc, char** argv) {
             std::printf("  %d up\n", up);
         } else if (c == "around") {
             printThings(*s.game);
+        } else if (c == "hollows") {
+            printHollows(*s.game);
         } else if (c == "outandin") {
             // Off to another level and at once back again, without being there.
             if (!s.campaign || !s.game->canLeave()) {
