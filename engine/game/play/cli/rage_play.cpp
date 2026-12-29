@@ -1692,6 +1692,7 @@ int main(int argc, char** argv) {
         // Without any rounds there is nothing to stop for.
         const HudState hud = s.game->hud();
         GameInput other;
+        if (Vec3 aside; fight && !s.game->driving() && !s.bot->nearest(true) && s.bot->turnsAside(aside)) return s.step(s.bot->toward(aside));
         if (fight && hud.clip + hud.reserve <= 0 && s.bot->rearm(other) && (other.nextAmmo || other.weapon >= 0)) return s.step(other);
         if (fight && hud.clip + hud.reserve > 0 && (s.bot->nearest(true) || (s.able && s.bot->gun()))) {
             stoodAt = feet, stoodSince = now;
@@ -2130,6 +2131,16 @@ int main(int argc, char** argv) {
                     for (int n = 0, last = -1; n < 20 && have(kBandages) < 10 && have(kBandages) != last; ++n) last = have(kBandages), press("do make");
                     s.step({}), press("close");
                     std::printf("%8.2f  makes %d bandages\n", s.time(), have(kBandages) - had);
+                }
+                run(0.3f, {});
+            }
+            if (s.person && have("inventory/recipes/emp_grenade") > 0 && have("throwable/grenade/emp") < 6 && !s.game->screen()) {
+                s.game->openWorkbench();
+                if (Screen* const bench = s.game->screen()) {
+                    const int had = have("throwable/grenade/emp");
+                    for (const char* id : {"make", "inventory/recipes/emp_grenade", "do make", "do make"}) bench->page({874, 402}), bench->press(id);
+                    s.step({}), bench->press("close");
+                    if (have("throwable/grenade/emp") > had) std::printf("%8.2f  makes %d EMP grenades\n", s.time(), have("throwable/grenade/emp") - had);
                 }
                 run(0.3f, {});
             }
