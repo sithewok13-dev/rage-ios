@@ -715,6 +715,7 @@ private:
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
     bool walksUpTo(Vec3 there, float& far);
+    bool hasBombCar() const;
     EntityId lastBombCar(const Entity& store);  // the same for the car that blows that up
     float noBombCar_ = 0;
     EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp

@@ -18,6 +18,7 @@ constexpr float kHighUp = 110;    // the same, above or below the floor
 constexpr double kAnew = 3;        // seconds until it is looked for again
 constexpr double kOutOfReach = 120;  // seconds until something out of reach may be offered again: a gate may have opened
 constexpr float kWithoutCar = 10;    // seconds before a store without a bomb car until one is looked for. A guess
+constexpr const char* kBombCars[] = {"vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
 constexpr size_t kLookedAt = 24;  // of the things that lie about, the nearest
 
 bool forHand(const std::string& item) { return item.compare(0, 5, "ammo/") == 0 && item.compare(0, 8, "ammo/ai/") != 0 && item.compare(0, 13, "ammo/vehicle/") != 0; }
@@ -147,11 +148,14 @@ EntityId Game::lastRounds(const Entity& target) {
     return kNoEntity;
 }
 
+bool Game::hasBombCar() const {
+    if (seated()) return true;  // the one that he steers is in the bag no more
+    return std::any_of(std::begin(kBombCars), std::end(kBombCars), [&](const char* c) { return inventory_.count(c) > 0; });
+}
+
 // `store` is blown up by nothing else. Every half second while the arrow leads there.
 EntityId Game::lastBombCar(const Entity& store) {
-    const std::string kCars[] = {"vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
-    for (const std::string& c : kCars)
-        if (inventory_.count(c) > 0) return noBombCar_ = 0, kNoEntity;
+    if (hasBombCar()) return noBombCar_ = 0, kNoEntity;
     if (const Entity* e = world_->get(lastRounds_); e && e->present())
         for (const Pickup& p : pickups_)
             if (p.entity == e->id && isBombCar(p.item)) return e->id;
@@ -165,7 +169,7 @@ EntityId Game::lastBombCar(const Entity& store) {
     lastRounds_ = kNoEntity;
     if (sought_.target != store.id || (sought_.over && seconds() - sought_.since > kAnew)) {
         sought_ = {};
-        sought_.target = store.id, sought_.fit.assign(std::begin(kCars), std::end(kCars)), sought_.over = false, sought_.car = true;
+        sought_.target = store.id, sought_.fit.assign(std::begin(kBombCars), std::end(kBombCars)), sought_.over = false, sought_.car = true;
     }
     sought_.asked = seconds();
     return kNoEntity;
@@ -174,6 +178,7 @@ EntityId Game::lastBombCar(const Entity& store) {
 void Game::seekRounds() {
     RoundsSought& s = sought_;
     if (s.over) return;
+    if (s.car && hasBombCar()) return void(s = {});
     if (seconds() - s.asked > kAnew) return void(s = {});  // the arrow leads elsewhere, or he has some again
     const auto done = [&] { s.over = true, s.since = seconds(); };
     float far = 0;
