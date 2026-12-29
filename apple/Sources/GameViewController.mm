@@ -62,6 +62,7 @@ namespace {
 
 constexpr size_t kMegabyte = 1 << 20;
 constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages are given up
+constexpr bool kPagesComeBack = false;             // off until it has once been seen to run: they stay few until the next level
 constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
 constexpr double kLogEvery = 30;                   // seconds
 constexpr double kQuiet = 0.8;                     // seconds, see waitForPlayer
@@ -2754,7 +2755,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // Before iOS says anything: its warning can come too late.
         const size_t left = [Diagnostics bytesFree];
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
-        else [self takePagesBack:left];
+        else if (kPagesComeBack) [self takePagesBack:left];
         if (counts) [self watchRun];
         [self updateSleep];
         if (now - _watchTime > 4) _watchTime = now, [self watchFolder];
