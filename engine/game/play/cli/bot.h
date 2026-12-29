@@ -16,6 +16,7 @@ public:
 
     // The next step's input for walking to `goal` while dealing with whoever is in the way. `fight` false:
     // runs on regardless.
+    bool turnsAside(Vec3& at);  // for a recipe or parts that lie somewhat off the way
     GameInput toward(Vec3 goal, bool fight = true);
     // Straight at a place, with a jump where something is in the way.
     GameInput straight(Vec3 goal);
@@ -79,6 +80,21 @@ private:
     float above_ = 0, down_ = 0, downYaw_ = 0, downFrom_ = 0;  // seconds right over it; left of walking off there, and which way
     bool takesLauncher(GameInput& in, const Bandit& who);  // true if it reaches for one
     bool drawsLauncher(GameInput& in, float away);
+    // What feeds guns with power: broken, they are off for good. It is shot at as a gun is.
+    struct Core : Target {
+        EntityId id = kNoEntity;
+        Vec3 at;
+        float wide = 20;
+        EntityId entity() const override { return id; }
+        Vec3 middle() const override { return at; }
+        float radius() const override { return wide; }
+        bool hitBy(Vec3, Vec3, float&, Vec3&) const override { return false; }
+        void struck(Game&, const Harm&, Vec3, Vec3, EntityId) override {}
+    } core_;
+    std::vector<std::pair<EntityId, std::string>> cores_;  // and the gun each one feeds
+    std::string coresOf_;
+    float coreLook_ = 0;
+    const Target* core(const Target* gun);  // the nearest one in sight; of that gun, if one fires
     void learns();
     NavPath round_;  // beside who has a shield
     size_t roundNext_ = 1;
