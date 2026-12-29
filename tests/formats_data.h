@@ -1,5 +1,6 @@
 // Builds tiny files in the game's formats. Everything here is made up; no game data is involved.
 #pragma once
+#include <functional>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -162,6 +163,28 @@ inline Bytes pagesFile() {
     Bytes f;
     f.le32(0x77339904).le32(2).le32(0).le32(2).le32(5).le32(2).le32(uint32_t(0x48 + body.b.size())).le32(0);
     f.le32(0xcabfed04).le32(0).le32(root / 2).zeros(12).le16(uint32_t(page.b.size()) / 2);
+    return f.zeros(0x48 - f.b.size()).raw(body);
+}
+
+// As many levels as wanted, with every page there and no order in which are darker, so that one in the wrong place is seen.
+inline Bytes manyPagesFile(uint32_t levels) {
+    Bytes body;
+    struct Place { uint32_t offset, size; };
+    const std::function<Place(uint32_t, uint32_t, uint32_t)> add = [&](uint32_t level, uint32_t x, uint32_t y) {
+        uint32_t offset[4] = {}, size[4] = {};
+        for (uint32_t i = 0; level && i < 4; ++i) {
+            const Place p = add(level - 1, x * 2 + (i & 1), y * 2 + (i >> 1));
+            offset[i] = p.offset, size[i] = p.size;
+        }
+        const Bytes page = greyPage((x * 37 + y * 101 + x * y * 7) >> 3 & 1, x, y, level, level ? offset : nullptr, level ? size : nullptr);
+        const Place at{uint32_t(0x48 + body.b.size()), uint32_t(page.b.size())};
+        body.raw(page);
+        return at;
+    };
+    const Place root = add(levels - 1, 0, 0);
+    Bytes f;
+    f.le32(0x77339904).le32(1u << (levels - 1)).le32(0).le32(levels).le32(((1u << 2 * levels) - 1) / 3).le32(2).le32(uint32_t(0x48 + body.b.size())).le32(0);
+    f.le32(0xcabfed04).le32(0).le32(root.offset / 2).zeros(12).le16(root.size / 2);
     return f.zeros(0x48 - f.b.size()).raw(body);
 }
 

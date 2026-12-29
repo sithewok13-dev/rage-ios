@@ -1,10 +1,14 @@
 // Loading a level is broken off, and nothing of it goes on afterwards.
+#include <chrono>
 #include <filesystem>
+#include <thread>
 
 #include "engine/formats/rage_level.h"
 #include "engine/game/play/assets.h"
 #include "engine/game/play/game.h"
 #include "engine/game/play/stairs.h"
+#include "engine/render/page_room.h"
+#include "engine/render/page_streamer.h"
 #include "tests/check.h"
 #include "tests/stand_in_game.h"
 
@@ -32,6 +36,50 @@ size_t threads() {
 }
 
 }  // namespace
+
+// What testPagesComeBack in the simulator stands on: the first place of the made-up game has pages enough to give some up.
+TEST(the_made_up_game_has_pages_to_give_up) {
+    const MadeUpGame made;
+    LevelRegistry registry;
+    registerFormatProviders(registry);
+    bool found = false;
+    for (const LevelRegistry::Entry& e : registry.list(made.at.string())) {
+        if (mapOfLevel(e.info.id) != "game/wasteland1/wasteland1") continue;
+        found = true;
+        LoadOptions options;
+        options.blockFormats = BlockFormats::ETC2;
+        Scene scene;
+        std::string error;
+        CHECK(LevelRegistry::load(e, made.at.string(), options, scene, error));
+        PageStreamer streamer(scene, scene.virtualPoolBytes);
+        const auto bytes = [&] {
+            size_t n = 0;
+            for (const PagePool& p : streamer.pools()) n += p.bytes();
+            return n;
+        };
+        PageStreamer::View view;  // as createPages() has it
+        view.eye = scene.spawn.position + Vec3{0, 0, 1.7f * scene.unitsPerMeter};
+        view.viewProjection = perspectiveReversedInfinite(radians(65), 2, 0.05f * scene.unitsPerMeter) * viewFromAngles(view.eye, scene.spawn.yaw, scene.spawn.pitch);
+        streamer.setView(view);
+        while (streamer.wait()) {
+            std::vector<PageStreamer::Upload> uploads;
+            std::vector<PageStreamer::TableChange> changes;
+            streamer.take(64, uploads, changes);
+        }
+        const size_t all = bytes(), loaded = streamer.stats().loaded;
+        PageRoom room;
+        room.begin(all);
+        const size_t less = room.cut(100, all);
+        CHECK(less > 0 && loaded > 1000);
+        CHECK(streamer.shrink(less, true) && bytes() <= less);
+        CHECK(streamer.stats().loaded < loaded);  // so there were some in the layers that go
+        std::vector<PagePool> to;
+        for (int i = 0; i < 1000 && (to = streamer.grown(all)).empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHECK(!to.empty() && streamer.grow(to) && bytes() == all);
+        break;
+    }
+    CHECK(found);
+}
 
 TEST(loading_can_be_left_at_any_time) {
     const MadeUpGame made;
