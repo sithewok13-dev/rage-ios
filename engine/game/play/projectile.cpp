@@ -522,7 +522,11 @@ bool Projectile::stepDart(Game& game, float dt) {
         if (def_.sticks) game.impact(wall, true, false), game.sound("projectile/impacts/crossbow_bolt/default", end);
         if (def_.delayed) return stick(game, end - dir * 2, wallOf), true;
         if (def_.shock.kinds) game.electrify(def_, end, thrower_);
-        if (blasts) return game.explode(def_, end + wall.normal * 6, thrower_), gone(game);
+        const bool stays = def_.sticks && !def_.item.empty() && !(def_.blast > 0);
+        if (blasts) {
+            game.explode(def_, end + wall.normal * 6, thrower_);
+            if (!stays) return gone(game);  // of an electric one the bolt is left
+        }
         if (!def_.sticks) game.impact(wall, false, true, def_.impactTable);
         else if (!def_.item.empty() && game.random(0, 1) >= def_.breaks) return stick(game, end - dir * 2, wallOf), true;
         return gone(game);
