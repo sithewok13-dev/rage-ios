@@ -642,18 +642,30 @@ void PageStreamer::readNext(std::unique_lock<std::mutex>& lock) {
 
 bool PageStreamer::fetch(size_t least) {
     least = std::min(least, kMaxFinished);
+    bool gaveUp = false;  // under the lock
+    const auto over = [&] { return stop_ || gaveUp || finished_.size() >= least || allRead(); };
     const auto work = [&] {
         std::unique_lock<std::mutex> lock(mutex_);
-        while (!stop_ && finished_.size() < least && !allRead()) {
+        while (!over()) {
             if (canRead()) readNext(lock);
-            else ready_.wait(lock, [&] { return stop_ || finished_.size() >= least || allRead() || canRead(); });
+            else ready_.wait(lock, [&] { return over() || canRead(); });
         }
     };
     std::thread helper([&] {
         runlog::guardThread();
         work();
     });
-    work();
+    try {
+        work();
+    } catch (...) {  // no memory: whoever loads deals with that, but not before the helper is gone
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            gaveUp = true;
+        }
+        ready_.notify_all();
+        helper.join();
+        throw;
+    }
     helper.join();
     std::lock_guard<std::mutex> lock(mutex_);
     return !finished_.empty();
