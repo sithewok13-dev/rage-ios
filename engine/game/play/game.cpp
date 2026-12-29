@@ -130,7 +130,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);

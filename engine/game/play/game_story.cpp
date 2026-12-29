@@ -538,6 +538,7 @@ void Game::findWay() {
     if (car_) {
         const Vec3 car = car_->vehicle.position();
         const float far = length(o.place - motion_.feet);
+        if (driving()) carLeftFor_ = kNoEntity;
         if (o.entity != kNoEntity && o.entity == car_->entity) way_ = wayTo_ = car;  // wherever it was left
         // First to the vehicle, if that is worth the way.
         else if (!driving() && (far > kLongWalk || (far > kNoDrive && !assets_.roads.empty())) && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0)) {
@@ -546,7 +547,10 @@ void Game::findWay() {
             float walk = roadEffort(motion_.feet, o.place, false, wantedCar), ride = roadEffort(car, o.place, true);
             if (!assets_.roads.empty()) liftTo(o.place, walk), liftTo(o.place, ride, &car);
             ride += WayGuide::effort(assets_.roads, motion_.feet, car, false);
-            if (std::max(far, walk) > kLongWalk && ride < walk * (wantedCar ? 1.1f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
+            // Who has turned back from it once would do so again: the way there is longer than it seemed.
+            const bool before = carLeftFor_ == o.entity && lengthSq(carLeftGoal_ - o.place) < 1 && length(carLeftAt_ - car) < 100;
+            if (std::max(far, walk) > kLongWalk && ride < walk * (wantedCar ? 1.1f : before ? 0.6f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
+            else if (wantedCar) carLeftFor_ = o.entity, carLeftGoal_ = o.place, carLeftAt_ = car;
         } else if (driving() && !assets_.roads.empty()) {
             // The road that ends nearest to the goal may do so far above or below it, and a lift begin elsewhere.
             float ride = roadEffort(motion_.feet, o.place, true);

@@ -1251,6 +1251,29 @@ TEST(where_the_road_winds_the_arrow_leads_to_the_vehicle) {
     }
 }
 
+// The way to the vehicle turned out longer than it had seemed, so on foot after all. From further back it seems short again.
+TEST(the_arrow_does_not_change_its_mind_about_the_vehicle_for_ever) {
+    Trip t;
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{-6300, 0, 0}}, {{-6300, 4800, -1000}}, {{-300, 4800, -2000}}}}});
+    t.more = entity("goal", "idInfo", at(-300, 4800, -2000));
+    t.campaign.story().give(kKey, 1);
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    const Vec3 car = t.game().car()->vehicle.position();
+    const auto leadsToIt = [&](Vec3 from) {
+        t.game().placePlayer(from, 0), t.rig.run(1);
+        CHECK(t.game().hud().way && !t.game().guide().line().empty());
+        return length(t.game().guide().line().back() - car) < 100;
+    };
+    const Vec3 far{3000, -14000, 0}, half{-6300, 4800, -1000};
+    CHECK(leadsToIt(far) && !leadsToIt(half) && !leadsToIt(far));
+    // Another goal, or a drive in between, and it is asked afresh.
+    t.game().world().setTransform(t.game().world().find("goal")->id, {-300, 4900, -2000}, Axis());
+    CHECK(leadsToIt(far));
+}
+
 TEST(the_arrow_waits_while_somebody_near_fights_the_player) {
     for (const float far : {500.f, 1600.f}) {
         Trip t;
