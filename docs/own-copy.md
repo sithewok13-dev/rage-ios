@@ -59,10 +59,10 @@ from a computer or a drive.
    the simulator opens the picker and copies a made-up game of a few bytes. Not tried yet: a real drive, a shared folder,
    gigabytes, and leaving the app in the middle of it. The time that is told beforehand comes from reading the folder for a
    second; the check knows a full device, a wrong folder, and a copy that broke off and goes on (`first_start.h` has the texts).
-3. On the same panel, only the first part of the world to begin with (9.3 GB), the rest later: "Copy more of the game" in the
+3. On the same panel, only the first part of the world to begin with (9.7 GB, 9.3 GB without the sewers), the rest later: "Copy more of the game" in the
    menu, or where the story leads to a place that is not there yet. The first part includes the race that the story asks for,
-   which is kept with the tracks. As long as the way to the second part of the world is closed (`Campaign::finished`), the
-   first part is what the app recommends.
+   which is kept with the tracks. The app recommends everything wherever there is room for it: with the first part alone
+   the story stops at the gate to the second wasteland.
 4. Say which edition it is. Other editions may have other patches or languages; the tool lists what it finds, but only the
    one above has been looked at.
 

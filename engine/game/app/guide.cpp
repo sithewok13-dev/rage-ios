@@ -9,7 +9,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"What you need", ""},
         {"Nothing leaves this " + device, "The app never sends anything by itself, and it does not need the internet."},
         {"Your own copy of RAGE", "The game from 2011, for Windows, for example from Steam. Not RAGE 2. This app, " + std::string(kAppName) + ", comes without the game."},
-        {"Free space", "About 9 GB for the first part of the story, 15 GB for everything. The computer needs about 23 GB for the game."},
+        {"Free space", "About 15 GB for everything, or 10 GB for only the first part of the story. The computer needs about 23 GB for the game."},
         {"On the computer", ""},
         {"Windows", "Install RAGE with Steam. Then, in Steam, right-click RAGE and choose Manage, then Browse local files. The folder that opens is the one you need. It has a folder “base” in it."},
         {"Mac", "Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, Valve's free tool SteamCMD can download the Windows version with your own account. We have not tried this way ourselves."},

@@ -555,12 +555,10 @@ TEST(a_level_tells_of_jobs_belongings_and_places) {
 
 TEST(the_offer_to_copy_tells_what_it_takes) {
     CopyFacts f;
-    f.all = 14'500'000'000, f.first = 9'200'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 35e6, f.storyIsFirst = true;
+    f.all = 14'500'000'000, f.first = 9'200'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 35e6;
     CopyOffer o = copyOffer(f);
-    CHECK(o.everything && o.first && o.firstIsBest);
+    CHECK(o.everything && o.first && !o.firstIsBest && o.body.find("stops at the gate") != std::string::npos);
     CHECK(o.body.find("9.2 GB, about 5 minutes") != std::string::npos && o.body.find("14.5 GB, about 7 minutes") != std::string::npos && o.body.find("60.0 GB") != std::string::npos);
-    f.storyIsFirst = false;
-    CHECK(!copyOffer(f).firstIsBest);
     // Room for the first part only.
     f.room = 10'000'000'000;
     o = copyOffer(f);
