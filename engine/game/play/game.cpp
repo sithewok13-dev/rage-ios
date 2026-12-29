@@ -1772,7 +1772,7 @@ bool Game::wakeByCar() {
         const float a = yaw + radians(turn);
         Vec3 p = at + Vec3{std::cos(a), std::sin(a), 0} * kBeside;
         TraceHit hit;
-        if (!floorAt(p, p.z) || std::fabs(p.z - at.z) > kLevel || !fits(p) || solids_->trace(at + Vec3{0, 0, 60}, p + Vec3{0, 0, 60}, kContentsSolid | kContentsPlayerClip, hit)) continue;
+        if (!treadAt(p, p.z) || std::fabs(p.z - at.z) > kLevel || !fits(p) || solids_->trace(at + Vec3{0, 0, 60}, p + Vec3{0, 0, 60}, kContentsSolid | kContentsPlayerClip, hit)) continue;
         safePlace_ = p, safeYaw_ = a + kPi, safeOn_ = kNoEntity;
         return log("fell too often there: back by the vehicle"), true;
     }

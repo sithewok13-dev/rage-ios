@@ -1114,11 +1114,14 @@ TEST(the_arrow_leads_to_the_vehicle_where_only_a_leap_leads_on) {
     }
 }
 
-// Again and again over the same edge: the third time he comes back by his vehicle, if it is his and not far.
+// Again and again over the same edge: the third time he comes back by his vehicle, if it is his and not far. What carries the two of them
+// may be nothing solid for anybody else, as on a bridge.
 TEST(who_falls_there_again_and_again_comes_back_by_the_vehicle) {
-    for (const bool his : {true, false}) {
+    for (const int how : {0, 1, 2}) {
+        const bool his = how > 0;
+        const uint32_t floor = how == 2 ? uint32_t(kContentsPlayerClip | kContentsVehicleClip) : 1u;
         Trip t;
-        t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {500, 5000, 0}}, {{500, -5000, -2050}, {3000, 5000, -2000}}}));
+        t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {500, 5000, 0}, floor}, {{500, -5000, -2050}, {3000, 5000, -2000}}}));
         t.rig.assets.roads.build({{"road", {{{-300, 1200, 0}}, {{-5000, 1200, 0}}, {{-11000, 1200, 0}}}}});
         CHECK(t.enter());
         if (his) t.campaign.story().give(kKey, 1);
