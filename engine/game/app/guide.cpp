@@ -39,7 +39,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"Before the prison", "Stock up on ammo in Wellspring. The next shop is a long way off, in Subway Town."},
         {"Short of money?", "Side jobs pay, 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing."},
         {"Armored enemies", "Keep Steel, Feltrite and AV2x ammo for them. It does twice the damage to armor."},
-        {"Energy cores", "One EMP grenade only switches a core off for a few seconds. Throw two in a row, close to it."},
+        {"Energy cores", "Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds."},
     };
 }
 

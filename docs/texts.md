@@ -786,7 +786,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 41: Armored enemies
 - 41: Keep Steel, Feltrite and AV2x ammo for them. It does twice the damage to armor.
 - 42: Energy cores
-- 42: One EMP grenade only switches a core off for a few seconds. Throw two in a row, close to it.
+- 42: Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds.
 - 48: Works
 - 49: The story
 - 49: From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so.
