@@ -581,6 +581,16 @@ static const NSTimeInterval kPatience = 90;
     [NSThread sleepForTimeInterval:3];
     [self screenshot:@"look-pad-weapons"];
 
+    // To the brightness and up and down again: the menu steps aside meanwhile, and comes back with the focus where it was.
+    [self launch:[pad arrayByAddingObjectsFromArray:@[ @"-RagePadKeys", @"previous,down,down,accept,right,right,right,left,left,left" ]]];
+    [self openMenu];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"settings"] containsString:@"brightness 11"]; }]);
+    [self screenshot:@"look-pad-brightness"];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"settings"] containsString:@"brightness 100\n"]; }]);
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return self->_app.buttons[@"Back"].exists && self->_app.buttons[@"Back"].isHittable; }]);
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-pad-brightness-after"];
+
     // The dialog is opened by hand, and answered by the controller.
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKeys", @"dialog,accept,sheet,back" ]];
     [self openMenu];

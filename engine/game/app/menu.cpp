@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "engine/formats/game_files.h"
 #include "engine/game/app/app_name.h"
@@ -105,9 +106,16 @@ void Menu::open(MenuFacts facts, const Settings& settings, MenuPage at) {
     if (!tab && at > MenuPage::Settings) go(at);
 }
 
+// To know a row again after others came or went.
+static std::string nameOf(const MenuRow& r) {
+    return r.title + "\n" + std::to_string(int(r.page)) + " " + std::to_string(r.number) + " " + std::to_string(int(r.command.kind)) + " " + std::to_string(r.command.slot) + " " + std::to_string(r.command.number) + " " + r.command.item;
+}
+
 void Menu::update(MenuFacts facts) {
     facts_ = std::move(facts);
-    if (open_) build();
+    if (!open_) return;
+    if (const int i = focus(); i >= 0 && i < int(rows_.size())) stack_.back().on = nameOf(rows_[size_t(i)]);
+    build();
 }
 
 int Menu::tab() const {
@@ -645,6 +653,13 @@ void Menu::build() {
     }
     // Where it was, or the first that does something.
     int& focus = stack_.back().focus;
+    if (const std::string on = std::move(stack_.back().on); !on.empty() && focus >= 0) {
+        int same = -1;
+        for (int i = 0; i < int(rows_.size()); ++i)
+            if (nameOf(rows_[size_t(i)]) == on && (same < 0 || std::abs(i - focus) < std::abs(same - focus))) same = i;
+        if (same >= 0) focus = same;
+    }
+    stack_.back().on.clear();
     focus = std::min(focus, int(rows_.size()) - 1);
     if (focus >= 0 && rows_[size_t(focus)].focusable()) return;
     if (place.page == MenuPage::Confirm) {
@@ -683,7 +698,7 @@ MenuCommand Menu::press(int i) {
     if (!open_ || i < 0 || i >= int(rows_.size())) return {};
     const MenuRow r = rows_[size_t(i)];
     if (!r.focusable()) return {};
-    stack_.back().focus = i;
+    stack_.back().focus = i, stack_.back().on = nameOf(r);
     if (!r.enabled) return {};
     if (page() == MenuPage::Confirm && r.command.kind == Do::None) {
         stack_.pop_back();
