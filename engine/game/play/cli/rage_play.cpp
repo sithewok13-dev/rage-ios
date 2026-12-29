@@ -133,6 +133,7 @@ const char* kUsage =
     "                 nofists (does not strike when nothing is left to fire)\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
+    "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
     "  --faults       tells of enemies who slide, stand in a wall, shoot through closed things and the like\n"
@@ -845,6 +846,7 @@ public:
     // --falls-behind: once for each thing of a level that shuts near him he falls soon after, until he is back at some earlier
     // place. Whatever that is, he must get on from there.
     bool fallsBehind = false;
+    double robbed = 0;  // seconds, see --robbed
     std::map<std::string, std::set<std::string>> shutOnce;  // by level
     std::set<std::string> shutOut;                          // levels that he was sent out of because he fell
     std::string shutMap;
@@ -1212,6 +1214,7 @@ public:
         if (ledger && steps % 6 == 0) account();
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (fallsBehind && steps % 30 == 0) fallBehind();
+        if (robbed > 0 && steps % size_t(robbed * kTicksPerSecond) == 0 && game->playerAlive() && !game->driving() && !game->screen()) game->emptyBag();
         if (lies && (game->playerAlive() || !game->rising())) begins |= !game->playerAlive() && has("doors"), (game->playerAlive() ? rises : deaths) += 1, lies = false;
         std::string error;
         if (campaign && !campaign->keeps() && tryWatch.step(*game) && !tryOver) tryOver = true, std::printf("%8.2f  what was tried is over\n", time());
@@ -1822,6 +1825,7 @@ int main(int argc, char** argv) {
         else if (o == "--knows-shields") s.knowsShields = true;
         else if (o == "--ledger") s.ledger = true;
         else if (o == "--falls-behind") s.fallsBehind = true;
+        else if (o == "--robbed") s.robbed = std::max(1.0, std::atof(next()));
         else if (o == "--deeds") {
             s.deedsFile = next();
             std::ifstream in(s.deedsFile);
