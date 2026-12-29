@@ -895,6 +895,33 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+// A save of an earlier version: he has sat in it, but was not told what comes next.
+TEST(getting_in_gives_the_next_goal_even_if_it_was_missed_before) {
+    for (const bool missed : {true, false}) {
+        Trip t;
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"mount\"; } } } }";
+        t.rig.files["jobnotes/mount"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; } }";
+        t.rig.files["jobnotes/north"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; removeNote = \"mount\"; } }";
+        t.rig.assets.car->entity = "atv";
+        t.more = entity("atv", "idVehicle_Car", at(-300, 0, 30) + target("north")) + entity("north", "idTarget_GiveJobNote", "jobNote = \"north\";");
+        CHECK(t.enter());
+        t.campaign.story().give(kKey, 1);
+        const auto in = [&] {
+            t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            CHECK(t.game().driving());
+        };
+        JobLog& jobs = t.game().world().jobs();
+        in(), t.press(&GameInput::use);
+        CHECK(!t.game().driving() && jobs.removeNote("north"));
+        if (missed) t.game().world().applyJob("m", JobState::Accepted);
+        in();
+        CHECK(jobs.notes() == (missed ? std::vector<std::string>{"north"} : std::vector<std::string>{}));
+        t.press(&GameInput::use), in();
+        CHECK(jobs.notes().size() == (missed ? 1u : 0u));
+    }
+}
+
 TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
     for (const bool own : {true, false}) {
         Trip t;

@@ -243,6 +243,14 @@ bool JobLog::giveNote(std::string_view name, std::string* replaced) {
     return true;
 }
 
+bool JobLog::isNext(std::string_view name) {
+    const std::string note = lowerName(name);
+    const Field* const decl = note.empty() ? nullptr : decls_.find("jobnotes", note);
+    if (!decl || state(decl->text("edit.jobDeclReference")) != JobState::Accepted) return false;
+    const std::string old = lowerName(decl->text("edit.removeNote"));
+    return !old.empty() && std::find(notes_.begin(), notes_.end(), old) != notes_.end() && std::find(notes_.begin(), notes_.end(), note) == notes_.end();
+}
+
 std::string JobLog::noteText(std::string_view note) {
     const Field* d = decls_.find("jobnotes", note);
     return d ? d->text("edit.hudInformation") : std::string();
