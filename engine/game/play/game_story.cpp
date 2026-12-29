@@ -780,6 +780,7 @@ void Game::findWay() {
         if (opener) keepCount();  // the gun in the hand counts its rounds itself
         const Entity* rounds = opener && Openers::isTarget(*world_, *opener) ? world_->get(shotFor(*opener).lying) : nullptr;
         if (!rounds && opener && !driving() && (Openers::shot(*opener) || Openers::isShot(*world_, *opener))) rounds = world_->get(lastRounds(*opener));
+        if (const Entity* const store = key || opener || driving() ? nullptr : world_->get(o.entity); store && store->className == "idTrigger_RcBombcar_Damage" && store->activatable) rounds = world_->get(lastBombCar(*store));
         if (rounds) {
             // First what it is shot with.
             key = opener = rounds, wayOpener_ = rounds->id;

@@ -709,6 +709,8 @@ private:
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
     bool walksUpTo(Vec3 there, float& far);
+    EntityId lastBombCar(const Entity& store);  // the same for the car that blows that up
+    float noBombCar_ = 0;
     EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp
     void seekRounds();                          // one look per step
     void lineUpRounds();
@@ -1088,7 +1090,7 @@ private:
         std::vector<std::pair<float, EntityId>> left;  // the nearest last
         EntityId best = kNoEntity;
         float least = 1e30f;
-        bool over = true;
+        bool over = true, car = false;  // car: a bomb car, not rounds
         double since = 0, asked = 0;  // that it is over; that they were last wanted
     } sought_;
     EntityId viewFor_ = kNoEntity;  // see viewOf
