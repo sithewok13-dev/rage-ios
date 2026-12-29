@@ -7,8 +7,17 @@ const std::vector<News>& news() {
         {0,
          "December 29, 2026",
          {
+             "A window in the Dead City no longer drops you into a booth with no way out.",
+             "Enemies fire back or hide when you shoot from far away, and bodies no longer vanish while you look at them.",
+             "Setting out with few bandages or little ammo? The game tells you once, before the long fights.",
+             "In the prison, orders come from whoever gives them. The job list counts what you still need to find.",
+             "The arrow stays at the bomb base and on steep mountains. A new screen ignores taps meant for the last one.",
+         }},
+        {1393,
+         "December 29, 2026",
+         {
              "The light is closer to the original: more detail in sand and rock, and dark places are really dark.",
-             "Too dark? Settings > Picture has a new Brightness slider, and the menu steps aside while you move it.",
+             "Too dark? Settings > Graphics has a new Brightness slider, and the menu steps aside while you move it.",
              "Something wrong? In Help and log, \"Copy a report\" copies all we need to know. You paste it where you write to us.",
              "Whoever gives you a job is easier to hear over noise. EMP grenades now hurt Enforcers and sentry bots.",
              "The arrow leads right to Sally and Captain Marshall, and rivals make it over the gap in the race tracks.",

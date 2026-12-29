@@ -7,7 +7,9 @@
 #include "engine/game/play/part.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/story/story.h"
+#include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
+#include "engine/game/town/town_part.h"
 
 namespace rage::game {
 namespace {
@@ -29,8 +31,10 @@ constexpr const char* kShowJobs[] = {"jobs/wasteland1/wellspring/mutantcontest1"
 // A great enemy is there, his launcher is empty and the machine that fills it is not looked at.
 constexpr const char *kRocketHint = "own/new_rockets", *kLauncher = "weapon/regimerocketlauncher";
 constexpr float kDry = 20;
-// Before the long fights there are few bandages to be found, and then there is no shop: while he is still where one is.
-constexpr const char* kBandagesHint = "own/few_bandages/";
+// Where a job leads to there is no shop. Who sets out with few bandages, or little ammo, hears of it:
+// before the long fights while he is still where a shop is, else when he comes out into the open or to the place itself.
+constexpr const char* kBandages = "inventory/health/bandages";
+constexpr const char* kSuppliesHint = "own/few_bandages/";
 constexpr struct {
     const char *job, *town;
 } kLongFights[] = {
@@ -40,7 +44,10 @@ constexpr struct {
     {"jobs/wasteland2/subwaytown/raidthegearheadvault", "game/wasteland2/subway_town"},
     {"jobs/wasteland2/subwaytown/infiltratethepowerplant", "game/wasteland2/subway_town"},
 };
-constexpr int kFewBandages = 3;  // guess
+constexpr int kFewBandages = 3;           // guess
+constexpr float kClipsEach = 5, kClipsInAll = 20;  // guess: below so many for every gun, but no more than that, he has little ammo
+constexpr int kClip = 5;                  // at least: a crossbow holds one bolt
+constexpr int kArrives = 2, kUnderWay = 40;  // seconds in a level between which he is told
 // And for who does not get on at all.
 constexpr const char* kEasierHint = "own/easier";
 // Nobody says how to walk and to drive, nor what to do in the Ark: there is no job yet, and no arrow. For who stands still.
@@ -213,7 +220,7 @@ private:
     }
     void want(Game& g, Hint h) {
         const std::string name = h.name;
-        if (known(g, name, h.state)) return;
+        if (h.touch.empty() || known(g, name, h.state)) return;
         const auto same = [&](const Waiting& w) { return w.hint.name == name; };
         if ((shows_ && now_.name == name) || std::any_of(waiting_.begin(), waiting_.end(), same)) return;
         if (h.minor && (shows_ || !waiting_.empty())) return;
@@ -275,10 +282,68 @@ private:
         want(g, std::move(h));
     }
 
+    // On the way to a place that a job is about, or just come there.
+    void setsOut(Game& g) {
+        if (!g.story() || Race::of(g) || ticks_ < kArrives * kTicksPerSecond || ticks_ > kUnderWay * kTicksPerSecond || !g.calm()) return;
+        const auto isTown = [](const std::string& map) { return std::any_of(std::begin(kLongFights), std::end(kLongFights), [&](const auto& l) { return sameName(l.town, map); }); };
+        const std::string job = g.story()->objective(g.world()).job, map = lowerName(g.assets().map);
+        if (job.empty() || g.world().jobs().state(job) != JobState::Accepted || isTown(map) || known(g, suppliesFor(job), "")) return;
+        bool here = false, away = false;
+        for (const std::string& level : g.story()->levelsOf(job))
+            if (!isOpenCountry(level) && !isTown(level)) (level == map ? here : away) = true;
+        if (here || (away && isOpenCountry(map))) want(g, supplies(g, job, false));
+    }
+    static std::string suppliesFor(const std::string& job) { return kSuppliesHint + job.substr(job.rfind('/') + 1); }
+    // Without a text if he has enough, or can do nothing about it.
+    static Hint supplies(Game& g, const std::string& job, bool atShop) {
+        Hint h;
+        h.name = suppliesFor(job), h.seconds = 14;
+        DeclLibrary& decls = *g.assets().decls;
+        const Purse purse = purseOf(g);
+        const auto called = [&](const std::string& item) {
+            Goods what;
+            return readGoods(decls, item, what) ? g.assets().strings.get(what.name, "") : std::string();
+        };
+        const auto canBuy = [&](const std::string& item) {
+            Goods what;
+            return readGoods(decls, item, what) && what.price > 0 && purse.count(kDollars) >= what.price;
+        };
+        std::string lacks, parts;
+        bool buys = false;
+        if (const int n = g.inventory().bandages(); n < kFewBandages) {
+            for (const Recipe& r : Workbench(decls, purse).recipes()) {
+                if (!sameName(r.makes, kBandages) || Workbench(decls, purse).times(r) <= 0) continue;
+                for (const Recipe::Part& p : r.parts)
+                    if (const std::string name = called(p.item); !name.empty()) parts += (parts.empty() ? "" : &p == &r.parts.back() ? " and " : ", ") + name;
+                if (parts.empty()) parts = "what you carry";
+            }
+            buys = canBuy(kBandages);
+            if (buys || !parts.empty()) lacks = n == 0 ? "no bandages" : n == 1 ? "only 1 bandage" : "only " + std::to_string(n) + " bandages";
+        }
+        // Rounds are counted in full clips, over all guns: with plenty for one of them he gets through.
+        float clips = 0, few = 0;
+        bool sold = false;
+        for (const Inventory::Weapon& w : g.inventory().weapons()) {
+            WeaponDef gun;
+            if (!readWeapon(decls, w.name, gun)) continue;
+            bool takes = false;
+            for (const WeaponDef::Load& l : gun.loads)
+                if (l.clipSize > 0) takes = true, clips += float(purse.count(l.ammo)) / float(std::max(l.clipSize, kClip)), sold |= canBuy(l.ammo);
+            if (takes) few += kClipsEach;
+        }
+        if (sold && clips < std::min(few, kClipsInAll)) buys = true, lacks += std::string(lacks.empty() ? "" : " and ") + "little ammo";
+        if (lacks.empty()) return h;
+        h.touch = "You have " + lacks + ". " + (buys ? atShop ? "A shop here sells more" : "Shops in town sell more" : "");
+        if (!parts.empty()) h.touch += std::string(buys ? ", or you" : "You") + " can make bandages from " + parts;
+        h.pad = h.touch += ".";
+        return h;
+    }
+
     // What no level speaks of.
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
         if (!self || !self->actor || !g.playerAlive() || g.phase() != Game::Phase::Playing) return;
+        setsOut(g);
         if (g.driving()) {
             if (Race::of(g)) want(g, kRaceHint);
             return;
@@ -293,15 +358,8 @@ private:
             h.pad = h.touch += ".";
             if (std::none_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); })) want(g, std::move(h));
         }
-        for (const auto& l : kLongFights) {
-            if (g.inventory().bandages() >= kFewBandages || !sameName(g.assets().map, l.town) || g.world().jobs().state(l.job) != JobState::Accepted) continue;
-            Hint h;
-            h.name = kBandagesHint + std::string(l.job).substr(std::string(l.job).rfind('/') + 1), h.walking = true, h.seconds = 12;
-            h.touch = "You have few bandages, and a long fight is ahead. A shop here sells them";
-            if (g.inventory().count("inventory/recipes/bandages") > 0) h.touch += ", or you can make them";
-            h.pad = h.touch += ".";
-            want(g, std::move(h));
-        }
+        for (const auto& l : kLongFights)
+            if (sameName(g.assets().map, l.town) && g.world().jobs().state(l.job) == JobState::Accepted) want(g, supplies(g, l.job, true));
         if (sameName(g.assets().map, kShowHall) && std::any_of(std::begin(kShowJobs), std::end(kShowJobs), [&](const char* j) { return g.world().jobs().state(j) == JobState::Failed; })) {
             int rounds = 0;
             for (const auto& [item, n] : g.inventory().state().items) rounds += isAmmo(item) && g.hasGunFor(item) ? n : 0;

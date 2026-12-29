@@ -237,6 +237,8 @@ SoftwarePages::SoftwarePages(const Scene& scene, unsigned threads) : streamer_(s
 SoftwarePages::~SoftwarePages() = default;
 
 void SoftwarePages::update(const PageStreamer::View& view, const std::vector<PagePlan::Dynamic>& dynamic, size_t most) {
+    // As large as the pools are now: shrink() and grow() change that.
+    for (size_t p = 0; p < tiles_.size(); ++p) tiles_[p].resize(streamer_.pools()[p].capacity);
     streamer_.setView(view, dynamic);
     std::vector<PageStreamer::Upload> uploads;
     std::vector<PageStreamer::TableChange> changes;

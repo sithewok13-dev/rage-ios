@@ -46,6 +46,7 @@
 #include "engine/game/world/entities.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/preview/flash_meter.h"
+#include "engine/render/page_room.h"
 #include "engine/render/preview/software_renderer.h"
 
 using namespace rage;
@@ -505,6 +506,7 @@ public:
             const SceneStats sizes = sceneStats(scene);
             if (log) std::printf("picture: geometry %.1f MB, textures %.1f MB, pages %.1f MB\n", double(sizes.geometryBytes) / 1048576, double(sizes.textureBytes) / 1048576, double(scene.virtualPoolBytes) / 1048576);
             pages = std::make_unique<SoftwarePages>(scene, 2);
+            pageRoom.begin(poolBytes());
             DrawList draws;
             draws.build(scene);
             const auto w = now();
@@ -648,6 +650,7 @@ public:
         game->draw(frame);
         if (Screen* s = game->screen(); s && dt > 0) s->page({874, 402});
         game->picture(), game->hud();
+        if (seen += dt; dt > 0) morePages();
         if (std::string error; campaign && campaign->keeps() && dt > 0 && !game->leaving() && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str()), ++broken;
         flush();
     }
@@ -1167,14 +1170,28 @@ public:
     std::string lessPages() {
         if (!pages) return {};
         PageStreamer& p = pages->streamer();
-        size_t now = 0;
-        for (const PagePool& pool : p.pools()) now += pool.bytes();
-        const size_t before = p.stats().loaded;
-        if (now * 3 / 5 < size_t(24) << 20 || !p.shrink(now * 3 / 5, steps % 2 == 0)) return {};
-        shot("less");
-        const PageStreamer::Stats s = p.stats();
-        std::printf("%8.2f  pages from %zu to %zu MB: %zu loaded before, %zu now, %zu waiting, sharpness %.2f\n", time(), now >> 20, now * 3 / 5 >> 20, before, s.loaded, s.waiting, double(s.sharpness));
-        return s.loaded == 0 || s.waiting > 0 ? "pages do not come back after a memory warning" : "";
+        const size_t now = poolBytes(), to = pageRoom.cut(seen, now), before = p.stats().loaded;
+        if (!to || !p.shrink(to, steps % 2 == 0)) return {};
+        return pagesMoved("less", now, to, before) ? "" : "pages do not come back after a memory warning";
+    }
+    // And more of them again after a while, as if there was plenty.
+    void morePages() {
+        if (!pages) return;
+        PageStreamer& p = pages->streamer();
+        const size_t now = poolBytes(), before = p.stats().loaded, to = pageRoom.more(seen, now, size_t(1) << 32);
+        if (!to || !p.grow(p.grown(to))) return;
+        if (!pagesMoved("more", now, to, before) || poolBytes() <= now || poolBytes() > to) std::printf("FAILED to have more pages\n"), ++broken;
+    }
+    size_t poolBytes() const {
+        size_t sum = 0;
+        for (const PagePool& pool : pages->streamer().pools()) sum += pool.bytes();
+        return sum;
+    }
+    bool pagesMoved(const char* what, size_t from, size_t to, size_t before) {
+        shot(what);
+        const PageStreamer::Stats s = pages->streamer().stats();
+        std::printf("%8.2f  pages from %zu to %zu MB: %zu loaded before, %zu now, %zu waiting, sharpness %.2f\n", time(), from >> 20, to >> 20, before, s.loaded, s.waiting, double(s.sharpness));
+        return s.loaded > 0 && s.waiting == 0;
     }
 
     void shot(const std::string& name) { shot(name, nullptr); }
@@ -1311,6 +1328,8 @@ private:
 
     Scene scene;
     std::unique_ptr<SoftwarePages> pages;
+    PageRoom pageRoom;  // for them
+    double seen = 0;  // seconds of appPicture
     Occluders walls;
     // What goes on and on of somebody who is dead or gone: whoever began it forgot to end it.
     void leftOver() {
@@ -4833,7 +4852,10 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < car.size(); i += i + 5 < car.size() ? 4 : 1) std::printf("          the bomb car by (%.0f %.0f %.0f)\n", double(car[i].x), double(car[i].y), double(car[i].z));
         } else if (c == "things") {
             for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());
-            for (const Game::OpenJob& j : s.game->openJobs()) std::printf("          job: %s%s\n", j.title.c_str(), j.done ? ", done" : "");
+            for (const Game::OpenJob& j : s.game->openJobs()) {
+                const Story::Tally t = s.game->story() ? s.game->story()->tallyOf(j.job) : Story::Tally();
+                std::printf("          job: %s%s%s\n", j.title.c_str(), j.done ? ", done" : "", t.of > 0 ? (", " + std::to_string(t.have) + " of " + std::to_string(t.of)).c_str() : "");
+            }
         } else if (c == "expect") {
             const std::string what = word();
             if (what == "job") {
