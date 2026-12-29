@@ -11,6 +11,9 @@
 #   OPTIONS=..  instead of "--person --damage 0.6 --files"; leave out --files where virtualtextures is not there
 #   FROM=FILE   on from this save instead of from the Ark
 #   STILL=S     seconds of the game without a new level or a change of any job after which a run counts as standing still; 5400
+#   ONEGO=1     all in one process that never reads its save, as in the app while it runs, and by the arrow from the Ark on (the list
+#               of steps names what it drives, and so it hid an arrow that led nowhere); without it every change of level and
+#               every "resume" goes through the save. What is right only after loading, or only without, shows by the difference
 #   KEEP=1      keeps a save of every level as it was entered, so that a place can be played again from there
 #
 # After a mission that failed it goes on from the last save, as the app does.
@@ -23,16 +26,20 @@ if [ $# -lt 4 ]; then sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0"; exit 2; 
 one() {
     local play=$1 game=$2 out=$3 seed=$4 log=$3/$4.txt save=$3/$4.sav rounds="" i pid
     local common="--seed $seed --size 64x36 --out $out/$seed.pictures --able --thrifty --log ${OPTIONS:---person --damage 0.6 --files}"
-    local begun=$SECONDS
+    local begun=$SECONDS first=""
     # The first settlement, Wellspring and the way to the doctor go by a list of steps, all the rest only by the arrow.
     if [ -n "${FROM:-}" ]; then
         cp "$FROM" "$save" && : > "$log"
+        if [ -n "${ONEGO:-}" ]; then common="$common --loads never"; fi
+    elif [ -n "${ONEGO:-}" ]; then
+        rm -f "$save" && : > "$log"
+        common="$common --loads never" first="ark"
     else
         rm -f "$save"
         "$play" "$game" step:ark --save "$save" $common ark loop story town things resume > "$log" 2>&1
     fi
     for i in $(seq 350); do rounds="$rounds try outfit try arrow 120 try fetch 5 try hunt 20 try fetch 5 try talk 40 event try agree try talk 30 event close try restart try travel"; done
-    "$play" "$game" continue --save "$save" $common try resume $rounds state things >> "$log" 2>&1 &
+    "$play" "$game" $([ -n "$first" ] && echo step:ark || echo continue) --save "$save" $common $first try resume $rounds state things >> "$log" 2>&1 &
     pid=$!
     local entered=0 now
     while kill -0 $pid 2> /dev/null; do

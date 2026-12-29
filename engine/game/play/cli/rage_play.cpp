@@ -64,6 +64,8 @@ const char* kUsage =
     "  or \"try:NAME\", what \"Try something\" in the app starts: race, clock, show, cards. It never saves\n"
     "options\n"
     "  --save FILE    of the campaign (default: nothing is saved)\n"
+    "  --loads HOW    never: \"resume\" only saves, and the next level is entered without reading the save, as in the app while\n"
+    "                 it runs; only a failed mission still goes on from the save. often: also once more in each level just entered\n"
     "  --out DIR      where pictures go (default .)\n"
     "  --size WxH     of pictures (default 960x540)\n"
     "  --seed N       of everything random\n"
@@ -1323,6 +1325,7 @@ public:
     bool asks = false;  // see askAll
     size_t asked = 0;
     std::string first;  // what the menu does in a race before the first step
+    bool neverLoads = false, loadsOften = false;  // see --loads
     bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, leaves = false, person = false, knowsShields = false, gadgets = false;
     bool within = false;
     std::vector<EntityId> led;
@@ -1560,6 +1563,11 @@ int main(int argc, char** argv) {
         else if (o == "--clock") s.options.clock = uint32_t(std::max(0, std::atoi(next())));
         else if (o == "--assist") s.options.aimAssist = radians(float(std::atof(next())));
         else if (o == "--save") saveFile = next();
+        else if (o == "--loads") {
+            const std::string how = next();
+            if (how != "never" && how != "often") return std::fprintf(stderr, "--loads never, or --loads often\n"), 2;
+            s.neverLoads = how == "never", s.loadsOften = how == "often";
+        }
         else if (o == "--stop") stop = true;
         else if (o == "--piles") s.piles = true;
         else if (o == "--log") s.log = true;
@@ -4286,10 +4294,14 @@ int main(int argc, char** argv) {
             }
             if (s.piles) s.printMemory("before " + map);
             s.campaign->leave(*s.game);
-            // As if the program ended on the way.
-            if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            // As if the program ended on the way; or as the app does it while it runs.
+            if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || (!s.neverLoads && !s.campaign->resume(error)))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
+            if (s.loadsOften) {
+                const std::vector<std::string> more{"wait", "2", "try", "resume"};
+                todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
+            }
         } else if (c == "restart") {
             if (!s.game->failed()) {
                 if (!trying) fail("restart: nothing failed");
@@ -4419,7 +4431,7 @@ int main(int argc, char** argv) {
             // The clock stands still while the next level is on its way.
             if (s.game->leaving()) {
                 s.campaign->leave(*s.game);
-                if (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error) || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+                if (!s.campaign->write(s.campaign->pack(), error) || (!s.neverLoads && !s.campaign->resume(error)) || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 continue;
             }
             const double end = s.time() + (c == "away" ? 0 : 45);
@@ -4435,6 +4447,10 @@ int main(int argc, char** argv) {
                     fail("resume: no peace for saving");
                     continue;  // the app saves nothing then
                 }
+            }
+            if (s.neverLoads) {
+                if (!s.save(error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+                continue;
             }
             const HudState was = s.game->hud();
             const Vec3 feet = s.game->playerFeet();
