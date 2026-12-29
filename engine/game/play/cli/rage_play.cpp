@@ -4451,7 +4451,16 @@ int main(int argc, char** argv) {
                         s.step(s.bot->reach(s.game->gripOf(*opener)));
                         if (++looking > 5 * 60) looking = 0, throughBars = s.time() + 20;
                     }
-                    else s.step({}), press(&GameInput::use), run(5, {});  // reach() may have it down already
+                    else {
+                        // As the lock says to whoever has only the parts for it.
+                        if (opener->className == "idProp_LockGrinder" && s.game->inventory().count("inventory/lockgrinder") == 0) {
+                            if (s.game->openWorkbench(); Screen* const bench = s.game->screen())
+                                for (const char* id : {"make", "inventory/recipes/lockgrinder", "do make", "close"}) bench->page({874, 402}), bench->press(id);
+                            run(0.5f, {});
+                            std::printf("%8.2f  makes a lock grinder: has %d\n", s.time(), s.game->inventory().count("inventory/lockgrinder"));
+                        }
+                        s.step({}), press(&GameInput::use), run(5, {});  // reach() may have it down already
+                    }
                 } else if (const Entity* key = s.game->world().get(s.game->wayKey()); key && s.game->wayOpener() == kNoEntity && length(key->origin - s.game->playerFeet()) < 160) {
                     s.step(s.bot->reach(s.game->gripOf(*key)));
                 } else if (const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective(); storeOf(o)) {

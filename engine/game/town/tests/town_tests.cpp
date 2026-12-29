@@ -818,21 +818,31 @@ TEST(town_lock_grinder) {
 }
 
 // Two leaves with one lock between them, in a wall that nothing leads round. The arrow only counts on them for whoever has
-// something to grind it open with, and leads to the lock then.
+// something to grind it open with, or the plan and the parts for it, and leads to the lock then.
 TEST(town_arrow_knows_the_lock) {
-    for (const bool has : {false, true}) {
+    enum { Nothing, PlanOnly, Parts, Grinder };
+    for (const int bag : {Nothing, PlanOnly, Parts, Grinder}) {
+        const bool leads = bag >= Parts;
         Town t({{{292, -300, 0}, {308, -50, 300}}, {{292, 50, 0}, {308, 300, 300}}, {{-200, 300, 0}, {900, 320, 300}}, {{-200, -320, 0}, {900, -300, 300}}, {{-220, -320, 0}, {-200, 320, 300}}, {{900, -320, 0}, {920, 320, 300}}});
         t.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         t.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.files["inventoryitem/inventory/recipes/lockgrinder"] = "{ edit = { displayName = \"#plan\"; recipe = \"lockgrinder\"; } }";
+        t.files["recipe/lockgrinder"] = "{ edit = { produces = \"inventory/lockgrinder\"; ingredients = { num = 2; item[0] = { inventoryDecl = \"inventory/ingredients/rag\"; } item[1] = { inventoryDecl = \"inventory/ingredients/wire\"; } } } }";
         const auto leaf = [](const std::string& name, int y) { return rig::entity(name, "idDoor_Parametric", rig::at(300, y, 0) + rig::facing(0, y < 0 ? 1 : -1) + "locked = true; renderModelInfo = { model = \"test/leaf\"; }"); };
         CHECK(t.begin(rig::entity("goal", "idInfo", rig::at(700, 0, 0)) + leaf("left", -50) + leaf("right", 50) + rig::entity("lock", "idProp_LockGrinder", rig::at(285, 0, 60) + "requiredInvDecl = \"inventory/lockgrinder\";")));
         const Entity& lock = *t.game->world().find("lock");
         CHECK(Openers::heldBy(t.game->world(), lock).size() == 2);
-        if (has) t.game->give("inventory/lockgrinder", 1, true);
+        if (bag == PlanOnly || bag == Parts) t.game->give("inventory/recipes/lockgrinder", 1, true), t.game->give("inventory/ingredients/rag", 1, true);
+        if (bag == Parts) t.game->give("inventory/ingredients/wire", 1, true);
+        if (bag == Grinder) t.game->give("inventory/lockgrinder", 1, true);
+        CHECK(canMake(*t.game, "inventory/lockgrinder") == (bag == Parts));
+        const std::string how = howToMake(*t.game, "inventory/lockgrinder", true);
+        CHECK(how.empty() == (bag == Nothing || bag == Grinder));
+        CHECK((how.find("The workbench in your inventory makes one") != std::string::npos) == (bag == PlanOnly) && (how.find("[Options]") != std::string::npos) == (bag == Parts));
         t.game->world().applyJob("m", JobState::Accepted);
         t.run(4);
-        CHECK((t.game->wayOpener() == lock.id) == has);
-        if (!has) continue;
+        CHECK((t.game->wayOpener() == lock.id) == leads);
+        if (bag != Grinder) continue;
         t.game->placePlayer({225, 0, 1}, 0);
         t.run(0.2);
         t.use();

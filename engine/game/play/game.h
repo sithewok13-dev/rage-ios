@@ -610,7 +610,7 @@ private:
     std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
     size_t fieldsAsked_ = 0;
     EntityId openerOf(const Entity& door) const;  // whom or what to go to for a door that only the mission opens
-    EntityId lockOn(const Entity& door) const;    // what hangs on it and can be ground open with what is in the bag
+    EntityId lockOn(const Entity& door, bool orMakes = false) const;  // what hangs on it and can be ground open with what is in the bag, or could be made of it
     // The arrow rather leads through a gate that may open by itself than through one that only a switch opens which the
     // player cannot get to. Which ones those are is found out bit by bit.
     std::vector<Aabb> gatesToAvoid();
