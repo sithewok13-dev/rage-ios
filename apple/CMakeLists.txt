@@ -29,6 +29,8 @@ target_link_libraries(RageApp PRIVATE rage_levels rage_formats rage_audio rage_g
 target_compile_options(RageApp PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 rage_warnings(RageApp)
 target_compile_options(RageApp PRIVATE -Wno-unused-parameter)
+# What the oldest iOS does not have is used behind @available, or it crashes there.
+target_compile_options(RageApp PRIVATE -Werror=unguarded-availability -Werror=unguarded-availability-new)
 include(version.cmake)
 rage_version(${CMAKE_SOURCE_DIR})
 if(EXISTS "${RAGE_HISTORY}")

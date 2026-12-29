@@ -1171,6 +1171,7 @@ static uint64_t ownState(uint64_t* bytes) {
             for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
             for (NSString* f in copy.partly) facts.partly.push_back(f.UTF8String);
             facts.files = copy.files, facts.device = deviceWord(), facts.zip = copy.zip, facts.noPictures = copy.noPictures, facts.stray = copy.stray;
+            if (const size_t left = [Diagnostics bytesFree]) facts.memory = left + [Diagnostics bytesInUse];
             const app::CopyOffer offer = app::copyOffer(facts);
             [me showPanel:str(offer.title) body:str(offer.body)];
             if (copy.all == 0) {
