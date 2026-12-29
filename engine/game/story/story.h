@@ -51,6 +51,9 @@ struct Objective {
     EntityId entity = kNoEntity;  // that is at the place
 };
 
+// "game/wasteland1/wasteland1", from which the other levels of its folder are entered.
+bool isOpenCountry(const std::string& map);
+
 // What a menu shows of a save without loading it.
 struct SaveInfo {
     std::string map;

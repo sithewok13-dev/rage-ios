@@ -46,14 +46,6 @@ bool brings(const Field& decl, const std::string& item) {
     return false;
 }
 
-// "game/wasteland1/wasteland1", from which the other levels of its folder are entered.
-bool isOpenCountry(const std::string& map) {
-    const size_t name = map.rfind('/');
-    if (name == std::string::npos || name == 0) return false;
-    const size_t folder = map.rfind('/', name - 1);
-    return map.substr(name + 1) == map.substr(folder == std::string::npos ? 0 : folder + 1, name - (folder == std::string::npos ? 0 : folder + 1));
-}
-
 // The same name for a level that a job writes as "maps/game/x/y.map".
 std::string levelOf(const std::string& written) {
     std::string map = lowerName(written);
@@ -68,6 +60,13 @@ bool sameButNumber(const std::string& a, const std::string& b) {
 }
 
 }  // namespace
+
+bool isOpenCountry(const std::string& map) {
+    const size_t name = map.rfind('/');
+    if (name == std::string::npos || name == 0) return false;
+    const size_t folder = map.rfind('/', name - 1);
+    return map.substr(name + 1) == map.substr(folder == std::string::npos ? 0 : folder + 1, name - (folder == std::string::npos ? 0 : folder + 1));
+}
 
 Story::Story(DeclLibrary& decls) : decls_(decls), jobs_(decls) {}
 
