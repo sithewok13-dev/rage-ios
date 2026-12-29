@@ -487,32 +487,37 @@ TEST(who_has_no_round_for_what_has_to_be_shot_finds_some_again) {
     }
 }
 
-// The only ones lie beyond the gate that the shot is to open.
+// The only ones lie beyond the gate that the shot is to open, or behind a door whose padlock only a tool from elsewhere grinds open.
 TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
-    Trip t;
-    twoRooms(t.rig.assets.nav);
-    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
-    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
-    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 60, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 60, 0}, {20, 340, 50}}, {{-20, 460, 0}, {20, 2000, 300}}}));
-    const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; }";
-    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("far", "idDynamicEntity", at(0, 400, 0) + "solid = true; " + crate) +
-             entity("near", "idDynamicEntity", at(0, -300, 0) + "solid = true; " + crate) +
-             entity("beyond", "idProp_Moveable", at(300, -100, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") + entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
-             entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
-    CHECK(t.enter());
-    World& w = t.game().world();
-    w.applyJob("m", JobState::Accepted);
-    t.game().give("weapon/pistol", 1);
-    const auto left = [&] {
-        int n = t.game().inventory().count("ammo/a");
-        for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
-        return n;
-    };
-    if (left() > 0) t.game().spend("ammo/a", left());
-    t.game().placePlayer({-300, 200, 1}, 0);
-    t.rig.run(20);
-    CHECK(left() > 0 && left() <= t.game().gun().def().clipSize && t.rig.logged("a last magazine") == 1);
-    CHECK(t.game().wayOpener() == w.find("gas")->id);
+    for (const bool padlock : {false, true}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 60, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 60, 0}, {20, 340, 50}}, {{-20, 460, 0}, {20, 2000, 300}}}));
+        const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("far", "idDynamicEntity", at(0, 400, 0) + "solid = true; " + crate) +
+                 entity("near", "idDynamicEntity", at(0, -300, 0) + "solid = true; " + crate) +
+                 (padlock ? entity("caged", "idProp_Moveable", at(-700, -200, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") + entity("cage", "idDoor_Parametric", at(-500, 0, 0) + "locked = true; " + crate) +
+                                entity("lock", "idProp_LockGrinder", at(-460, 0, 50) + target("cage"))
+                          : std::string()) +
+                 entity("beyond", "idProp_Moveable", at(300, -100, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") + entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
+                 entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        w.applyJob("m", JobState::Accepted);
+        t.game().give("weapon/pistol", 1);
+        const auto left = [&] {
+            int n = t.game().inventory().count("ammo/a");
+            for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
+            return n;
+        };
+        if (left() > 0) t.game().spend("ammo/a", left());
+        t.game().placePlayer({-300, 200, 1}, 0);
+        t.rig.run(20);
+        CHECK(left() > 0 && left() <= t.game().gun().def().clipSize && t.rig.logged("a last magazine") == 1);
+        CHECK(t.game().wayOpener() == w.find("gas")->id);
+    }
 }
 
 // All rounds lie behind a door that is shut just now, although somebody could open it: they are not offered at all.
