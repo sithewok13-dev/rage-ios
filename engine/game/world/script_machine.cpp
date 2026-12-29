@@ -32,6 +32,11 @@ const char* const kMaps[] = {
 const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/wasteland1", "large_regime_door"},  // the gate before the prison, and its console
     {"game/wasteland1/wasteland1", "usePrisonGateGui"},
+    {"game/wasteland1/wasteland1", "drop_ship_spawner"},  // the Authority comes to the Ark once the drive is found
+    {"game/wasteland1/wasteland1", "randomSpawn"},  // some run across the tracks during races
+    // main() has the calm music of these begin at once.
+    {"game/wasteland1/deadcity1", "main"}, {"game/wasteland1/deadcity2", "main"}, {"game/wasteland1/dam_facility", "main"},
+    {"game/wasteland1/dam_facility", "music_level_1"}, {"game/wasteland1/dam_facility", "music_level_2"}, {"game/wasteland1/dam_facility", "music_level_3"},
     // The second visit to the Dead City, with the Authority in it. The rest there has a logic of its own.
     {"game/wasteland1/deadcity1", "disableBackgroundGunFire"}, {"game/wasteland1/deadcity1", "music_level_1"},
     {"game/wasteland1/deadcity1", "music_level_2"}, {"game/wasteland1/deadcity1", "music_level_3"},
@@ -47,6 +52,12 @@ const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/deadcity2", "slums_sniper_mutant_2"}, {"game/wasteland1/deadcity2", "locked_door"},
     {"game/wasteland1/dam_facility", "setGuysOnFire"},
     {"game/wasteland1/wellspring", "resistanceOpen"},  // the door of the bar, for who leaves it with him
+    // What moves by itself: a sign in the wind, the ape on a roof, two pumps with their steam, dust in the street.
+    {"game/wasteland1/wellspring", "swingsign"}, {"game/wasteland1/wellspring", "mover_gorilla"}, {"game/wasteland1/wellspring", "nearwell_machinemovement"},
+    {"game/wasteland1/wellspring", "outsidebar_machinemovement"}, {"game/wasteland1/wellspring", "dustCyclone"},
+    {"game/wasteland1/ghost_hideout", "balloon"},
+    {"game/wasteland1/scientist", "startScanCamera"}, {"game/wasteland1/scientist", "stopScanCamera"},  // while he looks him over
+    {"game/tracks/dusty8", "mover_ballonBob"}, {"game/tracks/dusty8", "mover_BobOnly"},
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
@@ -59,6 +70,7 @@ constexpr float kSound = 2;           // guess: the same for a sound
 constexpr double kLongest = 60;       // guess: nobody waits longer than that for a sound to end
 constexpr float kUnheard = 0.25f;     // seconds until an order counts as one that nobody carries out
 constexpr float kHeeds = 700;         // guess: how near the player is when somebody whose script waits for that takes notice
+constexpr float kVehicle = 80;        // half of how long and wide one is; half of that high
 constexpr float kGesture = 3;         // guess: how long an animation is that a script waits for
 
 struct Frame {
@@ -133,6 +145,7 @@ public:
         std::shared_ptr<const Program> program;
         Machine* machine = nullptr;
         bool whole = true;  // otherwise only what is called
+        bool begins = true;  // main() is run
     };
 
     explicit Machine(std::shared_ptr<Link> link) : link_(std::move(link)), p_(*link_->program) { link_->machine = this; }
@@ -230,10 +243,10 @@ public:
     void tick(World& world, Entity&) override {
         if (!ran_) {
             ran_ = true;
-            if (const int f = p_.function("main"); f >= 0 && link_->whole) spawnThread(world, f, kNoEntity, {});
+            if (const int f = p_.function("main"); f >= 0 && link_->begins) spawnThread(world, f, kNoEntity, {});
         }
         for (auto& [id, m] : motions_)
-            if (Entity* e = world.get(id); e && e->active && (m.busy() || m.turning())) m.tick(world, *e);
+            if (Entity* e = world.get(id); e && e->active && (m.moving() || m.turning())) m.tick(world, *e);
         for (Thread& t : threads_) {  // new ones go to the end and have run already
             if (t.dead) continue;
             switch (t.wait) {
@@ -860,6 +873,9 @@ private:
         if (name == "rotateOnce") return motionOf(*e).turnBy(world, *e, vector(a, 0)), Value();
         if (name == "rotateTo") return motionOf(*e).turnTo(world, *e, vector(a, 0)), Value();
         if (name == "sway") return motionOf(*e).sway(world, *e, float(number(a, 0)), float(number(a, 1)), vector(a, 2)), Value();
+        if (name == "bob") return motionOf(*e).bob(world, *e, float(number(a, 0)), float(number(a, 1)), vector(a, 2)), Value();
+        // Movers keep the way they face on a path as it is. What a mover does to the dust and plants around it is not shown.
+        if (name == "disableSplineAngles" || name == "removeInitialSplineAngles" || name == "enableInfluence" || name == "disableInfluence") return {};
         if (name == "rotateUpTo" || name == "rotateDownTo") return motionOf(*e).turnTo(world, *e, int(number(a, 0)), float(number(a, 1)), name == "rotateUpTo"), Value();
         if (name == "stopMoving" || name == "stopSpline") return motionOf(*e).stopMoving(), Value();
         if (name == "stopRotating") return motionOf(*e).stopTurning(), Value();
@@ -966,6 +982,19 @@ private:
             return tell(world, on, "fade", s, shade_), Value();
         }
         if (name == "numAIsInVolume") return Value::of(double(peopleIn(world, *e)));
+        if (name == "interactActivate" || name == "deactivate") {  // of a camera that has the player look at somebody
+            if (name == "interactActivate") world.emit(Event::Type::Signal, on, entity(a, 1), "interaction camera");
+            return {};
+        }
+        if (name == "isEntityInVolume") return Value::of(touch(world, *e, world.get(entity(a, 0))));
+        // Things to take can be taken from the first, for they lie where one gets to only by the way that allows it.
+        if (name == "setUsable" && e->className.rfind("idProp_", 0) == 0) return {};
+        if (name == "numVehiclesInVolume") {
+            if (!e->clip) world.useClip(*e);
+            int n = 0;
+            for (const Vec3 at : world.vehicles()) n += e->clip && e->clip->touches(e->origin, e->axis, {at - Vec3{kVehicle, kVehicle, kVehicle / 2}, at + Vec3{kVehicle, kVehicle, kVehicle / 2}});
+            return Value::of(double(n));
+        }
         // Joints go by their names; where they are is a guess from the height.
         if (name == "getJointHandle") return Value::of(text(a, 0));
         if (name == "getJointPos") {
@@ -1135,6 +1164,7 @@ std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_vi
     link->program = program, link->whole = parts.empty();
     world.registerClass("idWorldspawn", [link] { return std::make_unique<Machine>(link); });
     const auto wanted = [&](const std::string& name) { return parts.empty() || std::any_of(parts.begin(), parts.end(), [&](const std::string& p) { return sameName(p, name); }); };
+    link->begins = wanted("main");
     for (const Program::Object& o : program->objects())
         if (wanted(o.name)) world.registerScript(o.name, [link] { return std::make_unique<Scripted>(link, ""); });
     for (const Program::Function& f : program->functions())
@@ -1150,7 +1180,7 @@ std::vector<std::string> scriptComplaints(World& world) {
 bool scriptMoves(World& world, EntityId mover) {
     const Machine* m = machineOf(world);
     const ScriptMotion* motion = m ? m->motion(mover) : nullptr;
-    return motion && (motion->busy() || motion->turning());
+    return motion && (motion->moving() || motion->turning());
 }
 
 ScriptValue scriptGlobal(World& world, const std::string& name) {
