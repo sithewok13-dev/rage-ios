@@ -151,6 +151,7 @@ struct MenuRow {
     std::string onWord = "chosen";  // what the tick means, for those who do not see it
     bool enabled = true;
     bool danger = false, primary = false;
+    bool showsGame = false;  // what it changes is seen in the game only: the menu steps aside while it moves
 
     // What it does, for the menu.
     MenuCommand command;

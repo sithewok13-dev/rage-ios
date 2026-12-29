@@ -180,11 +180,15 @@ static const NSTimeInterval kPatience = 90;
 
 // adjustToNormalizedSliderPosition goes by what the slider says of itself: percent of the normal speed, not of its way.
 - (void)slide:(NSString*)name from:(CGFloat)a to:(CGFloat)b {
+    [self slide:name from:a to:b hold:0.2];
+}
+
+- (void)slide:(NSString*)name from:(CGFloat)a to:(CGFloat)b hold:(NSTimeInterval)hold {
     XCUIElement* slider = _app.sliders[name];
     XCTAssertTrue(slider.isHittable);
     const CGFloat w = slider.frame.size.width, knob = 28;
     const auto at = [&](CGFloat f) { return [slider coordinateWithNormalizedOffset:CGVectorMake((knob / 2 + f * (w - knob)) / w, 0.5)]; };
-    [at(a) pressForDuration:0.3 thenDragToCoordinate:at(b) withVelocity:XCUIGestureVelocitySlow thenHoldForDuration:0.2];
+    [at(a) pressForDuration:0.3 thenDragToCoordinate:at(b) withVelocity:XCUIGestureVelocitySlow thenHoldForDuration:hold];
 }
 
 - (void)testPlayingWithTouches {
@@ -423,6 +427,17 @@ static const NSTimeInterval kPatience = 90;
     [self press:_app.buttons[@"Graphics"] for:walls];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-picture"];
+    // The menu steps aside while the finger is on it. The gesture keeps this thread, so the pictures come from another one.
+    if (NSString* dir = NSProcessInfo.processInfo.environment[@"RAGE_SCREENSHOTS"])
+        for (int i = 1; i <= 3; ++i)
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(2 * i * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                [XCUIScreen.mainScreen.screenshot.PNGRepresentation writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"look-brightness-%d.png", i]] atomically:YES];
+            });
+    [self slide:@"Brightness" from:0.5 to:0.9 hold:6];
+    XCTAssertFalse([[self status][@"settings"] containsString:@"brightness 100\n"], @"%@", [self status][@"settings"]);
+    XCTAssertTrue(_app.buttons[@"Back"].isHittable && walls.exists);  // and everything is there again
+    [self screenshot:@"look-brightness-after"];
+    [self slide:@"Brightness" from:0.9 to:0.5];
     // All of the row, not only its upper edge: as far up as a small screen lets it come.
     const CGFloat below = CGRectGetMaxY(_app.windows.firstMatch.frame) - walls.frame.size.height / 2;
     for (int i = 0; i < 3 && CGRectGetMaxY(walls.frame) > below; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.5) hold:0.2];

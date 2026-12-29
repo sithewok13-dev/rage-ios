@@ -95,6 +95,21 @@ TEST(brightness_goes_from_dim_to_bright_and_back_to_usual) {
     while (m.step(row, -1).kind == Do::Settings) {}
     for (int i = 0; i < 6; ++i) m.step(row, 1);
     CHECK(m.settings().brightness == 1);
+    // Under the finger: usual in the middle, and the ends at the ends.
+    const auto at = [&](float f) { return m.slide(row, f), m.settings().brightness; };
+    CHECK_NEAR(at(0), Settings::kDimmest, 1e-6);
+    CHECK_NEAR(at(1), Settings::kBrightest, 1e-6);
+    CHECK(at(0.5f) == 1 && m.rows()[size_t(row)].fraction == 0.5f && at(0.52f) == 1 && at(0.6f) > 1 && at(0.4f) < 1);
+    for (float f = 0; f <= 1; f += 0.01f) {
+        const float v = at(f);
+        CHECK_NEAR(m.rows()[size_t(row)].fraction, f, 0.09);
+        CHECK(at(m.rows()[size_t(row)].fraction) == v);  // where the knob comes to rest is what it stands for
+    }
+    // The game is seen while it moves, if there is one.
+    CHECK(m.rows()[size_t(row)].showsGame && std::count_if(m.rows().begin(), m.rows().end(), [](const MenuRow& r) { return r.showsGame; }) == 1);
+    Menu before;
+    before.open({}, {}, MenuPage::Picture);
+    CHECK(!before.rows()[size_t(find(before, "Brightness"))].showsGame);
 }
 
 TEST(settings_come_back_as_they_were) {
