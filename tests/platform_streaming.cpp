@@ -210,6 +210,23 @@ TEST(etc2_blocks) {
     }
 }
 
+// Whoever makes this faster: the blocks were always the same so far, and pictures can be compared because of that.
+TEST(etc2_blocks_are_the_same_as_ever) {
+    uint32_t r = 1;
+    uint64_t rgb = 0xcbf29ce484222325ull, alpha = rgb;
+    for (uint32_t b = 0; b < 20000; ++b) {
+        uint8_t in[64], block[8];
+        const auto next = [&] { return r = r * 1664525 + 1013904223, r >> 16; };
+        const uint32_t wide = 1 + next() % (b % 2 ? 24 : 256), slope = next() % 20, from = next() % 256;
+        for (uint32_t i = 0; i < 64; ++i) in[i] = uint8_t(from + (b % 3 ? next() % wide : 0) + slope * (i / 4 % 4) + i % 4 * (b % 5));
+        encodeEtc2Rgb(in, block);
+        for (uint8_t v : block) rgb = (rgb ^ v) * 0x100000001b3ull;
+        encodeEacAlpha(in, block);
+        for (uint8_t v : block) alpha = (alpha ^ v) * 0x100000001b3ull;
+    }
+    CHECK(rgb == 0x2195b436f0c595e2ull && alpha == 0x3e5d4b34e3216fa3ull);
+}
+
 TEST(streamer_loads_what_the_view_needs) {
     std::shared_ptr<FakePages> source;
     Client c(floorScene(32, 64, &source), size_t(64) << 20);
