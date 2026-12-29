@@ -619,7 +619,7 @@ private:
         if (textures_.count(key)) return true;
         uint32_t w = 0, h = 0, n = 0, rows = 0;
         std::vector<uint8_t> px, colors;
-        if (!readImage(image, maxImageSize, w, h, px) || !readImage(scale, 1024, n, rows, colors)) return false;
+        if (!readImage(image, uint32_t(maxImageSize), w, h, px) || !readImage(scale, 1024, n, rows, colors)) return false;
         for (size_t i = 0; i < px.size(); i += 4) {
             const float at = std::max(0.0f, clampf(float(px[i]) / 255, 0.01f, 0.9f) * float(n) - 0.5f);
             const size_t a = std::min(size_t(at), size_t(n) - 1), b = std::min(a + 1, size_t(n) - 1);
