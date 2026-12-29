@@ -60,15 +60,8 @@ bool Game::outOfReach(EntityId rounds) const {
     return it != outOfReach_.end() && seconds() < it->second;
 }
 
-// Whether the arrow is to lead there at all. Asked once, as long as it does.
-bool Game::offersRounds(const Entity& rounds) {
-    float far = 0;
-    if (roundsAt_ == rounds.id || walksUpTo(rounds.origin, far)) return true;
-    outOfReach_[rounds.id] = seconds() + kOutOfReach;
-    return false;
-}
-
-// And should he not get there all the same.
+// They may lie behind something shut all the same. What the arrow leads to for one certain switch is not asked about
+// before: a lever on the way may open it.
 void Game::getsToRounds(const Entity& rounds) {
     constexpr double kGivesUp = 45;
     const float left = guide_.known() ? guide_.length() : length(rounds.origin - motion_.feet);
