@@ -782,6 +782,19 @@ TEST(town_lock_before_its_door) {
     CHECK(t.game->hud().prompt == "Grind the lock open");
 }
 
+// The model of some doors is only the frame around them, or one that is nowhere to be found. What holds him is the leaf.
+TEST(town_door_is_its_leaf) {
+    for (const bool shut : {true, false}) {
+        Town t;
+        CHECK(t.begin(rig::entity("door", "idDoor_Parametric", rig::at(120, shut ? -30 : 400, 0) + rig::facing(0, 1) + "locked = true; door = \"test/leaf\"; renderModelInfo = { model = \"test/frame\"; }")));
+        t.game->placePlayer({0, 0, 0}, 0);
+        GameInput in;
+        in.forward = 1;
+        t.run(2, in);
+        CHECK((t.game->playerFeet().x < 120) == shut);
+    }
+}
+
 TEST(town_lock_grinder) {
     Town t;
     CHECK(t.begin(rig::entity("lock", "idProp_LockGrinder", rig::at(70, 0, 60) + "requiredInvDecl = \"inventory/lockgrinder\";" + rig::target("bell")) +

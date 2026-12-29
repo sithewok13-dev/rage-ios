@@ -8,6 +8,7 @@
 #include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
 #include "engine/formats/particle_decl.h"
+#include "engine/formats/level.h"
 #include "engine/formats/rage_level.h"
 #include "engine/formats/vt.h"
 #include "engine/render/preview/software_renderer.h"
@@ -294,6 +295,16 @@ TEST(glass_that_reflects) {
         if (m.name == "dull") ++found, CHECK(m.filter && !m.mirrors());
     }
     CHECK(found == 3);
+}
+
+// A door is drawn as its leaf, not as the frame that its model may be; of anything else that field means nothing.
+TEST(door_has_the_model_of_its_leaf) {
+    const auto thing = [](const char* type, const char* leaf) { return std::string("entity {\nentityDef a {\nclass = \"") + type + "\";\nedit = {\ndoor = \"" + leaf + "\";\nrenderModelInfo = {\nmodel = \"frame\";\n}\n}\n}\n}\n"; };
+    EntityFile f;
+    std::string error;
+    CHECK(parseEntities("Version 3\n" + thing("idDoor_Parametric", "leaf") + thing("idDoor_Parametric", "") + thing("idDoor_Parametric", "NULL") + thing("idDynamicEntity", "leaf"), f, error));
+    CHECK(f.entities.size() == 4);
+    if (f.entities.size() == 4) CHECK(f.entities[0].renderModel == "leaf" && f.entities[1].renderModel == "frame" && f.entities[2].renderModel == "frame" && f.entities[3].renderModel == "frame");
 }
 
 // The colour of an entity, and how strong it is, are for its light. What is solid keeps its own.
