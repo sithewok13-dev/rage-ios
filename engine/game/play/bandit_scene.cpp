@@ -251,7 +251,7 @@ void Bandit::serve(Game& game, float dt) {
                                                 dt);
     if (!told_.trigger || weapon_.melee || (!player && !e)) return;
     if ((pause_ -= dt) > 0) return;
-    pause_ = std::max(0.05f, weapon_.interval);
+    pause_ = std::max(0.05f, weapon_.interval) + (pause_ > -dt ? pause_ : 0);
     if (!weapon_.automatic) told_.trigger = false;
     clip_ = std::max(clip_, 2);
     volley(game, eye(), player ? game.playerFeet() + (game.playerEye() - game.playerFeet()) * 0.75f : e->origin, 2);
