@@ -79,6 +79,24 @@ TEST(a_turret_fights_for_the_player_and_can_be_taken_back) {
     CHECK(r.hud().gadgets == 2 && r.hud().prompt.empty());
 }
 
+// Neither a turret nor a bot goes for whom the player's own shots do not hurt, not even if he stands in the way.
+TEST(the_players_machines_leave_his_friends_alone) {
+    for (const char* const item : {"deployable/turret", "deployable/bot"}) {
+        Yard r;
+        r.files["faction/faction/settlers"] =
+            "{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_LIKE\"; } } } } }";
+        const auto friendAt = [](const char* name, int x, int y) { return entity(name, "idAI2", at(x, y, 0) + facing(1, 0) + "health = 100;\nfaction = { myFaction = \"faction/settlers\"; } factionType = \"FACTIONTYPE_BANDIT\";\n" + carries("weapon/club")); };
+        CHECK(r.start(Yard::guy("guy", 700, 60) + friendAt("near", 300, 200) + friendAt("between", 400, 34)));
+        CHECK(r.bandit("near").friendly() && r.bandit("between").friendly() && !r.bandit("guy").friendly());
+        r.game->give(item, 1);
+        r.run(0.1);
+        r.press(&GameInput::gadget);
+        r.run(15);
+        for (const char* const name : {"near", "between"}) CHECK(!r.bandit(name).dead() && r.game->world().find(name)->actor->health == 100);
+        if (item == std::string("deployable/bot")) CHECK(r.bandit("guy").dead());  // it walks round
+    }
+}
+
 TEST(a_booster_does_what_its_upgrades_say) {
     Yard r;
     const auto edit = [](const std::string& s) { return "{ edit = { " + s + " } }"; };
