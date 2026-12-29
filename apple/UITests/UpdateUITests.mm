@@ -19,6 +19,12 @@ static const NSTimeInterval kPatience = 90;
     XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
 }
 
+// What was on the screen then.
+- (void)recordIssue:(XCTIssue*)issue {
+    if (_here && _app) [self picture:@"failed"];
+    [super recordIssue:issue];
+}
+
 - (NSString*)in:(NSString*)name { return [_here stringByAppendingPathComponent:name]; }
 
 - (void)launch:(NSArray<NSString*>*)arguments {
