@@ -1,6 +1,7 @@
 #include "engine/game/vehicle/vehicle_combat.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace rage::game {
 namespace {
@@ -106,8 +107,10 @@ void VehicleTrigger::reset(const std::vector<const VehicleWeaponDef*>& weapons) 
 VehicleTrigger::Result VehicleTrigger::step(float dt, bool pull, int rounds) {
     Result r;
     if (weapons_.empty()) return r;
-    wait_ = std::max(0.0f, wait_ - dt);
-    if (reload_ > 0 && (reload_ -= dt) <= 0) reload_ = 0, fired_ = 0;
+    // What is left of a step goes to the next shot, or every gun would be as slow as whole steps are.
+    wait_ = wait_ > 0 ? wait_ - dt : 0;
+    if (std::fabs(wait_) < 1e-4f) wait_ = 0;
+    if (reload_ > 0 && (reload_ -= dt) <= 1e-4f) reload_ = 0, fired_ = 0;
     const VehicleWeaponDef& w = *weapons_[size_t(next_)];
     const int n = int(weapons_.size());
     if (pull && rounds == 0) r.dry = !held_ || firing_;

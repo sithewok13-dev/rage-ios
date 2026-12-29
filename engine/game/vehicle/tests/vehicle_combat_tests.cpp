@@ -185,6 +185,15 @@ TEST(a_pair_of_guns_takes_turns_and_rockets_reload) {
     // Every 60 ms.
     CHECK(std::abs(shots[0] - shots[1]) <= 1 && shots[0] + shots[1] >= 15 && shots[0] + shots[1] <= 17);
     CHECK(began == 1 && ended == 1);
+    // As many as that makes in the long run, at whatever rate the steps come.
+    for (const float interval : {0.053f, 0.1f, 0.15f, 2.0f}) {
+        VehicleWeaponDef quick = gun;
+        quick.interval = interval;
+        t.reset({&quick, &quick});
+        int all = 0;
+        for (int i = 0; i < 60 * 30; ++i) all += t.step(1 / 60.0f, true, -1).weapon >= 0;
+        CHECK_NEAR(double(all), 30 / double(interval), 1.01);
+    }
     t.reset({&tube});
     int fired = 0, reloads = 0;
     for (int i = 0; i < 190; ++i) {
