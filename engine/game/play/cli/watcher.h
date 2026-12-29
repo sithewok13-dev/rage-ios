@@ -23,7 +23,8 @@ private:
         bool known = false, there = false, dead = false, gone = false, seen = false;
         double died = 0, slid = -1, walled = -1, stood = 0, noFloor = -1, hung = -1;
         float slide = 0, fell = 0;
-        std::vector<double> shotAt;           // when the player fired at him
+        double shotSince = 0, shotLast = -9;  // the player fires at him, with no long rest in between
+        int shots = 0;
         std::map<std::string, double> told;   // the last time of each kind of fault
         double watched = 0;                   // seconds he was seen, alive
     };

@@ -116,7 +116,7 @@ void Watcher::step(Game& game) {
             if (b.ragdoll().active()) {
                 const Vec3 m = b.ragdoll().middle();
                 TraceHit hit;
-                const bool held = game.solids().trace(m, m - Vec3{0, 0, 70}, kContentsSolid | kContentsPlayerClip, hit);
+                const bool held = game.solids().trace(m, m - Vec3{0, 0, 70}, kContentsSolid | kContentsPlayerClip | kContentsMonsterClip | kShotContents, hit);
                 if (held || !b.ragdoll().resting()) one.hung = -1;
                 else if (one.hung < 0) one.hung = now;
                 else if (now > one.hung + 2) tell(game, b, one, "body hangs", "height " + number(m.z), 1e9);
@@ -159,12 +159,12 @@ void Watcher::step(Game& game) {
         // Under fire, and he does nothing about it.
         if (fired) {
             const Vec3 to = b.chest() - game.playerEye(), look = forwardFromAngles(game.view().yaw, game.view().pitch);
-            if (length(to) < 2500 && dot(normalize(to), look) > 0.998f && game.solids().shootsPast(game.playerEye(), b.chest())) one.shotAt.push_back(now);
+            if (length(to) < 2500 && dot(normalize(to), look) > 0.998f && game.solids().shootsPast(game.playerEye(), b.chest())) one.shots = now > one.shotLast + 2.5 ? 1 : one.shots + 1, one.shotSince = one.shots == 1 ? now : one.shotSince, one.shotLast = now;
         }
-        while (!one.shotAt.empty() && now > one.shotAt.front() + 5) one.shotAt.erase(one.shotAt.begin());
         const bool acts = b.firing() || b.hiding() || s == Bandit::State::Shoot || s == Bandit::State::Strike || s == Bandit::State::Throw || s == Bandit::State::React || b.shocked();
         if (length(feet - one.stoodAt) > 25 || (acts && s != Bandit::State::Shoot) || b.firing()) one.stoodAt = feet, one.stood = now;
-        if (now > one.stood + 5 && one.shotAt.size() >= 4 && b.quarry()) tell(game, b, one, "stands for nothing under fire", "for " + number(now - one.stood, 1) + ", shots " + std::to_string(one.shotAt.size()) + ", away " + number(length(feet - game.playerFeet())));
+        const double takes = now - std::max(one.stood, one.shotSince);
+        if (takes > 5 && now < one.shotLast + 2.5 && one.shots >= 4 && b.quarry()) tell(game, b, one, "stands for nothing under fire", "for " + number(takes, 1) + ", shots " + std::to_string(one.shots) + ", away " + number(length(feet - game.playerFeet())));
         one.feet = feet, one.yaw = b.yaw();
     }
 }
