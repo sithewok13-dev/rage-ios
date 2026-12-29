@@ -409,3 +409,20 @@ TEST(who_carries_the_letter_hears_once_what_it_ends) {
         CHECK(r.shown().empty() && r.logged("hint own/last_call/") == (kind < 3 ? 1 : 0));
     }
 }
+
+TEST(who_leaves_the_things_on_the_table_hears_of_them) {
+    for (const int kind : {0, 1, 2}) {  // walks off; stays there; has taken all
+        Outfitter r("game/wasteland1/wasteland1", "jobs/wasteland1/hagar/quell_bandit_threat");
+        r.game.reset();
+        GameOptions o;
+        o.story = &r.story;
+        CHECK(r.start(kind == 2 ? "" : entity("dan_sixpack_1", "idProp_Moveable", at(kind == 1 ? 100 : 600, 0, 40) + "inventoryDecl = \"ammo/a\";"), o));
+        r.walk();
+        r.game->give("weapon/pistol"), r.game->give("inventory/currency/currency_unit", 50);
+        r.take();
+        r.run(8);
+        CHECK((r.shown().find("on the table") != std::string::npos) == (kind == 0));
+        r.run(20);
+        CHECK(r.shown().empty() && r.told() == 0);  // and nothing of shops
+    }
+}

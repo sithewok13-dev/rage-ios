@@ -49,6 +49,9 @@ constexpr int kFewBandages = 3;           // guess
 constexpr float kClipsEach = 5, kClipsInAll = 20;  // guess: below so many for every gun, but no more than that, he has little ammo
 constexpr int kClip = 5;                  // at least: a crossbow holds one bolt
 constexpr int kArrives = 2, kUnderWay = 40;  // seconds in a level between which he is told
+// For the first job there is no need of a shop: all that he needs lies on a table. The goal is content with the gun.
+constexpr const char *kFirstJob = "jobs/wasteland1/hagar/quell_bandit_threat", *kTableHint = "own/table", *kOnTable[] = {"dan_sixpack_1", "dan_sixpack_2", "dan_sixpack_3", "prop_health_bandages_dan_2"};
+constexpr float kFromTable = 300, kStillNear = 3000;
 // Some jobs go away for good with the story, and nobody says so. Told are those that pay with a weapon or a recipe, in this order.
 constexpr const char* kLastCall = "own/last_call/";
 constexpr const char* kLetter = "jobs/wasteland1/hagar/dans_message";
@@ -61,8 +64,10 @@ constexpr struct {
 // And for who does not get on at all.
 constexpr const char* kEasierHint = "own/easier";
 // Nobody says how to walk and to drive, nor what to do in the Ark: there is no job yet, and no arrow. For who stands still.
+constexpr const char* kForwardHint = "new/veh/intro/forward";  // the level says it itself with the first one
 constexpr const char *kWalkHint = "own/walk", *kOutHint = "own/way_out", *kDriveHint = "own/drive";
 constexpr float kStands = 2.5f, kSearches = 75, kQuiet = 5;  // seconds; the last one: since somebody spoke, for who says more than one sentence
+constexpr float kWaitsNear = 1500;
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
 constexpr int kShieldShots = 20, kShieldFalls = 2, kManyFalls = 10;
 
@@ -271,7 +276,8 @@ private:
         Hint h;
         h.whileTold = true, h.control = Control::Forward;
         if (drives) {
-            if (drove_ || stood_ < kStands) return;
+            const bool waits = std::any_of(waiting_.begin(), waiting_.end(), [](const Waiting& w) { return w.hint.name == kForwardHint; });
+            if (drove_ || stood_ < kStands || waits || known(g, kForwardHint, "")) return;
             h.name = kDriveHint, h.driving = true, h.seconds = 14;
             h.touch = "Push the stick forward to drive. Pull it back to brake. The use button (hand) gets you out.";
             h.pad = "[RT] drives, [LT] brakes. Steer with the left stick. [Y] gets you out.";
@@ -287,6 +293,13 @@ private:
             const HudState hud = g.hud();
             if (!hud.objective.empty()) return;
             h.name = kOutHint, h.walking = true, h.control = Control::Use, h.whileTold = false, h.seconds = 14;
+            // Somebody waits with a vehicle: no door leads on from there.
+            const auto& all = g.world().entities();
+            if (std::any_of(all.begin(), all.end(), [&](const Entity& e) { return e.className == "idVehicle_Car" && e.present() && g.assets().openingCars.count(e.name) && length(e.origin - g.playerFeet()) < kWaitsNear; })) {
+                h.touch = "Get into the buggy: go close to its side, and a button with a hand appears.";
+                h.pad = "Get into the buggy: go close to its side and press [Y].";
+                return want(g, std::move(h));
+            }
             const std::string first = hud.way ? "The arrow leads you out. " : "Look for a way out. ";
             h.touch = first + "Go close to doors: if one opens, a button with a hand appears.";
             h.pad = first + "Go close to doors: if one opens, a word appears. Then press [Y].";
@@ -299,7 +312,7 @@ private:
         if (!g.story() || Race::of(g) || ticks_ < kArrives * kTicksPerSecond || ticks_ > kUnderWay * kTicksPerSecond || !g.calm()) return;
         const auto isTown = [](const std::string& map) { return std::any_of(std::begin(kLongFights), std::end(kLongFights), [&](const auto& l) { return sameName(l.town, map); }); };
         const std::string job = g.story()->objective(g.world()).job, map = lowerName(g.assets().map);
-        if (job.empty() || g.world().jobs().state(job) != JobState::Accepted || isTown(map) || known(g, suppliesFor(job), "")) return;
+        if (job.empty() || job == kFirstJob || g.world().jobs().state(job) != JobState::Accepted || isTown(map) || known(g, suppliesFor(job), "")) return;
         bool here = false, away = false;
         for (const std::string& level : g.story()->levelsOf(job))
             if (!isOpenCountry(level) && !isTown(level)) (level == map ? here : away) = true;
@@ -309,7 +322,7 @@ private:
     // Without a text if he has enough, or can do nothing about it.
     static Hint supplies(Game& g, const std::string& job, bool atShop) {
         Hint h;
-        h.name = suppliesFor(job), h.seconds = 14;
+        h.name = suppliesFor(job), h.seconds = 14, h.minor = true;  // it is not to wait: he may have found some by then
         DeclLibrary& decls = *g.assets().decls;
         const Purse purse = purseOf(g);
         const auto called = [&](const std::string& item) {
@@ -351,6 +364,19 @@ private:
         return h;
     }
 
+    void leavesThings(Game& g) {
+        if (g.world().jobs().state(kFirstJob) != JobState::Accepted || quiet_ < 1 || !g.calm() || g.inventory().count("weapon/pistol") == 0 || known(g, kTableHint, "")) return;
+        for (const char* name : kOnTable) {
+            const Entity* const e = g.world().find(name);
+            const float away = e && e->present() ? length(e->origin - g.playerFeet()) : 0;
+            if (away < kFromTable || away > kStillNear) continue;
+            Hint h;
+            h.name = kTableHint, h.seconds = 12;
+            h.touch = h.pad = "There is more for you on the table where the pistol was: ammo and bandages.";
+            return want(g, std::move(h));
+        }
+    }
+
     // He is about to end the time in which something can be earned: one hint for each, once he has been told where to go.
     void endsSoon(Game& g) {
         JobLog& jobs = g.world().jobs();
@@ -380,6 +406,7 @@ private:
         if (!self || !self->actor || !g.playerAlive() || g.phase() != Game::Phase::Playing) return;
         setsOut(g);
         endsSoon(g);
+        leavesThings(g);
         if (g.driving()) {
             if (Race::of(g)) want(g, kRaceHint);
             return;
