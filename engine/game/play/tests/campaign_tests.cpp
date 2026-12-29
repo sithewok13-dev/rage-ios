@@ -553,6 +553,9 @@ TEST(rounds_behind_a_shut_door_are_not_offered) {
         bool offered = false;
         for (int i = 0; i < 40; ++i) t.rig.run(0.5), offered |= t.game().wayOpener() == w.find("beyond")->id;
         CHECK(offered == !shut && (left() > 0) == shut);
+        // The arrow leads to the lock, before which he may take his time.
+        if (how == Padlock) t.game().placePlayer({-700, -300, 1}, 0), t.rig.run(70);
+        CHECK(how != Padlock || (left() == 0 && t.game().wayOpener() == w.find("lock")->id && t.rig.logged("never gets to") == 0));
     }
 }
 

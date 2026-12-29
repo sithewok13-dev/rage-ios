@@ -74,6 +74,13 @@ void Game::getsToRounds(const Entity& rounds) {
     const float left = guide_.known() ? guide_.length() : length(rounds.origin - motion_.feet);
     if (std::exchange(roundsAt_, rounds.id) != rounds.id || left < roundsLeft_ - 30) return void((roundsLeft_ = left, roundsNearer_ = seconds()));
     if (seconds() - roundsNearer_ < kGivesUp) return;
+    // Not whoever only has to grind open the lock before him.
+    const Locks locks = locksOnTheWay();
+    const std::vector<Vec3>& line = guide_.line();
+    for (size_t i = 0; i < locks.shut.size(); ++i)
+        for (size_t k = 1; k < line.size(); ++k)
+            if (FloorWay::crosses(line[k - 1], line[k], locks.shut[i].box))
+                if (const Entity* const door = world_->get(locks.doors[i]); door && door->className == "idDoor_Parametric" && lockOn(*door) != kNoEntity) return void(roundsNearer_ = seconds());
     log("never gets to these rounds: " + rounds.name);
     outOfReach_[rounds.id] = seconds() + kOutOfReach, roundsAt_ = kNoEntity;
     if (lastRounds_ == rounds.id) lastRounds_ = kNoEntity;
