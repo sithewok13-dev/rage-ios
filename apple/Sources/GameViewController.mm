@@ -1820,7 +1820,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)useSlot:(int)slot {
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self finishSaving];
-    _slot = slot;
+    _slot = slot, _deaths = {};
     _campaign->setSaveFile(app::slotFile([self saveFolder], slot));
 }
 
@@ -2043,11 +2043,12 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)write:(std::vector<uint8_t>)packed of:(std::shared_ptr<game::Campaign>)campaign {
     if (!campaign->keeps()) return;
     if (_savingTo) [self finishSaving];  // it may be another file from then on
+    const int slot = _slot;  // by the time it is written another game may have been begun
     dispatch_async(_saver, ^{
         std::string error;
         const bool ok = campaign->write(packed, error);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (ok) self->_savedTime = CACurrentMediaTime(), self->_toldNotSaved = 0, [self rememberSlot:self->_slot];
+            if (ok) self->_savedTime = CACurrentMediaTime(), self->_toldNotSaved = 0, [self rememberSlot:slot];
             else [self couldNotSave:error];
         });
     });
@@ -2270,6 +2271,8 @@ static uint64_t ownState(uint64_t* bytes) {
     if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
     _endShown = _endFilmed = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset(), _doings.reset(), _doingsKept.clear();
+    _healQueued = NO;
+    if (!level->play || level->play->map() != _mapOf) _mapOf.clear(), _areaMap = {}, _areaImage = nil;  // several MB; whoever looks at it again waits a moment
     if (level->play) {
         __weak GameViewController* weak = self;
         level->play->onSoundLost(^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; });
@@ -2314,7 +2317,7 @@ static uint64_t ownState(uint64_t* bytes) {
 
 // Back to the last save, by itself. If that leads to the same death again and again, there is another way.
 - (void)died {
-    if (_loading || !_level || !_level->play || !_panel.hidden || self.presentedViewController) return;
+    if (_loading || !_level || !_level->play || ![self uncovered] || self.presentedViewController) return;
     if (![self ownGame]) return [self restart];
     const game::Story& story = _level->campaign->story();
     if (!_deaths.died(story.map(), story.playSeconds())) return [self restart];
