@@ -436,7 +436,7 @@ GameInput Bot::straight(Vec3 goal) {
     if (game_.climbing() && d.z < -20) in.forward = -in.forward, in.right = -in.right;  // down a ladder leads away from it
     watchProgress();
     if (breaks(in, goal)) return in;
-    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(time() * 6) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock" || p == "Grind the lock open")) in.use = int(time() * 6) % 2 == 0;
     if (stuck_ > 0.4f) in.jump = int(time() * 3) % 2 == 0;
     if (stuck_ > 1.2f) startAround();
     goAround(in);
@@ -1033,7 +1033,7 @@ void Bot::follow(GameInput& in, Vec3 goal) {
     // Doors, and whatever else stops it.
     watchProgress();
     if (breaks(in, to)) return;
-    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(time() * 6) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock" || p == "Grind the lock open")) in.use = int(time() * 6) % 2 == 0;
     if (stuck_ > 0.7f) in.jump = int(time() * 3) % 2 == 0;
     if (stuck_ > 1.4f) startAround();
     goAround(in);

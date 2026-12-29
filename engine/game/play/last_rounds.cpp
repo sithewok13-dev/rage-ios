@@ -19,7 +19,8 @@ bool forHand(const std::string& item) { return item.compare(0, 5, "ammo/") == 0 
 
 }  // namespace
 
-// On the floor, and not through anything that is solid for the player, nor a door that something else has to open first.
+// On the floor, and not through anything that is solid for the player, nor a door that something else has to open first. One
+// with a lock that he can grind open is as good as open.
 bool Game::walksUpTo(Vec3 there, float& far) {
     NavOptions o;
     o.snapDistance = 100, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
@@ -35,7 +36,11 @@ bool Game::walksUpTo(Vec3 there, float& far) {
     std::vector<Vec3> line{motion_.feet};
     for (const auto& p : path.points) line.push_back(p.position);
     const Vec3 d = there - line.back();
-    if (std::hypot(d.x, d.y) > kAtHand || std::fabs(d.z) > kHighUp || plunges(line) || throughWall(line) || locksOnTheWay().on(line, false)) return false;
+    if (std::hypot(d.x, d.y) > kAtHand || std::fabs(d.z) > kHighUp || plunges(line) || throughWall(line)) return false;
+    const Locks locks = locksOnTheWay();
+    for (size_t i = 0; i + 1 < line.size(); ++i)
+        for (size_t k = 0; k < locks.shut.size(); ++k)
+            if (const Entity* door = world_->get(locks.doors[k]); FloorWay::crosses(line[i], line[i + 1], locks.shut[k].box) && (!door || lockOn(*door) == kNoEntity)) return false;
     TraceHit hit;
     const Vec3 eye = line.back() + Vec3{0, 0, 60};
     if (solids_->trace(eye, there + normalize(eye - there) * 24, kContentsSolid, hit)) return false;

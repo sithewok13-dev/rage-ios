@@ -463,8 +463,9 @@ TEST(who_has_no_round_for_what_has_to_be_shot_finds_some_again) {
 }
 
 // The only ones lie beyond the gate that the shot is to open, or behind a door whose padlock only a tool from elsewhere grinds open.
+// Who has that tool is led there.
 TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
-    for (const bool padlock : {false, true}) {
+    for (const int how : {0, 1, 2}) {
         Trip t;
         twoRooms(t.rig.assets.nav);
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
@@ -473,8 +474,8 @@ TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
         const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; }";
         t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("far", "idDynamicEntity", at(0, 400, 0) + "solid = true; " + crate) +
                  entity("near", "idDynamicEntity", at(0, -300, 0) + "solid = true; " + crate) +
-                 (padlock ? entity("caged", "idProp_Moveable", at(-700, -200, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") + entity("cage", "idDoor_Parametric", at(-500, 0, 0) + "locked = true; " + crate) +
-                                entity("lock", "idProp_LockGrinder", at(-460, 0, 50) + target("cage"))
+                 (how > 0 ? entity("caged", "idProp_Moveable", at(-700, -200, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") + entity("cage", "idDoor_Parametric", at(-500, 0, 0) + "locked = true; " + crate) +
+                                entity("lock", "idProp_LockGrinder", at(-460, 0, 50) + "requiredInvDecl = \"inventory/lockgrinder\"; " + target("cage"))
                           : std::string()) +
                  entity("beyond", "idProp_Moveable", at(300, -100, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") + entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
                  entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
@@ -488,8 +489,13 @@ TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
             return n;
         };
         if (left() > 0) t.game().spend("ammo/a", left());
+        if (how == 2) t.game().give("inventory/lockgrinder", 1);
         t.game().placePlayer({-300, 200, 1}, 0);
         t.rig.run(20);
+        if (how == 2) {
+            CHECK(left() == 0 && t.rig.logged("a last magazine") == 0 && t.game().wayOpener() == w.find("caged")->id);
+            continue;
+        }
         CHECK(left() > 0 && left() <= t.game().gun().def().clipSize && t.rig.logged("a last magazine") == 1);
         CHECK(t.game().wayOpener() == w.find("gas")->id);
     }
