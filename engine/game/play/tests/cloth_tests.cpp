@@ -1,5 +1,7 @@
 // Flags and banners, lamps that sway, and those who watch the races.
 #include "engine/formats/decl.h"
+#include "engine/game/play/jointed_part.h"
+#include "engine/game/world/tests/world_rig.h"
 #include "engine/game/cinematic/actors.h"
 #include "engine/game/play/cloth.h"
 #include "engine/game/play/tests/rig.h"
@@ -115,4 +117,18 @@ TEST(spectators_find_their_clip_in_the_web) {
     const auto to = [&](const char* name) { return posedOf(r.game->world().find(name))->to; };
     CHECK(to("one") == "crowd/seats/clap" && to("two").empty() && to("three").empty());
     r.run(0.5);
+}
+
+TEST(what_only_stands_about_is_scenery) {
+    rage::game::test::Rig r;
+    using rage::game::test::entity;
+    CHECK(r.load(entity("pipe", "idStaticEntity", "") + entity("fan", "idFuncRotate", "") + entity("ammo", "idProp_Moveable", "inventoryDecl = \"ammo/x\";") + entity("lift", "idMover", "") +
+                 entity("grip", "idDynamicEntity", "bindInfo = { bindParent = \"lift\"; }") + entity("bolt", "idStaticEntity", "bindInfo = { bindParent = \"pipe\"; }") +
+                 entity("glass", "idDynamicEntity", "damageable = true;") + entity("later", "idDynamicEntity", "bindInfo = { bindParent = \"lift\"; }", "lay/off") + entity("man", "idAI2", "")));
+    for (const char* name : {"pipe", "fan", "bolt"}) CHECK(isScenery(r.world, *r.world.find(name)));
+    for (const char* name : {"ammo", "lift", "grip", "glass", "man"}) CHECK(!isScenery(r.world, *r.world.find(name)));
+    size_t off = 0;
+    for (const rage::game::Entity& e : r.world.entities())
+        if (e.name == "later") ++off, CHECK(!e.active && !isScenery(r.world, e));
+    CHECK(off == 1);
 }

@@ -313,6 +313,22 @@ TEST(things_have_the_light_of_their_place) {
     CHECK_NEAR(moving.pixel(16, 16)[0], 128, 2);
     CHECK_NEAR(moving.pixel(16, 16)[1], 64, 2);
     CHECK(moving.pixel(16, 16)[2] == 0);
+    {
+        // As something that moves, in the dark: scenery is drawn darker than what one has to make out.
+        auto black = std::make_shared<LightField>(*f);
+        black->samples[0].fill({});
+        Scene dark = s;
+        dark.instances.clear(), dark.light = black;
+        RenderParams p = ahead();
+        DynamicFrame frame;
+        frame.add(s.instances[0].mesh, s.instances[0].transform);
+        p.dynamic = &frame;
+        const int plain = renderSoftware(dark, p).pixel(16, 16)[1];
+        frame.world[0].scenery = true;
+        const int scenery = renderSoftware(dark, p).pixel(16, 16)[1];
+        CHECK(plain > 60 && scenery > 15);
+        CHECK_NEAR(float(scenery) / plain, kLeastLightOfScenery / kLeastLight, 0.03);
+    }
     // The same baked into the vertices.
     bakePlaceLight(s, *f);
     CHECK(s.materials.size() == 2 && s.materials[1].unlit && !s.materials[0].unlit);
@@ -340,6 +356,8 @@ TEST(what_moves_is_never_quite_dark) {
     CHECK_NEAR(mean(thing), kLeastLight, 1e-3);
     CHECK_NEAR(mean(held), kLeastLightHeld, 1e-3);
     CHECK(thing.cube[4].x > thing.cube[5].x);
+    // Scenery needs less, and the picture shows that.
+    CHECK_NEAR(mean(lightOnMoving(&f, env, {}, false, 1e9f, false, kLeastLightOfScenery)), kLeastLightOfScenery, 1e-3);
     // Where there is light enough, nothing is added.
     f.samples[0].fill({0.3f, 0.3f, 0.25f});
     {
