@@ -83,6 +83,7 @@ const char* kUsage =
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
+    "  --brightness B as in the settings: 0.7 to 1.5, usually 1\n"
     "  --warm N       pictures as on a device that has too much to do: 1 without the extra effects, 2 to 5 smaller as well and\n"
     "                 from 3 on with the least of all effects; 6 that at full size, as when it is hot but keeps up\n"
     "  --haze         hot air and blasts bend what is behind them, which the app does not do yet\n"
@@ -1103,6 +1104,7 @@ public:
     float turned = 0, lightLow = 0, lightHigh = 0, flashMost = 0, faintMost = 0;
     int flashSeconds = 0, faintSeconds = 0;
     bool flashes = false, calm = false, haze = false, focus = false;
+    float brightness = 1;
     int warm = 0;  // see --warm
 
     Image paint(const GameView& v, const DynamicFrame& frame, double time, uint32_t w, uint32_t h, RenderStats& r) {
@@ -1115,7 +1117,7 @@ public:
         p.nearPlane = 0.05f * assets.unitsPerMeter;
         p.time = time;
         p.dynamic = &frame;
-        p.quality = quality, p.quality.calm = calm, p.quality.focus = focus;
+        p.quality = quality, p.quality.calm = calm, p.quality.brightness = brightness, p.quality.focus = focus;
         if (flashes) p.decoded = &decoded;
         const PageStreamer::View view = streamingView(p);
         DynamicDraws draws;
@@ -1152,7 +1154,7 @@ public:
         const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
         // The same as the app's updateResolution: ResolutionScaler::effectShare() goes with the size.
-        p.quality = quality.with(warm > 2 && warm < 6 ? 1 - 0.2f * float(warm - 2) : 1).spared(warm > 0, warm > 2), p.quality.calm = calm, p.quality.focus = focus && warm == 0;
+        p.quality = quality.with(warm > 2 && warm < 6 ? 1 - 0.2f * float(warm - 2) : 1).spared(warm > 0, warm > 2), p.quality.calm = calm, p.quality.brightness = brightness, p.quality.focus = focus && warm == 0;
         RenderStats r;
         if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
@@ -1424,6 +1426,7 @@ int main(int argc, char** argv) {
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--calm") s.calm = true;
+        else if (o == "--brightness") s.brightness = float(std::atof(next()));
         else if (o == "--warm") s.warm = std::clamp(std::atoi(next()), 0, 6);
         else if (o == "--haze") s.haze = true;
         else if (o == "--focus") s.focus = true;

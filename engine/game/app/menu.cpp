@@ -329,6 +329,8 @@ void Menu::build() {
     }
     case MenuPage::Picture: {
         title_ = "Graphics";
+        add(slider("Brightness", settings_.brightness, Settings::kDimmest, Settings::kBrightest, 0.05f, [](Settings& s, float v) { s.brightness = v; },
+                   "More makes dark places easier to see, in daylight for example. 100 % is what the game's files say"));
         std::vector<std::string> rates{"30", "60"};
         std::vector<int> each{30, 60};
         if (facts_.displayRate > 60) rates.push_back("120"), each.push_back(120);

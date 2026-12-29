@@ -60,6 +60,11 @@ static half3 finishColor(half3 c, float depth, half glow, float sky, constant Fr
             c = mix(c, plain, half(min(saturate(away < 0 ? -away * frame.less.y : away * frame.less.z) * frame.less.w, 1.0f)));
         }
     }
+    if (frame.lift != 1.0f) {  // the player's brightness
+        const half lift = half(frame.lift), under = 0.1h * glow;  // kUnderLift
+        c = saturate(c + under);
+        c = c / (lift + c * (1 - lift)) - under / (lift + under * (1 - lift));
+    }
     return saturate(c);
 }
 
