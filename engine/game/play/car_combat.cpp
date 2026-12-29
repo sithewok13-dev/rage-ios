@@ -129,6 +129,21 @@ public:
             for (RoadNetwork::Road& r : pathsForVehicles(g.world())) roads.push_back(std::move(r));
         roads_.build(std::move(roads));
         find(g);
+        // The vehicle is the same wherever he comes with it, and mends on the way as it does here. Earlier versions kept that with each level.
+        story_ = g.story() && !g.story()->visiting() ? g.story() : nullptr;
+        if (story_)
+            if (const auto it = story_->extras().find(kWithHim); it != story_->extras().end()) {
+                StateIo io(it->second);
+                std::string kind;
+                float share = 0;
+                double when = 0;
+                uint32_t slot = 0;
+                io.io(kind), io.io(share), io.io(when), io.io(slot);
+                if (!io.failed() && std::isfinite(share) && std::isfinite(when)) {
+                    savedKind_ = kind, savedHealth_ = 0, guns_.chosen = slot;
+                    savedShare_ = share > 0 ? clampf(share + kMendRate * float(clampf(float(story_->playSeconds() - when) - kMendAfter, 0, 3600)), 0, 1) : 0;
+                }
+            }
         if (Story* s = g.story(); s && s->gameState(kLostDrives) > 0 && !hunt()) s->setGameState(kLostDrives, 0);  // he got through
         if (!g.assets().foes.empty()) g.log("vehicles: " + std::to_string(g.assets().foes.size()) + " kinds, " + std::to_string(riders_.size()) + " about, " + std::to_string(roads_.roads().size()) + " roads");
     }
@@ -305,7 +320,7 @@ public:
         for (const Missile& m : missiles_) g.silence(m.sound);
         missiles_.clear(), trails_.clear(), racers_.clear(), wrecked_.clear();
         racing_ = held_ = true, out_ = false, arms_ = arms, full_ = arms.rounds, armed_ = "?";
-        hull_.repair(), kind_ = nullptr, savedHealth_ = 0;
+        hull_.repair(), kind_ = nullptr, savedHealth_ = savedShare_ = 0;
         DeclLibrary& decls = *g.assets().decls;
         racers_.reserve(rivals.size());
         for (const Racer& r : rivals) {
@@ -451,6 +466,13 @@ public:
                 std::string text = who;
                 io.io(text), io.io(p.over), io.io(p.count);
             }
+        }
+        if (!io.reading() && story_ && kind_) {
+            StateIo own;
+            float share = hull_.health / std::max(1.0f, hull_.maxHealth);
+            double when = story_->playSeconds();
+            own.io(kind), own.io(share), own.io(when), own.io(slot);
+            story_->extras()[kWithHim] = std::move(own.bytes());
         }
         if (io.failed() || !io.reading()) return;
         past_ = std::move(past), savedKind_ = kind, savedHealth_ = std::isfinite(health) ? health : 0, guns_.chosen = slot;
@@ -1037,6 +1059,7 @@ private:
             kind_ = car->kind;
             hull_ = readHull(decls, kind_->spec, kind_->model.body().def, kind_->model.body().skeleton);
             if (first && savedKind_ == kind_->key && savedHealth_ > 0) hull_.health = std::min(savedHealth_, hull_.maxHealth);
+            if (first && savedKind_ == kind_->key && savedShare_ > 0) hull_.health = savedShare_ * hull_.maxHealth;
             const Field* f = decls.find("entitydef", kind_->spec.hullDef.empty() ? kind_->spec.entityDef : kind_->spec.hullDef);
             toughness_ = f ? clampf(float(f->number("edit.overallDamageScale", 1)), 0.05f, 5) : 1;
             armed_ = "?";
@@ -1476,7 +1499,9 @@ private:
     VehicleHull hull_;
     Mounted guns_;
     std::string armed_, savedKind_;
-    float savedHealth_ = 0, toughness_ = 1, sinceHurt_ = 1e9f, spared_ = 0, footHurt_ = 0, footPeace_ = 0, smoke_ = 0, lock_ = 0;
+    static constexpr const char* kWithHim = "vehicle with him";
+    Story* story_ = nullptr;  // not on a visit: that is not his own vehicle
+    float savedShare_ = 0, savedHealth_ = 0, toughness_ = 1, sinceHurt_ = 1e9f, spared_ = 0, footHurt_ = 0, footPeace_ = 0, smoke_ = 0, lock_ = 0;
     EntityId target_ = kNoEntity;
     Vec3 targetAt_, targetVelocity_;
     bool wasAlive_ = true, healHeld_ = false, nextHeld_ = false;

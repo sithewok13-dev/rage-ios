@@ -914,6 +914,88 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+TEST(what_works_in_the_player_goes_with_him_from_level_to_level) {
+    for (const bool loads : {false, true}) {
+        Trip t;
+        const auto on = [&](const std::string& map, const std::string& spot) {
+            t.campaign.story().goTo(map, spot);
+            t.campaign.leave(t.game());
+            std::string error;
+            return (!loads || (t.campaign.write(t.campaign.pack(), error) && t.campaign.resume(error))) && t.enter();
+        };
+        for (const char* n : {"twice", "thrice"}) {
+            t.rig.files["damageboost/damageboost/" + std::string(n)] = std::string("{ edit = { damageBoostMultiplier = ") + (n[1] == 'w' ? "2" : "3") + "; damageBoostDuration = 20; maxCount = 9; } }";
+            t.rig.files["inventoryitem/damageboost/" + std::string(n)] = t.rig.files["damageboost/damageboost/" + std::string(n)];
+        }
+        t.rig.files["health/inventory/health/bandages"] = "{ edit = { healthAmount = 60; } }";
+        t.rig.files["throwable/throwable/wing"] = "{ edit = { projectileDecl = \"wing\"; maxCount = 9; } }";
+        t.rig.files["projectile/wing"] = "{ edit = { hitscan = false; maxRange = 1500; notHitscanInfo = { speed = 900; entityDef = \"wing\"; wingstickInfo = { a = 1; } physicsProperties = { noGravity = true; } } } }";
+        t.rig.files["entitydef/wing"] = "{ edit = { inventoryItem = \"throwable/wing\"; } }";
+        t.campaign.newGame();
+        CHECK(t.enter());
+        t.game().give("damageboost/twice", 2), t.game().give("inventory/health/bandages", 1), t.game().give("throwable/wing", 2);
+        CHECK(t.game().useItem("damageboost/twice"));
+        t.rig.run(5);
+        Actor& self = *t.game().world().get(t.game().world().player())->actor;
+        self.health = 20;
+        GameInput both;
+        both.heal = both.throwItem = true;
+        t.rig.run(1.0 / 60, both);
+        t.rig.run(0.6f);
+        CHECK(t.game().inventory().count("throwable/wing") == 1 && t.game().flying().size() == 1 && self.health < 70);
+        CHECK(on("game/cave", "mouth"));
+        t.rig.run(0.2f);
+        // The bandage has done all it does, the wingstick is with him, and the boost goes on where it was.
+        CHECK(t.game().world().get(t.game().world().player())->actor->health >= 79);
+        CHECK(t.game().inventory().count("throwable/wing") == 2);
+        CHECK_NEAR(t.game().hud().stronger, 14.2f, 0.5f);
+        CHECK(t.game().hud().gadget == "Damage boost" || !t.game().hud().gadget.empty());
+        t.rig.run(16);
+        CHECK(t.game().hud().stronger == 0);
+        // It does not wait for him where he was.
+        CHECK(on(kTown, "back"));
+        t.rig.run(0.2f);
+        CHECK(t.game().hud().stronger == 0);
+    }
+}
+
+TEST(the_vehicle_mends_while_he_is_elsewhere) {
+    Trip t;
+    t.campaign.newGame();
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    t.game().placePlayer({-300, 70, 0}, 0);
+    t.rig.run(0.2);
+    t.press(&GameInput::use);
+    CHECK(t.game().driving());
+    t.rig.run(5);
+    t.game().hurtPlayer(300, {0, 0, 0}, kNoEntity);
+    t.rig.run(0.1);
+    const float hurt = t.game().hud().vehicleHealth;
+    CHECK(hurt < 750 && t.reload() && t.game().driving());
+    t.rig.run(0.1);
+    CHECK_NEAR(t.game().hud().vehicleHealth, hurt, 10);
+    CHECK(t.game().playerAlive());
+    t.press(&GameInput::use);
+    CHECK(!t.game().driving());
+    for (const float away : {1.0f, 40.0f}) {
+        t.campaign.story().goTo("game/cave", "mouth");
+        t.campaign.leave(t.game());
+        CHECK(t.enter());
+        t.rig.run(away);
+        t.campaign.story().goTo(kTown, "back");
+        t.campaign.leave(t.game());
+        CHECK(t.enter() && t.game().car());
+        t.rig.run(0.2);
+        t.game().placePlayer(t.game().car()->vehicle.position() + Vec3{0, 80, -25}, 0);
+        t.rig.run(0.1);
+        t.press(&GameInput::use);
+        CHECK(t.game().driving());
+        t.rig.run(0.1);
+        CHECK(away > 9 ? t.game().hud().vehicleHealth > 990 : t.game().hud().vehicleHealth < hurt + 80);
+    }
+}
+
 // A save of an earlier version: he has sat in it, but was not told what comes next.
 TEST(getting_in_gives_the_next_goal_even_if_it_was_missed_before) {
     for (const bool missed : {true, false}) {

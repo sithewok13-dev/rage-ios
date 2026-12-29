@@ -322,6 +322,10 @@ void Game::store() {
         const Actor& self = *world_->get(world_->player())->actor;
         float health = self.dead ? self.maxHealth : std::max(1.0f, self.health);
         Inventory::State things = inventory_.state();
+        // A bandage works on, and a wingstick that is on its way back finds him, wherever he goes.
+        if (!self.dead) health = std::min(self.maxHealth, health + std::max(0.0f, healing_));
+        for (const Projectile& p : flying_)
+            if (p.thrower() == world_->player() && p.def().kind == ProjectileDef::Kind::Wingstick && !p.def().item.empty()) ++things.items[p.def().item];
         io.io(version), io.io(health);
         inventoryState(io, things);
         extras[kPlayerPart] = std::move(io.bytes());
