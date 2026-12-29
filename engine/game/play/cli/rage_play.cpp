@@ -82,6 +82,8 @@ const char* kUsage =
     "  --reloads      on the way to another level the save is read again, as if the program had ended there; the app goes on\n"
     "                 with what it has in mind, and so does this without it. It should make no difference\n"
     "  --unbroken     \"resume\" does nothing: the game goes on as if it had never been saved and loaded\n"
+    "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
+    "                 heard; of two runs that should be the same it shows where they part\n"
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
@@ -230,6 +232,9 @@ const char* kUsage =
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
     "  things                      what is carried, and the jobs under way\n"
     "  ark                         from \"step:ark\" to the first settlement\n"
+    "  newgame ark|hagar FILE      as in the menu of the app: what is played is saved, and another game begins in that save file\n"
+    "  tryout NAME                 the same with something to try, see try:NAME; mygame leads back\n"
+    "  mygame [FILE]               on from the last save, or from that of another game\n"
     "  loop                        the job of the first settlement from start to end\n"
     "  story                       after that: the jobs up to the mayor of Wellspring\n"
     "  job NAME STATE              as if it had come to that: ACCEPTED, READYTOTURNIN or COMPLETED\n"
@@ -454,7 +459,7 @@ public:
                 std::printf("NOT FOR PLAYERS: a player could not go here, %s is not open. Nothing that is done here is proven.\n", campaign->map().c_str());
                 shut.insert(campaign->map());
             }
-            options.deeds = &deeds;
+            options.deeds = campaign->keeps() ? &deeds : nullptr;  // as in the app, what is only tried does not count
         }
         nextFilm = filmEvery / 4;  // the clock starts again
         return again ? startGame(error) : open(error);
@@ -518,6 +523,49 @@ public:
     }
 
     void forget() { bot.reset(), sound.reset(), game.reset(); }
+    // What this program itself remembers of before.
+    void anew() {
+        steps = asked = 0, listened_ = 0, trailed = 0, still = 0, lies = within = false;
+        tried = putOut = turretOut = made = loaded = -1e9, quietSince = 0;
+        if (deedsFile.empty()) deeds = Deeds();
+        led.clear(), left_.clear(), waitingFor.clear(), room = kNoEntity;
+    }
+    void addUp() {
+        const auto text = [](uint64_t h, const std::string& s) { return hashBytes(s.data(), s.size(), hashBytes("|", 1, h)); };
+        const auto number = [](uint64_t h, float v) { return hashBytes(&v, sizeof v, h); };
+        uint64_t kept = 0, seen = 0;
+        if (campaign) {
+            game->store();
+            // When somebody played is not how.
+            auto& extras = campaign->story().extras();
+            const auto entrances = extras.extract("entrances");
+            const std::vector<uint8_t> all = campaign->story().save(game->world(), 0);
+            if (!entrances.empty()) extras.insert_or_assign(entrances.key(), entrances.mapped());
+            kept = hashBytes(all.data(), all.size());
+        } else {
+            const std::vector<uint8_t> all = game->world().saveState();
+            kept = hashBytes(all.data(), all.size());
+        }
+        game->draw(frame);
+        for (const auto* list : {&frame.world, &frame.viewModel})
+            for (const DynamicInstance& i : *list) seen = hashBytes(&i.mesh, sizeof i.mesh, hashBytes(&i.transform, sizeof i.transform, seen));
+        if (!frame.joints.empty()) seen = hashBytes(frame.joints.data(), frame.joints.size() * sizeof frame.joints[0], seen);
+        for (const Sprite& p : frame.sprites) seen = hashBytes(&p.position, sizeof p.position, seen);
+        const HudState h = game->hud();
+        for (const std::string* t : {&h.objective, &h.prompt, &h.weapon, &h.subtitle, &h.text}) seen = text(seen, *t);
+        for (const float v : {h.health, float(h.clip), float(h.money), h.wayYaw, float(h.kills)}) seen = number(seen, v);
+        const GameView v = game->picture();
+        seen = hashBytes(&v.eye, sizeof v.eye, number(number(seen, v.yaw), v.pitch));
+        // Not the samples themselves: a thread of its own reads the files, sooner or later by a step.
+        uint64_t heard = 0;
+        if (sound) {
+            std::multiset<std::string> all;
+            for (const auto& [name, where] : sound->system().loops()) all.insert(name);
+            for (const std::string& name : all) heard = text(heard, name);
+            heard = hashBytes(&room, sizeof room, heard);
+        }
+        std::printf("%8.2f  sums: kept %08x, seen %08x, heard %08x\n", time(), unsigned(kept ^ kept >> 32), unsigned(seen ^ seen >> 32), unsigned(heard ^ heard >> 32));
+    }
 
     bool startGame(std::string& error) {
         bot.reset();
@@ -541,7 +589,7 @@ public:
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects;
         if (person) bot->beLike(wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
-        if (!sound && (!wav.empty() || !table.empty())) {
+        if (!sound && (sums || !wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
             if (!table.empty()) sound->system().setReport(&fates[assets.map]);
             sound->system().setEcho(echo), sound->begin(*game), room = kNoEntity;
@@ -1077,6 +1125,7 @@ public:
             const std::vector<SoundCue> cues = game->takeSounds();
             if (told) tell(cues);
         }
+        if (sums && steps % size_t(kTicksPerSecond) == 0) addUp();
         if (flashes) measureFlashes();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
@@ -1291,6 +1340,7 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
+    bool sums = false;  // see addUp
     bool asks = false;  // see askAll
     size_t asked = 0;
     std::string first;  // what the menu does in a race before the first step
@@ -1499,6 +1549,7 @@ int main(int argc, char** argv) {
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
         } else if (o == "--reloads") reloads = true;
         else if (o == "--unbroken") unbroken = true;
+        else if (o == "--sums") s.sums = true;
         else if (o == "--asks") s.asks = true;
         else if (o == "--slow") s.slow = std::atof(next());
         else if (o == "--first") s.first = next(), s.asks = true;
@@ -1527,6 +1578,22 @@ int main(int argc, char** argv) {
     }
     if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     int failures = 0, oncemore = 0;
+    std::shared_ptr<Campaign> own = s.campaign && s.campaign->keeps() ? s.campaign : nullptr;  // where the app goes back to from what is only tried
+    // What follows is to be the same as in a program that has just been started.
+    std::shared_ptr<Campaign> loadedFor;  // that the level was loaded for
+    const auto fromMenu = [&](const std::string& what) {
+        // The app keeps the level only for the same game, and for one more try.
+        const bool again = s.game && (loadedFor == s.campaign || (!loadedFor->keeps() && !s.campaign->keeps())) && s.campaign->fits(s.assets);
+        if (!again) s.forget();
+        s.anew();
+        std::printf("===== %s, %s\n", what.c_str(), again ? "in the level that is there" : "with a level to load");
+        return s.begin(error, again);
+    };
+    // Before anything else is begun.
+    const auto putAway = [&] {
+        if (s.campaign && s.campaign->keeps() && s.game->canLeave() && !s.save(error)) return false;
+        return true;
+    };
 
     size_t at = 0;
     auto word = [&] { return at < todo.size() ? todo[at++] : std::string(); };
@@ -4152,6 +4219,29 @@ int main(int argc, char** argv) {
             life.play(host, name);
             failures += std::exchange(s.broken, 0);
             s.printMemory("after " + name);
+        } else if (c == "newgame" || c == "mygame" || c == "tryout") {
+            const std::string what = c == "mygame" ? std::string() : word();
+            const std::string file = c == "newgame" || (c == "mygame" && at < todo.size() && todo[at].find(".sav") != std::string::npos) ? word() : std::string();
+            if (!own || (c == "newgame" && file.empty())) {
+                fail(c + ": only in the campaign, and with a file");
+                continue;
+            }
+            if (!putAway()) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            loadedFor = s.campaign;
+            if (c == "tryout") {
+                const std::shared_ptr<Campaign> t = own->trying(what, s.options.seed);
+                if (!t) {
+                    fail("tryout: no " + what);
+                    continue;
+                }
+                s.campaign = t, s.tryWatch = TryOutWatch(*findTryOut(what)), s.tryOver = false;
+            } else {
+                s.campaign = own;
+                if (!file.empty()) own->setSaveFile(saveFile = file);
+                if (c == "newgame") s.forget(), own->newGame(what == "ark" ? Campaign::Beginning::Ark : Campaign::Beginning::Hagar);
+                else if (!own->resume(error)) return std::fprintf(stderr, "mygame: %s\n", error.c_str()), 1;
+            }
+            if (!fromMenu(c + " " + what)) return std::fprintf(stderr, "%s: %s\n", c.c_str(), error.c_str()), 1;
         } else if (c == "goon") {
             // As the menu does it: on from the last save, in the level that is still there. "fresh": with nothing left of before.
             const std::string was = s.campaign ? s.campaign->map() : "";
