@@ -325,7 +325,7 @@ TEST(a_fuse_burns_in_whom_it_hit) {
     r.shoot(r.bandit("one").chest());
     r.run(0.4);
     CHECK(r.logged("hit one") == 1 && !r.bandit("one").dead() && r.logged("explosion") == 0);
-    CHECK(r.game->flying().size() == 1 && r.game->flying()[0].stuck() && !r.game->canLeave());
+    CHECK(r.game->flying().size() == 1 && r.game->flying()[0].stuck() && !r.game->calm() && r.game->canLeave());
     r.run(1.5);
     CHECK(r.logged("explosion") == 1 && r.bandit("one").dead() && r.bandit("two").dead() && r.game->flying().empty());
 }

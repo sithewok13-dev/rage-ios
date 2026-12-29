@@ -48,6 +48,7 @@ constexpr float kInTheThing = 60;         // what the goal is in may reach that 
 constexpr float kLookAbout = 3;           // seconds that somebody has who goes on with a saved game
 constexpr float kSaveEvery = 60;          // seconds
 constexpr float kFitToGoOn = 0.4f;         // of the health
+constexpr float kJumpBack = 200, kDropBack = 120;  // of whoever is saved in the air
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kThrownOff = 480;          // so much speed lost at once is a crash that throws one off, 27 mph. Guess
@@ -370,17 +371,32 @@ void Game::store() {
     }
 }
 
-bool Game::settled() const {
+bool Game::settled(bool leaves) const {
     // Then nothing of this level goes into the save.
     if (world_ && options_.story && options_.story->settled()) return !options_.story->leaving();
-    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0) return false;
+    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty()) return false;
+    if (!leaves && (!switchTo_.empty() || throwFor_ > 0)) return false;
     // A bolt in a wall does nothing any more, and it stays there for a long time.
-    if (std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return false;
+    if (!leaves && std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return false;
     if (options_.story && options_.story->leaving()) return false;
     if (std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failing(); })) return false;
     for (const auto& p : parts_)
         if (p->busy()) return false;
-    return driving() ? car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() : motion_.grounded;
+    return driving() ? car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() : motion_.grounded || (leaves && stoodLast());
+}
+
+std::optional<Vec3> Game::stoodLast() const {
+    if (!world_ || !stoodKnown_ || motion_.grounded || driving() || seat_ || !ride_.empty()) return {};
+    Vec3 at = stood_;
+    if (stoodOn_ != kNoEntity) {
+        const Entity* on = world_->get(stoodOn_);
+        if (!on || !on->present()) return {};
+        at = on->origin + on->axis.toWorld(stoodLocal_);
+    }
+    // Further on something may have shut behind him.
+    const Vec3 d = motion_.feet - at;
+    if (std::hypot(d.x, d.y) > kJumpBack || std::fabs(d.z) > kDropBack) return {};
+    return at;
 }
 
 bool Game::calm() const {
@@ -394,7 +410,7 @@ bool Game::calm() const {
 }
 
 bool Game::canLeave() const {
-    if (!settled()) return false;
+    if (!settled(true)) return false;
     const Actor& self = *world_->get(world_->player())->actor;
     return calm() || self.health >= kFitToGoOn * self.maxHealth;
 }

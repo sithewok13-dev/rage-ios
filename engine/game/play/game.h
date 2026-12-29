@@ -360,8 +360,11 @@ public:
     // Whether this is a good moment for saving: alive, on the ground, no fight, no cinematic.
     bool calm() const;
     // Whether what is saved now is a good place to go on from for one who has to leave in the middle of a fight. The
-    // enemies will have lost sight of the player by then.
+    // enemies will have lost sight of the player by then. What is in the air is gone then, and whoever is in the air
+    // himself stands where he jumped off.
     bool canLeave() const;
+    // Of whoever is in the air: where he stood last, if that is close and still there.
+    std::optional<Vec3> stoodLast() const;
     // True once after something worth saving, as soon as it is calm, and otherwise now and then.
     bool takeSaveWish();
     void wishSave() { saveWish_ = true; }
@@ -701,7 +704,7 @@ private:
     float turnScale() const;
     bool throughScope() const { return gun_.def().scoped && gun_.zoom() > 0.6f; }  // the eye is at it
     void stepParked();
-    bool settled() const;
+    bool settled(bool leaves = false) const;
     void buryDead();
     void checkpoint();
     EntityId carrierOf(EntityId part) const;
@@ -850,6 +853,9 @@ private:
     std::vector<Vec3> ride_;  // the rest of the zipline
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
+    Vec3 stood_, stoodLocal_;  // with both feet on something, and where on it
+    EntityId stoodOn_ = kNoEntity;
+    bool stoodKnown_ = false;
     Vec3 safePlace_;
     bool shutBehind_ = false;  // a door, for good; time to remember the place
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it

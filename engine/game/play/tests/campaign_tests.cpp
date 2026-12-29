@@ -937,6 +937,50 @@ TEST(who_was_sent_after_the_player_still_is_when_the_game_goes_on) {
     }
 }
 
+// Whoever hunts the player goes on with that after a load, to where he had last seen him, and gets back neither his armour
+// nor what he has thrown; whoever finds the level again after he had left it finds him on his way back to his post.
+TEST(an_enemy_goes_on_with_a_save_as_he_was) {
+    for (const bool left : {false, true}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{-1000, -3000, 0}, {-960, 3000, 300}}}));
+        t.more = entity("raider", "idAI2", at(-3000, 0, 0) + facing(-1, 0) + "health = 500; maxHealth = 500;\n" + carries("weapon/pistol") +
+                                               "actorEditable = { damageGroups = { num = 1; item[0] = { groupName = \"torso\"; locationArmor = 50; armoredDamageScale = 0.1; } } }");
+        CHECK(t.enter());
+        t.rig.run(0.2);
+        const Vec3 post = t.rig.bandit("raider").feet();
+        t.rig.bandit("raider").hear(t.game(), {-1500, 0, 0});
+        t.rig.run(3.5);
+        Bandit& b = t.rig.bandit("raider");
+        CHECK(b.fighting() && !b.threatens() && length(b.feet() - post) > 200);
+        HitBox torso;
+        torso.damageGroup = "torso";
+        bool stopped = false;
+        b.takes(t.game(), &torso, 60, {}, false, stopped);
+        CHECK(b.armour().pieces() == 0);
+        const Vec3 was = b.feet();
+        if (left) {
+            t.campaign.story().goTo("game/cave", "mouth");
+            t.campaign.leave(t.game());
+            CHECK(t.enter());
+            t.rig.run(0.2);
+            t.campaign.story().goTo(kTown, Story::kFirstSpot);
+            t.campaign.leave(t.game());
+            CHECK(t.enter());
+        } else {
+            CHECK(t.reload());
+        }
+        Bandit& now = t.rig.bandit("raider");
+        CHECK(length(now.feet() - was) < 5 && now.armour().pieces() == 0 && !now.fighting());
+        t.rig.run(5);
+        CHECK(!now.fighting());  // a moment to look about
+        t.rig.run(3);
+        CHECK(now.fighting() == !left);
+        if (!left) continue;
+        t.rig.run(30);
+        CHECK(length(now.feet() - post) < 60);
+    }
+}
+
 TEST(a_campaign_starts_with_nothing_and_keeps_what_is_taken) {
     Trip t;
     SaveInfo info;
@@ -1817,6 +1861,47 @@ TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
         if (t.game().playerFeet().z <= -40) std::printf("moment %d: %f %f\n", moment, t.game().playerFeet().x, t.game().playerFeet().z);
     }
     CHECK(saved > 5);
+}
+
+// The app can be put away at any moment, in the middle of a jump too, and with something in the air.
+TEST(who_leaves_in_the_middle_of_a_jump_goes_on_where_he_jumped_off) {
+    int saved = 0;
+    for (int moment = 0; moment < 90; moment += 3) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-1000, -600, -50}, {0, 600, 0}}, {{-1000, -600, -1000}, {3000, 600, -900}}}));
+        CHECK(t.enter());
+        t.game().placePlayer({-120, 0, 1}, 0);
+        t.rig.run(0.5);
+        GameInput jump = forward();
+        jump.jump = true;
+        t.rig.run(moment / 60.0, forward());
+        t.rig.run(4 / 60.0, jump);
+        const Vec3 at = t.game().playerFeet();
+        const bool air = !t.game().playerGrounded();
+        if (!t.game().canLeave()) {
+            CHECK(air);  // too far down by now
+            continue;
+        }
+        CHECK(!air || !t.game().calm());
+        saved += air;
+        CHECK(t.reload());
+        t.rig.run(2);
+        CHECK(t.game().playerGrounded() && t.game().playerFeet().z > -15 && length(t.game().playerFeet() - at) < 240);  // the edge is round for him
+    }
+    CHECK(saved > 3);
+}
+
+TEST(saving_in_the_air_leaves_the_jump_alone) {
+    Trip t;
+    CHECK(t.enter());
+    t.rig.run(0.5);
+    GameInput jump;
+    jump.jump = true;
+    t.rig.run(0.15, jump);
+    CHECK(!t.game().playerGrounded() && t.game().canLeave());
+    const Vec3 at = t.game().playerFeet(), was = t.game().world().get(t.game().world().player())->origin;
+    t.campaign.pack(t.game());
+    CHECK(length(t.game().playerFeet() - at) == 0 && length(t.game().world().get(t.game().world().player())->origin - was) == 0);
 }
 
 // Its nose stands against a wall, and the way leads back.

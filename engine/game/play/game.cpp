@@ -303,6 +303,7 @@ Axis Game::playerAxis() const { return Axis::fromAngles(0, yaw_ * 180 / kPi, 0);
 void Game::placePlayer(Vec3 feet, float yaw) {
     motion_ = CharacterMotion();
     motion_.feet = before_ = feet;
+    stoodKnown_ = false;
     yaw_ = yaw, pitch_ = 0, fallSpeed_ = thrownFor_ = 0;
     fall_.top = feet.z, fall_.asks = false;
     ride_.clear();
@@ -1072,7 +1073,13 @@ void Game::step(const GameInput& input) {
         if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
     };
     // Also who has fallen: back on his feet he would be below, and the lift gone.
-    if (motion_.grounded && !driving() && !seat_ && ride_.empty()) standsOn(nullptr, tuning_.capsule, motion_.feet);
+    if (motion_.grounded && !driving() && !seat_ && ride_.empty()) {
+        const size_t others = stands.size();
+        standsOn(nullptr, tuning_.capsule, motion_.feet);
+        const Entity* on = stands.size() > others ? world_->get(stands.back().floor) : nullptr;
+        stood_ = motion_.feet, stoodOn_ = on ? on->id : kNoEntity, stoodKnown_ = true;
+        if (on) stoodLocal_ = on->axis.toLocal(stood_ - on->origin);
+    }
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (const Entity* e = world_->get(b->entity()); e && e->present() && e->bindParent == kNoEntity && b->stands()) standsOn(b.get(), b->capsule(), b->feet());
     world_->step();
