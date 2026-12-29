@@ -2708,7 +2708,14 @@ void Game::enterCar() {
     if (crouching_) crouching_ = false, tuning_.capsule.height = kStandHeight;
     eyeHeight_ = eyeBefore_ = 60;
     log("got into the vehicle");
-    if (const Entity* e = c.started ? nullptr : world_->get(c.entity)) world_->activateTargets(*e, world_->player());
+    // What getting in sets off comes the first time. In earlier versions it could be left out, and the goal stayed what it was.
+    if (const Entity* e = world_->get(c.entity)) {
+        const bool missed = std::any_of(e->targets.begin(), e->targets.end(), [&](const std::string& t) {
+            const Entity* note = world_->find(t);
+            return note && note->className == "idTarget_GiveJobNote" && note->present() && world_->jobs().isNext(note->fields.text("jobNote"));
+        });
+        if (!c.started || missed) world_->activateTargets(*e, world_->player());
+    }
     c.started = true;
     placeBodies();
 }
