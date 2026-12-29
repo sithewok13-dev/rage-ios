@@ -123,6 +123,9 @@ private:
     bool forCard_ = false;
     void follow(GameInput& in, Vec3 goal);
     void watchProgress();
+    void seesLocked();
+    std::vector<EntityId> lockedDoors_;  // and he has nothing to open them with
+    std::vector<Aabb> shut_;             // theirs
     bool breaks(GameInput& in, Vec3 to);  // boards in the way there
     void startAround();
     void goAround(GameInput& in);

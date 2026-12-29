@@ -1743,6 +1743,8 @@ int main(int argc, char** argv) {
     size_t begun = 0, triedUpTo = 0;
     int diedBefore = 0, attempts = 0;
     double errandEnd = std::numeric_limits<double>::infinity();  // of the errand under way
+    std::vector<Vec3> noRounds;  // lying behind bars, say: tried once in a level
+    std::string noRoundsIn;
     bool trying = false;
     auto fail = [&](const std::string& what) {
         if (trying) return void(std::printf("%8.2f  not yet: %s\n", s.time(), what.c_str()));
@@ -4620,7 +4622,7 @@ int main(int argc, char** argv) {
             int unsure = 0;
             int looking = 0;         // at what is to be used first, in vain
             double throughBars = 0;  // it is seen like that, and until then he walks on
-            std::vector<Vec3> noRounds;
+            if (std::exchange(noRoundsIn, s.game->assets().map) != s.game->assets().map) noRounds.clear();
             // From some place only the bomb car goes on: that is as far as the arrow leads on foot.
             Vec3 stood = s.game->playerFeet();
             double stoodFrom = s.time();

@@ -397,7 +397,9 @@ bool Bot::rounds(const std::vector<Vec3>& except, Vec3& at) {
     const Vec3 feet = game_.playerFeet();
     NavOptions o;
     o.snapDistance = 90;
-    o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
+    std::vector<Aabb> closed = game_.solids().obstacles(Mover::Player);
+    closed.insert(closed.end(), shut_.begin(), shut_.end());
+    o.obstacles = closed.data(), o.obstacleCount = closed.size();
     float best = 2500;
     for (const Entity& e : game_.world().entities()) {
         const std::string item = e.fields.text("inventoryDecl");
@@ -625,7 +627,9 @@ void Bot::feel() {
 bool Bot::card(Vec3& at, float& far) {
     NavOptions o;
     o.maxDrop = 420, o.snapDistance = 110;
-    o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
+    std::vector<Aabb> closed = game_.solids().obstacles(Mover::Player);
+    closed.insert(closed.end(), shut_.begin(), shut_.end());
+    o.obstacles = closed.data(), o.obstacleCount = closed.size();
     // Whoever is shown a recipe takes it, even if it lies off the way, and parts close by.
     far = std::max(collects, person_ ? 1500.0f : 0);
     EntityId which = kNoEntity;
@@ -1055,6 +1059,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         keepOut(in, hot);
         return in;
     }
+    seesLocked();
     watching_ = 0, quiet_ = nearest(true) ? 0 : quiet_ + kStep;
     if (able && fight && gathers(goal)) fight = false;
     // Behind a fire or bars, but perhaps to be seen from somewhere. First as near as one gets, as some doors open only then.
@@ -1076,6 +1081,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         o.maxDrop = 250, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
         // Settlers do not step aside, except that one may be the goal.
         std::vector<Aabb> obstacles = hot;
+        obstacles.insert(obstacles.end(), shut_.begin(), shut_.end());
+        const size_t never = obstacles.size();
         for (const Aabb& b : game_.solids().obstacles(Mover::Player)) obstacles.push_back(b);
         const size_t things = obstacles.size();
         for (const LevelSolids::Body& b : game_.solids().bodies)
@@ -1089,12 +1096,30 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         // Some shafts are to be jumped into.
         if (noWay_) o.maxDrop = 420, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
         // Some things only go once one has walked up to them.
-        if (noWay_ && things > hot.size()) o.obstacleCount = hot.size(), noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
+        if (noWay_ && things > never) o.obstacleCount = never, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
         pathGoal_ = goal, next_ = 1, repath_ = 1;
     }
     follow(in, goal);
     keepOut(in, hot);
     return in;
+}
+
+// Stands before a locked door and has nothing for it: from then on it is no way anywhere, as long as it stays locked.
+void Bot::seesLocked() {
+    const bool grinder = game_.inventory().count("inventory/lockgrinder") > 0;
+    const auto locked = [&](EntityId id) {
+        const Entity* const e = game_.world().get(id);
+        DoorLogic* const door = e && e->present() ? doorOf(game_.world().get(id)) : nullptr;
+        return !grinder && door && door->locked();
+    };
+    lockedDoors_.erase(std::remove_if(lockedDoors_.begin(), lockedDoors_.end(), [&](EntityId id) { return !locked(id); }), lockedDoors_.end());
+    if (const std::string p = stuck_ > 1.5f && !grinder ? game_.hud().prompt : ""; p == "Locked" || p == "Grind the lock open")
+        for (const Entity& e : game_.world().entities())
+            if (locked(e.id) && length(game_.solids().boxOf(e.id).center() - game_.playerFeet()) < 150 && std::find(lockedDoors_.begin(), lockedDoors_.end(), e.id) == lockedDoors_.end())
+                lockedDoors_.push_back(e.id), repath_ = 0;
+    shut_.clear();
+    for (const EntityId id : lockedDoors_)
+        if (const Aabb box = game_.solids().boxOf(id); box.valid()) shut_.push_back(box);
 }
 
 // The way that was found.
