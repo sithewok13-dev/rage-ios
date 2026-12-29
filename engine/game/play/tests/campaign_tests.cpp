@@ -2253,6 +2253,7 @@ TEST(nothing_of_one_game_is_left_in_the_next) {
     fresh.rig.run(1);
     fresh.press(&GameInput::use);
     CHECK(fresh.campaign.write(fresh.campaign.pack(fresh.game()), fresh.error, other));
+    const std::vector<std::string> beside = entranceSaves(other, fresh.campaign.story().entrances());
     const std::vector<uint8_t> begun = [] {
         Trip t;
         return t.enter() ? after(t, 3) : std::vector<uint8_t>();
@@ -2278,4 +2279,5 @@ TEST(nothing_of_one_game_is_left_in_the_next) {
     CHECK(fresh.campaign.resume(fresh.error, other) && fresh.enter());
     CHECK(after(used, 3) == after(fresh, 3));
     std::remove(other.c_str());
+    for (const std::string& f : beside) std::remove(f.c_str());
 }
