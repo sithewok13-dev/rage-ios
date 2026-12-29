@@ -173,8 +173,10 @@ const char* kUsage =
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
     "  foot ENTITY|X,Y,Z [N [1]]   looks for a way with the player's own movement, jumps included, in N thousand places,\n"
     "                              walks it and takes what is there; 1: through narrow gaps as well\n"
-    "  leaps [N [WIDE]]            from everywhere on the floor, in N thousand places: which jumps lead through something\n"
+    "  leaps [N [WIDE]]            from all the floor he can walk to, in N thousand places: which jumps lead through something\n"
     "                              solid, and into which places no wider than WIDE one gets but not out again\n"
+    "  escape FX FY FZ HOW YAW X0 Y0 Z0 X1 Y1 Z1 [S]   makes that jump of leaps (HOW there: is put there), and then whether he gets out of the box by\n"
+    "                              pressing everything for S seconds\n"
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
     "  fetch S                     the bot walks up to what the arrow leads to, opens what is over it and takes it\n"
     "  walk ENTITY|X,Y,Z [SECONDS] on foot along the roads and paths of an open level\n"
@@ -2932,7 +2934,13 @@ int main(int argc, char** argv) {
             });
             leaps.seed(s.game->playerFeet());
             const NavMesh& nav = s.assets.nav;
+            // Only where he gets to on foot from here, once all doors are open. Some of the floor is for bandits alone.
+            NavOptions o;
+            o.maxDrop = 320, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+            const NavHit here = nav.nearest(s.game->playerFeet());
+            const std::vector<bool> reached = here ? nav.reach(here.area, o) : std::vector<bool>(nav.areaCount(), true);
             for (uint32_t a = 1; a < nav.areaCount(); ++a) {
+                if (!reached[a]) continue;
                 Vec3 middle{};
                 for (size_t i = 0; i < nav.cornerCount(a); ++i) middle += nav.corner(a, i) * (1 / float(nav.cornerCount(a)));
                 if (nav.cornerCount(a)) leaps.seed(middle + Vec3{0, 0, 4});
@@ -2958,6 +2966,47 @@ int main(int argc, char** argv) {
                 }
                 std::printf("\n");
             }
+            std::fflush(stdout);
+        } else if (c == "escape") {
+            Vec3 from, lo, hi;
+            for (int i = 0; i < 3; ++i) from[i] = number(0);
+            const std::string how = word();
+            const float yaw = radians(number(0));
+            for (int i = 0; i < 3; ++i) lo[i] = number(0);
+            for (int i = 0; i < 3; ++i) hi[i] = number(0);
+            const double most = double(number(60));
+            const auto inside = [&] {
+                const Vec3 p = s.game->playerFeet();
+                return p.x > lo.x - 40 && p.x < hi.x + 40 && p.y > lo.y - 40 && p.y < hi.y + 40 && p.z > lo.z - 30 && p.z < hi.z + 60;
+            };
+            std::mt19937 roll(7);
+            bool in = false;
+            // Nobody jumps exactly like that: some tries, each a little different.
+            for (int n = 0; n < 12 && !in; ++n) {
+                s.game->placePlayer(from, yaw), run(0.1f, {});
+                const float off = n ? (float(roll() % 200) / 100 - 1) * 0.12f : 0;
+                bool lands = how == "there";
+                for (int k = 0; k < 150; ++k) {
+                    const float height = s.game->playerFeet().z;
+                    GameInput go;
+                    go.yaw = std::remainder(yaw + off - s.game->yaw(), 2 * kPi), go.forward = lands ? 0.0f : 1.0f;
+                    go.jump = how != "walk" && how != "crouch" && k == 0, go.sprint = how == "sprint", go.crouch = how == "crouch";
+                    s.step(go);
+                    lands |= k > 12 && std::fabs(s.game->playerFeet().z - height) < 0.3f;
+                }
+                in = inside();
+            }
+            const Vec3 at = s.game->playerFeet();
+            const double began = s.time();
+            GameInput now;
+            float turn = 0;
+            for (int k = 0; in && inside() && s.time() < began + most; ++k) {
+                if (k % 45 == 0) turn = float(roll() % 628) / 100, now.sprint = roll() % 2, now.crouch = roll() % 4 == 0;
+                now.yaw = std::remainder(turn - s.game->yaw(), 2 * kPi), now.forward = 1, now.jump = k % 20 == 0;
+                s.step(now);
+            }
+            const Vec3 end = s.game->playerFeet();
+            std::printf("  escape (%.0f %.0f %.0f): %s, from (%.0f %.0f %.0f) to (%.0f %.0f %.0f) after %.1f s\n", double(lo.x), double(lo.y), double(lo.z), !in ? "does not get in" : inside() ? "CAUGHT" : "out", double(at.x), double(at.y), double(at.z), double(end.x), double(end.y), double(end.z), s.time() - began);
             std::fflush(stdout);
         } else if (c == "take") {
             const std::string name = word();
