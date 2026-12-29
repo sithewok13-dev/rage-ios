@@ -49,6 +49,15 @@ constexpr int kFewBandages = 3;           // guess
 constexpr float kClipsEach = 5, kClipsInAll = 20;  // guess: below so many for every gun, but no more than that, he has little ammo
 constexpr int kClip = 5;                  // at least: a crossbow holds one bolt
 constexpr int kArrives = 2, kUnderWay = 40;  // seconds in a level between which he is told
+// Some jobs go away for good with the story, and nobody says so. Told are those that pay with a weapon or a recipe, in this order.
+constexpr const char* kLastCall = "own/last_call/";
+constexpr const char* kLetter = "jobs/wasteland1/hagar/dans_message";
+constexpr struct {
+    const char *job, *pay, *what, *pays;
+} kEnds[] = {
+    {"jobs/wasteland1/outrigger/repair_radio_tower", "weapon/regimeshotgun", "repair the radio tower", "shotgun"},
+    {"jobs/wasteland1/outrigger/signaling_the_guard_tower", "inventory/recipes/adrenaline_health_pack", "signal the guard tower", "recipe"},
+};
 // And for who does not get on at all.
 constexpr const char* kEasierHint = "own/easier";
 // Nobody says how to walk and to drive, nor what to do in the Ark: there is no job yet, and no arrow. For who stands still.
@@ -342,11 +351,35 @@ private:
         return h;
     }
 
+    // He is about to end the time in which something can be earned: one hint for each, once he has been told where to go.
+    void endsSoon(Game& g) {
+        JobLog& jobs = g.world().jobs();
+        const JobState letter = jobs.state(kLetter);
+        if (!g.story() || Race::of(g) || (letter != JobState::Accepted && letter != JobState::ReadyToTurnIn) || quiet_ < kQuiet || !g.calm()) return;
+        for (const auto& e : kEnds) {
+            const JobState is = jobs.state(e.job);
+            if (is == JobState::Completed) continue;
+            Hint h;
+            h.name = kLastCall + std::string(e.job).substr(std::string(e.job).rfind('/') + 1), h.seconds = 16;
+            const Field* d = g.assets().decls->find("job", e.job);
+            d = d ? d->find("edit") : nullptr;
+            std::string who = d ? g.assets().strings.get(d->text("completeNPCName"), "") : "";
+            if (const size_t at = who.rfind(" Outrigger"); at != std::string::npos) who.erase(at);  // called after the settlement, which is named anyway
+            const std::string from = (who.empty() ? std::string() : who + " in ") + "the Outrigger settlement";
+            h.touch = is == JobState::ReadyToTurnIn ? "Get your " + std::string(e.pays) + " from " + from + " before the Mayor has the message. After that it is lost."
+                                            : "There is still a " + std::string(e.pays) + " to earn: " + e.what + " for " + from + ". That job is gone once the Mayor has the message.";
+            h.pad = h.touch;
+            if (is != JobState::Failed && g.inventory().count(e.pay) == 0) want(g, std::move(h));
+            return;  // the next one is there only after this one
+        }
+    }
+
     // What no level speaks of.
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
         if (!self || !self->actor || !g.playerAlive() || g.phase() != Game::Phase::Playing) return;
         setsOut(g);
+        endsSoon(g);
         if (g.driving()) {
             if (Race::of(g)) want(g, kRaceHint);
             return;
