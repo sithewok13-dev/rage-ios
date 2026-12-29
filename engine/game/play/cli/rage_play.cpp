@@ -36,6 +36,7 @@
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/cli/courier.h"
 #include "engine/game/play/cli/monkey.h"
+#include "engine/game/play/cli/one_thumb.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/leaps.h"
 #include "engine/game/play/cli/on_foot.h"
@@ -113,6 +114,7 @@ const char* kUsage =
     "  --doings       tells what a report from the app would tell of what the player does\n"
     "  --person       the bot plays as slowly and unsteadily as somebody on a phone (guesses, see person.h), with the\n"
     "                 aim assist of the app; it is --able and --thrifty then, and gets up badly\n"
+    "  --one-thumb    it does nothing at the same time as anything else, see one_thumb.h\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
@@ -1140,6 +1142,7 @@ public:
         const double worked = atWork();
         const bool alive = game->playerAlive();
         const double before = time();
+        if (oneThumb) in = thumb.step(in, game->driving(), 1.0f / kTicksPerSecond);
         if (sums) {
             for (const float v : {in.forward, in.right, in.yaw, in.pitch, in.throttle}) pressed = hashBytes(&v, sizeof v, pressed);
             for (const bool b : {in.fire, in.aim, in.jump, in.use, in.reload, in.heal, in.sprint, in.crouch, in.throwItem, in.melee}) pressed = hashBytes(&b, sizeof b, pressed);
@@ -1429,6 +1432,8 @@ public:
     bool within = false;
     std::vector<EntityId> led;
     double tried = -1e9, putOut = -1e9, turretOut = -1e9, made = -1e9, loaded = -1e9, quietSince = 0;
+    bool oneThumb = false;
+    OneThumb thumb;
     bool wary = false;  // and that person takes care, see waryPlayer()
     float collects = 0;
     std::unique_ptr<Watcher> watcher;
@@ -1679,6 +1684,7 @@ int main(int argc, char** argv) {
         else if (o == "--gadgets") s.gadgets = true;
         else if (o == "--collects") s.collects = 4000;
         else if (o == "--faults") s.watcher = std::make_unique<Watcher>();
+        else if (o == "--one-thumb") s.oneThumb = true;
         else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
         else if (o == "--knows-shields") s.knowsShields = true;
         else if (o == "--ledger") s.ledger = true;
