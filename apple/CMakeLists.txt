@@ -58,7 +58,7 @@ set_target_properties(RageApp PROPERTIES
 # UI tests that use the app with real touches in a simulator: xcodebuild test -scheme RageApp
 option(RAGE_UI_TESTS "Add the UI test bundle" OFF)
 if(RAGE_UI_TESTS)
-  add_library(RageUITests MODULE ${CMAKE_CURRENT_SOURCE_DIR}/UITests/RageUITests.mm)
+  add_library(RageUITests MODULE ${CMAKE_CURRENT_SOURCE_DIR}/UITests/RageUITests.mm ${CMAKE_CURRENT_SOURCE_DIR}/UITests/UpdateUITests.mm)
   add_dependencies(RageUITests RageApp)
   target_link_libraries(RageUITests PRIVATE "-framework CoreGraphics" "-framework UIKit")
   target_include_directories(RageUITests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine/game)

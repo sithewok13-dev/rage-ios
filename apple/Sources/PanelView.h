@@ -8,7 +8,7 @@
 - (void)setTitle:(NSString*)title body:(NSString*)body;
 - (void)showTop;  // of the text, and that there is more of it, if there is
 - (void)appendBody:(NSString*)text;
-- (void)removeButtons;
+- (void)removeButtons;  // those that come next take no touch for a moment: it was meant for what was there before
 - (BOOL)pressed;  // a finger is on a button: it may not be taken away now
 - (void)addButton:(NSString*)title primary:(BOOL)primary action:(void (^)(void))action;
 

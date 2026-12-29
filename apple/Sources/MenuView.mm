@@ -305,6 +305,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     BOOL _shown;
     MenuRowView* _alone;  // the menu has stepped aside for it: what it changes is seen in the game
     int _asides;          // the last one counts
+    CFTimeInterval _from;  // see settle
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -375,6 +376,8 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     [self setNeedsLayout];
 }
 
+- (void)settle { _from = CACurrentMediaTime() + kSettle; }
+
 - (void)refresh {
     [self setNeedsLayout];
     [self layoutIfNeeded];
@@ -422,6 +425,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     if (event && _alone && !_alone.sliding) [self aside:nil];
     if (_onTouch && event && !self.hidden && _showsFocus) _onTouch();
     [PressLog.shared came:event];
+    if (event && CACurrentMediaTime() < _from) return self;
     UIView* const hit = [super hitTest:point withEvent:event];
     if (hit != self && hit != _card && ![hit isDescendantOfView:_card]) return hit;
     // Beside the small ones in the head there is nothing else to hit.
@@ -556,6 +560,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 }
 
 - (void)key:(MenuKey)key {
+    if (CACurrentMediaTime() < _from) return;
     if (!_pane.hidden) {
         constexpr float kStep = 70;
         switch (key) {

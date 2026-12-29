@@ -91,7 +91,9 @@ public:
     void begin(Vec3 from, Vec3 goal, std::vector<Vec3> line = {}, Fits fits = {}, Traces placed = {});
     // Only to one of these places, those of a road beyond a gorge or beside it; `leads`: whether that one leads to the goal.
     // `leaps`: also by a jump up, or down as far as one survives. Then `shutIn()` tells that nothing leads there at all.
-    void onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits = {}, bool leaps = false);
+    // `far`: down a whole mountain, in larger squares and many more of them.
+    void onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits = {}, bool leaps = false, bool far = false);
+    bool far() const { return cell_ > 60; }
     bool shutIn() const { return state_ == State::None && toPlaces() && open_.empty() && !dropped_; }
     bool toPlaces() const { return !places_.empty(); }
     void drop() { state_ = State::Idle; }
@@ -111,6 +113,7 @@ private:
     using Key = std::pair<int, int>;
     using Open = std::pair<float, size_t>;
     void start(Vec3 from);
+    size_t most() const;
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     float toLine(Vec3 at) const;  // how far it is at least
     float toPlace(Vec3 at) const;
@@ -123,6 +126,7 @@ private:
     void spread(const BcmModel& solid, size_t n, int& spent);
 
     State state_ = State::Idle;
+    float cell_ = 50;
     bool guided_ = false;  // first toward the line
     bool stood_ = false;   // where he has room
     bool leaps_ = false, dropped_ = false;  // the last: some were left out, or none leads on

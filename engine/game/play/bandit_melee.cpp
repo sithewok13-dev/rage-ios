@@ -293,6 +293,7 @@ void Bandit::missed(Game& game, Vec3 from, Vec3 to) {
     if (length(off - way * t) > kPasses) return;
     if (traits_.flinches > 0 && game.random(0, 1) < traits_.flinches) aimTime_ = 0, pause_ = std::max(pause_, 0.35f);
     fear_ += 0.03f;
+    answers_ = kAnswersFor;
     evades(game, traits_.dives, traits_.divesAside);
 }
 

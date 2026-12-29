@@ -24,7 +24,7 @@ NUMBER = r"(-?[\d.]+)"
 FRAMES = re.compile(
     rf"^\s*{NUMBER}  (.*?): {NUMBER} of (\d+) fps, worst frame {NUMBER} ms, cpu {NUMBER} to {NUMBER} ms, gpu {NUMBER} to {NUMBER} ms, "
     rf"picture {NUMBER}%( as set)?, effects {NUMBER}%.*?, glare (\w+), reflections (\w+), lights on walls (\w+), heat ([\w ]+?), (.*)$")
-EVENT = re.compile(rf"^\s*{NUMBER}  (Heat: .*|Effects (?:up|down).*|Low power mode: .*|How it ran in .*|Room for pages cut .*|Picture: .*|GPU error: .*)$")
+EVENT = re.compile(rf"^\s*{NUMBER}  (Heat: .*|Effects (?:up|down).*|Low power mode: .*|How it ran in .*|Room for pages (?:cut|back) .*|Copying the pages took .*|Picture: .*|GPU error: .*)$")
 REST = {"draws": r"(\d+) draws, \d+k", "triangles": r"(\d+)k triangles", "sprites": r"(\d+) sprites", "waiting": r"\+ (\d+) waiting",
         "used": r"(\d+) MB used", "free": r"(\d+) free, at", "at": r"free, at (-?\d+ -?\d+ -?\d+)"}
 

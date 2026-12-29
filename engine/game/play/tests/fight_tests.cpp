@@ -259,3 +259,38 @@ TEST(the_motor_of_a_mounted_gun_stops_with_its_gunner) {
     r.run(0.2), s.hear(*r.game);
     CHECK(s.of("motor_on") == 0);
 }
+
+// His eyes are over the wall and his gun is not: he comes out from behind it before he fires.
+TEST(nobody_fires_through_what_he_looks_over) {
+    Rig r({{{550, -12, 0}, {560, 12, 80}}});
+    GameOptions o;
+    o.damageToPlayer = 0.01f;
+    CHECK(r.start(entity("raider", "idAI2", at(600, 0, 0) + facing(-1, 0) + "health = 100; " + carries("weapon/pistol")), o));
+    Bandit& b = r.bandit("raider");
+    bool fired = false;
+    for (int i = 0; i < 900 && !fired; ++i) {
+        r.run(1 / 60.0);
+        fired = b.firing();
+        const auto open = [&](float up) { return r.game->solids().shootsPast(b.barrel(), r.game->playerFeet() + (r.game->playerEye() - r.game->playerFeet()) * up); };
+        CHECK(!fired || open(1) || open(0.6f));
+    }
+    CHECK(fired);
+}
+
+// By himself he comes nearer first. Shot at, he does not wait until then.
+TEST(who_is_shot_at_from_afar_shoots_back) {
+    for (const bool shot : {false, true}) {
+        Rig r;
+        GameOptions o;
+        o.damageToPlayer = 0.01f;
+        CHECK(r.start(entity("raider", "idAI2", at(1300, 0, 0) + facing(-1, 0) + "health = 1000; " + carries("weapon/pistol")), o));
+        Bandit& b = r.bandit("raider");
+        float from = 0;
+        for (int i = 0; i < 40 && from == 0; ++i) {
+            if (shot) r.shoot(b.feet() + Vec3{0, 0, 60});
+            else r.run(0.3);
+            if (b.firing()) from = length(b.feet() - r.game->playerFeet());
+        }
+        CHECK(from > 0 && (from > 950) == shot);
+    }
+}

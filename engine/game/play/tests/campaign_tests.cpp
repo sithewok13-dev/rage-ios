@@ -914,6 +914,33 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+// A save of an earlier version: he has sat in it, but was not told what comes next.
+TEST(getting_in_gives_the_next_goal_even_if_it_was_missed_before) {
+    for (const bool missed : {true, false}) {
+        Trip t;
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"mount\"; } } } }";
+        t.rig.files["jobnotes/mount"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; } }";
+        t.rig.files["jobnotes/north"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; removeNote = \"mount\"; } }";
+        t.rig.assets.car->entity = "atv";
+        t.more = entity("atv", "idVehicle_Car", at(-300, 0, 30) + target("north")) + entity("north", "idTarget_GiveJobNote", "jobNote = \"north\";");
+        CHECK(t.enter());
+        t.campaign.story().give(kKey, 1);
+        const auto in = [&] {
+            t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            CHECK(t.game().driving());
+        };
+        JobLog& jobs = t.game().world().jobs();
+        in(), t.press(&GameInput::use);
+        CHECK(!t.game().driving() && jobs.removeNote("north"));
+        if (missed) t.game().world().applyJob("m", JobState::Accepted);
+        in();
+        CHECK(jobs.notes() == (missed ? std::vector<std::string>{"north"} : std::vector<std::string>{}));
+        t.press(&GameInput::use), in();
+        CHECK(jobs.notes().size() == (missed ? 1u : 0u));
+    }
+}
+
 TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
     for (const bool own : {true, false}) {
         Trip t;
@@ -1660,6 +1687,36 @@ TEST(before_a_shut_gate_the_arrow_leads_back_to_the_vehicle_if_another_road_gets
     }
 }
 
+// High up: the road is right below the cliff, and the only way down begins far along its edge.
+TEST(from_a_mountain_the_arrow_leads_down_where_one_can_walk) {
+    for (const bool stairs : {true, false}) {
+        Trip t;
+        std::vector<Box> ground{{{-9000, -9000, -700}, {9000, 9000, -600}}, {{-9000, -9000, -600}, {9000, 1000, 0}}};
+        for (int i = 1; stairs && i < 30; ++i) ground.push_back({{-5000, 940 + 60.0f * float(i), -600}, {-4000, 1000 + 60.0f * float(i), -20.0f * float(i)}});
+        t.rig.assets.solids.build(boxes(ground));
+        t.rig.assets.roads.build({{"road", {{{-6000, 3200, -600}}, {{0, 1300, -600}}, {{6000, 3200, -600}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(6000, 3200, -600));
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        // Along the edge as well he is not drawn back to the road below him.
+        const auto leadsDown = [&](Vec3 from, int seconds) {
+            t.game().placePlayer(from, 0);
+            const auto down = [&] {
+                const std::vector<Vec3>& line = t.game().guide().line();
+                return std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.x < -3900 && p.x > -5100 && p.y > 1000 && p.z > -590; });
+            };
+            GameInput go;
+            go.forward = 1;
+            for (int i = 0; i < seconds && !down(); ++i) t.rig.run(0.5), t.game().placePlayer(from, kPi / 2), t.rig.run(0.5, go);
+            return down();
+        };
+        CHECK(leadsDown({0, 850, 0}, 60) == stairs);
+    }
+}
+
 // Nobody says so in the first minutes, and there is no note yet.
 TEST(at_the_very_beginning_the_arrow_leads_out_and_down) {
     Trip t;
@@ -1936,6 +1993,17 @@ TEST(what_is_carried_is_listed_for_people) {
     for (const Game::Thing& x : all) rags += x.name == "Rag" ? x.count : 0, keys += x.item == kKey;
     CHECK(!all.empty() && all[0].item == "weapon/pistol" && rags == 3 && keys == 0);
     CHECK(t.game().openJobs().empty() && t.game().hud().throwableKinds == 0);
+}
+
+TEST(a_job_for_several_things_says_how_many_there_are) {
+    Trip t;
+    t.rig.files["inventoryitem/inventory/parts/rag"] = "{ edit = { displayName = \"Rag\"; maxCount = 10; } }";
+    t.rig.files["job/jobs/rags"] = "{ edit = { jobNameId = \"Rags\"; jobSummaryId = \"Bring rags.\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/parts/rag\"; count = 5; } } } }";
+    CHECK(t.enter());
+    t.game().world().applyJob("jobs/rags", JobState::Accepted);
+    t.game().give("inventory/parts/rag", 3, true);
+    const std::vector<Game::OpenJob> jobs = t.game().openJobs();
+    CHECK(jobs.size() == 1 && jobs[0].text == "Bring rags.\nYou have 3 of 5.");
 }
 
 TEST(a_way_without_its_files_says_so) {

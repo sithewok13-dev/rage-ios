@@ -102,9 +102,9 @@ Vec3 slideCapsule(const SolidQuery& world, const Capsule& c, Vec3 p, Vec3 delta,
             if (velocity && dot(*velocity, n) < 0) *velocity -= n * dot(*velocity, n);
         }
         // Wedged between surfaces: stay put rather than be squeezed through one of them.
-        if (iter == 8 && world.deepest(c, p, 0.1f * c.radius, k) &&
-            !world.deepest(c, before, 0.1f * c.radius, k))
-            return before;
+        // Nor may he come out behind it: being pushed off costs little more than the way that led into it.
+        const bool far = iter > 0 && length(p - before) > 2 * length(d) + 0.7f * c.radius;
+        if ((far || (iter == 8 && world.deepest(c, p, 0.1f * c.radius, k))) && !world.deepest(c, before, 0.1f * c.radius, k)) return before;
     }
     return p;
 }

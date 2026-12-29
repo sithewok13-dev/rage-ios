@@ -1497,6 +1497,42 @@ TEST(players_are_asked_only_about_what_they_have_met) {
 }
 
 // With the keys of a controller alone: every page there is, everything on it that can be chosen or changed, and back.
+TEST(the_focus_stays_on_its_row_when_others_come_and_go) {
+    // On the first page before a game, on each row in turn: something is told above it, and later it is gone again.
+    MenuFacts calm = playing(), more;
+    calm.playing = calm.mission = calm.campaign = false;
+    more = calm;
+    more.notice = "Something to tell.", more.news = true;
+    Menu m;
+    m.open(calm, {});
+    const size_t rows = m.rows().size();
+    for (int i = 0; i < int(rows); ++i) {
+        m.open(calm, {});
+        while (m.focus() < i && m.focus() + 1 < int(rows)) {
+            const int was = m.focus();
+            m.key(MenuKey::Down);
+            if (m.focus() == was) break;
+        }
+        const std::string on = m.rows()[size_t(m.focus())].title;
+        m.update(more);
+        CHECK(m.rows().size() > rows && m.rows()[size_t(m.focus())].title == on);
+        m.update(calm);
+        CHECK(m.rows().size() == rows && m.rows()[size_t(m.focus())].title == on);
+        // The same while he is one page further, or asked whether he is sure.
+        const MenuPage first = m.page();
+        m.key(MenuKey::Accept);
+        if (!m.isOpen() || m.page() == first) continue;
+        m.update(more);
+        m.key(MenuKey::Back);
+        CHECK(m.page() == first && m.rows()[size_t(m.focus())].title == on);
+    }
+    // What it was on is gone: something else has it.
+    m.open(more, {});
+    while (m.rows()[size_t(m.focus())].title != "Copy a report") m.key(m.focus() > find(m, "Copy a report") ? MenuKey::Up : MenuKey::Down);
+    m.update(calm);
+    CHECK(m.focus() >= 0 && m.focus() < int(rows) && m.rows()[size_t(m.focus())].focusable());
+}
+
 TEST(a_controller_reaches_all_of_the_menu) {
     MenuFacts f = playing();
     f.device = "iPhone", f.version = "Version 1", f.help = "3 places";
