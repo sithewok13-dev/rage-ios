@@ -1743,6 +1743,7 @@ int main(int argc, char** argv) {
     size_t begun = 0, triedUpTo = 0;
     int diedBefore = 0, attempts = 0;
     double errandEnd = std::numeric_limits<double>::infinity();  // of the errand under way
+    bool onward = false;  // rather than to fight without a round
     std::vector<Vec3> noRounds;  // lying behind bars, say: tried once in a level
     std::string noRoundsIn;
     bool trying = false;
@@ -4626,6 +4627,9 @@ int main(int argc, char** argv) {
             // From some place only the bomb car goes on: that is as far as the arrow leads on foot.
             Vec3 stood = s.game->playerFeet();
             double stoodFrom = s.time();
+            Vec3 post = stood;
+            float postYaw = s.game->yaw();
+            double postFrom = s.time();
             bool byCar = false;
             const double end = s.time() + double(number(300));
             run(0.6f, {});
@@ -4635,6 +4639,14 @@ int main(int argc, char** argv) {
             };
             while (before(end) && !s.game->leaving()) {
                 if (close()) break;
+                // Nobody stands like a post for long: a few steps to somewhere else, and on from there.
+                if (const Vec3 at = s.game->playerFeet(); s.game->driving() || length(at - post) > 1 || std::fabs(s.game->yaw() - postYaw) > 0.01f) post = at, postYaw = s.game->yaw(), postFrom = s.time();
+                else if (s.time() - postFrom > 10 && s.game->playerAlive() && s.game->hud().way && !s.bot->nearest(true)) {
+                    GameInput in;
+                    const int side = int(s.time()) % 4;
+                    in.forward = side < 2 ? -1.0f : 0.5f, in.right = side % 2 ? 1.0f : -1.0f, in.yaw = 0.01f;
+                    run(1, in), postFrom = s.time() - 5;
+                }
                 // Whoever falls gets up again further back.
                 if (!s.game->playerAlive() || s.game->phase() != Game::Phase::Playing) {
                     run(0.5f, {});
@@ -4718,7 +4730,16 @@ int main(int argc, char** argv) {
                     }
                 } else if (const Bandit* man = s.game->wayMan(); man && s.game->guide().line().empty()) {
                     // No way leads to him, up on a gallery, say: from where he can be hit.
-                    s.step(s.bot->toward(man->feet()));
+                    const EntityId id = man->entity();
+                    Vec3 thing = man->eye() - Vec3{0, 0, 30}, from;
+                    if (const double until = std::min(end, s.time() + 8); s.bot->armed() && s.bot->sightOf(thing, from))
+                        while (before(until) && s.game->playerAlive() && s.game->wayMan() && s.game->wayMan()->entity() == id) {
+                            GameInput in = s.bot->shootAt(s.game->wayMan()->eye() - Vec3{0, 0, 30}, from);
+                            const HudState hud = s.game->hud();
+                            s.bot->rearm(in), in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
+                            s.step(in);
+                        }
+                    else s.step(s.bot->toward(man->feet()));
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
                 } else if (const Entity* core = s.game->world().get(s.game->wayOpener()); core && Openers::isShot(s.game->world(), *core) && s.game->coreInView(*core, s.game->playerEye()) && !s.bot->nearest(true)) {
@@ -4850,10 +4871,11 @@ int main(int argc, char** argv) {
             }
             std::vector<std::string> next;
             if (!s.game->playerAlive() || s.game->phase() != Game::Phase::Playing) next = {"wait", "1"};
-            else if (s.bot->nearest(true)) next = {"hunt", "30", "wait", "0.5"};
+            // With his fists he gets at nobody behind bars: on along the arrow, every other time.
+            else if (s.bot->nearest(true) && (s.bot->armed() || !s.game->hud().way || (onward = !onward))) next = {"hunt", "30", "wait", "0.5"};
             else if (use) next = {"try", "fetch", "8", "wait", "1"};
             else if (atGoal() && !s.game->hud().prompt.empty()) next = {"use", "wait", "2"};
-            else if (atGoal() || !s.game->hud().way) next = {"wait", "1", "try", "hunt", "20"};
+            else if ((atGoal() && s.game->wayOpener() == kNoEntity) || !s.game->hud().way) next = {"wait", "1", "try", "hunt", "20"};
             else next = {"try", "arrow", std::to_string(std::max(5, int(std::min(end - s.time(), 60.0))))};
             next.push_back("errand");
             todo.insert(todo.begin() + std::ptrdiff_t(at), next.begin(), next.end());
