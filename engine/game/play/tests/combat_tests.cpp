@@ -470,6 +470,44 @@ TEST(wingsticks_find_their_way_and_come_back) {
     CHECK(r.game->flying().empty() && r.game->inventory().count("throwable/wingstick") == before - 1);
 }
 
+TEST(a_wingstick_goes_as_far_as_its_range_after_somebody) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(guy("guy", 1330, 0, carries("weapon/club") + "health = 60;", 1)));
+    r.game->give("throwable/wingstick", 3);
+    r.run(kTick, press(&GameInput::throwItem));
+    r.run(3);
+    CHECK(r.logged("threw") == 1 && r.bandit("guy").dead());
+}
+
+TEST(a_wingstick_beside_somebody_hits_him_where_it_is) {
+    // From wherever it comes near: it is a hit on some part of him and no blast on all of him.
+    for (const float side : {0.0f, 0.1f, 0.2f, 0.3f}) {
+        Rig r;
+        stock(r);
+        CHECK(r.start(guy("guy", 400, 0, carries("weapon/club") + "health = 60;", 1)));
+        r.game->placePlayer({0, 0, 0}, side);
+        r.game->give("throwable/wingstick", 3);
+        r.run(kTick, press(&GameInput::throwItem));
+        r.run(2);
+        CHECK(r.bandit("guy").dead() && r.logged("hit guy") == 1);
+        CHECK(!r.bandit("guy").headBox() || r.logged("hit guy body") == 0);
+    }
+}
+
+TEST(a_wingstick_keeps_clear_of_what_stands_beside_the_way) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(guy("guy", 300, 0, carries("weapon/club") + "health = 60;", 1)));
+    ProjectileDef def;
+    CHECK(readProjectile(*r.assets.decls, "wing", def));
+    const Vec3 from{0, 0, 60}, goal{300, 0, 60};
+    // In the open it begins in a curve to the left; somebody close by far to the side is flown at straight.
+    CHECK(wingstickWay(*r.game, def, from, {1, 0, 0}, goal).y > 0.1f);
+    const Vec3 close = wingstickWay(*r.game, def, from, normalize(Vec3{1, 1, 0}), {90, 0, 60});
+    CHECK(close.y < 0.3f);
+}
+
 TEST(grenades_bounce_and_go_off) {
     const Vec3 v = lobVelocity({0, 0, 50}, {300, 40, 0}, 1000, 0.8f);
     const Vec3 end = Vec3{0, 0, 50} + v * 0.8f - Vec3{0, 0, 0.5f * 1000 * 0.64f};

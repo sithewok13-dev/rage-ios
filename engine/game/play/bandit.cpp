@@ -1560,6 +1560,13 @@ Vec3 Bandit::local(Vec3 p) const {
     return {p.x * c + p.y * s, -p.x * s + p.y * c, p.z};
 }
 
+const HitBox* Bandit::trunkBox() const {
+    if (model_)
+        for (const HitBox& h : model_->hitBoxes)
+            if (h.damageGroup.find("torso") != std::string::npos) return &h;
+    return nullptr;
+}
+
 const HitBox* Bandit::headBox() const {
     if (model_)
         for (const HitBox& h : model_->hitBoxes)

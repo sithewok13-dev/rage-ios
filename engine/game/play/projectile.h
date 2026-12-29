@@ -69,6 +69,9 @@ std::string projectileOf(DeclLibrary& decls, const std::string& throwable, bool 
 
 // The velocity with which something thrown at `from` comes down at `to` after `seconds`.
 Vec3 lobVelocity(Vec3 from, Vec3 to, float gravity, float seconds);
+// The direction in which a wingstick leaves the hand of whoever looks that way: in a curve to the left, or if something
+// is in the way of that, to the right, straight on or straight at its goal.
+Vec3 wingstickWay(Game& game, const ProjectileDef& def, Vec3 from, Vec3 look, Vec3 goal);
 
 class Projectile {
 public:
