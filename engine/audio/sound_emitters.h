@@ -27,6 +27,8 @@ struct SoundEmitterDef {
 // Reads one "entity { layers { } entityDef name { } }" block. False if it is not an idSound that plays
 // anything or, as a loudspeaker, waits for others to do so.
 bool readSoundEmitter(const DeclNode& entity, SoundEmitterDef& out);
+// The text of only those entities of a level that are emitters: the others take 30 MB in the wasteland.
+std::string textOfEmitters(const Decl& entities);
 
 class SoundEmitters {
 public:

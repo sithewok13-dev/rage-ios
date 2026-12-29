@@ -275,3 +275,35 @@ TEST(what_a_stranger_took_for_the_game_is_known) {
     CHECK(isMultiplayerHalf("/x/RAGE/mp/") && isMultiplayerHalf("/x/RAGE/MP") && !isMultiplayerHalf("/x/RAGE"));
     CHECK(whatIsInstead("/no such folder").kind == K::Nothing);
 }
+
+TEST(the_directory_of_the_game_is_in_memory_once) {
+    const fs::path root = fs::temp_directory_path() / ("rage_directory_test_" + std::to_string(getpid()));
+    fs::remove_all(root), fs::create_directories(root / "base");
+    const auto write = [&](const std::vector<fake::Entry>& entries) {
+        const fake::Bytes a = fake::archive(entries);
+        std::ofstream(root / "base/gameresources.resources", std::ios::binary).write(reinterpret_cast<const char*>(a.b.data()), std::streamsize(a.b.size()));
+    };
+    std::vector<fake::Entry> all;
+    for (int i = 0; i < 500; ++i) all.push_back({"model", "crate/no" + std::to_string(i), "models/crate/no" + std::to_string(i), std::to_string(i)});
+    all.push_back({"model", "crate/no7", "models/crate/no7", "later"});
+    all.push_back({"file", "nothing stored", "", ""});
+    write(all);
+    std::string error;
+    GameData one, two;
+    CHECK(one.open(root.string(), GameData::Mode::SinglePlayer, error) && two.open(root.string(), GameData::Mode::SinglePlayer, error));
+    CHECK(one.archives()[0] == two.archives()[0]);
+    const auto text = [&](const GameData::Hit& hit) {
+        std::vector<uint8_t> bytes;
+        return one.read(hit, bytes, error) ? std::string(bytes.begin(), bytes.end()) : "none";
+    };
+    bool found = true;
+    for (int i = 0; i < 500; ++i) found = found && text(one.find("model", all[size_t(i)].name)) == all[size_t(i)].data && text(one.findFile(all[size_t(i)].file)) == all[size_t(i)].data;
+    CHECK(found);  // the seventh too: the first of two is the one
+    CHECK(text(one.find("Model", "Crate\\NO42")) == "42" && text(one.findFile("MODELS\\crate/no42")) == "42");
+    CHECK(!one.find("model", "crate/no500") && !one.find("modelcrate/", "no1") && !one.findFile("") && one.find("file", "nothing stored"));
+    // Another game in its place is read, and whoever still has the old one keeps it.
+    write({{"file", "new", "new", "new"}});
+    GameData three;
+    CHECK(three.open(root.string(), GameData::Mode::SinglePlayer, error) && three.archives()[0] != one.archives()[0] && three.findFile("new") && !one.findFile("new"));
+    fs::remove_all(root);
+}

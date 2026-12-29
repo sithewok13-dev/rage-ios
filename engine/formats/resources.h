@@ -87,8 +87,8 @@ private:
     RandomAccessFile file_;
     std::vector<uint8_t> directory_;  // the views in entries_ point into this
     std::vector<ResourceEntry> entries_;
-    std::unordered_map<std::string_view, uint32_t> byFile_;
-    std::unordered_map<std::string, uint32_t> byName_;
+    // Open hash tables of 1 + an index into entries_; 0 is free. There are 80,000 entries: maps would take 20 MB.
+    std::vector<uint32_t> byFile_, byName_;
     uint32_t sortedById_ = 0;  // entries_[0, sortedById_) have ascending ids
 };
 
@@ -131,7 +131,7 @@ public:
     bool open(const std::string& root, Mode mode, std::string& error);
 
     // archives()[0] is the base archive; later ones override earlier ones.
-    const std::vector<std::unique_ptr<ResourceArchive>>& archives() const { return archives_; }
+    const std::vector<std::shared_ptr<const ResourceArchive>>& archives() const { return archives_; }
 
     Hit findFile(std::string_view file) const;
     Hit find(std::string_view type, std::string_view name) const;
@@ -164,7 +164,7 @@ private:
     std::string modeRoot_;
     std::vector<std::string> textureFolders_;
     std::unordered_map<std::string, std::string> oddNames_;  // of files with large letters in them, by their small ones
-    std::vector<std::unique_ptr<ResourceArchive>> archives_;
+    std::vector<std::shared_ptr<const ResourceArchive>> archives_;  // the same ones for all that have this game open
     std::unordered_map<std::string, std::unique_ptr<RandomAccessFile>> streams_;
     std::string language_ = "english";
 };

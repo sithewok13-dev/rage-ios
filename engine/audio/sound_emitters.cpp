@@ -26,6 +26,21 @@ bool readSoundEmitter(const DeclNode& entity, SoundEmitterDef& out) {
     return (!out.sound.empty() || !out.voiceOver.empty() || out.waitForTrigger) && isFinite(out.position);
 }
 
+std::string textOfEmitters(const Decl& entities) {
+    std::string out;
+    SoundEmitterDef def;
+    const std::vector<DeclNode>& all = entities.root().children;
+    const char* const end = entities.text().data() + entities.text().size();
+    for (size_t i = 0; i < all.size(); ++i) {
+        if (all[i].key() != "entity" || !readSoundEmitter(all[i], def)) continue;
+        // Up to where the next one begins.
+        const char* const from = all[i].key().data();
+        const char* const to = i + 1 < all.size() && !all[i + 1].tokens.empty() ? all[i + 1].key().data() : end;
+        if (from < to) out.append(from, size_t(to - from)), out += '\n';
+    }
+    return out;
+}
+
 int SoundEmitters::load(const Decl& entities) {
     clear();
     SoundEmitterDef def;

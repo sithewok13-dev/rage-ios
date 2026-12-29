@@ -832,8 +832,12 @@ TEST(emitters_of_a_level) {
                   "entity { entityDef lamp { class = \"idLight\"; edit = { } } }\n"
                   "entity { entityDef lost { class = \"idSound\"; edit = { soundShader = \"nothing\"; } } }\n",
                   error));
+    // What is kept of the level: the four that are to sound, in their order, and no lamp.
+    Decl few;
+    CHECK(few.parse(textOfEmitters(d), error) && few.root().children.size() == 4 && few.text().find("lamp") == std::string::npos);
+    CHECK(few.root().children[1].find("entityDef.edit")->string("soundShader") == "tone.wav" && few.root().children[1].child("layers"));
     SoundEmitters e(w.sounds);
-    CHECK(e.load(d) == 3 && e.size() == 3);
+    CHECK(e.load(few) == 3 && e.size() == 3);
     e.setActiveLayers([](std::string_view layer) { return layer == "day"; });
     int birds = 0;
     SoundHandle last = 0;
