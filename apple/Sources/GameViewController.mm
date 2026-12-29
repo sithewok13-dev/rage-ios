@@ -2212,7 +2212,7 @@ static uint64_t ownState(uint64_t* bytes) {
             if (ok) {
                 runlog::phase("Loading: copying to the GPU");
                 tell(Part::Graphics, 0);
-                level->gpu = renderer->uploadAndRelease(scene, error);
+                level->gpu = renderer->uploadAndRelease(scene, error, [tell](float f) { tell(Part::Graphics, f); });
                 ok = level->gpu != nullptr;
             }
             if (ok) {
