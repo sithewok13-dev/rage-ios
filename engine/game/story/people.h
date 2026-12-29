@@ -61,6 +61,7 @@ struct SpeechCue {
     std::string sample;  // "sound/vo/english/....wav"; empty: be quiet
     Vec3 mouth;
     bool task = false;   // about a job or the story, and not only a greeting
+    EntityId follows = kNoEntity;  // who takes it along, if that is not the speaker
 };
 
 struct Subtitle {

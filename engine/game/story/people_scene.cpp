@@ -374,14 +374,16 @@ void People::announce(World& world, EntityId speaker, EntityId person) {
     if (!e) return;
     const size_t cues = cues_.size(), voices = voices_.size();
     announce(world, speaker, e->fields.text("voiceOver"), e->fields.text("voiceOverTalkerName"));
-    // Who fights is moved by others than us, but the words are still his: from his mouth, not from where the level keeps them.
+    // Who fights, or only sits in something that moves, is none of us, but the words are still his: from his mouth, not from
+    // where the level keeps them.
     const Entity* const who = person != kNoEntity ? world.get(person) : nullptr;
-    if (!who || !who->actor || who->actor->dead || !who->present()) return;
-    const Vec3 mouth = who->origin + Vec3{0, 0, 64};
-    if (cues_.size() > cues) cues_.back().mouth = mouth;
+    if (!who || !who->present() || (who->actor ? who->actor->dead : who->className != "idAnimated_AnimWeb")) return;
+    const Vec3 mouth = who->origin + Vec3{0, 0, who->actor ? 64.0f : 40.0f};  // guesses; the latter for one who sits
+    if (cues_.size() > cues) cues_.back().mouth = mouth, cues_.back().follows = who->id;
     if (voices_.size() == voices) return;
     voices_.back().at = mouth;
-    if (const std::string key = who->fields.text("npcName"); voices_.back().name.empty() && !key.empty()) voices_.back().name = sources_.text ? sources_.text(key) : key;
+    const std::string key = who->fields.text("npcName", who->fields.text("subtitleName"));
+    if (voices_.back().name.empty() && !key.empty()) voices_.back().name = sources_.text ? sources_.text(key) : key;
 }
 
 void People::announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& key) {
@@ -391,7 +393,7 @@ void People::announce(World& world, EntityId speaker, const std::string& voiceOv
     v.entity = speaker, v.at = e->origin;
     v.name = sources_.text && !key.empty() ? sources_.text(key) : key;
     if (!sources_.line(voiceOver, rng_(), v.line)) return;
-    if (!v.line.sample.empty()) cues_.push_back({speaker, v.line.sample, v.at, true});
+    if (!v.line.sample.empty()) cues_.push_back({speaker, v.line.sample, v.at, true, kNoEntity});
     voices_.push_back(std::move(v));
 }
 

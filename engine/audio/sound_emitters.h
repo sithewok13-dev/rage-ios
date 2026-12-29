@@ -49,6 +49,10 @@ public:
     // Another sound or recording out of the same place, with the emitter's own reach and volume. Also for those that have
     // nothing to play by themselves. 0 if there is no such emitter now, or if it cannot be heard from here.
     SoundHandle say(std::string_view entity, const std::string& sound);
+    // Words out of it, a recording of the voiceovers: whatever the emitter says about reach and volume counts, the rest is
+    // as for the recording, and it stays speech for which others make way. False if there is no such emitter now, or if it
+    // says nothing about that: play the recording by itself then.
+    bool speak(std::string_view entity, const std::string& recording, SoundHandle& sound);
     // As a script switches it on, with what it plays now; over and over if that is how it is.
     void on(std::string_view entity, const std::string& sound);
     bool stop(std::string_view entity, float fade = 0.05f);
@@ -67,7 +71,8 @@ private:
         std::vector<std::string> layers;
         std::vector<std::string> recordings;  // of a voiceover
         SoundPicker picker;
-        SoundParms parms;
+        SoundParms parms, words;
+        bool ownWords = false;  // there are such
         Vec3 position;
         float wait = 0, random = 0, countdown = 0;
         float faded = 0;  // decibels

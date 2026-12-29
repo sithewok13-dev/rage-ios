@@ -2050,7 +2050,8 @@ void Game::handle(const Event& e) {
         break;
     case Event::Type::DoorSound:
         // Of a way out, what turns on and on there would still be heard if the journey comes to nothing.
-        if (self) sound(e.text, self->origin, self->className.find("Leveltransition") != std::string::npos ? 0 : uint64_t(e.entity));
+        if (!self) break;
+        sound(e.text, self->origin, self->className.find("Leveltransition") != std::string::npos ? 0 : uint64_t(e.entity));
         break;
     case Event::Type::ScriptCall:
         // The level's script changes the music with these, where we have a logic of our own for it.
@@ -2178,11 +2179,16 @@ void Game::backFromFilm() {
 
 // ---- Sound and effects.
 
+// Owners of sounds are entities, or numbers beyond all of them.
+static EntityId speakerOf(uint64_t owner) { return owner < (1ull << 31) ? EntityId(owner) : kNoEntity; }
+
 void Game::sound(const std::string& name, Vec3 at, uint64_t owner, const std::string& channel) {
     if (name.empty()) return;
     SoundCue c;
     c.sound = name, c.position = at, c.owner = owner, c.channel = channel;
     c.positioned = !world_ || lengthSq(at - playerEye()) > 1;
+    // Who leaps, rides or is a lift takes it along.
+    if (const EntityId who = speakerOf(owner); world_ && owner && who != world_->player()) c.follows = who;
     sounds_.push_back(std::move(c));
 }
 
@@ -2199,9 +2205,6 @@ void Game::silence(uint64_t owner) {
     c.kind = SoundCue::Kind::StopLoops, c.owner = owner;
     sounds_.push_back(std::move(c));
 }
-
-// Owners of sounds are entities, or numbers beyond all of them.
-static EntityId speakerOf(uint64_t owner) { return owner < (1ull << 31) ? EntityId(owner) : kNoEntity; }
 
 float Game::tell(const std::string& name, Vec3 at, uint64_t owner, bool everywhere, const std::string& nameKey) {
     constexpr float kReads = 2048;  // a guess: from further away it is not to be understood
@@ -2232,7 +2235,8 @@ bool Game::onlyHeard(EntityId id) const {
 
 void Game::speak(const std::string& sample, Vec3 at, uint64_t owner) {
     sounds_.push_back({SoundCue::Kind::Speech, sample, at, true, owner, {}, false});
-    sounds_.back().loudspeaker = onlyHeard(speakerOf(owner));
+    if (!onlyHeard(speakerOf(owner))) return;
+    sounds_.back().loudspeaker = true, sounds_.back().channel = world_->get(speakerOf(owner))->name;
 }
 
 void Game::hush(uint64_t owner) { sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, owner, {}, false}); }

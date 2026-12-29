@@ -272,7 +272,7 @@ TEST(a_line_that_the_level_gives_to_somebody_is_his) {
 }
 
 TEST(who_fights_speaks_from_where_he_is) {
-    Rig r(entity("bob", "idAI2", at(700, 30) + "npcName = \"#bob\";") + entity("line", "idTarget_PlayVoiceOver", at(-3000, 0) + "voiceOver = \"vo/his\"; targets = { num = 1; item[0] = \"bob\"; }"));
+    Rig r(entity("bob", "idAI2", at(700, 30) + "npcName = \"#bob\";") + entity("driver", "idAnimated_AnimWeb", at(900, 0) + "subtitleName = \"#dan\";") + entity("line", "idTarget_PlayVoiceOver", at(-3000, 0) + "voiceOver = \"vo/his\"; targets = { num = 1; item[0] = \"bob\"; }"));
     CHECK(r.enter(false));
     const EntityId line = r.world->find("line")->id, bob = r.world->find("bob")->id;
     const auto said = [&](EntityId by) {
@@ -284,6 +284,12 @@ TEST(who_fights_speaks_from_where_he_is) {
     };
     CHECK(said(bob) == 700 && r.people->subtitle().speaker == "#bob");
     CHECK(said(line) == -3000);
+    // Neither does the driver of an airship fight, but he takes his words along.
+    const EntityId driver = r.world->find("driver")->id;
+    r.people->takeCues();
+    r.people->announce(*r.world, line, driver);
+    const std::vector<SpeechCue> c = r.people->takeCues();
+    CHECK(c.size() == 1 && c[0].mouth.x == 900 && c[0].follows == driver && c[0].speaker == line);
     r.world->find("bob")->actor->dead = true;
     CHECK(said(bob) == -3000);
 }

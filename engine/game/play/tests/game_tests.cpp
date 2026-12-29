@@ -882,6 +882,20 @@ TEST(sound_follows_the_game_without_data) {
     CHECK(r.game->takeSounds().empty());
 }
 
+TEST(who_moves_takes_his_sounds_along) {
+    Rig r;
+    CHECK(r.start(entity("guy", "idAI2", at(600, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
+    const EntityId guy = r.game->world().find("guy")->id, player = r.game->world().player();
+    const auto follows = [&](uint64_t owner) {
+        r.game->takeSounds();
+        r.game->sound("roar", {600, 0, 60}, owner);
+        const std::vector<SoundCue> all = r.game->takeSounds();
+        return all.size() == 1 ? all[0].follows : EntityId(-2);
+    };
+    CHECK(follows(uint64_t(guy)) == guy);
+    CHECK(follows(0) == kNoEntity && follows(uint64_t(player)) == kNoEntity && follows(1ull << 54) == kNoEntity);
+}
+
 TEST(short_taps_count_at_any_frame_rate) {
     Rig r;
     CHECK(r.start(""));

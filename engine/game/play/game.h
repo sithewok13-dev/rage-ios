@@ -97,11 +97,11 @@ struct SoundCue {
     Vec3 position;
     bool positioned = false;  // false: heard at the listener
     uint64_t owner = 0;       // stopping goes by owner and channel
-    std::string channel;      // for Announce the entity of the loudspeaker
+    std::string channel;      // for Announce the entity of the loudspeaker, for Speech too if it comes out of one
     bool loop = false;
     float volumeDb = 0;            // for Fade what is added from now on, within `seconds`
     float seconds = 0;
-    EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
+    EntityId follows = kNoEntity;  // that it goes along with: one of otherCars(), or an entity
     bool loudspeaker = false;      // an entity that is only there to be heard plays it
     bool task = false;             // for Speech and Voice: it says what is to be done, and all else gives way further
 };
