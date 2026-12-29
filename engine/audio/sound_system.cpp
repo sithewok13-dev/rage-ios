@@ -15,8 +15,8 @@ constexpr float kSpeechOver = 3;     // dB that it is to be over the rest
 constexpr float kMostYield = 9;      // dB
 constexpr float kTaskFrom = -20, kMostForTask = 15;  // the same for words that say what is to be done
 constexpr float kBesideShouts = 3;   // dB less of all while enemies shout and nobody speaks, or the limiter presses everything down
-constexpr float kSpeakerWall = 0.35f; // how much of a wall there is for a loudspeaker of the level: a hall has more than one
-constexpr float kShoutsYield = 0.5f; // the share of that by which enemies' voices are turned down
+constexpr float kSpeakerWall = 0.35f; // how much of a wall there is for a loudspeaker of the level (a hall has more than one) and for an order
+constexpr float kShoutsYield = 0.5f; // the share of that by which enemies' voices are turned down; all of it beside words that say what is to be done
 constexpr float kOpenHz = 20000;
 constexpr float kOnePlace = 48;
 constexpr int kOcclusionTestsPerUpdate = 4;
@@ -139,7 +139,7 @@ VoiceParams SoundSystem::voiceParams(const Instance& s) const {
     p.lowPassHz = hz < kOpenHz * 0.99f ? hz : 0;
     p.send = sendOf(s);
     const bool yields = s.parms.group != SoundGroup::Voice && s.parms.group != SoundGroup::Interface;
-    const float yield = yields || s.shout ? decibelsToGain(yieldDb_ * (yields ? 1 : kShoutsYield)) : 1, level = s.level * yield;
+    const float yield = yields || s.shout ? decibelsToGain(yields ? yieldDb_ : shoutsDb_) : 1, level = s.level * yield;
     p.send *= yield;
     for (int c = 0; c < 2; ++c)
         for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * level;
@@ -346,7 +346,7 @@ void SoundSystem::updateOcclusion(float seconds) {
         if (tests < kOcclusionTestsPerUpdate || !s.occlusionKnown) {
             // A new sound must not begin at the wrong level, so it is always tested.
             s.occlusionTarget = clampf(occlusionTest_(s.position, listener_.position), 0, 1);
-            if (s.loudspeaker) s.occlusionTarget *= kSpeakerWall;
+            if (s.loudspeaker || s.task) s.occlusionTarget *= kSpeakerWall;
             if (!s.occlusionKnown) s.occlusion = s.occlusionTarget;
             s.occlusionKnown = true;
             if (++tests == kOcclusionTestsPerUpdate) occlusionNext_ = (occlusionNext_ + i + 1) % n;
@@ -389,6 +389,8 @@ void SoundSystem::makeWayForSpeech(size_t mixed, float seconds) {
     }
     const float wanted = said > 0 ? -clampf(10 * std::log10(std::max(rest / said, 1e-6f)) + kSpeechOver, 0, task ? kMostForTask : kMostYield) : shouts ? -kBesideShouts : 0;
     yieldDb_ += clampf(wanted - yieldDb_, -kIn * seconds, kOut * seconds);
+    // An order is not to be shouted down either.
+    shoutsDb_ += clampf(wanted * (task ? 1 : kShoutsYield) - shoutsDb_, -kIn * seconds, kOut * seconds);
 }
 
 void SoundSystem::update(float seconds) {

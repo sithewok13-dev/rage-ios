@@ -71,7 +71,8 @@ private:
     int certificates() { return g().story()->count(def_.certificate); }
     void wrong(const std::string& what) { host_.wrong(name_ + ": " + what); }
     void warn() {
-        if (host_.warn) host_.warn();
+        // Not every time: after a second one in a level nothing given up comes back.
+        if (host_.warn && rng_() % 3 == 0) host_.warn();
     }
 
     void run(float seconds, const GameInput& in = {}) {

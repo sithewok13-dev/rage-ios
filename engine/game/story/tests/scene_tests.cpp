@@ -271,6 +271,23 @@ TEST(a_line_that_the_level_gives_to_somebody_is_his) {
     CHECK(!r.ann().talking() && r.people->subtitle().speaker == "#radio");
 }
 
+TEST(who_fights_speaks_from_where_he_is) {
+    Rig r(entity("bob", "idAI2", at(700, 30) + "npcName = \"#bob\";") + entity("line", "idTarget_PlayVoiceOver", at(-3000, 0) + "voiceOver = \"vo/his\"; targets = { num = 1; item[0] = \"bob\"; }"));
+    CHECK(r.enter(false));
+    const EntityId line = r.world->find("line")->id, bob = r.world->find("bob")->id;
+    const auto said = [&](EntityId by) {
+        r.people->takeCues();
+        r.people->announce(*r.world, line, by);
+        const std::vector<SpeechCue> c = r.people->takeCues();
+        CHECK(c.size() == 1);
+        return c.empty() ? 0.0f : c[0].mouth.x;
+    };
+    CHECK(said(bob) == 700 && r.people->subtitle().speaker == "#bob");
+    CHECK(said(line) == -3000);
+    r.world->find("bob")->actor->dead = true;
+    CHECK(said(bob) == -3000);
+}
+
 namespace {
 std::string offer(const std::string& job) {
     return "{ edit = { interactList = { num = 1; item[0] = { interactName = \"it\"; interactionJob = \"" + job + "\"; interactionJobVO = { jobOfferVO = \"vo/offer\"; } } } } }";
