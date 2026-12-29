@@ -639,12 +639,13 @@ bool Bot::gathers(Vec3& at) {
         }
         forCard_ = false;
         if (!find(450, searched_, thing_)) return quiet_ = 0, false;  // looks again a little later
-        search_ = 6;
+        search_ = 6, item_ = lies(thing_);
     }
     search_ -= kStep;
     Vec3 still;
     if (forCard_ && search_ > 0 && !noWay_ && lies(thing_)) return at = thing_, true;
     if (forCard_) return search_ = 0, false;
+    if (item_ && !lies(thing_)) return search_ = 0, false;  // taken; what lies beside it is next
     if (search_ <= 0 || noWay_ || !find(length(thing_ - game_.playerFeet()) + 1, searched_, still) || length(still - thing_) > 5) return searched_.push_back(thing_), search_ = 0, false;
     return at = thing_, true;
 }

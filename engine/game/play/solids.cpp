@@ -429,7 +429,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         if (!door && !mover && !obstacle && !still && e.className != "idDynamicEntity" && e.className != "idTowerTurret") continue;
         if (!e.fields.boolean("solid", true) || e.fields.text("clipModelInfo.type") == "CLIPMODEL_NONE") continue;
         std::string name = e.fields.text("clipModelInfo.clipModelName");
-        if (name.empty()) name = e.fields.text("renderModelInfo.model");
+        if (name.empty()) name = door ? doorLeaf(e) : e.fields.text("renderModelInfo.model");
         if (name.empty()) continue;
         // As large as it is drawn. Where the model lies far from its own origin that also is another place.
         const Vec3 scale = e.fields.vector("renderModelInfo.scale", {1, 1, 1});

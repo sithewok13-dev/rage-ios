@@ -149,11 +149,14 @@ private:
 class PitSearch {
 public:
     enum class State : uint8_t { Idle, Searching, Pit, Free };
-    void begin(Vec3 from, bool hall = false);  // a hall: up to 3000 units each way, and looked at more coarsely
+    // A hall: up to 3000 units each way, and looked at more coarsely. `voids`: in doubt he gets out, as where there is no floor
+    // at all; else he only jumps as high as he can, and stands on nothing steep.
+    void begin(Vec3 from, bool hall = false, bool voids = true);
     void drop() { state_ = State::Idle; }
     State step(const Traces& trace, int most = kTracesPerStep);
     State state() const { return state_; }
     const Aabb& reached() const { return reached_; }  // what there is of it
+    bool has(Vec3 p) const;                           // whether that is a place in there, or right beside one
 
 private:
     using Key = std::array<int, 3>;
@@ -168,7 +171,7 @@ private:
     size_t next_ = 0;
     int way_ = 0, traces_ = 0;
     float square_ = 0;
-    bool hall_ = false;
+    bool hall_ = false, voids_ = true;
 };
 
 // The same for a gap that is hardly larger than himself: how he moves there is what tells, for a line gets through where

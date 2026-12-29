@@ -351,6 +351,28 @@ class ClearGateLogic : public EntityLogic {
     }
 };
 
+// durar_start_cinematic: it gets dark while somebody else takes his place for the film, which begins a moment later.
+class IntoFilmLogic : public EntityLogic {
+    void called(World& world, Entity& self, EntityId) override {
+        world.emit(Event::Type::Signal, world.player(), kNoEntity, "fade", "1.25", 1);
+        world.afterScript(self, 1.5, 0, kNoEntity);
+    }
+    void timer(World& world, Entity&, int, EntityId) override { world.emit(Event::Type::Signal, world.player(), kNoEntity, "fade", "0.05", 0); }
+};
+
+// removeMutant: who has crossed the track goes away. Who is run over on it lies there for a moment.
+class RunnerGoneLogic : public EntityLogic {
+    void called(World& world, Entity& self, EntityId who) override {
+        const Entity* e = world.get(who);
+        if (!e || !e->actor || e->actor->kind != ActorKind::Ai) return;
+        if (e->actor->dead) world.afterScript(self, 6, 0, who);
+        else world.remove(who);
+    }
+    void timer(World& world, Entity&, int, EntityId who) override {
+        if (const Entity* e = world.get(who); e && e->active && e->actor && e->actor->dead) world.remove(who);
+    }
+};
+
 template <class T, class... Args>
 World::Factory make(Args... args) {
     return [=] { return std::make_unique<T>(args...); };
@@ -379,6 +401,7 @@ void registerScriptObjects(World& w) {
                                                      {8, Act::Fire, "target_show_fireworks_mutant_3"},
                                                      {8, Act::Fire, "target_job_signalling"}});
     });
+    w.registerScript("removeMutant", make<RunnerGoneLogic>());
     w.registerScript("switch_single_use", make<SingleSwitchLogic>());
     const auto sequence = [&](const char* name, Acts acts) { w.registerScript(name, make<SequenceLogic>(std::move(acts))); };
     sequence("radio_dish_rotate", {{0, Act::Sound, "radio_tower_dish", "machinery/motors_and_servos/8s_commtower_rotation"}, {0, Act::Turn, "radio_tower_dish", "", 8, 0, 110, 0}});
@@ -393,7 +416,8 @@ void registerScriptObjects(World& w) {
                                                                       {0, Act::Remove, "func_dynamic_osbridge_barricade3"},
                                                                       {0, Act::Remove, "func_dynamic_135"},
                                                                       {0, Act::Show, "func_dynamic_osbridge_downposition"}}));
-    // The buggy. What durar_start_cinematic does, a black picture, comes with the cinematic.
+    // The buggy.
+    w.registerScript("durar_start_cinematic", make<IntoFilmLogic>());
     w.registerScript("durar_repeat_get_radio", make<AskForRadioLogic>());
     sequence("durar_enable_vehicle_cinematic", {{0, Act::Give, "inventory/keys/dunebuster"}, {0, Act::Fire, "target_assign_vehicle_buggy"}, {0, Act::Fire, "target_relay_opendurargaragedoors"},
                                                 {0, Act::Fire, "target_show_clipboard_dan"}, {0, Act::Fire, "target_remove_monocle_dan"}, {0, Act::Fire, "target_teleport_claudius_neargate"}});

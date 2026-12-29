@@ -191,7 +191,8 @@ public:
             if (!lock) return;
             if (!g.spend(need, 1)) {
                 g.sound(kErrorSound, g.playerEye());
-                g.tell("You need a lock grinder. Make one at the workbench in your inventory.");
+                const std::string how = howToMake(g, need, false);
+                g.tell("You need a lock grinder. " + (how.empty() ? "Make one at the workbench in your inventory." : how));
                 return;
             }
             lock->grind(w, *self);
@@ -281,11 +282,12 @@ private:
 
 }  // namespace
 
-Purse purseOf(Game& g) {
+// To look into, not to take from.
+static Purse bagOf(const Game& g) {
     Purse p;
     p.count = [&g](const std::string& i) { return g.inventory().count(i); };
-    p.give = [&g](const std::string& i, int n) { return g.give(i, n, true); };
-    p.take = [&g](const std::string& i, int n) { return g.spend(i, n); };
+    p.give = [](const std::string&, int) { return 0; };
+    p.take = [](const std::string&, int) { return false; };
     p.items = [&g] {
         std::vector<std::string> out;
         for (const Inventory::Weapon& w : g.inventory().weapons()) out.push_back(w.name);
@@ -294,6 +296,41 @@ Purse purseOf(Game& g) {
         return out;
     };
     return p;
+}
+
+Purse purseOf(Game& g) {
+    Purse p = bagOf(g);
+    p.give = [&g](const std::string& i, int n) { return g.give(i, n, true); };
+    p.take = [&g](const std::string& i, int n) { return g.spend(i, n); };
+    return p;
+}
+
+bool canMake(const Game& g, const std::string& item) {
+    const Workbench bench(*g.assets().decls, bagOf(g));
+    const std::vector<Recipe> all = bench.recipes();
+    return std::any_of(all.begin(), all.end(), [&](const Recipe& r) { return sameName(r.makes, item) && bench.times(r) > 0; });
+}
+
+std::string howToMake(const Game& g, const std::string& item, bool pad) {
+    if (canMake(g, item)) return std::string("You have the parts for one: open the inventory (") + (pad ? "[Options]" : "bag") + ") and choose Workbench.";
+    DeclLibrary& decls = *g.assets().decls;
+    const Purse bag = bagOf(g);
+    std::vector<std::string> missing;
+    bool plan = false;
+    for (const Recipe& r : Workbench(decls, bag).recipes()) {
+        if (!sameName(r.makes, item)) continue;
+        plan = true;
+        for (const Recipe::Part& p : r.parts) {
+            Goods what;
+            const std::string name = bag.count(p.item) < p.count && readGoods(decls, p.item, what) ? g.assets().strings.get(what.name, "") : "";
+            if (!name.empty()) missing.push_back(name);
+        }
+        break;
+    }
+    if (!plan) return {};
+    std::string text = "The workbench in your inventory makes one";
+    for (size_t i = 0; i < missing.size(); ++i) text += (i == 0 ? ". You still need " : i + 1 == missing.size() ? " and " : ", ") + missing[i];
+    return text + ".";
 }
 
 void addTownNeeds(DeclLibrary& decls, const Field& entity, std::vector<std::string>& items) {

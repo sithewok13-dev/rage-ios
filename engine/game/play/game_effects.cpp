@@ -38,6 +38,7 @@ constexpr Muzzle kMuzzles[] = {
 
 constexpr uint32_t kSeen = kContentsSolid | kContentsOpaque;  // in some levels the ground one sees is not what one stands on
 constexpr size_t kMostShadows = 24;
+constexpr size_t kMostShotLights = 4;
 constexpr float kShadowsWithin = 2600;
 constexpr size_t kMostSunShadows = 12;
 constexpr float kSunShadowsWithin = 5000, kManShadeWithin = 1500;
@@ -114,6 +115,19 @@ void Game::throwOwnCase() {
     Axis look;
     look.x = forwardFromAngles(yaw_, pitch_), look.y = -rightFromYaw(yaw_), look.z = cross(look.x, look.y);
     throwCase(gun_.def(), playerEye() + look.toWorld(ejector_.at), look.toWorld(ejector_.way), motion_.velocity);
+}
+
+void Game::lightUp(EntityId by, const WeaponDef& weapon, Vec3 at) {
+    const auto fx = weapon.fx.empty() || assets_.roundLight == kNone ? nullptr : assets_.effectDecls.fx(weapon.fx);
+    if (!fx) return;
+    for (const FxPart& p : fx->parts) {
+        if (!(p.light.radius > 0) || !p.startsWith("FX_WEAPON_START_FIRE") || (p.ammo >= 0 && p.ammo != weapon.ammoKind)) continue;
+        const auto known = std::find_if(shotLights_.begin(), shotLights_.end(), [&](const ShotLight& l) { return l.by == by; });
+        if (known == shotLights_.end() && shotLights_.size() >= kMostShotLights) return;
+        ShotLight& l = known == shotLights_.end() ? shotLights_.emplace_back() : *known;
+        l = {by, {at + p.offset, p.light.radius, p.light.color, assets_.roundLight}, 0};
+        return;
+    }
 }
 
 void Game::flash(Vec3 at, float size, Vec3 direction) {
@@ -275,7 +289,7 @@ bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
     // stand: a quarter of what one sees at a glance, three times a second (measured with rage_play --flashes).
     // Where a blast follows, that makes two at once.
     // For the same reason it is as large in the picture whatever the angle the hands are seen under.
-    one.start(def, at, axis, scale * std::tan(v.fovY * 0.5f) / std::tan(radians(kFlashLens * 0.5f)) * (calm_ || blastFollows_ ? 0.7f : gun_.def().automatic ? 1.0f : 1.6f));
+    one.start(def, at, axis, scale * std::tan(v.fovY * 0.5f) / std::tan(radians(kFlashLens * 0.5f)) * (calm_ || blastFollows_ ? 0.7f : gun_.def().automatic ? 0.75f : 1.6f));
     one.update((1 - muzzleFlash_) * 0.05f);
     const size_t from = frame.sprites.size();
     one.draw(frame);
