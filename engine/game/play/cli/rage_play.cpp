@@ -180,6 +180,7 @@ const char* kUsage =
     "  floor ENTITY|X,Y,Z          the floor nearest to it, and whether the level knows a way there from here\n"
     "  ladders                     where they are\n"
     "  lifts                      stands on many points of every lift and tells where there is no arrow\n"
+    "  arrows [EVERY]              puts the player all over the floor that he gets to from here, and tells where no arrow leads on\n"
     "  around                      what stands around him, as far as 150 units\n"
     "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
     "  trek ENTITY|X,Y,Z           drives as near to it as a vehicle gets, over open ground too\n"
@@ -1342,10 +1343,8 @@ private:
     int filmed = 0;
 };
 
-// Pictures of a whole level, to look through for what is wrong with it.
-void sweep(Session& s, const std::string& name, float every, int first, int count) {
-    const NavMesh& nav = s.assets.nav;
-    every = std::max(every, 50.0f);
+// Places all over the floor of the characters, one each so many units.
+std::vector<Vec3> floorPlaces(const NavMesh& nav, float every) {
     std::vector<Vec3> places;
     const auto free = [&](Vec3 p) {
         return std::none_of(places.begin(), places.end(), [&](Vec3 q) { return std::abs(q.z - p.z) < 120 && length(q - p) < every; });
@@ -1363,6 +1362,59 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
                 if (const Vec3 p = middle + normalize(way) * d; free(p)) places.push_back(p);
         }
     }
+    return places;
+}
+
+// Whether somebody with something to do is led there from wherever he may be: on every piece of floor that he gets to from
+// here, as things are now.
+void arrows(Session& s, float every) {
+    const NavMesh& nav = s.assets.nav;
+    const Vec3 home = s.game->playerFeet();
+    std::vector<Vec3> places;
+    {
+        const std::vector<Aabb> shut = s.game->solids().obstacles(Mover::Player);
+        NavOptions options;
+        options.moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+        options.obstacles = shut.data(), options.obstacleCount = shut.size();
+        NavScratch scratch;
+        for (const Vec3 p : floorPlaces(nav, every))
+            if (NavPath path; nav.findPath(home, p, options, scratch, path) && path.complete) places.push_back(p);
+    }
+    int asked = 0, none = 0;
+    float longest = 0;
+    const std::string map = s.game->assets().map;
+    for (const Vec3 p : places) {
+        for (int i = 0; i < 1200 && !s.game->playerAlive(); ++i) s.step({});
+        if (s.game->assets().map != map || s.game->leaving() || !s.game->playerAlive() || s.game->driving()) break;
+        s.game->placePlayer(p, 0);
+        const double from = s.time();
+        HudState h;
+        do {
+            for (int i = 0; i < 15; ++i) s.step({});
+            h = s.game->hud();
+        } while (!h.way && s.time() - from < 6 && s.game->playerAlive() && !s.game->leaving());
+        if (h.objective.empty() || h.film || h.remote || !s.game->playerAlive() || s.game->screen() || s.game->leaving()) continue;
+        ++asked;
+        if (h.way) {
+            longest = std::max(longest, float(s.time() - from));
+            continue;
+        }
+        ++none;
+        const Entity* const opener = s.game->world().get(s.game->wayOpener());
+        const std::string by = opener ? opener->name : "-";
+        while (!s.game->hud().way && s.time() - from < 40 && s.game->playerAlive() && !s.game->leaving()) s.step({});
+        const Vec3 at = s.game->playerFeet();
+        std::printf("NO ARROW %s at (%.0f %.0f %.0f) \"%s\" opener %s, %s, then at (%.0f %.0f %.0f)\n", map.c_str(), double(p.x), double(p.y), double(p.z), h.objective.c_str(), by.c_str(),
+                    s.game->hud().way ? (std::to_string(int(s.time() - from)) + " s").c_str() : "never", double(at.x), double(at.y), double(at.z));
+    }
+    std::printf("ARROWS %s: %zu places, %d asked, %d without, %.1f s at most\n", map.c_str(), places.size(), asked, none, double(longest));
+}
+
+// Pictures of a whole level, to look through for what is wrong with it.
+void sweep(Session& s, const std::string& name, float every, int first, int count) {
+    const NavMesh& nav = s.assets.nav;
+    every = std::max(every, 50.0f);
+    std::vector<Vec3> places = floorPlaces(nav, every);
     // Along the roads of an open level, with more between.
     for (const RoadNetwork::Road& r : s.assets.roads.roads())
         for (const RoadPoint& p : r.points)
@@ -2737,6 +2789,8 @@ int main(int argc, char** argv) {
             const float every = number(400);
             const int first = int(number(0)), count = int(number(100000));
             sweep(s, name, every, first, count);
+        } else if (c == "arrows") {
+            arrows(s, std::max(100.0f, number(400)));
         } else if (c == "shotof") {
             const std::string who = word(), name = word();
             const float angle = radians(number(30)), distance = number(170);
