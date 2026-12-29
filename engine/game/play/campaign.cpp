@@ -51,7 +51,7 @@ void Campaign::setLanguage(const std::string& language) {
 std::string Campaign::language() const { return game_ ? game_->language() : "english"; }
 
 bool Campaign::fits(const GameAssets& loaded) const {
-    return loaded.map == map() && loaded.wishes == carWishes() && (!loaded.game || !game_ || loaded.game->language() == game_->language());
+    return loaded.map == map() && loaded.wishes == carWishes() && loaded.opening == opening() && loaded.tripLayers == tripLayers() && (!loaded.game || !game_ || loaded.game->language() == game_->language());
 }
 
 std::string Campaign::text(const std::string& key) {

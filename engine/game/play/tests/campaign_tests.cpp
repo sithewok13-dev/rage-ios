@@ -2218,3 +2218,64 @@ TEST(a_bomb_that_comes_is_still_there_after_loading) {
     t.rig.run(10);
     CHECK(t.rig.logged("bomb goes off") == 1);
 }
+
+TEST(a_level_loaded_for_the_opening_is_only_for_that) {
+    Trip t;
+    t.campaign.newGame(Campaign::Beginning::Ark);
+    GameAssets& a = t.rig.assets;
+    a.map = t.campaign.map(), a.wishes = t.campaign.carWishes();
+    CHECK(t.campaign.opening() && !t.campaign.fits(a));
+    a.opening = true;
+    CHECK(t.campaign.fits(a));
+    t.campaign.newGame(), a.wishes = t.campaign.carWishes();
+    CHECK(!t.campaign.opening() && !t.campaign.fits(a));
+    a.opening = false;
+    CHECK(t.campaign.fits(a));
+    // A trip has layers of its own, and the level without them is another one.
+    a.tripLayers = {"lay/trip"};
+    CHECK(!t.campaign.fits(a));
+    a.tripLayers.clear(), a.map = "game/cave";
+    CHECK(!t.campaign.fits(a));
+}
+
+// What a save would hold after a few seconds, but for the time of day.
+std::vector<uint8_t> after(Trip& t, double seconds) {
+    t.rig.run(seconds);
+    t.game().store();
+    t.campaign.story().extras().erase("entrances");
+    return t.campaign.story().save(t.game().world(), 0);
+}
+
+TEST(nothing_of_one_game_is_left_in_the_next) {
+    Trip fresh, used;
+    const std::string other = fresh.file + ".other";
+    CHECK(fresh.enter());
+    fresh.rig.run(1);
+    fresh.press(&GameInput::use);
+    CHECK(fresh.campaign.write(fresh.campaign.pack(fresh.game()), fresh.error, other));
+    const std::vector<uint8_t> begun = [] {
+        Trip t;
+        return t.enter() ? after(t, 3) : std::vector<uint8_t>();
+    }();
+    CHECK(!begun.empty());
+
+    // A long game with things of all kinds in it, through another level.
+    CHECK(used.enter());
+    used.campaign.story().give(kKey, 1), used.campaign.story().give(kLaterKey, 1), used.campaign.story().give("inventory/currency/currency_unit", 77);
+    used.campaign.story().setGameState("somewhere", 3);
+    used.rig.run(5);
+    used.campaign.story().goTo("game/cave", "mouth");
+    used.campaign.leave(used.game());
+    used.campaign.pack();
+    CHECK(used.enter());
+    used.rig.run(2);
+    // Then a new one, in the same program.
+    used.rig.game.reset();
+    used.campaign.newGame();
+    CHECK(used.enter() && after(used, 3) == begun);
+    // And one from another file, while that is played.
+    CHECK(used.campaign.resume(used.error, other) && used.enter());
+    CHECK(fresh.campaign.resume(fresh.error, other) && fresh.enter());
+    CHECK(after(used, 3) == after(fresh, 3));
+    std::remove(other.c_str());
+}
