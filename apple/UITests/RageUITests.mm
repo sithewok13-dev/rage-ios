@@ -893,6 +893,79 @@ static const NSTimeInterval kPatience = 90;
     [self checkStanding:@"after the controller"];
 }
 
+// An iPad where apps have windows: made smaller while somebody plays, and with another one in front. The workflow says with
+// RAGE_WINDOWS how they are switched on: "settings", as a person does it, or "done" already.
+- (void)testWindowsOnAniPad {
+    NSString* const how = NSProcessInfo.processInfo.environment[@"RAGE_WINDOWS"];
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!how || !game) return;
+    self.continueAfterFailure = YES;
+    NSString* const name = [@"window-" stringByAppendingString:how];
+    const auto shot = [&](NSString* what) { [self screenshot:[NSString stringWithFormat:@"%@-%@", name, what]]; };
+    XCUIApplication* const settings = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.Preferences"];
+    if ([how isEqualToString:@"settings"]) {
+        [settings launch];
+        const auto find = [&](NSString* part) {
+            return [[settings descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS[c] %@", part]].firstMatch;
+        };
+        XCUIElement* const page = find(@"Multitasking");
+        for (int i = 0; i < 6 && !(page.exists && page.isHittable); ++i) [[settings coordinateWithNormalizedOffset:CGVectorMake(0.15, 0.7)] pressForDuration:0.05 thenDragToCoordinate:[settings coordinateWithNormalizedOffset:CGVectorMake(0.15, 0.3)]];
+        if (page.exists) [page tap];
+        [NSThread sleepForTimeInterval:2];
+        XCUIElement* const windowed = find(@"Windowed");
+        const BOOL there = [windowed waitForExistenceWithTimeout:10];
+        shot(@"0-settings");
+        XCTAssertTrue(there, @"no windows in Settings: %@", settings.debugDescription);
+        if (!there) return;
+        [windowed tap];
+        [NSThread sleepForTimeInterval:3];
+        shot(@"1-chosen");
+    }
+
+    [self launch:@[ @"-RageTestGame", game ]];
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:[how isEqualToString:@"settings"] ? @"Slot 2" : @"Slot 3"]];  // an empty one
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+    [self waitFor:@"playing" toBe:@YES];
+    [self checkStanding:@"before"];
+    shot(@"2-before");
+    const auto tell = [&](NSString* when) {
+        NSDictionary* const s = [self statusNow];
+        const CGRect f = self->_app.windows.firstMatch.frame;
+        [self note:[NSString stringWithFormat:@"%@ %@: the test sees %.0f %.0f %.0fx%.0f, the app %@, menu \"%@\", paused by \"%@\", sound %@", name, when, f.origin.x, f.origin.y, f.size.width, f.size.height, s[@"way"] ?: @"says nothing", s[@"menu"], s[@"pausedBy"], s[@"sounding"]]];
+        return s;
+    };
+    tell(@"before");
+
+    // By its lower right corner, as people do, while nobody holds anything.
+    XCUIApplication* const system = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];
+    [[system coordinateWithNormalizedOffset:CGVectorMake(0.995, 0.993)] pressForDuration:0.5 thenDragToCoordinate:[system coordinateWithNormalizedOffset:CGVectorMake(0.62, 0.62)]];
+    [NSThread sleepForTimeInterval:3];
+    shot(@"3-smaller");
+    NSDictionary* s = tell(@"made smaller");
+    XCTAssertEqual([(NSString*)s[@"menu"] length], 0, @"nothing is in front of it");
+    [self checkStanding:@"made smaller"];
+    NSArray* const before = [self status][@"feet"];
+    [self dragFrom:CGVectorMake(0.25, 0.7) to:CGVectorMake(0.25, 0.5) hold:1.5];
+    NSArray* const now = [self status][@"feet"];
+    XCTAssertGreaterThan(fabs([now[0] doubleValue] - [before[0] doubleValue]) + fabs([now[1] doubleValue] - [before[1] doubleValue]), 5, @"the stick in a smaller window");
+
+    // The app next to it.
+    [settings activate];
+    [NSThread sleepForTimeInterval:4];
+    shot(@"4-another");
+    [self note:[NSString stringWithFormat:@"%@: with another one in front the app %@", name, [self stateOfTheApp]]];
+    tell(@"another in front");
+    [_app activate];
+    [NSThread sleepForTimeInterval:3];
+    shot(@"5-back");
+    s = tell(@"back");
+    XCTAssertGreaterThan([(NSString*)s[@"menu"] length], 0, @"the game went on without anybody");
+    if (_app.buttons[@"Resume"].exists) [self pressAway:_app.buttons[@"Resume"]];
+    [self checkStanding:@"back"];
+}
+
 // Getting up again: an arrow for each thumb, and then both hold on.
 - (void)testDefibrillator {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"rise" ]];
