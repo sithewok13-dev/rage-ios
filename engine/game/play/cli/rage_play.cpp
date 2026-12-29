@@ -77,10 +77,13 @@ const char* kUsage =
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
-    "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were\n"
+    "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were;\n"
+    "                 tells of what goes on and on although whoever it belongs to is dead or gone (STILL HEARD)\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
+    "  --haze         hot air and blasts bend what is behind them, which the app does not do yet\n"
+    "  --focus        what is far is blurred as the level says; the same\n"
     "  --effects L    low, medium or high: the switch in the settings\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
@@ -449,6 +452,7 @@ public:
             LoadOptions load;
             load.collision = false;
             load.memoryBudget = memory;
+            load.bends = haze;
             assets.addTo(load);
             const LevelRegistry::Entry* entry = nullptr;
             const std::vector<LevelRegistry::Entry> list = registry.list(gameDir);
@@ -1020,6 +1024,7 @@ public:
             sound->system().library().waitForLoads();  // it runs faster than a player's game: they would come late
             float left[800], right[800];
             sound->mixer().render(left, right, 800);
+            if (!table.empty() && ++listened_ % 60 == 0) leftOver();
             for (int k = 0; k < 800 && !wav.empty(); ++k) samples.push_back(left[k]), samples.push_back(right[k]);
         } else {
             const std::vector<SoundCue> cues = game->takeSounds();
@@ -1079,7 +1084,7 @@ public:
     double flashSecond = -1;
     float turned = 0, lightLow = 0, lightHigh = 0, flashMost = 0, faintMost = 0;
     int flashSeconds = 0, faintSeconds = 0;
-    bool flashes = false, calm = false;
+    bool flashes = false, calm = false, haze = false, focus = false;
 
     Image paint(const GameView& v, const DynamicFrame& frame, double time, uint32_t w, uint32_t h, RenderStats& r) {
         RenderParams p;
@@ -1091,7 +1096,7 @@ public:
         p.nearPlane = 0.05f * assets.unitsPerMeter;
         p.time = time;
         p.dynamic = &frame;
-        p.quality = quality, p.quality.calm = calm;
+        p.quality = quality, p.quality.calm = calm, p.quality.focus = focus;
         if (flashes) p.decoded = &decoded;
         const PageStreamer::View view = streamingView(p);
         DynamicDraws draws;
@@ -1126,7 +1131,7 @@ public:
         draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(width) / float(height), p.nearPlane) * p.view, p.eye);
         const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
-        p.quality = quality, p.quality.calm = calm;
+        p.quality = quality, p.quality.calm = calm, p.quality.focus = focus;
         RenderStats r;
         if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
@@ -1235,6 +1240,21 @@ private:
     Scene scene;
     std::unique_ptr<SoftwarePages> pages;
     Occluders walls;
+    // What goes on and on of somebody who is dead or gone: whoever began it forgot to end it.
+    void leftOver() {
+        std::map<SoundHandle, int> now;
+        for (const SoundSystem::Loop& l : sound->system().owned()) {
+            if (l.owner >= 1ull << 31) continue;  // no entity
+            const Entity* e = game->world().get(EntityId(l.owner));
+            if (e && e->active && !(e->actor && e->actor->dead)) continue;
+            const auto it = left_.find(l.handle);
+            const int seconds = now[l.handle] = it == left_.end() ? 1 : it->second + 1;
+            if (seconds == 4) std::printf("%8.2f  STILL HEARD %s of %s, who is %s\n", time(), l.name.c_str(), e ? e->name.c_str() : "somebody", e && e->active ? "dead" : "gone");
+        }
+        left_ = std::move(now);
+    }
+    std::map<SoundHandle, int> left_;  // seconds since then
+    uint32_t listened_ = 0;
     std::unique_ptr<GameSound> sound;
     EntityId room = kNoEntity;  // whose echo is heard
     std::vector<float> samples;
@@ -1382,6 +1402,8 @@ int main(int argc, char** argv) {
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--calm") s.calm = true;
+        else if (o == "--haze") s.haze = true;
+        else if (o == "--focus") s.focus = true;
         else if (o == "--effects") {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);

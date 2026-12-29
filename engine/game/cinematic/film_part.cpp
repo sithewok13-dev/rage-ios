@@ -254,6 +254,8 @@ private:
 
     void finish(Game& g) {
         film_.running = false;
+        g.silence(kFilmSound);
+        if (film_.hands != kNoEntity) g.silence(uint64_t(film_.hands));
         holdFor_ = std::max(kHold, int(film_.blendOut * kTicksPerSecond));
         g.world().finishCinematic(film_.camera);
         back_ = GameView();

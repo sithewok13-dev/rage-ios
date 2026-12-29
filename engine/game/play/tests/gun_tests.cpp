@@ -402,3 +402,14 @@ TEST(a_net_of_panels_feeds_a_turret) {
     r.run(0.5);
     CHECK(!turretHasPower(w, tower) && !turretWorks(w, tower));
 }
+
+TEST(what_has_no_power_does_not_hum) {
+    Rig r;
+    CHECK(r.start(entity("core", "idRegimeTile", at(0, 3000, 0) + "startOff = true; powerDownTime = -1; sndReactivate = \"hum\"; sndPowerDown = \"off\";")));
+    Sounding s;
+    World& w = r.game->world();
+    // On, off and on again.
+    std::vector<int> hums;
+    for (int i = 0; i < 4; ++i) w.activateByName("core", kNoEntity), r.run(0.1), s.hear(*r.game), hums.push_back(s.of("hum"));
+    CHECK(hums[0] + hums[1] == 1 && hums[1] + hums[2] == 1 && hums[2] + hums[3] == 1);
+}

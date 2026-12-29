@@ -1066,13 +1066,13 @@ private:
         if (!w) return;
         if (!here) {
             if (guns_.trigger.firing()) g.silence(kGunSound), guns_.trigger.reset(guns_.firing);
-            target_ = kNoEntity, lock_ = 0;
+            unlock(g), target_ = kNoEntity;
             return;
         }
         if (next && guns_.slots.size() > 1) {
             if (guns_.trigger.firing()) g.silence(kGunSound);
             guns_.choose((guns_.chosen + 1) % guns_.slots.size());
-            w = guns_.main(), target_ = kNoEntity, lock_ = 0;
+            unlock(g), w = guns_.main(), target_ = kNoEntity;
         }
         takeAim(g, v, *w);
         const Vec3 from = muzzle(g, kind_->model, v, *w, guns_.yaw);
@@ -1087,7 +1087,7 @@ private:
         const Vec3 way = clampAim(v, from, aim, swing, *w, guns_.yaw, guns_.pitch, on, kPitchHelp);
         const int rounds = racing_ ? arms_.rounds : g.inventory().count(w->ammo);
         const VehicleTrigger::Result t = guns_.trigger.step(kDt, in.fire, rounds);
-        if (t.dry) g.sound(w->drySound.empty() ? "weapon/vehicle/empty_01" : w->drySound, g.playerEye(), kGunSound + 1);
+        if (t.dry) g.sound(w->drySound.empty() ? "weapon/vehicle/empty_01" : w->drySound, g.playerEye());  // may go on and on, so it is nobody's
         // At the ear, so that it comes along.
         if (t.began) burstSound(g, w->fireLoop, g.playerEye(), kGunSound, kNoEntity);
         if (t.ended) g.silence(kGunSound), g.sound(w->fireEnd, g.playerEye(), kGunSound + (1ull << 39));
@@ -1124,6 +1124,12 @@ private:
         guns_.sound = kGunSound;
     }
 
+    // The tone of a target that is held goes on until it is lost.
+    void unlock(Game& g) {
+        if (lock_ > 0) g.silence(kGunSound + 2);
+        lock_ = 0;
+    }
+
     // One thumb steers and the other holds the trigger, so the guns find their target by themselves.
     void takeAim(Game& g, const Vehicle& v, const VehicleWeaponDef& w) {
         const Vec3 eye = v.middle() + Vec3{0, 0, 30};
@@ -1147,7 +1153,7 @@ private:
             if (score < best && (m.entity == before && ticks_ % 6 ? true : g.solids().sees(eye, m.at))) best = score, found = m;
         }
         target_ = found.entity, targetAt_ = found.at, targetVelocity_ = found.velocity;
-        if (target_ == kNoEntity || target_ != before) lock_ = 0;
+        if (target_ == kNoEntity || target_ != before) unlock(g);
         if (target_ == kNoEntity || !w.missile) return;
         const bool was = lock_ >= w.lockSeconds;
         if (lock_ == 0) g.sound(w.acquiring, g.playerEye(), kGunSound + 2);

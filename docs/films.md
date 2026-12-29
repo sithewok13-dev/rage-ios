@@ -1,7 +1,7 @@
 # The game's two films
 
 RAGE opens with a film and closes with one: `base/video/rage_intro.bik` and `rage_outro.bik`. Nothing on an iPhone or iPad
-plays that kind of file, and the app has no decoder for it. If you convert your own two files, the app shows the first before
+plays that kind of file, and the app has no decoder for it. If you convert your own two files, the app, Serenity Now, shows the first before
 a new game (with "Play the opening" on) and the second before the names of the makers. Without them nothing else is missing.
 
 You need [ffmpeg](https://ffmpeg.org), version 4 or newer, on a computer. In the folder `base/video` of your copy, on a Mac or Linux:
@@ -13,7 +13,8 @@ done
 ```
 
 On Windows, run the line that begins with `ffmpeg` twice, with the names written out in place of `$f`. Then put
-`rage_intro.mp4` and `rage_outro.mp4` into `base/video` of the game's folder on the device. They take about 56 and 27 MB.
+`rage_intro.mp4` and `rage_outro.mp4` into `base/video` of the game's folder on the device: in the
+Files app, On My iPhone > Serenity Now > the game's folder (`Rage`, if the app made it) > base > video. They take about 56 and 27 MB.
 
 What the sound tracks are: the first is the front pair, the second the rear pair, the third the bass, and from the fourth on the
 middle, where the voices are. The first film has eight of the last kind, by all appearances one for each language. The

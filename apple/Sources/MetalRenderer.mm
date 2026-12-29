@@ -1119,6 +1119,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     const bool way = glarePipeline_ && screenPipeline_ && screenPicturePipeline_ && !shared_->screenFailed && (twoPasses_ || shared_->onePassWorked);
     glareStrength_ = quality_.glare && way && glareInView(g) ? glareStrength(look) : 0;
     particlesShine_ = clampf(look.glareOfParticles, 0, 8);
+    focus_ = focusTerms(look, quality_.focus && way && focusPipeline_, uint32_t(height)), nearPlane_ = cam.nearPlane;
     u.fogColor = v4(f.look.fogColor, f.look.exposure);
     u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
     const GradingTerms& t = f.grading;
@@ -1240,7 +1241,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
     }
     if (!slot.instances || !slot.joints) return [[cmd renderCommandEncoderWithDescriptor:target] endEncoding];
 
-    const MTLStoreAction lastStore = target.colorAttachments[0].storeAction;
+    const MTLStoreAction lastStore = target.colorAttachments[0].storeAction, lastDepth = target.depthAttachment.storeAction;
     if (twoPasses_) {
         // Those of a view may be of a kind that cannot be kept from one pass to the next.
         const auto own = [&](id<MTLTexture> __strong& t, MTLPixelFormat format) {
@@ -1294,7 +1295,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
         [pass.enc endEncoding];
         target.colorAttachments[0].loadAction = target.colorAttachments[1].loadAction = target.depthAttachment.loadAction = MTLLoadActionLoad;
         target.colorAttachments[0].storeAction = lastStore;
-        target.colorAttachments[1].storeAction = target.depthAttachment.storeAction = MTLStoreActionDontCare;
+        target.colorAttachments[1].storeAction = MTLStoreActionDontCare, target.depthAttachment.storeAction = lastDepth;
         // The pipelines still want something to write to; what is there does not matter.
         target.colorAttachments[1].texture = spare_, target.colorAttachments[1].loadAction = MTLLoadActionDontCare;
         pass.enc = [cmd renderCommandEncoderWithDescriptor:target];
@@ -1457,6 +1458,18 @@ std::string MetalRenderer::tryOnePass(id<MTLLibrary> lib) {
     return {};
 }
 
+bool MetalRenderer::prepareFocus() {
+    if (focusPipeline_) return true;
+    if (![device_ supportsFamily:MTLGPUFamilyApple3]) return false;  // it has to resolve depths
+    id<MTLLibrary> lib = [device_ newDefaultLibrary];
+    MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+    d.vertexFunction = [lib newFunctionWithName:@"screenVertex"], d.fragmentFunction = [lib newFunctionWithName:@"screenFocusFragment"];
+    d.colorAttachments[0].pixelFormat = kColorFormat;
+    NSError* e = nil;
+    if (d.vertexFunction && d.fragmentFunction) focusPipeline_ = [device_ newRenderPipelineStateWithDescriptor:d error:&e];
+    return focusPipeline_ != nil;
+}
+
 // Where nothing is drawn, nothing is near.
 void MetalRenderer::attachBehind(MTLRenderPassDescriptor* pass, NSUInteger width, NSUInteger height) {
     const bool kept = behind_ && (behind_.usage & MTLTextureUsageShaderRead);
@@ -1478,8 +1491,8 @@ void MetalRenderer::attachBehind(MTLRenderPassDescriptor* pass, NSUInteger width
 
 id<MTLTexture> MetalRenderer::takeAside(MTLRenderPassDescriptor* pass, const DynamicFrame* dynamic, NSUInteger width, NSUInteger height) {
     screenUsed_ = false;
-    if (!((dynamic && dynamic->screen.active()) || glareStrength_ > 0) || !screenPipeline_ || !screenPicturePipeline_ || shared_->screenFailed) {
-        if (aside_ && ++asideUnused_ > 1800) aside_ = glare_[0] = glare_[1] = nil;  // up to 17 MB
+    if (!((dynamic && dynamic->screen.active()) || glareStrength_ > 0 || focus_.most > 0) || !screenPipeline_ || !screenPicturePipeline_ || shared_->screenFailed) {
+        if (aside_ && ++asideUnused_ > 1800) aside_ = glare_[0] = glare_[1] = depthAside_ = nil;  // up to 17 MB
         return nil;
     }
     id<MTLTexture> target = pass.colorAttachments[0].resolveTexture;
@@ -1492,6 +1505,15 @@ id<MTLTexture> MetalRenderer::takeAside(MTLRenderPassDescriptor* pass, const Dyn
     }
     asideUnused_ = 0, screenUsed_ = true;
     pass.colorAttachments[0].resolveTexture = aside_;
+    if (focus_.most > 0) {
+        if (!depthAside_ || depthAside_.width != width || depthAside_.height != height) {
+            MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kDepthFormat width:width height:height mipmapped:NO];
+            d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, d.storageMode = MTLStorageModePrivate;
+            depthAside_ = [device_ newTextureWithDescriptor:d];
+        }
+        if (depthAside_) pass.depthAttachment.resolveTexture = depthAside_, pass.depthAttachment.storeAction = MTLStoreActionMultisampleResolve;
+        else focus_ = {};
+    }
     return target;
 }
 
@@ -1531,7 +1553,8 @@ void MetalRenderer::encodeGlare(id<MTLCommandBuffer> cmd) {
 void MetalRenderer::encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target, const GpuScene& g, const ScreenEffects& e) {
     if (glareStrength_ > 0) encodeGlare(cmd);
     const float most = float(aside_.mipmapLevelCount - 1), blur = clampf(e.blur, 0, most);
-    if (blur > 0.01f) {
+    const bool focused = focus_.most > 0;
+    if (blur > 0.01f || focused) {
         id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
         [blit generateMipmapsForTexture:aside_];
         [blit endEncoding];
@@ -1544,7 +1567,13 @@ void MetalRenderer::encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target
     ScreenUniforms u{};
     u.levels = simd_make_float4(blur, e.radialReach, e.radialShare, clampf(e.drained, 0, 1));
     u.places = simd_make_float4(e.doubleVision.x, e.doubleVision.y, e.radialAt.x, e.radialAt.y);
-    [enc setRenderPipelineState:screenPipeline_];
+    if (focused) {
+        const bool hands = !g.dynamic.viewSolid.empty() || !g.dynamic.viewBlended.empty();
+        u.focus = simd_make_float4(focus_.focus, focus_.byNear, focus_.byFar, focus_.most);
+        u.depths = simd_make_float4((hands ? kViewModelDepth : 1) * nearPlane_, hands ? kViewModelDepth : 1, focus_.tall, 0);
+        [enc setFragmentTexture:depthAside_ atIndex:TextureDepth];
+    }
+    [enc setRenderPipelineState:focused ? focusPipeline_ : screenPipeline_];
     u.glare = simd_make_float4(glareStrength_, 0, 0, 0);
     [enc setFragmentTexture:aside_ atIndex:TextureScene];
     [enc setFragmentTexture:glareStrength_ > 0 ? glare_[0] : white_ atIndex:TextureGlare];
@@ -1559,7 +1588,7 @@ void MetalRenderer::encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target
         ScreenPictureUniforms v{};
         v.corners[0] = simd_make_float4(c[0].x, c[0].y, c[1].x, c[1].y), v.corners[1] = simd_make_float4(c[2].x, c[2].y, c[3].x, c[3].y);
         v.rect = v4(p.rect), v.color = v4(p.color, p.strength);
-        v.bend = p.bend, v.blur = blur, v.kind = (unsigned int)(p.kind);
+        v.bend = p.bend, v.blur = blur, v.kind = (unsigned int)(p.kind), v.glare = glareStrength_;
         [enc setVertexBytes:&v length:sizeof(v) atIndex:BufferMaterial];
         [enc setFragmentBytes:&v length:sizeof(v) atIndex:BufferMaterial];
         [enc setFragmentTexture:g.textures[p.texture] atIndex:TextureAlbedo];

@@ -13,6 +13,7 @@ constexpr float kWalkCost = 10;  // of a unit on foot, for one who would rather 
 constexpr float kNarrow = 170, kNarrowCost = 2.5f;  // where one drives at walking pace, and how much longer that takes (guess)
 constexpr float kWalledCost = 8;
 constexpr float kClimbs = 130, kTooSteep = 0.5f, kClimbCost = 20;  // so high and so steep nobody walks up to a road; and how much further it counts for that. Guess
+constexpr float kWallWide = 350;  // to either side of a road that is parted at a wall
 constexpr float kJoin = 420;  // ends of roads this close to another road meet it
 }
 
@@ -53,6 +54,16 @@ void RoadNetwork::build(std::vector<Road> roads) {
         const float drive = width < kNarrow ? kNarrowCost : 1;
         links_[a].push_back({b, cost, drive}), links_[b].push_back({a, cost, drive});
     };
+    // Where a road is parted others may end as well, and the piece behind the wall is near enough to be taken for a crossing.
+    const auto throughWall = [&](const Road& one, const Road& other, Vec3 a, Vec3 b) {
+        return !one.onFoot && !other.onFoot && std::any_of(roads_.begin(), roads_.end(), [&](const Road& gap) {
+            if (!gap.onFoot || !gap.whole) return false;
+            const Vec3 before = gap.points.front().position, d = gap.points.back().position - before;
+            const auto along = [&](Vec3 p) { return dot(p - before, d) / std::max(1.0f, dot(d, d)) - 0.5f; };
+            const float from = along(a), to = along(b);
+            return (from < 0) != (to < 0) && length(lerp(a, b, from / (from - to)) - (before + d * 0.5f)) < std::min(gap.points.front().width, kWallWide);
+        });
+    };
     for (size_t i = 0; i < roads_.size(); ++i) {
         const std::vector<RoadPoint>& p = roads_[i].points;
         // They are followed from the goal back.
@@ -64,7 +75,7 @@ void RoadNetwork::build(std::vector<Road> roads) {
                 size_t best = 0;
                 float distance = FLT_MAX;
                 for (size_t k = 0; k < roads_[j].points.size(); ++k)
-                    if (const float d = length(roads_[j].points[k].position - p[end].position); d < distance) distance = d, best = k;
+                    if (const float d = length(roads_[j].points[k].position - p[end].position); d < distance && d <= kJoin && !throughWall(roads_[i], roads_[j], p[end].position, roads_[j].points[k].position)) distance = d, best = k;
                 if (distance <= kJoin) join(first_[i] + uint32_t(end), first_[j] + uint32_t(best), distance, kNarrow);
             }
     }

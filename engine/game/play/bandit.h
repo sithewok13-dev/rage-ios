@@ -311,12 +311,15 @@ private:
     void play(Game& game, const std::string& alias, bool loop, float fade = 0.2f);
     std::shared_ptr<const AnimClip> clip(const Game& game, const std::string& alias, size_t variation = 0) const;
     void events(Game& game);
+    void hum(Game& game, const std::string& type);  // a sound of the clip it plays, that may go on and on
+    void hushClip(Game& game);
     void pose();
     Mat4 placement(float ahead) const;
     Vec3 local(Vec3 p) const;  // of a point in the world, without what placement() smooths
     Vec3 muzzle();
     // "awareness.enemySighted"; silent if its kind has no such line.
-    bool say(Game& game, const char* event, float chance = 1);
+    bool say(Game& game, const char* event, float chance = 1, bool where = false);  // where: it says where the player is
+    const Entity* spot(Game& game) const;
     // See bandit_talk.cpp.
     void remark(Game& game, float dt);
     Bandit* comrade(Game& game, float within, bool blind = false) const;  // the nearest one of his clan; blind: who does not see the enemy
@@ -374,6 +377,7 @@ private:
     const CharacterModel* ownSecond_ = nullptr;
     std::optional<Vec3> errand_;
     std::string death_;     // clip of its end there
+    std::string hums_, humType_;  // the clip of the last sound that may go on and on, and what event it was
     Vec3 barrel_;
     std::vector<EntityId> patrol_;
     std::string group_;

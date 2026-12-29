@@ -245,6 +245,8 @@ void ParticleLibrary::bind(const Scene& scene) {
         for (ParticleStage& s : def->stages) {
             s.sceneMaterial = at(s.material);
             s.additive = s.sceneMaterial != kNone && scene.materials[s.sceneMaterial].glow > 0.5f;
+            s.bends = s.sceneMaterial != kNone ? scene.materials[s.sceneMaterial].bends : 0;
+            s.bendTexture = s.bends > 0 ? scene.materials[s.sceneMaterial].albedoTexture : kNone;
         }
     for (auto& [name, index] : marks_) index = at(name);
 }

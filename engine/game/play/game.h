@@ -326,6 +326,7 @@ public:
     std::optional<Vec3> coreInView(const Entity& core, Vec3 eye) const;  // where on an energy core one can hit it from there, if one can
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
+    const Openers& openers() const { return openers_; }
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const char* whereIs(const Bandit& man) const;  // in words, for the arrow
     const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
@@ -522,6 +523,8 @@ public:
     void stain(const std::string& material, const TraceHit& on, float size);
     void setPlaces(bool on) { places_ = on; }  // whether the smoke and fire of the level are drawn, see level_effects.cpp
     bool places() const { return places_; }
+    static constexpr float kComesUp = 0.7f;
+    void comesUp(float seconds) { fade_ = 1, comesUp_ = std::max(seconds, kComesUp); }  // out of the black, this once
     void setCalm(bool on) { calm_ = on; }    // shots and blasts hardly flash, see CalmGlow
     const SunMap* sun() const { return assets_.light && !assets_.light->sun.empty() ? &assets_.light->sun : nullptr; }
     bool lessFlashing() const { return calm_; }
@@ -630,7 +633,8 @@ private:
     bool carInPit() const;
     bool foughtHere() const;
     // Things that the level set down leave the road from there on open for who walks, but too narrow for a vehicle.
-    bool barsCars(const std::vector<RoadPoint>& way, size_t from) const;
+    bool barsCars(const std::vector<RoadPoint>& way, size_t from, float further = 2500) const;
+    void tellNarrow(float pedal);
     bool isBarrier(EntityId id) const;
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
@@ -947,7 +951,7 @@ private:
     bool complete_ = false;
     std::string prompt_;
     std::string objective_, title_, text_, area_;
-    float messageFor_ = 0, fade_ = 0;
+    float messageFor_ = 0, fade_ = 0, comesUp_ = kComesUp;
     bool climb(const GameInput& in, Vec3 wish);
     bool climbing_ = false;
     float letGo_ = 0;   // for so long no ladder is taken hold of
@@ -958,6 +962,8 @@ private:
     bool carWedged_ = false;  // it stands in something
     int putBack_ = 0;  // times in a row about putBackAt_
     Vec3 putBackAt_;
+    float slowFor_ = 0;            // seconds that he drives and hardly gets on
+    Vec3 narrowAt_{1e9f, 0, 0};  // where he was told last to go on on foot
     float pace_ = 1;
     float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;
@@ -995,6 +1001,8 @@ private:
     float sinceSave_ = 0, health_ = 0;  // health_: brought along; 0 for all of it
     bool acceptHeld_ = false, recoverHeld_ = false;
     bool wayKnown_ = false, wayToCar_ = false;
+    EntityId carLeftFor_ = kNoEntity;  // on foot to this goal after all, half way to the vehicle
+    Vec3 carLeftGoal_, carLeftAt_;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;

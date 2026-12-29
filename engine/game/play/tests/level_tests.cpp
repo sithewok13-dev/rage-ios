@@ -81,6 +81,33 @@ TEST(a_barrel_is_solid_until_it_goes_off) {
     CHECK(r.game->playerFeet().x > 200);
 }
 
+// Its model is one that falls to pieces, and says nothing about a shape.
+TEST(a_crate_is_solid_until_it_is_shot_to_pieces) {
+    Rig r;
+    const auto was = r.assets.volumes;
+    r.assets.volumes = [was](const std::string& name, ClipVolume& v) {
+        if (name != "breakable/crate.break") return was(name, v);
+        v.pieces.push_back({{{-40, -40, 0}, {40, 40, 70}}, {}});
+        return true;
+    };
+    const std::string look = "renderModelInfo = { model = \"breakable/crate.break\"; } clipModelInfo = { overrideClipMaterial = \"surfaceonly/wood\"; }";
+    CHECK(r.start(entity("crate", "idDamageableEntity", at(200, 0, 0) + look) + entity("panel", "idProp_Breakable", at(-200, 0, 0) + look)));
+    const EntityId crate = r.game->world().find("crate")->id;
+    CHECK(r.game->solids().boxOf(crate).valid() && !r.game->solids().boxOf(r.game->world().find("panel")->id).valid());
+    r.game->placePlayer({0, 0, 1}, 0);
+    r.run(2, forward());
+    CHECK(r.game->playerFeet().x > 100 && r.game->playerFeet().x < 160);
+    TraceHit hit;
+    CHECK(r.game->solids().trace({0, 0, 40}, {300, 0, 40}, kContentsSolid, hit) && std::string(surfaceName(hit.surfaceType)) == "wood");
+    r.game->placePlayer({0, 0, 1}, 0);
+    r.run(0.3);
+    for (int i = 0; i < 3; ++i) r.shoot({200, 30, 60});  // well beside its middle
+    r.run(0.3);
+    CHECK(r.game->world().find("crate")->hidden);
+    r.run(2.5, forward());
+    CHECK(r.game->playerFeet().x > 260);
+}
+
 TEST(the_player_uses_a_screen) {
     Rig r;
     CHECK(r.start(entity("screen", "idGuiEntity", at(80, 0, 60) + "usable = true; initialState = \"INIT_STATE_READY\"; target = \"gate\";") + kGate));
