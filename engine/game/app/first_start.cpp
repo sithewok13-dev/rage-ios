@@ -83,7 +83,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
             return o;
         }
         if (parts) o.body += o.everything ? "With everything you can play the story to the end. " : "There is not enough space for everything, but the first part is enough to begin with. ";
-        if (parts) o.body += "With only the first part, the story stops after the first wasteland, a little more than halfway. The towns, side jobs, and races of the second one are missing too. You can copy the rest later and go on from there.";
+        if (parts) o.body += "With only the first part, the story stops after the first wasteland, about two thirds of the way through. The towns, side jobs, and races of the second one are missing too. You can copy the rest later and go on from there.";
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
         o.body += "Keep the app open, and do not lock the screen. If it stops, you can continue later. The app changes nothing in the folder you chose.";
