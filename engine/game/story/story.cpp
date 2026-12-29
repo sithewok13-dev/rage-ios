@@ -149,6 +149,7 @@ bool Story::entered(World& world, std::string* problem) {
     if (problem) *problem = world.stateProblem();
     places_.clear(), placeAsked_.clear();  // other layers may be on this time
     barred_.clear(), wayOut_ = kNoEntity;
+    metGuide_.reset(), foeAt_ = kNoEntity, foeSince_ = 0, leftGuide_ = 0;  // of the last level
     world.setPlayerQuery(query());
     // A save whose level has changed since brings the player to where that level is entered.
     const bool there = !resume_.empty() && world.stateProblem().empty() && world.player() != kNoEntity;

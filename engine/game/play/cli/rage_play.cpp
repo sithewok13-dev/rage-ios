@@ -63,6 +63,7 @@ const char* kUsage =
     "  or \"try:NAME\", what \"Try something\" in the app starts: race, clock, show, cards. It never saves\n"
     "options\n"
     "  --save FILE    of the campaign (default: nothing is saved)\n"
+    "  --on           travel goes on without loading what it saved, as in the app\n"
     "  --out DIR      where pictures go (default .)\n"
     "  --size WxH     of pictures (default 960x540)\n"
     "  --seed N       of everything random\n"
@@ -1593,6 +1594,7 @@ int main(int argc, char** argv) {
     Session s;
     s.gameDir = argv[1], s.level = argv[2];
     std::string saveFile;
+    bool playsOn = false;
     bool stop = false;
     int i = 3;
     for (; i < argc && !std::strncmp(argv[i], "--", 2); ++i) {
@@ -1611,6 +1613,7 @@ int main(int argc, char** argv) {
         else if (o == "--clock") s.options.clock = uint32_t(std::max(0, std::atoi(next())));
         else if (o == "--assist") s.options.aimAssist = radians(float(std::atof(next())));
         else if (o == "--save") saveFile = next();
+        else if (o == "--on") playsOn = true;
         else if (o == "--stop") stop = true;
         else if (o == "--piles") s.piles = true;
         else if (o == "--log") s.log = true;
@@ -4219,8 +4222,8 @@ int main(int argc, char** argv) {
             }
             if (s.piles) s.printMemory("before " + map);
             s.campaign->leave(*s.game);
-            // As if the program ended on the way.
-            if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            // As if the program ended on the way; with --on as in the app, which saves there and plays on.
+            if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || (!playsOn && !s.campaign->resume(error)))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
         } else if (c == "restart") {

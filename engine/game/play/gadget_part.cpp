@@ -196,7 +196,7 @@ public:
             if (const auto it = story_->extras().find(kWithHim); it != story_->extras().end()) {
                 StateIo io(it->second);
                 withHim(io);
-                if (io.failed()) chosen_.clear(), boost_ = 1, boostLeft_ = 0;
+                if (io.failed()) chosen_.clear(), boost_ = 1, boostLeft_ = 0, wasOut_.clear();
             }
         // Earlier versions kept the player's own turrets as entities of the level.
         std::vector<EntityId> old;
@@ -214,7 +214,8 @@ public:
             if (s.health > def->health) improve(p);
             p.health = std::min(s.health, p.def.health), p.sentry.wake(), p.playing.clear(), p.shown = 10;
         }
-        if (!owed_.empty()) g.give(owed_, 1, true), owed_.clear();
+        for (std::string* const s : {&owed_, &wasOut_})
+            if (!s->empty()) g.give(*s, 1, true), s->clear();
         if (boostLeft_ > 0) g.setPlayerDamage(boost_);
     }
 
@@ -319,7 +320,7 @@ public:
         uint8_t layout = 1;
         io.io(layout);
         if (layout != 1) return io.fail();
-        std::string owed = remote_ ? remote_->def.item : owed_;
+        std::string owed = io.reading() || story_ ? std::string() : out();
         io.io(chosen_), io.io(owed), io.io(boost_), io.io(boostLeft_);
         std::vector<Saved> all;
         for (const auto& p : placed_)
@@ -349,13 +350,15 @@ private:
         float yaw = 0, health = 1;
     };
     static constexpr const char* kWithHim = "gadgets with him";
+    std::string out() const { return remote_ ? remote_->def.item : wasOut_.empty() ? owed_ : wasOut_; }
     void bound() { boostLeft_ = clampf(boostLeft_, 0, 3600), boost_ = clampf(boost_, 1, 1000); }
     void withHim(StateIo& io) {
         uint8_t layout = 1;
         io.io(layout);
         if (layout != 1) return io.fail();
-        io.io(chosen_), io.io(boost_), io.io(boostLeft_);
-        if (io.reading()) bound();
+        std::string was = io.reading() ? std::string() : out();
+        io.io(chosen_), io.io(boost_), io.io(boostLeft_), io.io(was);
+        if (io.reading()) bound(), wasOut_ = std::move(was);
     }
     void forget() { saved_.clear(), owed_.clear(), chosen_.clear(), boost_ = 1, boostLeft_ = 0; }
 
@@ -682,7 +685,7 @@ private:
     std::unique_ptr<Remote> remote_;
     std::vector<std::unique_ptr<Target>> spent_;  // gone, but Game::targets() may name them until the next step
     std::vector<Saved> saved_;
-    std::string owed_;  // a car that was out when the game was saved
+    std::string owed_, wasOut_;  // a car that was out when the game was saved; the first of an earlier version, which gave it back in that level only
     Placed* reach_ = nullptr;
     GadgetDef lens_;
     std::string chosen_, named_ = "?", shownName_;
