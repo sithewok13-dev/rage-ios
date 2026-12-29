@@ -18,6 +18,7 @@ constexpr float kLeap = 165, kLeapUp = 28, kLeapDown = 200, kLeapHigh = 40, kLea
 constexpr float kAround = 96;       // how near one has to come to the goal
 constexpr float kNear = 320;        // to look whether that was it; more than any lift is wide
 constexpr float kMoved = 120;       // a goal that moved less is still the same
+constexpr float kTalks = 130;       // over a counter
 constexpr float kRoundFence = 400;  // as far as this from the goal, if the fence has to do
 constexpr size_t kNiche = 12;         // squares that lead nowhere else
 constexpr float kBeforeNiche = 130, kNicheHigh = 100;
@@ -98,7 +99,7 @@ bool FloorWay::joined(Vec3 from, Vec3 to, bool car, How how) {
 
 void FloorWay::clear() {
     world_ = nullptr;
-    wide_ = false, leapt_ = crawled_ = 0;
+    wide_ = close_ = false, leapt_ = crawled_ = 0;
     last_.clear();
     cells_.clear(), index_.clear(), queue_.clear(), links_.clear(), shut_.clear(), lines_.clear();
 }
@@ -470,6 +471,8 @@ void FloorWay::step(Vec3 from, int work) {
         const bool known = std::exchange(cells_[size_t(c)].closed, true);  // offered again for less in the meantime
         if (cells_.size() > kMostCells) return queue_.clear();
         if (!known) expand(c);
+        // From where one can talk to him, even if there is something between; only then from further, which may be behind a wall.
+        if (queue_.empty() && to_ == To::Near && !std::exchange(close_, true)) begin(kTalks, false);
         if (queue_.empty() && to_ == To::Near && !std::exchange(wide_, true)) begin(kRoundFence, false);
         // It lies in a niche or behind a lid: from before that. Whoever could only fall into it from above does not count.
         if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.car == (to_ == To::ByCar) && o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = true, begin(kBeforeNiche, false);

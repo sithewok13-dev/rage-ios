@@ -102,7 +102,7 @@ private:
     bool slopes_ = false;  // whether that counts between two places as well, as on open ground
     const SolidWorld* world_ = nullptr;
     Vec3 goal_, from_;
-    bool wide_ = false;
+    bool wide_ = false, close_ = false;
     size_t leapt_ = 0, crawled_ = 0;  // for so many of the cells that has been asked
     To to_ = To::There;
     Links links_;

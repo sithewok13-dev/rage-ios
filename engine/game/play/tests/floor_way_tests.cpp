@@ -171,6 +171,14 @@ TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {
     CHECK(lengthOf(in.way.way({-600, 0, 0})) > 800);
 }
 
+TEST(who_is_fenced_in_is_reached_at_the_fence_and_not_from_behind_a_wall_nearby) {
+    // The cage again, and beside it a long wall that is open only at one end. Right behind that wall it is not far to the cage.
+    Ground g({{{-900, -900, -50}, {900, 900, 0}}, {{190, -110, 0}, {200, 110, 200}}, {{400, -110, 0}, {410, 110, 200}}, {{190, -110, 0}, {410, -100, 200}}, {{190, 100, 0}, {410, 110, 200}}, {{480, -900, 0}, {490, 600, 200}}});
+    g.way.seek(g.world, {300, 0, 0}, {}, {}, FloorWay::To::Near);
+    for (int i = 0; i < 2000 && g.way.seeking(); ++i) g.way.step({700, 0, 0}, 600);
+    CHECK(lengthOf(g.way.way({700, 0, 0})) > 1200);
+}
+
 TEST(a_long_drop_is_only_taken_downwards) {
     Ground g({{{-600, -600, -50}, {0, 600, 0}}, {{0, -600, -50}, {600, 600, 500}}});
     const Vec3 low{-300, 0, 0}, high{300, 0, 500};
