@@ -20,6 +20,7 @@
 #include <set>
 
 #include "engine/core/memory.h"
+#include "engine/game/app/doings.h"
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/town/shop.h"
@@ -35,6 +36,7 @@
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/on_foot.h"
+#include "engine/game/play/cli/race_life.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -84,6 +86,7 @@ const char* kUsage =
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
+    "  --brightness B as in the settings: 0.7 to 1.5, usually 1\n"
     "  --warm N       pictures as on a device that has too much to do: 1 without the extra effects, 2 to 5 smaller as well and\n"
     "                 from 3 on with the least of all effects; 6 that at full size, as when it is hot but keeps up\n"
     "  --haze         hot air and blasts bend what is behind them, which the app does not do yet\n"
@@ -96,6 +99,7 @@ const char* kUsage =
     "  --gadgets      the bot puts out sentry bots and turrets in a fight, and makes more of them from the parts it finds\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
     "  --knows-shields  the bot goes round who has a shield, or throws what bursts, before it has learnt that by falling\n"
+    "  --doings       tells what a report from the app would tell of what the player does\n"
     "  --person       the bot plays as slowly and unsteadily as somebody on a phone (guesses, see person.h), with the\n"
     "                 aim assist of the app; it is --able and --thrifty then, and gets up badly\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
@@ -214,6 +218,9 @@ const char* kUsage =
     "  entry RACE                  as if somebody had taken the entry for it; then travel\n"
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
+    "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
+    "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
+    "                              with --memory the system wants some back at the worst moments\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -697,6 +704,11 @@ public:
         system.setReport(table.empty() ? nullptr : &fates[assets.map]);
     }
 
+    // --doings: what the report about something that went wrong would tell of the last half minute.
+    bool doingsToo = false;
+    app::Doings doings;
+    const void* doingsOf = nullptr;
+
     // --falls-behind: once for each thing of a level that shuts near him he falls soon after, until he is back at some earlier
     // place. Whatever that is, he must get on from there.
     bool fallsBehind = false;
@@ -1018,6 +1030,10 @@ public:
         const bool alive = game->playerAlive();
         const double before = time();
         game->step(in);
+        if (doingsToo) {
+            if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
+            for (const std::string& d : doings.look(game->hud(), in, game->playerFeet(), 1.0f / kTicksPerSecond)) std::printf("%8.2f  doing: %s\n", time(), d.c_str());
+        }
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = time() > before ? 0 : still + 1;
         credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
@@ -1110,6 +1126,7 @@ public:
     float turned = 0, lightLow = 0, lightHigh = 0, flashMost = 0, faintMost = 0;
     int flashSeconds = 0, faintSeconds = 0;
     bool flashes = false, calm = false, haze = false, focus = false;
+    float brightness = 1;
     int warm = 0;  // see --warm
 
     Image paint(const GameView& v, const DynamicFrame& frame, double time, uint32_t w, uint32_t h, RenderStats& r) {
@@ -1122,7 +1139,7 @@ public:
         p.nearPlane = 0.05f * assets.unitsPerMeter;
         p.time = time;
         p.dynamic = &frame;
-        p.quality = quality, p.quality.calm = calm, p.quality.focus = focus;
+        p.quality = quality, p.quality.calm = calm, p.quality.brightness = brightness, p.quality.focus = focus;
         if (flashes) p.decoded = &decoded;
         const PageStreamer::View view = streamingView(p);
         DynamicDraws draws;
@@ -1134,6 +1151,21 @@ public:
         for (size_t i = 0; i < image.rgba.size() && fade > 0; ++i)
             if (i % 4 != 3) image.rgba[i] = uint8_t(float(image.rgba[i]) * (1 - fade));
         return image;
+    }
+
+    // What the app does when the system wants memory back: fewer pages. All that the view needs has to come again, as far as
+    // there is room. Says what is wrong.
+    std::string lessPages() {
+        if (!pages) return {};
+        PageStreamer& p = pages->streamer();
+        size_t now = 0;
+        for (const PagePool& pool : p.pools()) now += pool.bytes();
+        const size_t before = p.stats().loaded;
+        if (now * 3 / 5 < size_t(24) << 20 || !p.shrink(now * 3 / 5, steps % 2 == 0)) return {};
+        shot("less");
+        const PageStreamer::Stats s = p.stats();
+        std::printf("%8.2f  pages from %zu to %zu MB: %zu loaded before, %zu now, %zu waiting, sharpness %.2f\n", time(), now >> 20, now * 3 / 5 >> 20, before, s.loaded, s.waiting, double(s.sharpness));
+        return s.loaded == 0 || s.waiting > 0 ? "pages do not come back after a memory warning" : "";
     }
 
     void shot(const std::string& name) { shot(name, nullptr); }
@@ -1159,7 +1191,7 @@ public:
         const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
         // The same as the app's updateResolution: ResolutionScaler::effectShare() goes with the size.
-        p.quality = quality.with(warm > 2 && warm < 6 ? 1 - 0.2f * float(warm - 2) : 1).spared(warm > 0, warm > 2), p.quality.calm = calm, p.quality.focus = focus && warm == 0;
+        p.quality = quality.with(warm > 2 && warm < 6 ? 1 - 0.2f * float(warm - 2) : 1).spared(warm > 0, warm > 2), p.quality.calm = calm, p.quality.brightness = brightness, p.quality.focus = focus && warm == 0;
         RenderStats r;
         if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
@@ -1423,6 +1455,7 @@ int main(int argc, char** argv) {
             s.deeds = Deeds::parse(std::string(std::istreambuf_iterator<char>(in), {}));
         }
         else if (o == "--files") s.files = true;
+        else if (o == "--doings") s.doingsToo = true;
         else if (o == "--wary") s.wary = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
@@ -1434,6 +1467,7 @@ int main(int argc, char** argv) {
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--calm") s.calm = true;
+        else if (o == "--brightness") s.brightness = float(std::atof(next()));
         else if (o == "--warm") s.warm = std::clamp(std::atoi(next()), 0, 6);
         else if (o == "--haze") s.haze = true;
         else if (o == "--focus") s.focus = true;
@@ -1451,7 +1485,7 @@ int main(int argc, char** argv) {
     }
     s.pictures = s.filmEvery > 0 || s.flashes;
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar";
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || (c == "racelife" && s.memory > 0);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
     if (s.level.compare(0, 4, "try:") == 0) {
@@ -1703,6 +1737,12 @@ int main(int argc, char** argv) {
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
         const Vec3 feet = s.game->playerFeet();
+        // He may have pressed the button beside a mounted gun. There he only sits, so he gets up once nobody comes any more.
+        if (s.game->hud().prompt == "Leave the gun" && (!fight || !s.bot->nearest(true))) {
+            GameInput up;
+            up.use = int(s.time() * 5) % 2 == 0;
+            return s.step(up);
+        }
         // On a lift under way.
         if (way.line().empty() && !s.game->driving() && !s.game->assets().nav.empty()) return s.step({});
         // By a lever or a zipline it goes on, and onto a lift.
@@ -4054,6 +4094,39 @@ int main(int argc, char** argv) {
             Monkey monkey(host, seed, wild);
             failures += (c == "monkey" ? monkey.play(seconds) : monkey.commute()) + std::exchange(s.broken, 0);
             std::printf("%8.2f  the monkey is done\n", s.time());
+        } else if (c == "racelife") {
+            const std::string name = word();
+            RaceLife life;
+            life.rate = clampf(number(60), 20, 240), life.seed = s.options.seed * 7919u + uint32_t(at);
+            if (!s.campaign || saveFile.empty()) {
+                fail("racelife: only in the campaign, with --save");
+                continue;
+            }
+            const auto wrong = [&](const std::string& what) { std::printf("%8.2f  RACE %s\n", s.time(), what.c_str()), ++failures, std::fflush(stdout); };
+            RaceLife::Host host;
+            host.game = [&]() -> Game& { return *s.game; };
+            host.picture = [&](float dt, const GameInput& in) { s.appPicture(dt, in); };
+            host.say = [&](const std::string& what) { std::printf("%8.2f  %s\n", s.time(), what.c_str()); };
+            host.wrong = wrong;
+            if (s.pictures) host.warn = [&] {
+                if (const std::string what = s.lessPages(); !what.empty()) wrong(name + ": " + what);
+            };
+            host.menu = [&](const std::string& what) {
+                Campaign& c = *s.campaign;
+                const std::string was = c.map();
+                const bool travels = what.rfind("travel", 0) == 0, anew = what == "travel anew" || what == "away";
+                if (travels) {
+                    c.leave(*s.game);
+                    if (!c.write(c.pack(), error)) return wrong("cannot save on the way: " + error), false;
+                } else if (what == "away" && s.game->canLeave() && !s.save(error)) return wrong("cannot save: " + error), false;
+                if ((!travels || anew) && !c.resume(error)) return wrong("cannot go on from the save: " + error), false;
+                if (anew) s.forget();
+                if (!s.begin(error, !travels && !anew && c.map() == was && c.fits(s.assets))) wrong("cannot begin " + c.map() + ": " + error), std::exit(4);
+                return true;
+            };
+            life.play(host, name);
+            failures += std::exchange(s.broken, 0);
+            s.printMemory("after " + name);
         } else if (c == "goon") {
             // As the menu does it: on from the last save, in the level that is still there. "fresh": with nothing left of before.
             const std::string was = s.campaign ? s.campaign->map() : "";

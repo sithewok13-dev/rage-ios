@@ -5,6 +5,7 @@
 
 #include "engine/formats/game_files.h"
 #include "engine/game/app/app_name.h"
+#include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/guide.h"
 #include "engine/game/app/news.h"
@@ -45,6 +46,16 @@ MenuRow slider(std::string title, float value, float low, float high, float by, 
     r.value = std::to_string(int(std::lround(value * 100))) + " %";
     r.change = [=](Settings& s, int step) { set(s, clampf(std::round(value / by + float(step)) * by, low, high)); };
     r.slide = [=](Settings& s, float f) { set(s, clampf(std::round((low + (high - low) * clampf(f, 0, 1)) / by) * by, low, high)); };
+    return r;
+}
+// With what is usual in the middle: each half goes to its own end.
+MenuRow around(MenuRow r, float value, float low, float usual, float high, float by, std::function<void(Settings&, float)> set) {
+    r.fraction = clampf(value < usual ? 0.5f * (value - low) / (usual - low) : 0.5f + 0.5f * (value - usual) / (high - usual), 0, 1);
+    r.slide = [=](Settings& s, float f) {
+        f = clampf(f, 0, 1);
+        const float v = f < 0.5f ? low + (usual - low) * 2 * f : usual + (high - usual) * (2 * f - 1);
+        set(s, clampf(std::round(v / by) * by, low, high));
+    };
     return r;
 }
 MenuRow choice(std::string title, const std::vector<std::string>& names, int at, std::function<void(Settings&, int)> set, std::string detail = {}) {
@@ -147,6 +158,14 @@ const char* pauseText(Pause why) {
 }
 
 // The rows of the page on top, with the focus on one that can have it.
+MenuRow Menu::report() const {
+    MenuRow r = action("Copy a report", MenuCommand::Kind::CopyReport,
+                       facts_.reportCopied ? copiedText()
+                                           : std::string("App version, device, your place in the game, what you did last and the log, but not who you are"));
+    if (facts_.reportCopied) r.value = "Copied";
+    return r;
+}
+
 void Menu::build() {
     rows_.clear();
     const Place place = stack_.back();
@@ -167,6 +186,7 @@ void Menu::build() {
             add(opens("New in this version", MenuPage::News));
             rows_.back().detail = "The app was updated. Your saved games are still here";
         }
+        if (!facts_.notice.empty() && !facts_.playing) add(text(facts_.notice)), add(report());
         if (facts_.race) {
             add(action("Start the race over", Do::RaceAgain));
             add(action("Leave the race", Do::LeaveRace));
@@ -232,10 +252,6 @@ void Menu::build() {
             add(std::move(r));
         }
         add(opens("Help and log", MenuPage::Help));
-        if (!facts_.notice.empty()) {
-            add(text(facts_.notice));
-            add(action("Send feedback", Do::Feedback));
-        }
         if (!facts_.storyProblem.empty()) add(text("Files", facts_.storyProblem));
         break;
     }
@@ -329,6 +345,12 @@ void Menu::build() {
     }
     case MenuPage::Picture: {
         title_ = "Graphics";
+        const auto lighter = [](Settings& s, float v) { s.brightness = v; };
+        MenuRow light = around(slider("Brightness", settings_.brightness, Settings::kDimmest, Settings::kBrightest, 0.05f, lighter,
+                                      "More makes dark places easier to see, in daylight for example. 100 % is what the game's files say"),
+                               settings_.brightness, Settings::kDimmest, 1, Settings::kBrightest, 0.05f, lighter);
+        light.showsGame = facts_.playing;
+        add(std::move(light));
         std::vector<std::string> rates{"30", "60"};
         std::vector<int> each{30, 60};
         if (facts_.displayRate > 60) rates.push_back("120"), each.push_back(120);
@@ -506,11 +528,19 @@ void Menu::build() {
     case MenuPage::Help: {
         title_ = "Help and log";
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
+        add(heading("Something is wrong?"));
+        {
+            std::string three;
+            for (const std::string& q : reportQuestions()) three += (three.empty() ? "" : " ") + q;
+            add(text("Tell us in your own words", three));
+        }
+        add(report());
+        add(action("Send feedback", Do::Feedback, "The same as a file, with a few words that you write here. You choose where to send it"));
+        add(heading("Good to know"));
         if (!news().empty()) add(opens("New in this version", MenuPage::News));
         add(text("Updating", "Install a new version over this one. Do not delete the app first: that also deletes your saved games and the game files."));
         add(opens("What works so far", MenuPage::Works));
         add(opens("Getting started", MenuPage::Guide));
-        add(action("Send feedback", Do::Feedback, "It includes what you write, the app version, your device, your place in the game and the log, but not who you are. You choose where to send it"));
         if (!facts_.met.empty() || !facts_.answers.empty()) {
             add(opens("Played the original?", MenuPage::Questions));
             rows_.back().detail = "Help us with a few questions";

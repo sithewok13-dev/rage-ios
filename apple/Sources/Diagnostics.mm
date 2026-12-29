@@ -102,6 +102,10 @@ NSString* deviceModel() {
     return previous_.bad();
 }
 
++ (std::vector<std::string>)doingsThen {
+    return previous_.bad() ? previous_.doings : std::vector<std::string>();
+}
+
 + (NSString*)log {
     NSData* all = [NSData dataWithContentsOfURL:self.logFile];
     // Its older half may have been cut off in the middle of a letter.

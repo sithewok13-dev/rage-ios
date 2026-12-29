@@ -404,6 +404,15 @@ void Game::digest() {
                 }
                 message({}, why, 6);
                 log("no way to " + events[i].text);
+                // Through a door one can go again.
+                const std::string map = lowerName(events[i].text);
+                const auto& all = world_->entities();
+                if (std::none_of(all.begin(), all.end(), [&](const Entity& e) {
+                        if (!e.clip) return false;
+                        const auto behind = mapsBehind(*world_, e);
+                        return std::find(behind.begin(), behind.end(), map) != behind.end();
+                    }))
+                    storyWaits_ = map;
                 events.erase(events.begin() + std::ptrdiff_t(i));
             }
         story->handle(events);
@@ -424,7 +433,7 @@ void Game::passSpeech() {
         SoundCue s;
         s.kind = SoundCue::Kind::Speech;
         s.sound = std::move(c.sample), s.position = c.mouth, s.positioned = true, s.owner = uint64_t(c.speaker);
-        s.loudspeaker = onlyHeard(c.speaker);
+        s.loudspeaker = onlyHeard(c.speaker), s.task = c.task && !s.loudspeaker;
         sounds_.push_back(std::move(s));
     }
 }

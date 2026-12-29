@@ -1,5 +1,7 @@
 #import "PressLog.h"
 
+#include <string>
+
 #include "engine/render/run_log.h"
 
 @implementation PressLog {
@@ -47,7 +49,10 @@
     _downAt = NSProcessInfo.processInfo.systemUptime;
     [self note:@"down" of:b];
 }
-- (void)up:(UIControl*)b { [self note:@"up" of:b]; }
+- (void)up:(UIControl*)b {
+    [self note:@"up" of:b];
+    rage::runlog::did(std::string("presses \"") + ([self nameOf:b].UTF8String ?: "?") + "\"");
+}
 - (void)slipped:(UIControl*)b { [self note:@"left" of:b]; }
 - (void)cancelled:(UIControl*)b {
     // Taken away by us, by a gesture of the system, or because the app is no longer in front: these tell which.

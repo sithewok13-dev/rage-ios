@@ -104,12 +104,66 @@ TEST(run_log_tells_how_the_last_run_ended) {
 TEST(run_log_leaves_out_folders) {
     const auto left = [](const char* s) { return runlog::withoutPlaces(s); };
     CHECK(left("/Volumes/Ann Example/RAGE/base/a.pages cannot be read") == "…/a.pages cannot be read");
-    CHECK(left("Cannot open '/a/b/c.txt'") == "Cannot open '…/c.txt'");
-    CHECK(left("from file:///private/x/c.txt") == "from …/c.txt");
-    CHECK(left("/private~/Documents/Rage/c.txt") == "…/c.txt");
+    CHECK(left("Cannot open '/a/b/c.pages'") == "Cannot open '…/c.pages'");
+    CHECK(left("from file:///private/x/c.resources: too short") == "from …/c.resources: too short");
+    CHECK(left("/private~/Documents/Rage/c.patch.") == "…/c.patch.");
+    CHECK(left("~/Documents/Ann's games/base/a.pages is missing") == "…/a.pages is missing");
+    CHECK(left("~/Documents/Rage saved game 2.dat: no space") == "…/Rage saved game 2.dat: no space");
+    // The name at the end may be somebody's too: of a drive, a folder, a zip.
+    CHECK(left("/Volumes/Ann Example") == "…");
+    CHECK(left("/Volumes/Ann Example: Permission denied") == "…: Permission denied");
+    CHECK(left("Cannot open '/a/Ann's.zip', sorry") == "Cannot open '…', sorry");
+    CHECK(left("/a/My holiday.zip was not found") == "…");
+    CHECK(left("From smb://anns-mac.local/Games/RAGE") == "From …");
+    CHECK(left("smb://ann@10.0.0.7/x/a.pages is short") == "…/a.pages is short");
+    CHECK(left("~/Documents/a.txt") == "…");
+    // What was done once stays as it is.
+    for (const char* s : {"…/a.pages cannot be read", "…: Permission denied", "Cannot open '…/c.pages'"}) CHECK(left(s) == s);
     // What is no path from the root stays as it is.
-    for (const char* s : {"virtualtextures/a.pages is missing", "~/Documents/a.txt", "60 / 60 fps, 1/2, 3 m/s", "", "/", "app + 0x10"}) CHECK(left(s) == s);
+    for (const char* s : {"virtualtextures/a.pages is missing", "Wellspring (game/wasteland1/well, story)", "60 / 60 fps, 1/2, 3 m/s", "", "/", "app + 0x10"}) CHECK(left(s) == s);
     CHECK(left("x /") == "x /");
+}
+
+TEST(run_log_keeps_the_last_doings) {
+    clean();
+    CHECK(run([] {
+              runlog::did("opens a door");
+              for (int i = 0; i < 5; ++i) runlog::did("fires"), runlog::did("is hurt");
+              runlog::did("");
+              runlog::did("sees ~/Documents/Ann's/x");
+              runlog::did(std::string(82, 'x') + "…y");
+              raise(SIGKILL);
+          }) == SIGKILL);
+    runlog::Previous p = next();
+    CHECK(p.bad() && p.doings.size() == 5);
+    CHECK(p.doings[0] == "0 s ago: opens a door" && p.doings[1] == "0 s ago: fires, 5 times" && p.doings[2] == "0 s ago: is hurt, 5 times");
+    CHECK(p.doings[3] == "0 s ago: sees …" && p.doings[4] == "0 s ago: " + std::string(82, 'x'));
+    // They are in the log then, and only then.
+    CHECK(has(text(), "!!    0 s ago: fires, 5 times\n") && !has(text(), "Ann"));
+    clean();
+    CHECK(run([] { runlog::did("jumps"), runlog::closed(); }) == 0);
+    CHECK(next().doings.size() == 1 && !has(text(), "jumps"));
+    CHECK(next().doings.empty());
+    // No more than there is room for, and the newest stay.
+    CHECK(run([] {
+              for (int i = 0; i < 1000; ++i) runlog::did("step " + std::to_string(i));
+              const std::vector<std::string> now = runlog::doings();
+              if (now.size() != 64 || now.back() != "0 s ago: step 999" || !runlog::doings(-1).empty()) _exit(5);
+              raise(SIGSEGV);
+          }) == SIGSEGV);
+    p = next();
+    CHECK(p.end == runlog::End::Crash && p.doings.size() == 64 && p.doings.front() == "0 s ago: step 936");
+    // Of a version that had none of this: how it ended is still known.
+    CHECK(run([] { work(900 * MB, 500 * MB); raise(SIGKILL); }) == SIGKILL);
+    std::ifstream whole(kState, std::ios::binary);
+    std::string bytes((std::istreambuf_iterator<char>(whole)), {});
+    CHECK(bytes.size() > 64 * 96);
+    std::ofstream(kState, std::ios::binary | std::ios::trunc).write(bytes.data(), std::streamsize(bytes.size() - 64 * 96 - 8));
+    p = next();
+    CHECK(p.end == runlog::End::Unknown && p.doings.empty() && has(p.text, "Made-up level"));
+    // Nothing before open() or after the end.
+    runlog::did("nothing");
+    CHECK(runlog::doings().empty());
 }
 
 TEST(run_log_records_crashes) {
@@ -145,9 +199,9 @@ TEST(run_log_records_crashes) {
 #endif
     CHECK(run([] { std::abort(); }) == SIGABRT);
     CHECK(next().end == runlog::End::Crash);
-    CHECK(run([] { std::thread([] { throw std::runtime_error("cannot read /home/somebody/file"); }).join(); }) == SIGABRT);
+    CHECK(run([] { std::thread([] { throw std::runtime_error("cannot read /home/somebody/a.pages"); }).join(); }) == SIGABRT);
     p = next();
-    CHECK(p.end == runlog::End::Exception && has(p.text, "cannot read ~/file"));
+    CHECK(p.end == runlog::End::Exception && has(p.text, "cannot read …/a.pages"));
     CHECK(!has(text(), "somebody"));
     // Those that only the app knows are named at once: there may be no time for a second try.
     struct Foreign {};
@@ -191,9 +245,9 @@ TEST(run_log_stays_small_and_survives_damage) {
     runlog::Options o = options();
     o.catchCrashes = false, o.mostBytes = 4000;
     CHECK(runlog::open(o, p));
-    for (int i = 0; i < 500; ++i) runlog::line("line %d in /home/somebody/x\nand more", i);
+    for (int i = 0; i < 500; ++i) runlog::line("line %d in /home/somebody/x: and\nmore", i);
     const std::string t = text();
-    CHECK(t.size() <= 4000 && has(t, "line 499 in ~/x and more") && !has(t, "line 20 "));
+    CHECK(t.size() <= 4000 && has(t, "line 499 in …: and more") && !has(t, "line 20 "));
     runlog::reset();
     for (size_t n : {0, 3, 40, 100000}) {
         std::ofstream(kState, std::ios::binary) << std::string(n, 'x');

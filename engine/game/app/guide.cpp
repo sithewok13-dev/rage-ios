@@ -9,7 +9,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"What you need", ""},
         {"Nothing leaves this " + device, "The app never sends anything by itself, and it does not need the internet."},
         {"Your own copy of RAGE", "The game from 2011, for Windows, for example from Steam. Not RAGE 2. This app, " + std::string(kAppName) + ", comes without the game."},
-        {"Free space", "About 9 GB for the first part of the story, 15 GB for everything. The computer needs about 23 GB for the game."},
+        {"Free space", "About 15 GB for everything, or 10 GB for only the first part of the story. The computer needs about 23 GB for the game."},
         {"On the computer", ""},
         {"Windows", "Install RAGE with Steam. Then, in Steam, right-click RAGE and choose Manage, then Browse local files. The folder that opens is the one you need. It has a folder “base” in it."},
         {"Mac", "Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, Valve's free tool SteamCMD can download the Windows version with your own account. We have not tried this way ourselves."},
@@ -25,7 +25,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"“This copy is not complete”", "In Steam, right-click RAGE and choose Properties, then Installed Files, then Verify integrity of game files. Then copy again. Files that are already here are not copied twice."},
         {"The game is in the wrong language", "In Steam, right-click RAGE, choose Properties, then Language, and pick another one. Wait for the download, then copy again."},
         {"A place is gray", "Its pictures are not here yet. “Copy more of the game” in the menu lists every place that is missing, with its file."},
-        {"Something else", "Choose “Send feedback” under “Help and log”."},
+        {"Something else", "Choose “Copy a report” under “Help and log”, and paste it " + std::string(kWhereToWrite) + "."},
         {"The first steps", ""},
         {"By touch", "Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, a button with a hand appears. “Help and log” in the menu explains every button."},
         {"Where to go", "The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows."},
@@ -46,17 +46,18 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
 std::vector<GuidePart> whatWorks() {
     return {
         {"Works", ""},
-        {"The story", "From the first drive to the end, in both parts of the wasteland. Our test robots finish it; you may be the first person to do so."},
+        {"The story", "From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so."},
         {"Everything else", "Side jobs, job boards, the sewers, races, the garage, shops, the workbench, Mutant Bash TV, and the card, dice, knife and banjo games."},
-        {"Playing", "By touch or with a controller. The game saves by itself, in three places."},
+        {"Achievements", "Our test player has reached all 44. They stay in this app: there is no Game Center."},
+        {"Playing", "By touch or with a controller. The game saves by itself, and you can keep three separate games."},
         {"Not yet, or different", ""},
         {"Multiplayer", "Not included. Only the story for one player."},
-        {"The Scorchers", "We have not tried this add-on."},
+        {"The Scorchers", "We have not tried this add-on. The sewers, which came separately, work."},
         {"Languages", "People speak the language of your copy of the game. The menus of this app are in English only. We have tried only the English version of the game."},
-        {"Long sessions", "We have tried only a few phones. If yours gets hot or slow, choose lower effects in the settings, under Graphics."},
+        {"Long sessions", "We have tried only one iPhone so far. If yours gets hot or slow, choose lower effects in the settings, under Graphics."},
         {"The two movies", "The movies at the start and the end play only if you convert them on a computer first."},
-        {"Other versions", "We use the version from Steam. An older version from a disc, without updates, starts, but nobody has played it to the end."},
-        {"Feel", "Some rules are not written in the game's files, so we had to guess them. If something feels wrong, choose “Send feedback”."},
+        {"Other versions", "We use the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try."},
+        {"Feel", "Some rules are not written in the game's files, so we had to guess them. If something feels wrong, tell us: “Help and log”, then “Copy a report”."},
     };
 }
 

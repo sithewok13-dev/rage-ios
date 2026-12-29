@@ -51,6 +51,7 @@ struct RenderQuality {
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
     bool calm = false;           // lamps hardly flicker, for people whom flashing harms; the player's choice, not the device's
+    float brightness = 1;        // the player's choice as well: liftOf()
     static RenderQuality of(EffectLevel level);
     // The same without what is the first to go when the device gets warm: ExtraEffects in resolution_scaler.h. `least`:
     // as little as with low effects, but for the colours: everybody would see those change.
@@ -110,6 +111,7 @@ struct FinishTerms {
     Look look;
     GradingTerms grading;
     Vec3 under;  // what the grading makes of kUnderGlow
+    float lift = 1;  // liftOf()
     bool fog = true, graded = true;
     float bend = 0;  // after exposure
     Vec4 less{0, 0, 0, 0};  // Look::gradedLess: the distance where the grading is whole, how fast it gets less before and behind that, and by how much at most
@@ -118,6 +120,19 @@ struct FinishTerms {
 // made larger. Right before the eye one pixel of it is wide, and its soft edge would show as four steps, which is as many
 // as a phone's pixels have. Shaders.metal does the same.
 inline float edgeSteepness(float level) { return clampf(0.5f * std::exp2(-level), 1, 64); }
+// The player's brightness, the very last step. It does what a gamma of so much does to a quarter of full brightness, but
+// without a power for every pixel; black, white and their order stay, and the dark end moves most. Of liftOf(1) nothing
+// changes at all.
+// Light that is only added is taken to have kUnderLift behind it: most of it is seen where it is dark.
+constexpr float kUnderLift = 0.1f;
+constexpr float kDimmest = 0.7f, kBrightest = 1.5f;
+inline float liftOf(float brightness) {
+    if (!(brightness > 0) || brightness == 1) return 1;
+    const float quarter = std::pow(0.25f, 1 / clampf(brightness, kDimmest, kBrightest));
+    return (1 - quarter) / (3 * quarter);
+}
+inline Vec3 lifted(Vec3 c, float lift) { return {c.x / (lift + c.x * (1 - lift)), c.y / (lift + c.y * (1 - lift)), c.z / (lift + c.z * (1 - lift))}; }  // 0 to 1
+
 FinishTerms finishTerms(const Look& look, const RenderQuality& quality);
 Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f);
 

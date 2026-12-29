@@ -33,7 +33,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!", *const kNextOne = "next one";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -171,10 +171,20 @@ void Story::leave(World& world) {
     } else if (trip_) {
         endTrip(world);
     } else {
+        keepNext(world);
         levels_[map_] = world.saveState();
         layers_ = world.nextLayers();
     }
     arrive();
+}
+
+// Who has the next job of the main story, for whoever leaves without it: elsewhere nothing would tell him.
+void Story::keepNext(World& world) {
+    const Objective o = nextGoal(world);
+    const Field* const job = !o.job.empty() && !o.personKey.empty() && jobs_.state(o.job) == JobState::None ? decls_.find("job", o.job) : nullptr;
+    if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED") return void(extras_.erase(kNextOne));
+    const std::string both = o.job + "\n" + o.personKey;
+    extras_[kNextOne].assign(both.begin(), both.end());
 }
 
 bool Story::goThere() {
@@ -1043,6 +1053,19 @@ Objective Story::nextGoal(World& world) {
             for (const Field* c : job->list("edit.completion"))
                 if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
             return o.job = name, there(at), o;
+        }
+        // Or he has left somebody who had more to say: back to him, by where the job before that one is handed in.
+        if (const auto it = extras_.find(kNextOne); it != extras_.end()) {
+            const std::string both(it->second.begin(), it->second.end()), name = both.substr(0, both.find('\n'));
+            const Field* const job = jobs_.state(name) == JobState::None ? decls_.find("job", name) : nullptr;
+            if (job && name.size() < both.size()) {
+                o.job = name, o.personKey = both.substr(name.size() + 1);
+                bool found = false;
+                for (const Field* p : job->list("edit.preconditions"))
+                    if (const Field* const before = found ? nullptr : decls_.find("job", p->text("jobDecl"))) found = firstOf(*before, "edit.readyToTurnInMiniMapCompletionEnt");
+                if (!found) firstOf(*job, "edit.readyToTurnInMiniMapCompletionEnt");
+                return o;
+            }
         }
         if (aside.empty()) return o;
         newest = aside;

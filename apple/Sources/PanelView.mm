@@ -66,7 +66,7 @@
             [card.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
             width, natural,
             [card.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-32],
-            [card.heightAnchor constraintLessThanOrEqualToAnchor:safe.heightAnchor constant:-24],
+            [card.heightAnchor constraintLessThanOrEqualToAnchor:safe.heightAnchor constant:-14],
             [scroll.topAnchor constraintEqualToAnchor:c.topAnchor constant:20],
             [scroll.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:24],
             [scroll.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-24],

@@ -1,3 +1,4 @@
+#include "engine/game/play/jointed_part.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
 #include "engine/game/play/zipline.h"
@@ -130,7 +131,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -237,7 +238,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     collectThings();
     for (const Entity& e : world_->entities()) {
         if (const auto it = assets_.objects.find(lowerName(e.name)); it != assets_.objects.end() && it->second.mesh != kNone)
-            objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos || e.className == "idProp_Explosive";
+            objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos || e.className == "idProp_Explosive",
+                objects_.back().second.scenery = !objects_.back().second.blinks && isScenery(*world_, e);
         showSpawned(e);
         // A door is held by its hinge; one aims for the middle of the leaf, wherever that is.
         if (e.className == "idDoor_Parametric" && assets_.shapes)
@@ -2209,8 +2211,11 @@ float Game::tell(const std::string& name, Vec3 at, uint64_t owner, bool everywhe
     const EntityId who = speakerOf(owner);
     VoiceLine line;
     if (people_) people_->cut(who);
-    if (!people_ || !people_->caption(who, name, nameKey, uint32_t(world_->tick()), near ? &at : nullptr, line) || line.sample.empty()) return voice(name, at, owner), 0.0f;
-    speak(line.sample, at, owner);
+    const bool recorded = people_ && people_->caption(who, name, nameKey, uint32_t(world_->tick()), near ? &at : nullptr, line) && !line.sample.empty();
+    if (recorded) speak(line.sample, at, owner);
+    else voice(name, at, owner), line.seconds = 0;
+    // Who speaks to the player from afar comes along in the car: a radio, whatever place the level gives it.
+    if (everywhere) sounds_.back().task = true, sounds_.back().positioned = !driving() && !riding();
     return line.seconds;
 }
 
@@ -2356,7 +2361,7 @@ HudState Game::hud() const {
     h.reloading = gun_.reloading(), h.crouching = crouching_;
     h.hitMark = hitMark_, h.killMark = killMark_;
     h.hurt = hurt_, h.hurtYaw = hurtYaw_, h.hurtShown = senses_.showsHits() && !driving();
-    h.objective = objective_;
+    h.objective = !objective_.empty() || storyWaits_.empty() ? objective_ : "To go on with the story, choose “Copy more of the game” in the menu";
     for (const auto& p : parts_)
         if (std::string note = p->note(); !note.empty()) h.objective = std::move(note);
     h.prompt = prompt_, h.title = title_, h.text = text_;
@@ -2463,7 +2468,9 @@ void Game::drawAll(DynamicFrame& frame) {
         const Entity& e = world_->entities()[size_t(id)];
         // There are hundreds of those panels.
         if (!e.present() || (e.className == "idRegimeTile" && !e.fields.boolean("damageable") && lengthSq(e.origin - motion_.feet) > kPanelsSeen * kPanelsSeen)) continue;
-        Vec4& tint = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale)).tint;
+        DynamicInstance& drawn = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale));
+        drawn.scenery = object.scenery;
+        Vec4& tint = drawn.tint;
         tint = object.tint;
         if (object.blinks && !(e.logic && e.logic->idle())) {
             const float glow = 0.5f + 0.5f * std::sin(float(std::fmod(seconds(), 60.0)) * 2 * kPi);

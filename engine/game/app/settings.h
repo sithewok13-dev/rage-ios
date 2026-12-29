@@ -38,6 +38,7 @@ struct Settings {
     bool hints = true;  // for new players: which button does what
     bool help = true;   // for who falls again and again in the same place
     // Picture.
+    float brightness = 1;      // of the game, not of the menus; 1: as its data says
     int framesPerSecond = 60;  // 30, 60 or 120
     Picture picture = Picture::Automatic;
     Detail detail = Detail::High;  // of smoke, fire, shadows and colours: RenderQuality::of
@@ -55,7 +56,7 @@ struct Settings {
     bool opening = true;
 
     static constexpr int kDifficulties = 4;
-    static constexpr float kSlowest = 0.3f, kFastest = 2.5f, kSmallest = 0.8f, kLargest = 1.4f;
+    static constexpr float kSlowest = 0.3f, kFastest = 2.5f, kSmallest = 0.8f, kLargest = 1.4f, kDimmest = 0.7f, kBrightest = 1.5f;
 
     std::string text() const;
     // Never fails; anything that makes no sense is left as usual or brought into range.

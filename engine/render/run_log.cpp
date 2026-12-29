@@ -47,8 +47,22 @@ struct State {
     char phase[96], level[96], why[320];
 };
 
+// Behind the other in the same file, so that one which an earlier version wrote can still be judged.
+struct Trail {
+    static constexpr uint32_t kMagic = 0x52474431, kRoom = 64;
+    uint32_t magic, next;  // `next` counts on; the places are used in turn
+    struct Entry {
+        int64_t at;      // ms since the start
+        uint32_t times;
+        char what[84];
+    } entries[kRoom];
+};
+
+constexpr size_t kTrailAt = (sizeof(State) + 15) / 16 * 16, kFile = kTrailAt + sizeof(Trail);
+
 std::mutex lock_;
 State* state_ = nullptr;
+Trail* trail_ = nullptr;  // in the same piece of memory
 std::atomic<int> fd_{-1};
 Options options_;
 int64_t start_ = 0, lastSample_ = 0;
@@ -241,6 +255,24 @@ std::string memoryText(const State& s) {
     return t;
 }
 
+// `now` in ms since the start of the run they are from.
+std::vector<std::string> told(const Trail& t, int64_t now, double seconds) {
+    std::vector<std::pair<double, std::string>> found;
+    std::vector<std::string> out;
+    if (t.magic != Trail::kMagic) return out;
+    for (uint32_t i = t.next > Trail::kRoom ? t.next - Trail::kRoom : 0; i != t.next; ++i) {
+        const Trail::Entry& e = t.entries[i % Trail::kRoom];
+        const double ago = double(now - e.at) / 1000;
+        if (!e.what[0] || !(ago <= seconds)) continue;
+        std::string what(e.what, strnlen(e.what, sizeof(e.what)));
+        if (e.times > 1) what += ", " + std::to_string(e.times) + " times";
+        found.push_back({std::max(0.0, ago), what});
+    }
+    std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& [ago, what] : found) out.push_back(std::to_string(int(ago + 0.5)) + " s ago: " + what);
+    return out;
+}
+
 Previous judge(State s) {
     Previous p;
     if (s.magic != kMagic || s.size != sizeof(State)) return p;
@@ -262,15 +294,46 @@ Previous judge(State s) {
 
 }  // namespace
 
+// Whether it begins with the name of a file that only the game or the app itself has.
+static bool ownName(const std::string& s) {
+    for (const char* ours : {"Rage saved game", "Rage log.txt"})
+        if (s.compare(0, std::strlen(ours), ours) == 0) return true;
+    size_t end = 0;
+    while (end < s.size() && (std::isalnum(uint8_t(s[end])) || std::strchr("._-", s[end]))) ++end;
+    while (end > 0 && s[end - 1] == '.') --end;  // of the sentence
+    const size_t dot = s.rfind('.', end ? end - 1 : 0);
+    if (end == 0 || dot == std::string::npos || dot == 0) return false;
+    const std::string kind = s.substr(dot + 1, end - dot - 1);
+    for (const char* known : {"pages", "pageLines", "resources", "streamed", "patch", "bik", "mp4", "metal", "metallib", "mm", "cpp", "h"})
+        if (kind == known) return true;
+    return false;
+}
+
 std::string withoutPlaces(std::string s) {
     const auto starts = [&](size_t i) {
-        if (s.compare(i, 7, "file://") == 0) return true;
+        if (s.compare(i, 2, "~/") == 0) return true;
+        // The name of a computer may come with it: "smb://…".
+        if (std::isalpha(uint8_t(s[i])) && (i == 0 || !std::isalnum(uint8_t(s[i - 1])))) {
+            size_t to = i;
+            while (to < s.size() && std::isalnum(uint8_t(s[to]))) ++to;
+            if (s.compare(to, 3, "://") == 0) return true;
+        }
         return s[i] == '/' && i + 1 < s.size() && s[i + 1] != ' ' && s[i + 1] != '/' && (i == 0 || !(std::isalnum(uint8_t(s[i - 1])) || std::strchr("~._-/)", s[i - 1])));
     };
     for (size_t i = 0; i < s.size(); ++i) {
         if (!starts(i)) continue;
-        const size_t last = s.rfind('/');
-        if (last > i) s.replace(i, last - i, "…");
+        const std::string name = s.substr(s.rfind('/') + 1);
+        const size_t from = i >= 3 && s.compare(i - 3, 3, "…") == 0 ? i - 3 : i;  // it was done before
+        std::string rest;
+        if (ownName(name)) {
+            rest = "/" + name;
+        } else {
+            // A quotation mark before it tells where it ends, otherwise a colon does.
+            const char quote = from > 0 && (s[from - 1] == '\'' || s[from - 1] == '"') ? s[from - 1] : 0;
+            const size_t end = quote ? name.rfind(quote) : name.find(": ");
+            if (end != std::string::npos) rest = name.substr(end);
+        }
+        s = s.substr(0, from) + "…" + rest;
         break;
     }
     return s;
@@ -287,12 +350,18 @@ bool open(const Options& o, Previous& previous) {
     const int file = ::open(o.stateFile.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (file >= 0) {
         State old{};
-        if (pread(file, &old, sizeof(old), 0) == ssize_t(sizeof(old))) previous = judge(old);
-        void* m = ftruncate(file, sizeof(State)) == 0 ? mmap(nullptr, sizeof(State), PROT_READ | PROT_WRITE, MAP_SHARED, file, 0) : MAP_FAILED;
+        Trail trail{};
+        if (pread(file, &old, sizeof(old), 0) == ssize_t(sizeof(old))) {
+            previous = judge(old);
+            if (previous.end != End::FirstRun && pread(file, &trail, sizeof(trail), kTrailAt) == ssize_t(sizeof(trail))) previous.doings = told(trail, old.now, 30);
+        }
+        void* m = ftruncate(file, kFile) == 0 ? mmap(nullptr, kFile, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0) : MAP_FAILED;
         ::close(file);
         if (m != MAP_FAILED) {
             state_ = static_cast<State*>(m);
-            std::memset(state_, 0, sizeof(State));
+            std::memset(m, 0, kFile);
+            trail_ = reinterpret_cast<Trail*>(static_cast<char*>(m) + kTrailAt);
+            trail_->magic = Trail::kMagic;
             state_->lastWarning = -1;
             state_->size = sizeof(State), state_->magic = kMagic;
         }
@@ -305,6 +374,8 @@ bool open(const Options& o, Previous& previous) {
     if (gmtime_r(&now, &utc)) std::strftime(date, sizeof(date), "%Y-%m-%d %H:%M UTC", &utc);
     put(std::string("\n==== ") + date + "  " + hidden(o.about) + "\n");
     if (previous.end != End::FirstRun) put((previous.bad() ? "!!  " : "    ") + std::string("Last time: ") + hidden(previous.text) + "\n");
+    if (previous.bad())
+        for (const std::string& d : previous.doings) put("!!    " + d + "\n");
     trim();
 
     Dl_info where;
@@ -331,6 +402,38 @@ void line(const char* format, ...) {
     va_end(args);
     std::lock_guard<std::mutex> lock(lock_);
     add(b);
+}
+
+void did(const std::string& what) {
+    std::lock_guard<std::mutex> lock(lock_);
+    if (!trail_ || what.empty()) return;
+    char text[sizeof(Trail::Entry::what)];
+    std::string s = hidden(what);
+    if (s.size() >= sizeof(text)) {  // not in the middle of a letter
+        size_t n = sizeof(text) - 1;
+        while (n > 0 && (uint8_t(s[n]) & 0xc0) == 0x80) --n;
+        s.resize(n);
+    }
+    copy(text, sizeof(text), s);
+    const int64_t now = milliseconds() - start_;
+    // The clock of sample() stands still for a moment longer.
+    if (state_) state_->now = std::max(state_->now, now);
+    for (uint32_t back = 1; back <= std::min<uint32_t>(3, trail_->next); ++back) {
+        Trail::Entry& e = trail_->entries[(trail_->next - back) % Trail::kRoom];
+        if (std::strcmp(e.what, text) != 0 || now - e.at > 10000) continue;
+        e.at = now, ++e.times;
+        return;
+    }
+    Trail::Entry& e = trail_->entries[trail_->next % Trail::kRoom];
+    e.what[0] = 0;  // if it ends here, the place is empty
+    e.at = now, e.times = 1;
+    std::memcpy(e.what, text, sizeof(text));
+    ++trail_->next;
+}
+
+std::vector<std::string> doings(double seconds) {
+    std::lock_guard<std::mutex> lock(lock_);
+    return trail_ ? told(*trail_, milliseconds() - start_, seconds) : std::vector<std::string>();
 }
 
 void phase(const std::string& what) {
@@ -438,8 +541,8 @@ void reset() {
         none.ss_flags = SS_DISABLE;
         sigaltstack(&none, nullptr);
     }
-    if (state_) munmap(state_, sizeof(State));
-    state_ = nullptr;
+    if (state_) munmap(state_, kFile);
+    state_ = nullptr, trail_ = nullptr;
     const int fd = fd_.exchange(-1);
     if (fd >= 0) ::close(fd);
 }
