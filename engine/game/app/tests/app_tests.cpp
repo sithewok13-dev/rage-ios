@@ -1442,15 +1442,18 @@ TEST(loading_only_goes_on) {
     };
     p.set(Part::Mission, 0);
     grows(60);
-    CHECK(last > 0.2f && last < 0.3f);  // creeps, but not into the next part
+    CHECK(last > 0.18f && last < 0.2f);  // creeps, but not into the next part
     p.set(Part::Level, 0.5f);
     grows(1);
-    CHECK(last > 0.5f);
+    CHECK(last > 0.35f && last < 0.45f);  // half of the second part
     p.set(Part::Level, 0.2f);
     p.set(Part::Mission, 1);
     p.set(Part::Level, NAN);
     grows(1);
     p.set(Part::Graphics, 0);
+    CHECK(p.known() < 0.65f);  // the pages of the picture are still to come, and that takes a third of the time
+    p.set(Part::Graphics, 0.5f);
+    CHECK(p.known() > 0.7f);
     p.set(Part::Collision, 0);
     grows(1);
     CHECK(last < 1 && last > 0.9f);
