@@ -229,6 +229,13 @@ struct AirBend {
     uint32_t texture = kNone;
     float strength = 1, bend = 0;  // 0 to 1
 };
+// Light around a place for a moment, as of a shot, on what stands there: a round ThrownLight.
+struct Shine {
+    Vec3 at;
+    float radius = 0;
+    Vec3 color;             // screen space
+    uint32_t picture = kNone;  // Scene::roundLight
+};
 constexpr size_t kMostRings = 8;  // on water, in one picture
 
 struct DynamicFrame {
@@ -241,12 +248,13 @@ struct DynamicFrame {
     std::vector<Vec4> wounds;     // middle, in the space of the mesh as it is stored, and radius
     std::vector<uint8_t> areasThere;  // for each of Environment::areas; empty: as when the level begins
     std::vector<uint8_t> lightsThere; // the same for each of Scene::thrown
+    std::vector<Shine> shines;
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
     ScreenEffects screen;
     std::vector<MovingPicture> pictures;  // of each texture one at most; all of them each time
 
-    void clear() { pictures.clear(), bends.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), wounds.clear(), areasThere.clear(), lightsThere.clear(), screen.clear(); }
+    void clear() { pictures.clear(), bends.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), wounds.clear(), areasThere.clear(), lightsThere.clear(), shines.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -487,6 +495,7 @@ struct Scene {
     std::vector<Instance> instances;    // never move
     std::vector<SceneObject> objects;   // may move; not drawn by themselves
     std::vector<ThrownLight> thrown;
+    uint32_t roundLight = kNone;        // of `textures`, for Shine
     Environment environment;
     std::shared_ptr<const LightField> light;  // the light at any place, for what moves; may be null
     SpawnPoint spawn;

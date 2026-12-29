@@ -274,7 +274,7 @@ void GameAssets::bind(Scene& scene) {
     };
     for (const Instance& i : scene.instances) findScreens(i.mesh, i.transform, false);
     for (const SceneObject& o : scene.objects) findScreens(o.mesh, o.transform, true);
-    effects = addEffects(scene);
+    effects = addEffects(scene), roundLight = scene.roundLight;
     particles.bind(scene);
     senses.images.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;

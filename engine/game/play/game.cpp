@@ -15,6 +15,7 @@ namespace {
 constexpr float kOtherFloor = 100;  // so much higher or lower somebody is to be looked for above or below
 constexpr float kFightNear = 1000;  // on foot, whoever fights the player from so near
 constexpr float kStep = 1.0f / kTicksPerSecond;
+constexpr float kShotLightFor = 0.13f;  // the game says 0.066, but then the light of a machine gun would go on and off with each shot
 constexpr float kGotSeen = 1.2f;    // seconds; who had so long to read what he got has read it
 constexpr size_t kGotAtOnce = 4;    // names of things in one message
 
@@ -129,7 +130,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     talk_.clear();
-    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
+    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), shotLights_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
     walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
     climbing_ = false, stepOver_ = {};
@@ -829,6 +830,8 @@ void Game::step(const GameInput& input) {
     }
     show_.update(kStep);
     for (Effect& e : effects_) e.age += kStep;
+    for (ShotLight& l : shotLights_) l.age += kStep;
+    shotLights_.erase(std::remove_if(shotLights_.begin(), shotLights_.end(), [](const ShotLight& l) { return l.age >= kShotLightFor; }), shotLights_.end());
     effects_.erase(std::remove_if(effects_.begin(), effects_.end(), [](const Effect& e) { return e.age > e.life; }), effects_.end());
 
     if (film_.running) {
@@ -2463,6 +2466,10 @@ void Game::drawAll(DynamicFrame& frame) {
     for (const std::string& name : assets_.thrownLights) {
         const Entity* const e = world_->find(name);
         frame.lightsThere.push_back(e && e->present());
+    }
+    for (const ShotLight& l : shotLights_) {
+        frame.shines.push_back(l.shine);
+        frame.shines.back().color = l.shine.color * clampf(1 - (l.age + ahead_ * kStep) / kShotLightFor, 0, 1);
     }
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];

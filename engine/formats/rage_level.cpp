@@ -207,6 +207,12 @@ public:
         return true;
     }
 
+    // Of the light of a shot, see Shine. kNone if the game has none.
+    uint32_t roundLight() {
+        const std::string image = "lights_blended/round";
+        return findImage(image) ? loadImage(image, SurfaceBlend::Alpha, false, false, 0, false) : kNone;
+    }
+
     // Those of the scene's textures that were added until now are there after this. More may follow, and then another call.
     const TexturePacker& finish() { return packer_.finish(scene_.textures), packer_; }
 
@@ -1633,6 +1639,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         t.light.there = !t.off && entities.initiallyActive(e);
         out.thrown.push_back(std::move(t.light));
     }
+    if (!options.extraMeshes.empty()) out.roundLight = materials.roundLight();
     const TexturePacker& packer = materials.finish();
     took("the rest");
     char packed[96];

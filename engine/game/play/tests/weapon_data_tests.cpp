@@ -97,6 +97,15 @@ TEST(kick_and_the_rest_come_from_the_decls) {
     CHECK(w.throwsWhileReloading && w.lowAmmo == 0 && w.assistRange == 1088);
 }
 
+TEST(some_aim_with_a_beam) {
+    Rig r;
+    r.files["weapon/weapon/ai/far"] = "{ edit = { hasLaserUpgrade = true; laserSightInfo = { laserBeamMtr = \"red\"; } } }";
+    r.files["weapon/weapon/ai/none"] = "{ edit = { laserSightInfo = { laserBeamMtr = \"red\"; } } }";
+    WeaponDef w;
+    CHECK(readWeapon(*r.assets.decls, "weapon/ai/far", w) && w.laser);
+    CHECK(readWeapon(*r.assets.decls, "weapon/ai/none", w) && !w.laser);
+}
+
 TEST(the_view_goes_up_and_comes_back) {
     Rig r;
     r.files["projectile/a"] = "{ edit = { damageDecl = \"a\"; weaponFeedBack = { pitchKickAmount = 4; pitchKickSpeedInto = 100; pitchKickSpeedFrom = 20; } } }";

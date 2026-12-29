@@ -94,6 +94,7 @@ struct WeaponDef {
     } kick;
     float assistRange = 1088;     // of the help with aiming
     std::string impactTable;      // what its shots leave, see impacts.h
+    bool laser = false;           // an enemy holding it aims with a red beam
     std::string fx;               // what is seen when it fires,
     int ammoKind = 0;             // by the number of the round
     int lowAmmo = 0;              // from this many rounds in the clip on every shot sounds of it
