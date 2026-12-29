@@ -34,6 +34,7 @@
 #include "engine/game/play/cli/courier.h"
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/on_foot.h"
+#include "engine/game/play/cli/race_life.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -42,6 +43,7 @@
 #include "engine/game/world/entities.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/preview/flash_meter.h"
+#include "engine/render/page_room.h"
 #include "engine/render/preview/software_renderer.h"
 
 using namespace rage;
@@ -213,6 +215,9 @@ const char* kUsage =
     "  entry RACE                  as if somebody had taken the entry for it; then travel\n"
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
+    "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
+    "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
+    "                              with --memory the system wants some back at the worst moments\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -488,6 +493,7 @@ public:
             const SceneStats sizes = sceneStats(scene);
             if (log) std::printf("picture: geometry %.1f MB, textures %.1f MB, pages %.1f MB\n", double(sizes.geometryBytes) / 1048576, double(sizes.textureBytes) / 1048576, double(scene.virtualPoolBytes) / 1048576);
             pages = std::make_unique<SoftwarePages>(scene, 2);
+            pageRoom.begin(poolBytes());
             DrawList draws;
             draws.build(scene);
             const auto w = now();
@@ -631,6 +637,7 @@ public:
         game->draw(frame);
         if (Screen* s = game->screen(); s && dt > 0) s->page({874, 402});
         game->picture(), game->hud();
+        if (seen += dt; dt > 0) morePages();
         if (std::string error; campaign && campaign->keeps() && dt > 0 && !game->leaving() && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str()), ++broken;
         flush();
     }
@@ -1134,6 +1141,35 @@ public:
         return image;
     }
 
+    // What the app does when the system wants memory back: fewer pages. All that the view needs has to come again, as far as
+    // there is room. Says what is wrong.
+    std::string lessPages() {
+        if (!pages) return {};
+        PageStreamer& p = pages->streamer();
+        const size_t now = poolBytes(), to = pageRoom.cut(seen, now), before = p.stats().loaded;
+        if (!to || !p.shrink(to, steps % 2 == 0)) return {};
+        return pagesMoved("less", now, to, before) ? "" : "pages do not come back after a memory warning";
+    }
+    // And more of them again after a while, as if there was plenty.
+    void morePages() {
+        if (!pages) return;
+        PageStreamer& p = pages->streamer();
+        const size_t now = poolBytes(), before = p.stats().loaded, to = pageRoom.more(seen, now, size_t(1) << 32);
+        if (!to || !p.grow(p.grown(to))) return;
+        if (!pagesMoved("more", now, to, before) || poolBytes() <= now || poolBytes() > to) std::printf("FAILED to have more pages\n"), ++broken;
+    }
+    size_t poolBytes() const {
+        size_t sum = 0;
+        for (const PagePool& pool : pages->streamer().pools()) sum += pool.bytes();
+        return sum;
+    }
+    bool pagesMoved(const char* what, size_t from, size_t to, size_t before) {
+        shot(what);
+        const PageStreamer::Stats s = pages->streamer().stats();
+        std::printf("%8.2f  pages from %zu to %zu MB: %zu loaded before, %zu now, %zu waiting, sharpness %.2f\n", time(), from >> 20, to >> 20, before, s.loaded, s.waiting, double(s.sharpness));
+        return s.loaded > 0 && s.waiting == 0;
+    }
+
     void shot(const std::string& name) { shot(name, nullptr); }
     void shot(const std::string& name, const GameView* from) {
         if (!pictures) return;
@@ -1266,6 +1302,8 @@ private:
 
     Scene scene;
     std::unique_ptr<SoftwarePages> pages;
+    PageRoom pageRoom;  // for them
+    double seen = 0;  // seconds of appPicture
     Occluders walls;
     // What goes on and on of somebody who is dead or gone: whoever began it forgot to end it.
     void leftOver() {
@@ -1447,7 +1485,7 @@ int main(int argc, char** argv) {
     }
     s.pictures = s.filmEvery > 0 || s.flashes;
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar";
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || (c == "racelife" && s.memory > 0);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
     if (s.level.compare(0, 4, "try:") == 0) {
@@ -4039,6 +4077,39 @@ int main(int argc, char** argv) {
             Monkey monkey(host, seed, wild);
             failures += (c == "monkey" ? monkey.play(seconds) : monkey.commute()) + std::exchange(s.broken, 0);
             std::printf("%8.2f  the monkey is done\n", s.time());
+        } else if (c == "racelife") {
+            const std::string name = word();
+            RaceLife life;
+            life.rate = clampf(number(60), 20, 240), life.seed = s.options.seed * 7919u + uint32_t(at);
+            if (!s.campaign || saveFile.empty()) {
+                fail("racelife: only in the campaign, with --save");
+                continue;
+            }
+            const auto wrong = [&](const std::string& what) { std::printf("%8.2f  RACE %s\n", s.time(), what.c_str()), ++failures, std::fflush(stdout); };
+            RaceLife::Host host;
+            host.game = [&]() -> Game& { return *s.game; };
+            host.picture = [&](float dt, const GameInput& in) { s.appPicture(dt, in); };
+            host.say = [&](const std::string& what) { std::printf("%8.2f  %s\n", s.time(), what.c_str()); };
+            host.wrong = wrong;
+            if (s.pictures) host.warn = [&] {
+                if (const std::string what = s.lessPages(); !what.empty()) wrong(name + ": " + what);
+            };
+            host.menu = [&](const std::string& what) {
+                Campaign& c = *s.campaign;
+                const std::string was = c.map();
+                const bool travels = what.rfind("travel", 0) == 0, anew = what == "travel anew" || what == "away";
+                if (travels) {
+                    c.leave(*s.game);
+                    if (!c.write(c.pack(), error)) return wrong("cannot save on the way: " + error), false;
+                } else if (what == "away" && s.game->canLeave() && !s.save(error)) return wrong("cannot save: " + error), false;
+                if ((!travels || anew) && !c.resume(error)) return wrong("cannot go on from the save: " + error), false;
+                if (anew) s.forget();
+                if (!s.begin(error, !travels && !anew && c.map() == was && c.fits(s.assets))) wrong("cannot begin " + c.map() + ": " + error), std::exit(4);
+                return true;
+            };
+            life.play(host, name);
+            failures += std::exchange(s.broken, 0);
+            s.printMemory("after " + name);
         } else if (c == "goon") {
             // As the menu does it: on from the last save, in the level that is still there. "fresh": with nothing left of before.
             const std::string was = s.campaign ? s.campaign->map() : "";

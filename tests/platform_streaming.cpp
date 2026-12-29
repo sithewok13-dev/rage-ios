@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "engine/render/etc2.h"
+#include "engine/render/page_room.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/simplify.h"
 #include "engine/render/wounds.h"
@@ -325,6 +326,76 @@ TEST(streamer_gives_up_memory) {
         c.checkTables();
         CHECK(c.s.stats().loaded <= c.s.stats().capacity);
     }
+}
+
+TEST(streamer_takes_back_what_it_gave_up) {
+    for (bool keep : {true, false}) {
+        const Scene scene = floorScene(128, 128);
+        Client c(scene, size_t(64) << 20);
+        const PagePool first = c.s.pools()[0];
+        c.s.setView(above(60, 60, 3));
+        c.settle();
+        CHECK(c.s.grown(size_t(1) << 30).empty() && !c.s.grow({}));
+        const size_t sharp = c.s.stats().loaded;
+        CHECK(c.s.shrink(size_t(12) << 20, keep));
+        c.s.allTables(c.changes);
+        for (const auto& t : c.changes)
+            for (size_t i = 0; i < size_t(t.width) * t.height; ++i) c.copies[t.level][i] = c.s.table(0, t.level)[i];
+        c.settle();
+        const size_t blurred = c.s.stats().loaded;
+        CHECK(blurred < sharp);
+        // Step by step, while he moves, and nothing that is there loses its place.
+        size_t last = c.s.pools()[0].bytes();
+        const size_t layer = last / c.s.pools()[0].layers;
+        for (int step = 1; step < 20; ++step) {
+            const size_t most = last + layer * 3 / 2;
+            const std::vector<uint32_t> before(c.s.table(0, 0), c.s.table(0, 0) + 128 * 128);
+            std::vector<PagePool> to;
+            for (int i = 0; i < 1000 && to.empty() && c.s.pools()[0].layers < first.layers; ++i)
+                if (to = c.s.grown(most); to.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (to.empty()) break;
+            CHECK(to[0].bytes() <= most && to[0].bytes() > last && to[0].layers <= first.layers);
+            last = to[0].bytes();
+            CHECK(c.s.grow(to) && c.s.pools()[0].layers == to[0].layers && c.s.stats().capacity == to[0].capacity);
+            CHECK(std::equal(before.begin(), before.end(), c.s.table(0, 0)));
+            c.checkTables();
+            c.s.setView(above(60 + float(step), 60, 3));
+            c.take(5);
+            c.checkTables();
+        }
+        CHECK(c.s.pools()[0].layers == first.layers && c.s.pools()[0].capacity == first.capacity);
+        std::vector<PagePool> wrong = c.s.pools();
+        ++wrong[0].layers;
+        CHECK(!c.s.grow(wrong) && c.s.grown(size_t(1) << 40).empty());
+        c.s.setView(above(60, 60, 3));
+        c.settle();
+        c.checkTables();
+        CHECK(c.s.stats().loaded >= sharp && c.s.stats().waiting == 0);
+    }
+}
+
+TEST(room_for_pages_comes_back_slowly) {
+    constexpr size_t MB = PageRoom::kMegabyte, lots = 2000 * MB;
+    PageRoom r;
+    r.begin(400 * MB);
+    CHECK(r.more(1000, 400 * MB, lots) == 0 && r.more(1000, 200 * MB, lots) == 0);  // nobody asked for any
+    size_t now = r.cut(100, 400 * MB);
+    CHECK(now == 240 * MB);
+    now = r.cut(103, now);  // still the same one
+    CHECK(now == 144 * MB);
+    CHECK(r.more(160, now, lots) == 0 && r.more(170, now, 0) == 0 && r.more(170, now, 500 * MB) == 0);
+    double at = 170;
+    std::vector<size_t> steps;
+    for (; at < 400; at += 1)
+        if (const size_t to = r.more(at, now, lots)) CHECK(to > now && to - now <= 50 * MB), now = to, steps.push_back(to);
+    CHECK(now == 400 * MB && steps.size() == 6);
+    // Once more: that was too much.
+    now = r.cut(at, now);
+    CHECK(now == 240 * MB && r.more(at + 5000, now, lots) == 0);
+    r.begin(400 * MB);
+    now = r.cut(at, 400 * MB);
+    CHECK(r.more(at + 61, now, lots) == 290 * MB);
+    CHECK(r.cut(at, PageRoom::kSmallest) == 0);
 }
 
 TEST(streamer_puts_pages_on_screen_first) {
