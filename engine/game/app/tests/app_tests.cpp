@@ -1427,7 +1427,7 @@ TEST(loading_only_goes_on) {
     CHECK(last > 0.2f && last < 0.3f);  // creeps, but not into the next part
     p.set(Part::Level, 0.5f);
     grows(1);
-    CHECK(last > 0.5f);
+    CHECK(last > 0.35f && last < 0.45f);  // half of the second part
     p.set(Part::Level, 0.2f);
     p.set(Part::Mission, 1);
     p.set(Part::Level, NAN);
