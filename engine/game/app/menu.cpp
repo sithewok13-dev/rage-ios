@@ -48,6 +48,16 @@ MenuRow slider(std::string title, float value, float low, float high, float by, 
     r.slide = [=](Settings& s, float f) { set(s, clampf(std::round((low + (high - low) * clampf(f, 0, 1)) / by) * by, low, high)); };
     return r;
 }
+// With what is usual in the middle: each half goes to its own end.
+MenuRow around(MenuRow r, float value, float low, float usual, float high, float by, std::function<void(Settings&, float)> set) {
+    r.fraction = clampf(value < usual ? 0.5f * (value - low) / (usual - low) : 0.5f + 0.5f * (value - usual) / (high - usual), 0, 1);
+    r.slide = [=](Settings& s, float f) {
+        f = clampf(f, 0, 1);
+        const float v = f < 0.5f ? low + (usual - low) * 2 * f : usual + (high - usual) * (2 * f - 1);
+        set(s, clampf(std::round(v / by) * by, low, high));
+    };
+    return r;
+}
 MenuRow choice(std::string title, const std::vector<std::string>& names, int at, std::function<void(Settings&, int)> set, std::string detail = {}) {
     MenuRow r = row(Kind::Choice, std::move(title), std::move(detail));
     const int n = int(names.size());
@@ -335,8 +345,12 @@ void Menu::build() {
     }
     case MenuPage::Picture: {
         title_ = "Graphics";
-        add(slider("Brightness", settings_.brightness, Settings::kDimmest, Settings::kBrightest, 0.05f, [](Settings& s, float v) { s.brightness = v; },
-                   "More makes dark places easier to see, in daylight for example. 100 % is what the game's files say"));
+        const auto lighter = [](Settings& s, float v) { s.brightness = v; };
+        MenuRow light = around(slider("Brightness", settings_.brightness, Settings::kDimmest, Settings::kBrightest, 0.05f, lighter,
+                                      "More makes dark places easier to see, in daylight for example. 100 % is what the game's files say"),
+                               settings_.brightness, Settings::kDimmest, 1, Settings::kBrightest, 0.05f, lighter);
+        light.showsGame = facts_.playing;
+        add(std::move(light));
         std::vector<std::string> rates{"30", "60"};
         std::vector<int> each{30, 60};
         if (facts_.displayRate > 60) rates.push_back("120"), each.push_back(120);

@@ -303,6 +303,8 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     std::string _shownTitle;
     MenuPage _shownPage;
     BOOL _shown;
+    MenuRowView* _alone;  // the menu has stepped aside for it: what it changes is seen in the game
+    int _asides;          // the last one counts
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -378,7 +380,46 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     [self layoutIfNeeded];
 }
 
+// Only this row stays, on a ground of its own, or with nil everything is there again.
+- (void)aside:(MenuRowView*)row {
+    // What is not seen is not there for VoiceOver either, so for that the menu stays.
+    if (UIAccessibilityIsVoiceOverRunning()) row = nil;
+    ++_asides;
+    if (row == _alone) return;
+    _alone = row;
+    if (!row) [self setNeedsLayout];  // the ground of the row as usual
+    [UIView animateWithDuration:0.15 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{ [self showAside]; } completion:nil];
+}
+
+- (void)showAside {
+    const CGFloat rest = _alone ? 0 : 1;
+    self.backgroundColor = [UIColor colorWithWhite:0 alpha:_alone ? 0 : 0.45];
+    // An effect view must not be made transparent itself.
+    _card.effect = _alone ? nil : [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterialDark];
+    for (UIView* v in @[ _back, _close, _title ]) v.alpha = rest;
+    for (UIButton* b in _tabs) b.alpha = rest;
+    for (NSUInteger i = 0; i < _rows.count; ++i) {
+        MenuRowView* const r = _rows[i];
+        if (r == _alone) r.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.8];
+        else if (_alone) r.alpha = 0;
+        else if (i < _menu.rows().size()) r.alpha = _menu.rows()[i].enabled ? 1 : 0.4;
+    }
+}
+
+// With a controller there is no finger that lets go: a moment after the last step.
+- (void)asideFor:(MenuRowView*)row {
+    [self aside:row];
+    const int mine = _asides;
+    __weak MenuView* weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        MenuView* const me = weak;
+        if (me && me->_asides == mine && me->_alone) [me aside:nil];
+    });
+}
+
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
+    // A finger comes while the menu is away for the controller: it finds everything in its place.
+    if (event && _alone && !_alone.sliding) [self aside:nil];
     if (_onTouch && event && !self.hidden && _showsFocus) _onTouch();
     [PressLog.shared came:event];
     UIView* const hit = [super hitTest:point withEvent:event];
@@ -393,6 +434,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     [super layoutSubviews];
     if (!_menu.isOpen()) {
         _shown = NO;
+        if (_alone) _alone = nil, ++_asides, [self showAside];
         return;
     }
     const CGSize s = self.bounds.size;
@@ -427,6 +469,8 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         row.hidden = i >= n;
         if (i < n) [row show:_menu.rows()[i] at:_layout.rows[i] focus:_showsFocus && int(i) == _menu.focus()];
     }
+    if (_alone && (map || NSUInteger(_alone.tag) >= n || !_menu.rows()[size_t(_alone.tag)].showsGame)) [self aside:nil];
+    if (_alone) [self showAside];  // the rows have just been made as usual
     // Another page starts where its focus is.
     if (!_shown || _shownPage != _menu.page() || _shownTitle != _menu.title()) {
         _shown = YES, _shownPage = _menu.page(), _shownTitle = _menu.title();
@@ -492,10 +536,15 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 }
 - (void)tapBack { [self done:_menu.back()]; }
 - (void)tapClose { [self done:_menu.key(MenuKey::Close)]; }
-- (void)slideBegins:(UISlider*)s { _rows[NSUInteger(s.tag)].sliding = YES; }
+- (void)slideBegins:(UISlider*)s {
+    MenuRowView* const row = _rows[NSUInteger(s.tag)];
+    row.sliding = YES;
+    if (size_t(s.tag) < _menu.rows().size() && _menu.rows()[size_t(s.tag)].showsGame) [self aside:row];
+}
 - (void)slide:(UISlider*)s { [self done:_menu.slide(int(s.tag), s.value)]; }
 - (void)slid:(UISlider*)s {
     _rows[NSUInteger(s.tag)].sliding = NO;
+    if (_alone) [self aside:nil];
     dispatch_async(dispatch_get_main_queue(), ^{ [self setNeedsLayout]; });  // onto the step it stands for
 }
 
@@ -520,7 +569,12 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     }
     const MenuPage page = _menu.page();
     const int before = _menu.focus();
+    if (_alone && key != MenuKey::Left && key != MenuKey::Right) [self aside:nil];
     [self done:_menu.key(key)];
+    if ((key == MenuKey::Left || key == MenuKey::Right) && _menu.isOpen() && _menu.page() == page) {
+        const int at = _menu.focus();
+        if (at >= 0 && NSUInteger(at) < _rows.count && size_t(at) < _menu.rows().size() && _menu.rows()[size_t(at)].showsGame) [self asideFor:_rows[NSUInteger(at)]];
+    }
     // Nothing more to stand on that way, but perhaps to read.
     if ((key == MenuKey::Up || key == MenuKey::Down) && _menu.focus() == before) {
         const CGFloat most = std::max(0.0f, _layout.listHeight - _layout.list.h);
