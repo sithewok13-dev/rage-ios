@@ -124,6 +124,8 @@ struct GameAssets {
     std::map<std::string, std::shared_ptr<Car>> rideCars;
     RoadNetwork roads;
     CarWishes wishes;   // that it was loaded with
+    bool opening = false;              // the same, see Campaign::opening
+    std::set<std::string> tripLayers;  // and Campaign::tripLayers
     bool race = false;  // the level is there for a race: `car` is what the player races with, `foes` are his rivals
 
     std::shared_ptr<const GameData> game;     // kept open for sounds and animations read later

@@ -1945,7 +1945,7 @@ static uint64_t ownState(uint64_t* bytes) {
         return;
     }
     // Without them the vehicles of the opening are missing, or are not those of the garage.
-    if (!same || !_campaign->fits(_level->play->assets()) || (_campaign->opening() && !_level->play->opening()) || _campaign->tripLayers() != _level->play->tripLayers()) {
+    if (!same || !_campaign->fits(_level->play->assets())) {
         [self endCampaignLevel:NO];
         return [self loadCampaignLevel];
     }
@@ -2002,7 +2002,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (!missing.empty()) return [self showNotHere:c->map() file:missing];
     _tryWatch = game::TryOutWatch(*game::findTryOut(name));
     // Once more the same, with the level still there.
-    if (_level && _level->campaign && !_level->campaign->keeps() && _level->play->map() == c->map() && c->fits(_level->play->assets()) && c->tripLayers() == _level->play->tripLayers()) {
+    if (_level && _level->campaign && !_level->campaign->keeps() && _level->play->map() == c->map() && c->fits(_level->play->assets())) {
         std::string error;
         [self endCampaignLevel:YES];
         _level->campaign = c;
