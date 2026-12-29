@@ -740,6 +740,10 @@ bool soundPlays(const Entity& e) {
     const auto* s = e.active ? dynamic_cast<const SoundLogic*>(e.logic.get()) : nullptr;
     return s && s->on();
 }
+std::string doorLeaf(const Entity& e) {
+    const std::string leaf = e.fields.text("door");
+    return leaf.empty() || leaf == "NULL" ? e.fields.text("renderModelInfo.model") : leaf;
+}
 DoorLogic* doorOf(Entity* e) { return e && e->active ? dynamic_cast<DoorLogic*>(e->logic.get()) : nullptr; }
 
 void registerMissionClasses(World& w) {

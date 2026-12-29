@@ -116,6 +116,7 @@ private:
 // These return null if the entity has another class or is not active.
 MoverLogic* moverOf(Entity* e);
 DoorLogic* doorOf(Entity* e);
+std::string doorLeaf(const Entity& e);  // model of what swings: "door", not what stands around it
 // Where charges are to be laid, whatever comes next: more of them to take, a place for one, or the plunger. Null if this
 // level has none.
 const Entity* nextForCharges(World& world, Vec3 from);
