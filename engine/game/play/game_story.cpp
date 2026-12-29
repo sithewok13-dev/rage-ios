@@ -83,6 +83,7 @@ constexpr float kShortDrop = 130;
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
 constexpr float kWallAhead = 600, kWallSame = 60, kWallHigh = 120, kWaist = 50;
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
+constexpr float kRoundHouse = 2500;      // on foot, in open country
 constexpr float kCarAgain = 400, kCarGoal = 2500;  // a way for the bomb car is looked for again after so far, so near its goal
 constexpr float kRoundAll = 12000;       // so long a one is not even shown before a shorter one has been looked for
 constexpr int kStandRounds = 10;           // guess
@@ -995,6 +996,20 @@ void Game::findWay() {
                         if (FloorWay::crosses(through[i - 1], through[i], box)) wayDoor_ = id, wayDoorBox_ = box, wayDoorFor_ = o.entity;
                 }
         }
+    }
+    // In open country only the floor of the characters is known, and it may lead into a house by nothing but a door that
+    // never opens, while the player walks round to the other one.
+    else if (!driving() && guide_.known() && lengthSq(wayTo_ - motion_.feet) < kRoundHouse * kRoundHouse && locks.on(guide_.line(), true)) {
+        std::vector<FloorWay::Shut> all = locks.shut;
+        for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
+        for (const EntityId id : blockers_)
+            if (!solids_->stays(id)) all.push_back({solids_->boxOf(id), true, solids_->askew(id)});
+        const NavHit beside = assets_.nav.nearest(wayTo_, 200);
+        const Entity* const goal = world_->get(o.entity);
+        floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, world_->passages(), all, goal && isFriendly(*goal) ? FloorWay::To::Near : FloorWay::To::There, solids_.get());
+        std::vector<Vec3> line = floorWay_.way(motion_.feet);
+        if (line.empty()) line = floorWay_.meanwhile(motion_.feet);
+        if (line.size() > 1 && !locks.on(line, true)) guide_.follow(line, ground);
     }
     // What opens it is no use on the other side of it: then whoever sets that off.
     if (std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) != locks.doors.end() && wayOpener_ != kNoEntity && guide_.known() && (!floorWay_.seeking() || floorWay_.way(motion_.feet).size() > 1) && !Openers::isShot(*world_, *world_->get(wayOpener_))) {

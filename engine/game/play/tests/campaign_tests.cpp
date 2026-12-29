@@ -186,6 +186,29 @@ TEST(the_arrow_leads_round_what_is_a_wall_only_for_the_player) {
     }
 }
 
+// Also in open country, where there are roads: both doors that the characters know of never open.
+TEST(the_arrow_leads_round_the_house_whose_front_door_never_opens) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.assets.roads.build({{"road", {{{-1900, -1900, 0}}, {{0, -1900, 0}}, {{1900, -1900, 0}}}}});
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, -330, 300}}, {{-20, -270, 0}, {20, 50, 300}}, {{-20, 150, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}}));
+    const auto door = [](const std::string& name, int y) { return entity(name, "idDoor_Parametric", at(0, y, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + door("front", -300) + door("back", 400);
+    CHECK(t.enter());
+    t.game().placePlayer({-500, -300, 1}, 0);
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(8);
+    const std::vector<Vec3>& line = t.game().guide().line();
+    CHECK(t.game().guide().known() && line.size() > 2);
+    for (size_t i = 1; i < line.size(); ++i)
+        if (line[i - 1].x < 0 && line[i].x >= 0) {
+            const Vec3 p = lerp(line[i - 1], line[i], -line[i - 1].x / (line[i].x - line[i - 1].x));
+            CHECK(p.y > 50 && p.y < 150);
+        }
+}
+
 // No way leads into the other room, but who walks into the trap wakes up there. One that only puts him elsewhere in his
 // own room is no use.
 TEST(the_arrow_leads_into_the_trap_that_puts_the_player_where_it_goes_on) {
