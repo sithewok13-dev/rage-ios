@@ -1031,3 +1031,28 @@ TEST(who_lost_the_player_looks_into_corners) {
     CHECK(near >= 1 && near <= 2 && wall >= 1 && wall <= 2 && r.logged("searches at far") == 0);
     for (const std::unique_ptr<Bandit>& b : r.game->bandits()) CHECK(b->state() == Bandit::State::Idle);
 }
+
+// A pane with a wall over it that is shut on one side only: what lifts his head off that would set him down behind the glass.
+TEST(nobody_is_pushed_out_behind_a_pane) {
+    struct Pane : SolidQuery {
+        bool deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const override {
+            const float in = c.radius - feet.x;
+            if (feet.x < -c.radius || in <= tolerance) return false;
+            // High up the side counts that is nearer to him who is over the edge by now.
+            const bool behind = feet.z > 80;
+            out.normal = out.faceNormal = {behind ? -1.0f : 1.0f, 0, 0};
+            out.depth = behind ? feet.x + c.radius + 0.1f : in;
+            return true;
+        }
+        bool support(const Capsule&, Vec3, float, float) const override { return false; }
+    } pane;
+    const Capsule c{20, 72};
+    // Low down it holds him off, and lets him slide along.
+    Vec3 low = slideCapsule(pane, c, {20, 0, 40}, {-4, 4, 0}, false, 0.7f, nullptr);
+    CHECK(low.x > 19 && low.y > 3);
+    // Over the edge he stays on his side.
+    const Vec3 high = slideCapsule(pane, c, {20, 0, 79}, {-3, 0, 3}, false, 0.7f, nullptr);
+    CHECK(high.x > 15);
+    // Who sits deep in something, as when a door shut on him, is let out all the same.
+    CHECK(slideCapsule(pane, c, {8, 0, 40}, {0, 1, 0}, false, 0.7f, nullptr).x > 19);
+}
