@@ -631,78 +631,80 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 559: Check the files again
 - 561: Credits
 - 562: Files
-- 564: By touch, on foot
-- 565: Left thumb, right thumb
-- 565: Walk, look around. Push the stick all the way forward to run.
-- 566: Crosshair, magnifying glass
-- 566: Fire, aim
-- 567: Arrow up, arrow down
-- 567: Jump, crouch
-- 568: Round arrow, hand
-- 568: Reload; use what is in front of you: doors, people, vehicles
-- 569: Two arrows
-- 569: Next weapon. Hold it to choose one.
-- 570: Slanted arrow, two round arrows
-- 570: Throw, choose what to throw
-- 571: First-aid kit, pointing hand
-- 571: Bandage, melee attack
-- 572: Stack, plus and minus, tools
-- 572: Next ammo, look closer while aiming, use the last gadget again
-- 573: By touch, in a vehicle
-- 574: The stick
-- 574: Forward: drive. Back: brake and reverse. Left and right: steer.
-- 575: Crosshair, two arrows
-- 575: Fire, next weapon, if your vehicle has weapons
-- 576: Lightning bolt, exclamation mark, hand
-- 576: Boost, handbrake, get out
-- 577: Slanted arrow, two round arrows
-- 577: Use the chosen item, such as a mine or a shield; choose another one
-- 578: First-aid kit, round arrow in a circle
-- 578: Repair, back on the wheels
-- 579: Controller, on foot
-- 580: Left stick, right stick
-- 580: Move, look. Press the left one to run, the right one for a melee attack.
-- 581: [RT], [LT]
-- 581: Fire, aim
-- 582: Jump, crouch, reload, use
-- 583: [RB], [LB]
-- 583: Next weapon, throw. Hold [RB] to choose a weapon, something to throw or a gadget, with the D-pad or the right stick.
-- 584: D-pad
-- 584: Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.
-- 585: Controller, in a vehicle
-- 586: [RT], [LT]
-- 586: Drive; brake and reverse
-- 587: [A], [B] or [X], [Y]
-- 587: Boost, handbrake, get out
-- 588: [RB], [LB]
-- 588: Fire, next weapon
-- 589: D-pad
-- 589: Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.
-- 590: Controller, anywhere
-- 591: [Menu], [Options]
-- 591: This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.
-- 595: Played the original?
-- 598: Does this play like the RAGE you remember?
-- 598: Your answers stay on this device. Nothing is sent by itself: they are added when you choose “Send a report”.
-- 601: Start
-- 601: Continue
-- 602: 1 question
-- 603: . More come as you play
-- 607: That was all. Thank you!
-- 607: Thank you! No more questions for now
-- 607: More come as you play.
-- 610: Send a report
-- 610: It includes your answers, the app version, your device and the log, but not who you are. You choose where to send it
-- 611: Your answers
-- 617: Delete my answers
-- 618: Delete all your answers?
-- 618: Delete
-- 639: Your answer:
-- 642: Change your comment
-- 642: Add a comment, if you like
-- 644: Change my answer
-- 648: Are you sure?
-- 653: Cancel
+- 564: Playing with one hand
+- 564: One hand is enough. Easy is the best choice for that.
+- 565: By touch, on foot
+- 566: Left thumb, right thumb
+- 566: Walk, look around. Push the stick all the way forward to run.
+- 567: Crosshair, magnifying glass
+- 567: Fire, aim
+- 568: Arrow up, arrow down
+- 568: Jump, crouch
+- 569: Round arrow, hand
+- 569: Reload; use what is in front of you: doors, people, vehicles
+- 570: Two arrows
+- 570: Next weapon. Hold it to choose one.
+- 571: Slanted arrow, two round arrows
+- 571: Throw, choose what to throw
+- 572: First-aid kit, pointing hand
+- 572: Bandage, melee attack
+- 573: Stack, plus and minus, tools
+- 573: Next ammo, look closer while aiming, use the last gadget again
+- 574: By touch, in a vehicle
+- 575: The stick
+- 575: Forward: drive. Back: brake and reverse. Left and right: steer.
+- 576: Crosshair, two arrows
+- 576: Fire, next weapon, if your vehicle has weapons
+- 577: Lightning bolt, exclamation mark, hand
+- 577: Boost, handbrake, get out
+- 578: Slanted arrow, two round arrows
+- 578: Use the chosen item, such as a mine or a shield; choose another one
+- 579: First-aid kit, round arrow in a circle
+- 579: Repair, back on the wheels
+- 580: Controller, on foot
+- 581: Left stick, right stick
+- 581: Move, look. Press the left one to run, the right one for a melee attack.
+- 582: [RT], [LT]
+- 582: Fire, aim
+- 583: Jump, crouch, reload, use
+- 584: [RB], [LB]
+- 584: Next weapon, throw. Hold [RB] to choose a weapon, something to throw or a gadget, with the D-pad or the right stick.
+- 585: D-pad
+- 585: Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.
+- 586: Controller, in a vehicle
+- 587: [RT], [LT]
+- 587: Drive; brake and reverse
+- 588: [A], [B] or [X], [Y]
+- 588: Boost, handbrake, get out
+- 589: [RB], [LB]
+- 589: Fire, next weapon
+- 590: D-pad
+- 590: Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.
+- 591: Controller, anywhere
+- 592: [Menu], [Options]
+- 592: This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.
+- 596: Played the original?
+- 599: Does this play like the RAGE you remember?
+- 599: Your answers stay on this device. Nothing is sent by itself: they are added when you choose “Send a report”.
+- 602: Start
+- 602: Continue
+- 603: 1 question
+- 604: . More come as you play
+- 608: That was all. Thank you!
+- 608: Thank you! No more questions for now
+- 608: More come as you play.
+- 611: Send a report
+- 611: It includes your answers, the app version, your device and the log, but not who you are. You choose where to send it
+- 612: Your answers
+- 618: Delete my answers
+- 619: Delete all your answers?
+- 619: Delete
+- 640: Your answer:
+- 643: Change your comment
+- 643: Add a comment, if you like
+- 645: Change my answer
+- 649: Are you sure?
+- 654: Cancel
 
 **engine/game/app/menu_facts.cpp**
 
