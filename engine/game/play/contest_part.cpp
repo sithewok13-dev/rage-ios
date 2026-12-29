@@ -71,6 +71,7 @@ public:
         World& w = g.world();
         const Entity* self = w.get(e.entity);
         if (e.type == Event::Type::Damaged || (e.type == Event::Type::Signal && e.text == "contest start")) quiet_ = 0;
+        if (quiet_ <= 0 && (e.type != Event::Type::Damaged || (e.other == w.player() && e.entity != w.player()))) dry_ = 0;
         if (e.type == Event::Type::Died && e.entity == w.player()) {
             shut();
             if (g.story() && g.story()->trip() && !job_.empty()) lost_ = kLieDead;
@@ -101,6 +102,8 @@ public:
     void step(Game& g, const GameInput&) override {
         contest_.tick(kDt);
         quiet_ += kDt;
+        // Some of them throw from a ledge that nobody gets up to, and the gates stay shut until they have fallen.
+        if ((dry_ += kDt) > kDry) dry_ = 0, contest_.running() && g.playerAlive() && nearest(g) && g.lastMagazine();
         if (const Bandit* b = left_ == kNoEntity ? nullptr : g.banditAt(left_)) leftIs_ = g.whereIs(*b);
         // Not while he may still get up again, and not if he did.
         if (lost_ > 0 && !g.rising() && g.playerAlive()) lost_ = 0;
@@ -149,7 +152,7 @@ public:
     bool wakes() override { return lost_ > 0; }
 
 private:
-    static constexpr float kQuiet = 30;
+    static constexpr float kQuiet = 30, kDry = 30;
     static const Bandit* nearest(Game& g) {
         const Bandit* best = nullptr;
         float least = 1e9f;
@@ -239,6 +242,7 @@ private:
     ContestWay way_;
     bool home_ = false;
     float quiet_ = 0;              // seconds since anybody was hurt
+    float dry_ = 0;                // since the player hurt anybody, or was asked whether he still can
     EntityId left_ = kNoEntity;    // whom the arrow leads to then
     std::string leftIs_;           // and where he is
     bool shows_ = false;  // whether there is somewhere to go now
