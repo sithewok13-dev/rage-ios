@@ -23,6 +23,8 @@
 
 #include "engine/core/memory.h"
 #include "engine/game/app/doings.h"
+#include "engine/game/app/feedback.h"
+#include "engine/game/app/menu.h"
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/town/shop.h"
@@ -74,6 +76,7 @@ const char* kUsage =
     "  --size WxH     of pictures (default 960x540)\n"
     "  --seed N       of everything random\n"
     "  --damage F     factor on what the player takes\n"
+    "  --settings A,B  as the app keeps them, in hundredths: \"difficulty 200,music 0\"\n"
     "  --skill N      0 easy, 1 normal, 2 hard, 3 nightmare: only what the data gives by it, so with --damage\n"
     "  --assist DEG   aim assist\n"
     "  --clock SECONDS  as if each level had gone on for that long already\n"
@@ -96,6 +99,9 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
+    "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
+    "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
+    "  --sums-from SECONDS  the same at every step from then on\n"
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
@@ -247,6 +253,8 @@ const char* kUsage =
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
+    "  throwbench                  throws what is chosen at whoever is there, from 3 to 45 m and with the eyes beside him\n"
+    "  bagtable                    all else in the bag: what it does, costs and is made of\n"
     "  carguntable                 the same for the guns and rockets of vehicles\n"
     "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
     "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
@@ -256,6 +264,9 @@ const char* kUsage =
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
     "  things                      what is carried, and the jobs under way\n"
     "  ark                         from \"step:ark\" to the first settlement\n"
+    "  newgame ark|hagar FILE      as in the menu of the app: what is played is saved, and another game begins in that save file\n"
+    "  tryout NAME                 the same with something to try, see try:NAME; mygame leads back\n"
+    "  mygame [FILE]               on from the last save, or from that of another game\n"
     "  loop                        the job of the first settlement from start to end\n"
     "  story                       after that: the jobs up to the mayor of Wellspring\n"
     "  job NAME STATE              as if it had come to that: ACCEPTED, READYTOTURNIN or COMPLETED\n"
@@ -271,6 +282,8 @@ const char* kUsage =
     "                              whether the player can still get on. wild: also beside anything in the level. Needs --save, a copy\n"
     "  commute                     by every way out of the level and back in, the same way: can he move each time?\n"
     "  play [TIMES [MS]]           at the cards, dice, knife or banjo that is open, with a thumb that is off by so much\n"
+    "  fiddle N [back]             moves N things on the pages of the app's settings; back: and puts them back before the next step\n"
+    "  copied                      the text that the app would copy here, but for what only a device knows; with --doings\n"
     "  goon [fresh]                on from the last save, as from the menu; fresh: with a new game and not the same once more\n"
     "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
@@ -510,7 +523,7 @@ public:
                 std::printf("NOT FOR PLAYERS: a player could not go here, %s is not open. Nothing that is done here is proven.\n", campaign->map().c_str());
                 shut.insert(campaign->map());
             }
-            options.deeds = &deeds;
+            options.deeds = campaign->keeps() ? &deeds : nullptr;  // as in the app, what is only tried does not count
         }
         nextFilm = filmEvery / 4;  // the clock starts again
         return again ? startGame(error) : open(error);
@@ -574,6 +587,85 @@ public:
     }
 
     void forget() { bot.reset(), sound.reset(), game.reset(); }
+    // What this program itself remembers of before.
+    void anew() {
+        pressed = 0, steps = asked = 0, listened_ = 0, trailed = 0, still = 0, lies = within = false;
+        tried = putOut = turretOut = made = loaded = -1e9, quietSince = 0;
+        if (deedsFile.empty()) deeds = Deeds();
+        shutOnce.clear(), shutOut.clear(), shutMap.clear(), shutLast = 1e9, shutNow.clear(), shutIn = nullptr, shutBy.clear(), shutWhen = 0, shutFalls = 0;
+        thumbs = 0, flows.clear(), flowsOf.clear(), cardNear.clear(), wandered.reset();
+        led.clear(), left_.clear(), waitingFor.clear(), room = kNoEntity;
+    }
+    // The settings of the app, once one of them was given or changed; all that PlaySession::apply does with them.
+    std::optional<app::Settings> settings;
+    void apply() {
+        if (!settings) return;
+        options.damageToPlayer = settings->damageToPlayer(), options.aimAssist = settings->assistAngle(), options.skill = settings->difficulty, options.help = settings->help;
+        if (!game) return;
+        game->senses().setAmount(settings->senses), game->senses().setShaking(settings->shakes(false)), game->setCalm(settings->isCalm(calm)), game->setTears(settings->gore), game->setPlaces(settings->places);
+        game->tune(options.damageToPlayer, options.aimAssist, options.skill, options.help);
+        if (!sound) return;
+        SoundSystem& s = sound->system();
+        s.setGroupVolume(SoundGroup::Music, settings->music), s.setGroupVolume(SoundGroup::Voice, settings->voices), s.setEcho(settings->echo);
+        for (const SoundGroup g : {SoundGroup::Effects, SoundGroup::Ambient, SoundGroup::Interface}) s.setGroupVolume(g, settings->effects);
+    }
+    // Goes through all pages of the settings in the app's menu and moves things there, as often as asked. Returns what was moved.
+    std::string fiddle(uint32_t& chance, int times) {
+        app::MenuFacts f;
+        f.playing = f.mission = f.campaign = f.controller = true, f.displayRate = 120, f.languages = {"english", "german", "french"};
+        const auto roll = [&chance](size_t n) { return chance = chance * 1664525u + 1013904223u, size_t(chance >> 8) % n; };
+        std::string moved;
+        while (times-- > 0) {
+            app::Menu m;
+            m.open(f, settings.value_or(app::Settings()), app::MenuPage(size_t(app::MenuPage::Controls) + roll(4)));
+            const size_t row = roll(m.rows().size());
+            const app::MenuRow& r = m.rows()[row];
+            if (!r.change && !r.slide) {
+                ++times;
+                continue;
+            }
+            moved += (moved.empty() ? "" : ", ") + r.title;
+            const app::MenuCommand c = r.slide && roll(2) ? m.slide(int(row), float(roll(101)) / 100) : roll(3) ? m.press(int(row)) : m.step(int(row), roll(2) ? 1 : -1);
+            if (c.kind == app::MenuCommand::Kind::Settings) settings = app::Settings::parse(m.settings().text()), apply();  // as they are kept
+        }
+        return moved;
+    }
+    void addUp() {
+        const auto text = [](uint64_t h, const std::string& s) { return hashBytes(s.data(), s.size(), hashBytes("|", 1, h)); };
+        const auto number = [](uint64_t h, float v) { return hashBytes(&v, sizeof v, h); };
+        uint64_t kept = 0, seen = 0;
+        if (campaign) {
+            game->store();
+            // When somebody played is not how.
+            auto& extras = campaign->story().extras();
+            const auto entrances = extras.extract("entrances");
+            const std::vector<uint8_t> all = campaign->story().save(game->world(), 0);
+            if (!entrances.empty()) extras.insert_or_assign(entrances.key(), entrances.mapped());
+            kept = hashBytes(all.data(), all.size());
+        } else {
+            const std::vector<uint8_t> all = game->world().saveState();
+            kept = hashBytes(all.data(), all.size());
+        }
+        game->draw(frame);
+        for (const auto* list : {&frame.world, &frame.viewModel})
+            for (const DynamicInstance& i : *list) seen = hashBytes(&i.mesh, sizeof i.mesh, hashBytes(&i.transform, sizeof i.transform, seen));
+        if (!frame.joints.empty()) seen = hashBytes(frame.joints.data(), frame.joints.size() * sizeof frame.joints[0], seen);
+        for (const Sprite& p : frame.sprites) seen = hashBytes(&p.position, sizeof p.position, seen);
+        const HudState h = game->hud();
+        for (const std::string* t : {&h.objective, &h.prompt, &h.weapon, &h.subtitle, &h.text}) seen = text(seen, *t);
+        for (const float v : {h.health, float(h.clip), float(h.money), h.wayYaw, float(h.kills)}) seen = number(seen, v);
+        const GameView v = game->picture();
+        seen = hashBytes(&v.eye, sizeof v.eye, number(number(seen, v.yaw), v.pitch));
+        // Not the samples themselves: a thread of its own reads the files, sooner or later by a step.
+        uint64_t heard = 0;
+        if (sound) {
+            std::multiset<std::string> all;
+            for (const auto& [name, where] : sound->system().loops()) all.insert(name);
+            for (const std::string& name : all) heard = text(heard, name);
+            heard = hashBytes(&room, sizeof room, heard);
+        }
+        std::printf("%8.2f  sums: kept %08x, seen %08x, heard %08x, pressed %08x\n", time(), unsigned(kept ^ kept >> 32), unsigned(seen ^ seen >> 32), unsigned(heard ^ heard >> 32), unsigned(pressed ^ pressed >> 32));
+    }
 
     bool startGame(std::string& error) {
         bot.reset();
@@ -583,7 +675,7 @@ public:
         game = std::make_unique<Game>(assets);
         options.trace = true;
         if (!game->start(options, error)) return false;
-        game->setCalm(calm);
+        game->setCalm(calm), apply();
         {
             // As in the app, whose first picture comes before the first step.
             DynamicFrame first;
@@ -597,10 +689,10 @@ public:
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects;
         if (person) bot->beLike(wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
-        if (!sound && (!wav.empty() || !table.empty())) {
+        if (!sound && (sums || !wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
             if (!table.empty()) sound->system().setReport(&fates[assets.map]);
-            sound->system().setEcho(echo), sound->begin(*game), room = kNoEntity;
+            sound->system().setEcho(echo), apply(), sound->begin(*game), room = kNoEntity;
         }
         flush();
         return true;
@@ -768,6 +860,7 @@ public:
 
     // --doings: what the report about something that went wrong would tell of the last half minute.
     bool doingsToo = false;
+    std::vector<std::string> did;
     app::Doings doings;
     const void* doingsOf = nullptr;
 
@@ -1096,10 +1189,14 @@ public:
         const double worked = atWork();
         const bool alive = game->playerAlive();
         const double before = time();
+        if (sums) {
+            for (const float v : {in.forward, in.right, in.yaw, in.pitch, in.throttle}) pressed = hashBytes(&v, sizeof v, pressed);
+            for (const bool b : {in.fire, in.aim, in.jump, in.use, in.reload, in.heal, in.sprint, in.crouch, in.throwItem, in.melee}) pressed = hashBytes(&b, sizeof b, pressed);
+        }
         game->step(in);
         if (doingsToo) {
             if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
-            for (const std::string& d : doings.look(game->hud(), in, game->playerFeet(), 1.0f / kTicksPerSecond)) std::printf("%8.2f  doing: %s\n", time(), d.c_str());
+            for (const std::string& d : doings.look(game->hud(), in, game->playerFeet(), 1.0f / kTicksPerSecond)) std::printf("%8.2f  doing: %s\n", time(), d.c_str()), did.push_back(d);
         }
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = time() > before ? 0 : still + 1;
@@ -1139,6 +1236,7 @@ public:
             const std::vector<SoundCue> cues = game->takeSounds();
             if (told) tell(cues);
         }
+        if (sums && (steps % size_t(kTicksPerSecond) == 0 || time() >= sumsFrom)) addUp();
         if (flashes) measureFlashes();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
@@ -1370,6 +1468,9 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
+    bool sums = false;  // see addUp
+    double sumsFrom = 1e9;
+    uint64_t pressed = 0;
     bool asks = false;  // see askAll
     size_t asked = 0;
     std::string first;  // what the menu does in a race before the first step
@@ -1449,6 +1550,83 @@ std::vector<Vec3> floorPlaces(const NavMesh& nav, float every) {
         }
     }
     return places;
+}
+
+// Throws what is chosen at whoever is there, from set distances and with the eyes so far beside him. Says for each what came of it.
+void throwBench(Session& s) {
+    const std::vector<Vec3> places = floorPlaces(s.assets.nav, 90);
+    Game& g = *s.game;
+    std::mt19937 rng(s.options.seed);
+    const std::string item = g.inventory().throwable();
+    for (int round = 0; round < 6; ++round)
+        for (const float metres : {3.0f, 6.0f, 10.0f, 20.0f, 30.0f, 45.0f})
+            for (const float beside : {0.0f, 6.0f, 12.0f, 20.0f}) {
+                // Somebody who is up, and a place on his floor that far away from which he is seen.
+                Bandit* who = nullptr;
+                Vec3 spot;
+                std::vector<Bandit*> all;
+                for (const std::unique_ptr<Bandit>& b : g.bandits())
+                    if (const Entity* e = g.world().get(b->entity()); e && e->present() && !b->dead() && b->quarry() && !b->friendly() && e->actor && !e->actor->unhurt) all.push_back(b.get());
+                std::shuffle(all.begin(), all.end(), rng);
+                for (Bandit* b : all) {
+                    std::vector<Vec3> can;
+                    for (const Vec3& p : places)
+                        if (const float d = length(p + Vec3{0, 0, 65} - b->chest()) / 39.37f; std::abs(d - metres) < std::max(0.6f, metres * 0.08f) && g.solids().sees(p + Vec3{0, 0, 65}, b->chest())) can.push_back(p);
+                    if (can.empty()) continue;
+                    who = b, spot = can[rng() % can.size()];
+                    break;
+                }
+                if (!who) continue;
+                g.give(item, 5, true);
+                const auto turn = [&] {
+                    const Vec3 d = who->chest() - g.playerEye();
+                    return Vec3{std::atan2(d.y, d.x), std::atan2(d.z, std::hypot(d.x, d.y)), 0};
+                };
+                g.placePlayer(spot, std::atan2(who->chest().y - spot.y, who->chest().x - spot.x));
+                const float side = radians(beside) * (rng() % 2 ? 1 : -1);
+                const int before = g.inventory().count(item);
+                const auto left = [&] {
+                    const Entity* e = g.world().get(who->entity());
+                    return e && e->actor && !e->actor->dead ? float(e->actor->health) : 0.0f;
+                };
+                const float health = left();
+                GameInput in;
+                int n = 0;
+                const auto mine = [&]() -> const Projectile* {
+                    for (const Projectile& p : g.flying())
+                        if (p.thrower() == g.world().player()) return &p;
+                    return nullptr;
+                };
+                for (; n < 240 && !mine(); ++n) {
+                    const Vec3 to = turn();
+                    in.yaw = std::remainder(to.x + side - g.yaw(), 2 * kPi), in.pitch = to.y - g.pitch();
+                    in.throwItem = n > 20 && n % 4 == 0;
+                    s.step(in);
+                }
+                if (!mine()) continue;
+                // He may have fallen down from there, or the other has gone behind something: that says nothing.
+                TraceHit between;
+                const float far = length(who->chest() - g.playerEye()) / 39.37f;
+                if (std::abs(far - metres) > std::max(1.0f, metres * 0.2f) || g.solids().trace(g.playerEye(), who->chest(), kShotContents, between)) {
+                    for (n = 0; n < 400 && mine(); ++n) s.step({});
+                    continue;
+                }
+                const double thrown = s.time();
+                double hit = -1;
+                float near = 1e9f;
+                Vec3 end, from = g.playerEye();
+                const Vec3 him = who->chest();
+                const float off = std::acos(clampf(dot(normalize(him - from), forwardFromAngles(g.yaw(), g.pitch())), -1, 1)) * 180 / kPi;
+                for (n = 0; n < 720 && mine(); ++n) {
+                    end = mine()->position(), near = std::min(near, length(end - who->chest()));
+                    s.step({});
+                    if (hit < 0 && left() < health) hit = s.time() - thrown;
+                }
+                const int back = g.inventory().count(item) - before;
+                std::printf("THROW %.0f m, %.0f beside: %s after %.2f s, %s in %.2f s; %.1f degrees, passed at %.0f, ended %.0f from the start; %s was at (%.0f %.0f %.0f), is at (%.0f %.0f %.0f), %d\n", double(metres), double(beside), hit < 0 ? "missed" : left() <= 0 ? "killed" : "hit", hit, back >= 0 ? "caught" : "lost", s.time() - thrown, double(off), double(near), double(length(end - from)),
+                            g.world().get(who->entity())->name.c_str(), double(him.x), double(him.y), double(him.z), double(who->chest().x), double(who->chest().y), double(who->chest().z), int(who->state()));
+                for (n = 0; n < 60; ++n) s.step({});
+            }
 }
 
 // Whether somebody with something to do is led there from wherever he may be: on every piece of floor that he gets to from
@@ -1609,7 +1787,11 @@ int main(int argc, char** argv) {
             s.width = w, s.height = h;
         } else if (o == "--seed") s.options.seed = uint32_t(std::atoi(next()));
         else if (o == "--damage") s.options.damageToPlayer = float(std::atof(next()));
-        else if (o == "--skill") s.options.skill = std::clamp(std::atoi(next()), 0, 3);
+        else if (o == "--settings") {
+            std::string given = next();
+            std::replace(given.begin(), given.end(), ',', '\n');
+            s.settings = app::Settings::parse(given), s.apply();
+        } else if (o == "--skill") s.options.skill = std::clamp(std::atoi(next()), 0, 3);
         else if (o == "--no-help") s.options.help = false;
         else if (o == "--clock") s.options.clock = uint32_t(std::max(0, std::atoi(next())));
         else if (o == "--assist") s.options.aimAssist = radians(float(std::atof(next())));
@@ -1668,7 +1850,10 @@ int main(int argc, char** argv) {
         else if (o == "--effects") {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
-        } else if (o == "--asks") s.asks = true;
+        }
+        else if (o == "--sums") s.sums = true;
+        else if (o == "--sums-from") s.sums = true, s.sumsFrom = std::atof(next());
+        else if (o == "--asks") s.asks = true;
         else if (o == "--slow") s.slow = std::atof(next());
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
@@ -1708,6 +1893,24 @@ int main(int argc, char** argv) {
     }
     if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     int failures = 0, oncemore = 0;
+    std::shared_ptr<Campaign> own = s.campaign && s.campaign->keeps() ? s.campaign : nullptr;  // where the app goes back to from what is only tried
+    // What follows is to be the same as in a program that has just been started.
+    std::vector<std::function<void()>> afresh;  // what the commands remember of before, as it was at first
+    std::shared_ptr<Campaign> loadedFor;  // that the level was loaded for
+    const auto fromMenu = [&](const std::string& what) {
+        // The app keeps the level only for the same game, and for one more try.
+        const bool again = s.game && (loadedFor == s.campaign || (!loadedFor->keeps() && !s.campaign->keeps())) && s.campaign->fits(s.assets);
+        if (!again) s.forget();
+        s.anew();
+        for (const auto& f : afresh) f();
+        std::printf("===== %s, %s\n", what.c_str(), again ? "in the level that is there" : "with a level to load");
+        return s.begin(error, again);
+    };
+    // Before anything else is begun.
+    const auto putAway = [&] {
+        if (s.campaign && s.campaign->keeps() && s.game->canLeave() && !s.save(error)) return false;
+        return true;
+    };
 
     size_t at = 0;
     auto word = [&] { return at < todo.size() ? todo[at++] : std::string(); };
@@ -1720,6 +1923,7 @@ int main(int argc, char** argv) {
         return v;
     };
     float clumsy = 0.5f;
+    uint32_t moves = 7;  // see "fiddle"
     bool boost = false, through = false;
     std::vector<std::string> passedBy;
     auto run = [&](float seconds, const GameInput& in) {
@@ -1952,6 +2156,7 @@ int main(int argc, char** argv) {
     float aside = 1;
     int tries = 0;
     std::set<std::string> doors;  // where the arrow has led to, see "arrow"
+    afresh.push_back([&] { stoodSince = asideUntil = 0, upSince = -9, aside = 1, tries = 0, doors.clear(), passedBy.clear(), wasDead = elsewhere = false, garageKey.clear(); });
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
         const Vec3 feet = s.game->playerFeet();
@@ -2098,6 +2303,7 @@ int main(int argc, char** argv) {
     double cleared = -1e9, lacked = -1e9;
     int sent = 0;
     EntityId missed = kNoEntity;  // the car that it did not get to
+    afresh.push_back([&] { spent = sent = 0, cleared = lacked = -1e9, missed = kNoEntity; });
     auto blowUp = [&](const Entity& store) {
         const auto cars = [&] {
             int n = 0;
@@ -4457,6 +4663,10 @@ int main(int argc, char** argv) {
             std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "guntable") {
             printGunTable(*s.game);
+        } else if (c == "throwbench") {
+            throwBench(s);
+        } else if (c == "bagtable") {
+            printBagTable(*s.game);
         } else if (c == "carguntable") {
             printCarGunTable(*s.assets.decls);
         } else if (c == "racelife") {
@@ -4492,6 +4702,48 @@ int main(int argc, char** argv) {
             life.play(host, name);
             failures += std::exchange(s.broken, 0);
             s.printMemory("after " + name);
+        } else if (c == "fiddle") {
+            // "fiddle N": moves N things in the settings; "fiddle N back": and all as it was before the next step.
+            const int n = int(number(1));
+            const bool back = at < todo.size() && todo[at] == "back" && ++at;
+            const app::Settings was = s.settings.value_or(app::Settings());
+            const std::string moved = s.fiddle(moves, n);
+            if (back) s.settings = was, s.apply();
+            std::string now = s.settings->text();
+            std::replace(now.begin(), now.end(), '\n', ',');
+            std::printf("%8.2f  moved %s\nsettings are %s\n", s.time(), moved.c_str(), now.c_str());
+        } else if (c == "copied") {
+            // The text that the app would have copied here, but for what only a device knows.
+            app::FeedbackFacts f;
+            f.about = "rage_play", f.settings = s.settings.value_or(app::Settings()), f.difficulty = app::MenuFacts().difficulties[size_t(s.options.skill)];
+            f.place = s.assets.map + (s.campaign ? s.campaign->keeps() ? " (story)" : " (tried)" : "");
+            const Vec3 p = s.game->playerFeet();
+            f.where = std::to_string(int(p.x)) + " " + std::to_string(int(p.y)) + " " + std::to_string(int(p.z)), f.next = s.game->hud().objective;
+            f.doings.assign(s.did.end() - std::ptrdiff_t(std::min<size_t>(s.did.size(), 20)), s.did.end());
+            std::printf("%s", app::reportText(f).c_str());
+        } else if (c == "newgame" || c == "mygame" || c == "tryout") {
+            const std::string what = c == "mygame" ? std::string() : word();
+            const std::string file = c == "newgame" || (c == "mygame" && at < todo.size() && todo[at].find(".sav") != std::string::npos) ? word() : std::string();
+            if (!own || (c == "newgame" && file.empty())) {
+                fail(c + ": only in the campaign, and with a file");
+                continue;
+            }
+            if (!putAway()) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            loadedFor = s.campaign;
+            if (c == "tryout") {
+                const std::shared_ptr<Campaign> t = own->trying(what, s.options.seed);
+                if (!t) {
+                    fail("tryout: no " + what);
+                    continue;
+                }
+                s.campaign = t, s.tryWatch = TryOutWatch(*findTryOut(what)), s.tryOver = false;
+            } else {
+                s.campaign = own;
+                if (!file.empty()) own->setSaveFile(saveFile = file);
+                if (c == "newgame") s.forget(), own->newGame(what == "ark" ? Campaign::Beginning::Ark : Campaign::Beginning::Hagar);
+                else if (!own->resume(error)) return std::fprintf(stderr, "mygame: %s\n", error.c_str()), 1;
+            }
+            if (!fromMenu(c + " " + what)) return std::fprintf(stderr, "%s: %s\n", c.c_str(), error.c_str()), 1;
         } else if (c == "goon") {
             // As the menu does it: on from the last save, in the level that is still there. "fresh": with nothing left of before.
             const std::string was = s.campaign ? s.campaign->map() : "";

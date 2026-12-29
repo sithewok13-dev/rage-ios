@@ -233,6 +233,26 @@ TEST(only_the_picture_shakes) {
     CHECK(std::isfinite(most) && most < 8);
 }
 
+// A streak of light at a hit stays short, or an automatic gun flashes with it. What is as wide as it is high stays as it is.
+TEST(nothing_narrow_is_longer_than_it_may_be) {
+    ParticleDef d;
+    std::string error;
+    CHECK(parseParticle("{\n \"stage\" {\n count 1\n material m\n time constant \"1.0\"\n sizeX constant \"5.0\"\n aspect constant \"80.0\"\n }\n}", {}, d, error) && d.stages.size() == 1);
+    d.stages[0].sceneMaterial = 0;
+    ParticlePlay p;
+    p.age = 0.5;
+    const auto shown = [&](float longest) {
+        DynamicFrame frame;
+        p.longest = longest;
+        CHECK(drawParticles(d, p, frame) == 1);
+        CHECK_NEAR(double(frame.sprites[0].size), 10.0, 1e-3);
+        return frame.sprites[0].size * frame.sprites[0].aspect;
+    };
+    CHECK_NEAR(double(shown(0)), 800.0, 0.1);
+    CHECK_NEAR(double(shown(70)), 70.0, 0.1);
+    CHECK_NEAR(double(shown(4)), 10.0, 0.1);
+}
+
 // What burns from the start of a level still goes evenly after a week.
 TEST(smoke_that_has_burned_for_days_rises_as_evenly_as_ever) {
     ParticleDef d;

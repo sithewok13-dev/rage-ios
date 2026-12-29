@@ -46,6 +46,7 @@ const char* const kTips[] = {
         [self addSubview:_track];
         [_track addSubview:_bar];
         _title.accessibilityIdentifier = @"loading";
+        self.accessibilityViewIsModal = YES;
     }
     return self;
 }
@@ -72,7 +73,7 @@ const char* const kTips[] = {
 - (void)paint {
     const CGRect t = _track.bounds;
     _bar.frame = CGRectMake(0, 0, t.size.width * CGFloat(rage::clampf(_fraction, 0, 1)), t.size.height);
-    NSString* percent = [NSString stringWithFormat:@"%d %%", int(_fraction * 100)];
+    NSString* percent = [NSString stringWithFormat:@"%d%%", int(_fraction * 100)];
     if (![_percent.text isEqualToString:percent]) _percent.text = percent;
 }
 
@@ -83,6 +84,12 @@ const char* const kTips[] = {
     _level = YES;
     _fraction = 0;
     [self paint];
+}
+
+- (void)setHidden:(BOOL)hidden {
+    const BOOL comes = self.hidden && !hidden;
+    [super setHidden:hidden];
+    if (comes) UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _title);
 }
 
 - (void)setPart:(LoadProgress::Part)part done:(float)done {

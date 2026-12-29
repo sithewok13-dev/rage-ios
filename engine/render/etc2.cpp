@@ -35,32 +35,46 @@ void store(uint64_t v, uint8_t* b) {
 
 // ---- Encoding ----------------------------------------------------------------------------------
 
+// Eight numbers at a time, on whatever the processor has for that.
+using Eight = int16_t __attribute__((vector_size(16)));
+using Sixteen = uint8_t __attribute__((vector_size(16)));
+using EightWide = int32_t __attribute__((vector_size(32)));
+constexpr Eight kSmall = {6, 15, 27, 39, 54, 72, 99, 141}, kLarge = {24, 51, 87, 126, 180, 240, 318, 549};  // kModifier times 3, by table
+
+Eight apart(Eight a, Eight b) {
+    const Eight d = a - b, below = d < 0;
+    return (d ^ below) - below;
+}
+
 struct Half {
     int sum[3] = {};
-    int spread[8];  // per pixel, r + g + b
-    int pixel[8];   // number within the block
+    int16_t spread[8];  // per pixel, r + g + b
+    uint8_t pixel[8];   // number within the block
 };
 
 // Best table for one half with the given base colour. A modifier moves all channels alike, so only the
-// distance along grey matters. Returns that part of the error times 3.
-int chooseTable(const Half& h, const int base[3], int& table, uint32_t& bits) {
+// distance along grey matters. Returns that part of the error times 3. `before`: the error without any modifier.
+int chooseTable(const Half& h, const int base[3], int& table, uint32_t& bits, int& before) {
     const int grey = base[0] + base[1] + base[2];
-    int best = INT_MAX;
-    for (int t = 0; t < 8 && best; ++t) {
-        const int a = kModifier[t][0] * 3, b = kModifier[t][1] * 3;
-        int error = 0;
-        uint32_t picked = 0;
-        for (int i = 0; i < 8 && error < best; ++i) {
-            const int d = h.spread[i] - grey, m = std::abs(d);
-            const bool large = std::abs(m - b) < std::abs(m - a);
-            const int e = m - (large ? b : a);
-            error += e * e;
-            if (large) picked |= 1u << h.pixel[i];
-            if (d < 0) picked |= 1u << (16 + h.pixel[i]);
-        }
-        if (error < best) best = error, table = t, bits = picked;
+    EightWide error = {};  // by table
+    before = 0;
+    for (int i = 0; i < 8; ++i) {
+        const int d = h.spread[i] - grey;
+        before += d * d;
+        const Eight m = Eight{} + int16_t(std::abs(d)), a = apart(m, kSmall), b = apart(m, kLarge), nearer = b < a;
+        const EightWide e = __builtin_convertvector((b & nearer) | (a & ~nearer), EightWide);
+        error += e * e;
     }
-    return best;
+    table = 0;
+    for (int t = 1; t < 8; ++t)
+        if (error[t] < error[table]) table = t;
+    const int a = kSmall[table], b = kLarge[table];
+    bits = 0;
+    for (int i = 0; i < 8; ++i) {
+        const int d = h.spread[i] - grey, m = std::abs(d);
+        bits |= (uint32_t(std::abs(m - b) < std::abs(m - a)) | uint32_t(d < 0) << 16) << h.pixel[i];
+    }
+    return error[table];
 }
 
 uint64_t encodePlanar(const uint8_t* px, int& error) {
@@ -130,7 +144,7 @@ void encodeEtc2Rgb(const uint8_t* px, uint8_t* out) {
             const int x = n / 4, y = n % 4, k = (flip ? y : x) >> 1, i = y * 4 + x;
             Half& h = half[k];
             for (int c = 0; c < 3; ++c) h.sum[c] += px[i * 4 + c];
-            h.spread[count[k]] = grey[i], h.pixel[count[k]++] = n;
+            h.spread[count[k]] = int16_t(grey[i]), h.pixel[count[k]++] = uint8_t(n);
         }
         int q[2][3], base[2][3];
         bool close = true;
@@ -145,12 +159,10 @@ void encodeEtc2Rgb(const uint8_t* px, uint8_t* out) {
         int table[2] = {}, along = 0, error = total;
         uint32_t bits[2] = {};
         for (int k = 0; k < 2; ++k) {
-            along += chooseTable(half[k], base[k], table[k], bits[k]);
+            int before;
+            along += chooseTable(half[k], base[k], table[k], bits[k], before);
             // Whole error = |p - base|^2 over the half, with its part along grey replaced.
             for (int c = 0; c < 3; ++c) error += base[k][c] * (8 * base[k][c] - 2 * half[k].sum[c]);
-            const int g = base[k][0] + base[k][1] + base[k][2];
-            int before = 0;
-            for (int i = 0; i < 8; ++i) before += (half[k].spread[i] - g) * (half[k].spread[i] - g);
             along -= before;
         }
         error += along / 3;
@@ -179,27 +191,28 @@ void encodeEacAlpha(const uint8_t* px, uint8_t* out) {
         store(uint64_t(lo) << 56 | uint64_t(1) << 52 | uint64_t(13) << 48 | 0x924924924924ull, out);  // all index 4: +0
         return;
     }
-    uint64_t best = 0;
+    Sixteen alpha;  // down the columns
+    for (int n = 0; n < 16; ++n) alpha[n] = px[(n % 4 * 4 + n / 4) * 4 + 3];
+    Sixteen best = {};
+    uint64_t head = 0;
     int bestError = INT_MAX;
     for (int t = 0; t < 16 && bestError; ++t) {
         const int* row = kAlpha[t];
         const int span = row[7] - row[3], m = std::min(15, std::max(1, (hi - lo + span - 1) / span));
         const int base = clamp8((lo - row[3] * m + hi - row[7] * m + 1) / 2);
-        uint64_t bits = 0;
-        int error = 0;
-        for (int n = 0; n < 16; ++n) {
-            const int a = px[(n % 4 * 4 + n / 4) * 4 + 3];
-            int near = INT_MAX, pick = 0;
-            for (int k = 0; k < 8; ++k) {
-                const int d = clamp8(base + row[k] * m) - a;
-                if (d * d < near) near = d * d, pick = k;
-            }
-            error += near;
-            bits = bits << 3 | uint64_t(pick);
+        Sixteen near = Sixteen{} + uint8_t(255), pick = {};  // the first of those that are equally near
+        for (int k = 0; k < 8; ++k) {
+            const Sixteen value = Sixteen{} + uint8_t(clamp8(base + row[k] * m));
+            const Sixteen d = value > alpha ? value - alpha : alpha - value;
+            const auto nearer = d < near;
+            near = nearer ? d : near, pick = nearer ? Sixteen{} + uint8_t(k) : pick;
         }
-        if (error < bestError) bestError = error, best = uint64_t(base) << 56 | uint64_t(m) << 52 | uint64_t(t) << 48 | bits;
+        int error = 0;
+        for (int n = 0; n < 16; ++n) error += near[n] * near[n];
+        if (error < bestError) bestError = error, best = pick, head = uint64_t(base) << 56 | uint64_t(m) << 52 | uint64_t(t) << 48;
     }
-    store(best, out);
+    for (int n = 0; n < 16; ++n) head |= uint64_t(best[n]) << (45 - 3 * n);
+    store(head, out);
 }
 
 void decodeEtc2Rgb(const uint8_t* in, uint8_t* out) {

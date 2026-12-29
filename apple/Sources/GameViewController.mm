@@ -237,6 +237,9 @@ struct SavingTo {
     std::vector<std::string> _happens;  // for the check in the simulator, see happen:
     NSString *_happened, *_pagesTold;  // the last that was said of the room for pages
     int _pagesCopied;                  // how often into larger ones
+    NSString* _pagesKept;              // why there is no less room for them, the last that was said of it
+    NSString* _pagesSeen;              // what the simulator's GPU reads out of them
+    CFTimeInterval _warned;            // when the system wanted memory back
     float _happensIn;
     GCVirtualController* _virtualPad;
     BOOL _unasked;               // the menu is open, and not because the player wanted it
@@ -346,6 +349,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _view.delegate = self;
 
     NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
+    [nc addObserver:self selector:@selector(memoryIsShort) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
     [nc addObserver:self selector:@selector(heatChanged) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
     UIDevice.currentDevice.batteryMonitoringEnabled = YES;  // for the report on how it runs
     _lowPower = NSProcessInfo.processInfo.lowPowerModeEnabled;
@@ -550,7 +554,7 @@ static const char* deviceWord() {
 - (void)sendFeedback {
     if (self.presentedViewController) return;
     // Short, with the buttons side by side: above the keyboard of an iPhone there is little room. The menu says the rest.
-    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Send feedback"
+    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Send a report"
                                                                  message:@"What happened, or could be better?"
                                                           preferredStyle:UIAlertControllerStyleAlert];
     [ask addTextFieldWithConfigurationHandler:^(UITextField* field) { field.placeholder = @"In a few words"; }];
@@ -638,7 +642,7 @@ static const char* deviceWord() {
     f.speedsBefore = _speedsBefore;
     if (f.running.empty())  // what is wrong may have ended the app
         if (NSString* before = [NSUserDefaults.standardUserDefaults stringForKey:kRanBefore]) f.running = std::string("the time before: ") + (before.UTF8String ?: "");
-    f.log = Diagnostics.log.UTF8String ?: "";
+    f.log = Diagnostics.log;
     if (!_level) return f;
     f.place = _level->name;
     if (_level->campaign) f.place += " (" + _level->campaign->map() + (_level->campaign->keeps() ? ", story)" : ", tried)");
@@ -702,28 +706,43 @@ static const char* heatName() {
     runlog::line("Heat: %s", heatName());
 }
 
+// The system says so in two ways, and in the simulator the notification alone did not come to didReceiveMemoryWarning.
 - (void)didReceiveMemoryWarning {
     [super didReceiveMemoryWarning];
+    [self memoryIsShort];
+}
+
+- (void)memoryIsShort {
+    if (_warned > 0 && CACurrentMediaTime() - _warned < 1) return;  // the same one, told the other way
+    _warned = CACurrentMediaTime();
     runlog::memoryWarning();
     [self giveUpPages:[Diagnostics bytesFree]];
 }
 
 // Everything else is needed, but with fewer pages the picture only gets less sharp.
 - (void)giveUpPages:(size_t)left {
-    if (!_level || !_level->gpu || !_level->gpu->streamer || !_renderer) return;
+    if (!_level || !_level->gpu || !_level->gpu->streamer || !_renderer) return [self keepPages:@"there is no level with pages"];
     if (_inBackground) {
         _giveUpLater = YES;  // iOS lets nobody use the GPU there
-        return;
+        return [self keepPages:@"in the background, so it waits"];
     }
     const size_t now = [self bytesOfPages], wanted = _pageRoom.cut(CACurrentMediaTime(), now);
-    if (!wanted) return;
+    if (!wanted) return [self keepPages:[NSString stringWithFormat:@"%zu MB are as few as can be", now / kMegabyte]];
     // Copying needs both for a moment.
     const bool keep = left == 0 || left > wanted + 48 * kMegabyte;
     _poolTime = CACurrentMediaTime();
-    if (!_renderer->shrinkPages(_level->gpu, wanted, keep)) return;
-    _pagesTold = [NSString stringWithFormat:@"Room for pages cut from %zu to %zu MB, %s, %zu MB free before", now / kMegabyte, [self bytesOfPages] / kMegabyte,
-                                            keep ? "keeping what fits" : "starting empty", left / kMegabyte];
+    if (!_renderer->shrinkPages(_level->gpu, wanted, keep)) return [self keepPages:[NSString stringWithFormat:@"%zu MB cannot be made %zu", now / kMegabyte, wanted / kMegabyte]];
+    _pagesKept = nil;
+    _pagesTold = [NSString stringWithFormat:@"Room for pages cut from %zu to %zu MB, %@, %zu MB free before", now / kMegabyte, [self bytesOfPages] / kMegabyte,
+                                            keep ? @"keeping what fits" : @"starting empty", left / kMegabyte];
     runlog::line("%s", _pagesTold.UTF8String);
+}
+
+// Once for each reason: with little memory left it is tried again and again.
+- (void)keepPages:(NSString*)why {
+    if ([why isEqualToString:_pagesKept]) return;
+    _pagesKept = why;
+    runlog::line("Room for pages not cut: %s", why.UTF8String);
 }
 
 - (size_t)bytesOfPages {
@@ -1257,7 +1276,7 @@ static uint64_t ownState(uint64_t* bytes) {
             last = now;
             if (now - told < 0.5) return !*stop;
             told = now;
-            NSMutableString* body = [NSMutableString stringWithFormat:@"%.0f %%, %@ of %@.", 100 * double(done) / double(std::max<uint64_t>(of, 1)), str(app::sizeText(done)), str(app::sizeText(of))];
+            NSMutableString* body = [NSMutableString stringWithFormat:@"%.0f%%, %@ of %@.", 100 * double(done) / double(std::max<uint64_t>(of, 1)), str(app::sizeText(done)), str(app::sizeText(of))];
             // As fast as so far. At the start that says nothing yet.
             if (now - begun > 10 && done) [body appendFormat:@" It takes %@ more.", str(app::roughTime(double(of - done) / double(done) * (now - begun - slept)))];
             [body appendString:@"\n\nKeep the app open, and do not lock the screen."];
@@ -1312,7 +1331,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 shown = percent;
                 dispatch_async(dispatch_get_main_queue(), ^{
                     GameViewController* me = weak;
-                    if (me && me->_copying) [me->_panel setTitle:title body:[NSString stringWithFormat:@"%d %%\n\n%@", percent, note]];
+                    if (me && me->_copying) [me->_panel setTitle:title body:[NSString stringWithFormat:@"%d%%\n\n%@", percent, note]];
                 });
             }];
             if (!done) ++left, [GameFolder keepZip:zips[i]];
@@ -1703,6 +1722,11 @@ static uint64_t ownState(uint64_t* bytes) {
     _happens.erase(_happens.begin());
     PlaySession& play = *_level->play;
     __weak GameViewController* weak = self;
+    if (_renderer && _level) {
+        NSString* const seen = str(_renderer->lookAtPages(_level->gpu));
+        if (seen.length && ![seen isEqualToString:_pagesSeen]) runlog::line("Pages: %s", seen.UTF8String);
+        _pagesSeen = seen;
+    }
     if ([what isEqualToString:@"memory"]) {
         [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];
     } else if ([what isEqualToString:@"scarce"]) {
@@ -1834,7 +1858,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)useSlot:(int)slot {
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self finishSaving];
-    _slot = slot;
+    _slot = slot, _deaths = {};
     _campaign->setSaveFile(app::slotFile([self saveFolder], slot));
 }
 
@@ -1959,7 +1983,7 @@ static uint64_t ownState(uint64_t* bytes) {
         return;
     }
     // Without them the vehicles of the opening are missing, or are not those of the garage.
-    if (!same || !_campaign->fits(_level->play->assets()) || (_campaign->opening() && !_level->play->opening()) || _campaign->tripLayers() != _level->play->tripLayers()) {
+    if (!same || !_campaign->fits(_level->play->assets())) {
         [self endCampaignLevel:NO];
         return [self loadCampaignLevel];
     }
@@ -1972,7 +1996,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self endCampaignLevel:NO];
     __weak GameViewController* weak = self;
     [self showPanel:@"Could not load this place" body:str(why)];
-    [_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
+    [_panel addButton:@"Send a report" primary:NO action:^{ [weak sendFeedback]; }];
     [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
 }
 
@@ -1989,7 +2013,7 @@ static uint64_t ownState(uint64_t* bytes) {
         [self loadLevel:&copy campaign:_campaign then:^{ [weak hidePanelUnlessMissing]; }];
         return;
     }
-    [self campaignFailed:"The level \"" + _campaign->map() + "\" is not in the game files."];
+    [self campaignFailed:"The place \"" + _campaign->map() + "\" is not in this copy of the game."];
 }
 
 // ---- Something to try, beside the game. Its campaign keeps nothing, see Campaign::trying.
@@ -2007,7 +2031,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self finishSaving];
     std::shared_ptr<game::Campaign> c = _campaign->trying(name, arc4random());
     if (!c) {
-        [self showPanel:@"This does not work yet" body:@"It needs files that are missing from your copy of the game."];
+        [self showPanel:@"This cannot start" body:@"It needs files that are missing from your copy of the game."];
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
@@ -2016,7 +2040,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (!missing.empty()) return [self showNotHere:c->map() file:missing];
     _tryWatch = game::TryOutWatch(*game::findTryOut(name));
     // Once more the same, with the level still there.
-    if (_level && _level->campaign && !_level->campaign->keeps() && _level->play->map() == c->map() && c->fits(_level->play->assets()) && c->tripLayers() == _level->play->tripLayers()) {
+    if (_level && _level->campaign && !_level->campaign->keeps() && _level->play->map() == c->map() && c->fits(_level->play->assets())) {
         std::string error;
         [self endCampaignLevel:YES];
         _level->campaign = c;
@@ -2031,7 +2055,7 @@ static uint64_t ownState(uint64_t* bytes) {
         [self loadLevel:&copy campaign:c then:^{ [weak hidePanelUnlessMissing]; }];
         return;
     }
-    [self campaignFailed:"The level \"" + c->map() + "\" is not in the game files."];
+    [self campaignFailed:"The place \"" + c->map() + "\" is not in this copy of the game."];
 }
 
 - (void)tryOver {
@@ -2057,11 +2081,12 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)write:(std::vector<uint8_t>)packed of:(std::shared_ptr<game::Campaign>)campaign {
     if (!campaign->keeps()) return;
     if (_savingTo) [self finishSaving];  // it may be another file from then on
+    const int slot = _slot;  // by the time it is written another game may have been begun
     dispatch_async(_saver, ^{
         std::string error;
         const bool ok = campaign->write(packed, error);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (ok) self->_savedTime = CACurrentMediaTime(), self->_toldNotSaved = 0, [self rememberSlot:self->_slot];
+            if (ok) self->_savedTime = CACurrentMediaTime(), self->_toldNotSaved = 0, [self rememberSlot:slot];
             else [self couldNotSave:error];
         });
     });
@@ -2226,7 +2251,7 @@ static uint64_t ownState(uint64_t* bytes) {
             if (ok) {
                 runlog::phase("Loading: copying to the GPU");
                 tell(Part::Graphics, 0);
-                level->gpu = renderer->uploadAndRelease(scene, error);
+                level->gpu = renderer->uploadAndRelease(scene, error, [tell](float f) { tell(Part::Graphics, f); });
                 ok = level->gpu != nullptr;
             }
             if (ok) {
@@ -2266,7 +2291,7 @@ static uint64_t ownState(uint64_t* bytes) {
             runlog::phase("Loading failed: " + why);
             if (campaign) return [self campaignFailed:why];
             [self showPanel:@"Could not load this place" body:str(why)];
-            [self->_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
+            [self->_panel addButton:@"Send a report" primary:NO action:^{ [weak sendFeedback]; }];
             [self->_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
         });
     });
@@ -2284,6 +2309,8 @@ static uint64_t ownState(uint64_t* bytes) {
     if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
     _endShown = _endFilmed = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset(), _doings.reset(), _doingsKept.clear();
+    _healQueued = NO;
+    if (!level->play || level->play->map() != _mapOf) _mapOf.clear(), _areaMap = {}, _areaImage = nil;  // several MB; whoever looks at it again waits a moment
     if (level->play) {
         __weak GameViewController* weak = self;
         level->play->onSoundLost(^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; });
@@ -2321,14 +2348,14 @@ static uint64_t ownState(uint64_t* bytes) {
         return [self continueCampaign:_slot earlier:-1];
     }
     std::string error;
-    if (!_level->play->start(error)) return [self showPanel:@"Could not start the mission" body:str(error)];
+    if (!_level->play->start(error)) return [self showPanel:@"Could not start this place" body:str(error)];
     [self enterLevel:_level];
     [self hidePanel];
 }
 
 // Back to the last save, by itself. If that leads to the same death again and again, there is another way.
 - (void)died {
-    if (_loading || !_level || !_level->play || !_panel.hidden || self.presentedViewController) return;
+    if (_loading || !_level || !_level->play || ![self uncovered] || self.presentedViewController) return;
     if (![self ownGame]) return [self restart];
     const game::Story& story = _level->campaign->story();
     if (!_deaths.died(story.map(), story.playSeconds())) return [self restart];
@@ -2362,8 +2389,8 @@ static uint64_t ownState(uint64_t* bytes) {
     _endShown = YES;
     game::Game& g = _level->play->game();
     const int seconds = int(g.seconds());
-    [self showPanel:@"Mission complete"
-               body:[NSString stringWithFormat:@"%d bandits down in %d minutes and %d seconds.", g.hud().kills, seconds / 60, seconds % 60]];
+    [self showPanel:@"Job complete"
+               body:[NSString stringWithFormat:@"Enemies killed: %d. Time: %d min %d s.", g.hud().kills, seconds / 60, seconds % 60]];
     __weak GameViewController* weak = self;
     [_panel addButton:@"Keep exploring" primary:NO action:^{ [weak hidePanel]; }];
     [_panel addButton:@"Play again" primary:NO action:^{ [weak restart]; }];
@@ -2867,7 +2894,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"yaw" : @(_camera.yaw()), @"pitch" : @(_camera.pitch()), @"flying" : @(_camera.mode() == CameraController::Mode::Fly),
         @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
-        @"scale" : @([self pictureScale]), @"pages" : @([self bytesOfPages]), @"pagesTold" : _pagesTold ?: @"", @"pagesCopied" : @(_pagesCopied), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
+        @"scale" : @([self pictureScale]), @"pages" : @([self bytesOfPages]), @"pagesTold" : _pagesTold ?: @"", @"pagesKept" : _pagesKept ?: @"", @"pagesSeen" : _pagesSeen ?: @"", @"pagesCopied" : @(_pagesCopied), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
         @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"cancelledBy" : PressLog.shared.why ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting), @"pausedBy" : @(app::pauseText(_pausedBy)),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),

@@ -583,6 +583,30 @@ TEST(there_and_back_with_a_save_at_every_stage) {
     CHECK(r->story.jobs().state(kJob) == JobState::Completed && r->story.count("inventory/coin") == 15);
 }
 
+// Whoever drives out of town before he has talked to whom it goes on with has nothing to do outside.
+TEST(who_wants_a_plant_is_brought_one_that_still_stands) {
+    Rig r;
+    r.files["job/jobs/pick"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/ingredients/fern\"; } } "
+                               "acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/pick\"; } } } }";
+    r.files["jobnotes/note/pick"] = "{ edit = { jobDeclReference = \"jobs/pick\"; hudInformation = \"#pick\"; } }";
+    const auto fern = [](const char* name, int x) { return entity(name, "idProp_Flower", at(x, 0) + "inventoryDecl = \"inventory/ingredients/fern\";"); };
+    r.files["map/land/land"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("mark", "idInfo", at(2000, 0)) + fern("by_the_mark", 2050) + fern("another", 3000) + fern("far", 9000);
+    r.story.newGame("land/land", "spot");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/pick", JobState::Accepted);
+    const auto to = [&] {
+        const Entity* e = r.world->get(r.story.objective(*r.world).entity);
+        return e ? e->name : "";
+    };
+    CHECK(to() == "mark");
+    r.world->remove(r.world->find("by_the_mark")->id);
+    CHECK(to() == "another");
+    r.world->remove(r.world->find("another")->id);
+    CHECK(to() == "far");
+    r.world->remove(r.world->find("far")->id);
+    CHECK(to() == "mark");
+}
+
 TEST(the_objective_leads_there_and_back) {
     Rig r;
     r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"),
@@ -1110,6 +1134,19 @@ TEST(a_job_that_can_be_done_again) {
         r.steps(200);
         CHECK(r.story.jobs().state(kJob) == JobState::Completed && r.story.count("inventory/coin") == 15 * round && r.story.count("inventory/cup") == 0);
     }
+}
+
+TEST(what_was_not_told_yet_is_told_after_a_load) {
+    Rig r;
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.story.takeNotices();
+    r.story.receive("inventory/cup", 2);
+    auto s = r.again();
+    const std::vector<Notice> was = r.story.takeNotices(), now = s->story.takeNotices();
+    CHECK(was.size() == 1 && now.size() == 1 && now[0].kind == was[0].kind && now[0].key == was[0].key && now[0].decl == was[0].decl && now[0].count == was[0].count);
+    // Once.
+    CHECK(s->again()->story.takeNotices().empty() && s->story.extras().count("untold") == 0);
 }
 
 TEST(things_can_bring_more_things) {

@@ -186,6 +186,29 @@ TEST(the_arrow_leads_round_what_is_a_wall_only_for_the_player) {
     }
 }
 
+// Also in open country, where there are roads: both doors that the characters know of never open.
+TEST(the_arrow_leads_round_the_house_whose_front_door_never_opens) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.assets.roads.build({{"road", {{{-1900, -1900, 0}}, {{0, -1900, 0}}, {{1900, -1900, 0}}}}});
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, -330, 300}}, {{-20, -270, 0}, {20, 50, 300}}, {{-20, 150, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}}));
+    const auto door = [](const std::string& name, int y) { return entity(name, "idDoor_Parametric", at(0, y, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + door("front", -300) + door("back", 400);
+    CHECK(t.enter());
+    t.game().placePlayer({-500, -300, 1}, 0);
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(8);
+    const std::vector<Vec3>& line = t.game().guide().line();
+    CHECK(t.game().guide().known() && line.size() > 2);
+    for (size_t i = 1; i < line.size(); ++i)
+        if (line[i - 1].x < 0 && line[i].x >= 0) {
+            const Vec3 p = lerp(line[i - 1], line[i], -line[i - 1].x / (line[i].x - line[i - 1].x));
+            CHECK(p.y > 50 && p.y < 150);
+        }
+}
+
 // No way leads into the other room, but who walks into the trap wakes up there. One that only puts him elsewhere in his
 // own room is no use.
 TEST(the_arrow_leads_into_the_trap_that_puts_the_player_where_it_goes_on) {
@@ -1029,6 +1052,88 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+TEST(what_works_in_the_player_goes_with_him_from_level_to_level) {
+    for (const bool loads : {false, true}) {
+        Trip t;
+        const auto on = [&](const std::string& map, const std::string& spot) {
+            t.campaign.story().goTo(map, spot);
+            t.campaign.leave(t.game());
+            std::string error;
+            return (!loads || (t.campaign.write(t.campaign.pack(), error) && t.campaign.resume(error))) && t.enter();
+        };
+        for (const char* n : {"twice", "thrice"}) {
+            t.rig.files["damageboost/damageboost/" + std::string(n)] = std::string("{ edit = { damageBoostMultiplier = ") + (n[1] == 'w' ? "2" : "3") + "; damageBoostDuration = 20; maxCount = 9; } }";
+            t.rig.files["inventoryitem/damageboost/" + std::string(n)] = t.rig.files["damageboost/damageboost/" + std::string(n)];
+        }
+        t.rig.files["health/inventory/health/bandages"] = "{ edit = { healthAmount = 60; } }";
+        t.rig.files["throwable/throwable/wing"] = "{ edit = { projectileDecl = \"wing\"; maxCount = 9; } }";
+        t.rig.files["projectile/wing"] = "{ edit = { hitscan = false; maxRange = 1500; notHitscanInfo = { speed = 900; entityDef = \"wing\"; wingstickInfo = { a = 1; } physicsProperties = { noGravity = true; } } } }";
+        t.rig.files["entitydef/wing"] = "{ edit = { inventoryItem = \"throwable/wing\"; } }";
+        t.campaign.newGame();
+        CHECK(t.enter());
+        t.game().give("damageboost/twice", 2), t.game().give("inventory/health/bandages", 1), t.game().give("throwable/wing", 2);
+        CHECK(t.game().useItem("damageboost/twice"));
+        t.rig.run(5);
+        Actor& self = *t.game().world().get(t.game().world().player())->actor;
+        self.health = 20;
+        GameInput both;
+        both.heal = both.throwItem = true;
+        t.rig.run(1.0 / 60, both);
+        t.rig.run(0.6f);
+        CHECK(t.game().inventory().count("throwable/wing") == 1 && t.game().flying().size() == 1 && self.health < 70);
+        CHECK(on("game/cave", "mouth"));
+        t.rig.run(0.2f);
+        // The bandage has done all it does, the wingstick is with him, and the boost goes on where it was.
+        CHECK(t.game().world().get(t.game().world().player())->actor->health >= 79);
+        CHECK(t.game().inventory().count("throwable/wing") == 2);
+        CHECK_NEAR(t.game().hud().stronger, 14.2f, 0.5f);
+        CHECK(t.game().hud().gadget == "Damage boost" || !t.game().hud().gadget.empty());
+        t.rig.run(16);
+        CHECK(t.game().hud().stronger == 0);
+        // It does not wait for him where he was.
+        CHECK(on(kTown, "back"));
+        t.rig.run(0.2f);
+        CHECK(t.game().hud().stronger == 0);
+    }
+}
+
+TEST(the_vehicle_mends_while_he_is_elsewhere) {
+    Trip t;
+    t.campaign.newGame();
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    t.game().placePlayer({-300, 70, 0}, 0);
+    t.rig.run(0.2);
+    t.press(&GameInput::use);
+    CHECK(t.game().driving());
+    t.rig.run(5);
+    t.game().hurtPlayer(300, {0, 0, 0}, kNoEntity);
+    t.rig.run(0.1);
+    const float hurt = t.game().hud().vehicleHealth;
+    CHECK(hurt < 750 && t.reload() && t.game().driving());
+    t.rig.run(0.1);
+    CHECK_NEAR(t.game().hud().vehicleHealth, hurt, 10);
+    CHECK(t.game().playerAlive());
+    t.press(&GameInput::use);
+    CHECK(!t.game().driving());
+    for (const float away : {1.0f, 40.0f}) {
+        t.campaign.story().goTo("game/cave", "mouth");
+        t.campaign.leave(t.game());
+        CHECK(t.enter());
+        t.rig.run(away);
+        t.campaign.story().goTo(kTown, "back");
+        t.campaign.leave(t.game());
+        CHECK(t.enter() && t.game().car());
+        t.rig.run(0.2);
+        t.game().placePlayer(t.game().car()->vehicle.position() + Vec3{0, 80, -25}, 0);
+        t.rig.run(0.1);
+        t.press(&GameInput::use);
+        CHECK(t.game().driving());
+        t.rig.run(0.1);
+        CHECK(away > 9 ? t.game().hud().vehicleHealth > 990 : t.game().hud().vehicleHealth < hurt + 80);
+    }
+}
+
 // A save of an earlier version: he has sat in it, but was not told what comes next.
 TEST(getting_in_gives_the_next_goal_even_if_it_was_missed_before) {
     for (const bool missed : {true, false}) {
@@ -1053,6 +1158,27 @@ TEST(getting_in_gives_the_next_goal_even_if_it_was_missed_before) {
         CHECK(jobs.notes() == (missed ? std::vector<std::string>{"north"} : std::vector<std::string>{}));
         t.press(&GameInput::use), in();
         CHECK(jobs.notes().size() == (missed ? 1u : 0u));
+    }
+}
+
+// Who takes one thing off that shelf gets the others too: they are gone with their layer. Another shelf stays as it is.
+TEST(what_goes_away_with_the_first_thing_taken_comes_along) {
+    for (const bool goes : {true, false}) {
+        Trip t;
+        const auto layered = [](std::string e) { return e.insert(e.find('{') + 1, " layers { \"lay/shelf\" }"); };
+        const auto thing = [&](const char* name, float x, float y, const std::string& what) { return layered(entity(name, "idProp_Moveable", at(x, y, 20) + "inventoryDecl = \"" + what + "\"; ")); };
+        t.more = entity("shelf", "idVolume_ItemGroup", at(600, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + (goes ? target("off_with_it") : "")) + thing("a", 560, 0, "ammo/a") + thing("b", 640, 40, "ammo/b") +
+                 entity("off_with_it", "idTarget_LayerChange", "layerChanges = { num = 1; item[0] = { layerDecl = \"lay/shelf\"; action = \"TARGETLAYERCHANGE_DEACTIVATE\"; } }");
+        CHECK(t.enter());
+        t.game().world().changeLayers({}, {"lay/shelf"});
+        t.rig.run(0.1);
+        const auto there = [&](const char* name) { const Entity* const e = t.game().world().find(name); return e && e->present(); };
+        CHECK(there("a") && there("b"));
+        const int a = t.game().inventory().count("ammo/a"), b = t.game().inventory().count("ammo/b");
+        t.game().placePlayer({530, 0, 0}, 0);
+        t.rig.run(0.2);
+        CHECK(!there("a") && there("b") != goes);
+        CHECK(t.game().inventory().count("ammo/a") == a + 1 && t.game().inventory().count("ammo/b") == b + (goes ? 1 : 0));
     }
 }
 
@@ -2461,4 +2587,67 @@ TEST(a_bomb_that_comes_is_still_there_after_loading) {
     CHECK(e && e->present() && length(e->origin - at) < 40);
     t.rig.run(10);
     CHECK(t.rig.logged("bomb goes off") == 1);
+}
+
+TEST(a_level_loaded_for_the_opening_is_only_for_that) {
+    Trip t;
+    t.campaign.newGame(Campaign::Beginning::Ark);
+    GameAssets& a = t.rig.assets;
+    a.map = t.campaign.map(), a.wishes = t.campaign.carWishes();
+    CHECK(t.campaign.opening() && !t.campaign.fits(a));
+    a.opening = true;
+    CHECK(t.campaign.fits(a));
+    t.campaign.newGame(), a.wishes = t.campaign.carWishes();
+    CHECK(!t.campaign.opening() && !t.campaign.fits(a));
+    a.opening = false;
+    CHECK(t.campaign.fits(a));
+    // A trip has layers of its own, and the level without them is another one.
+    a.tripLayers = {"lay/trip"};
+    CHECK(!t.campaign.fits(a));
+    a.tripLayers.clear(), a.map = "game/cave";
+    CHECK(!t.campaign.fits(a));
+}
+
+// What a save would hold after a few seconds, but for the time of day.
+std::vector<uint8_t> after(Trip& t, double seconds) {
+    t.rig.run(seconds);
+    t.game().store();
+    t.campaign.story().extras().erase("entrances");
+    return t.campaign.story().save(t.game().world(), 0);
+}
+
+TEST(nothing_of_one_game_is_left_in_the_next) {
+    Trip fresh, used;
+    const std::string other = fresh.file + ".other";
+    CHECK(fresh.enter());
+    fresh.rig.run(1);
+    fresh.press(&GameInput::use);
+    CHECK(fresh.campaign.write(fresh.campaign.pack(fresh.game()), fresh.error, other));
+    const std::vector<std::string> beside = entranceSaves(other, fresh.campaign.story().entrances());
+    const std::vector<uint8_t> begun = [] {
+        Trip t;
+        return t.enter() ? after(t, 3) : std::vector<uint8_t>();
+    }();
+    CHECK(!begun.empty());
+
+    // A long game with things of all kinds in it, through another level.
+    CHECK(used.enter());
+    used.campaign.story().give(kKey, 1), used.campaign.story().give(kLaterKey, 1), used.campaign.story().give("inventory/currency/currency_unit", 77);
+    used.campaign.story().setGameState("somewhere", 3);
+    used.rig.run(5);
+    used.campaign.story().goTo("game/cave", "mouth");
+    used.campaign.leave(used.game());
+    used.campaign.pack();
+    CHECK(used.enter());
+    used.rig.run(2);
+    // Then a new one, in the same program.
+    used.rig.game.reset();
+    used.campaign.newGame();
+    CHECK(used.enter() && after(used, 3) == begun);
+    // And one from another file, while that is played.
+    CHECK(used.campaign.resume(used.error, other) && used.enter());
+    CHECK(fresh.campaign.resume(fresh.error, other) && fresh.enter());
+    CHECK(after(used, 3) == after(fresh, 3));
+    std::remove(other.c_str());
+    for (const std::string& f : beside) std::remove(f.c_str());
 }

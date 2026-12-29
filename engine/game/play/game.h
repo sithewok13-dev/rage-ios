@@ -549,6 +549,7 @@ public:
     void shotWent(Vec3 from, Vec3 to);           // tells the parts
     bool burst(const ProjectileDef& def, Vec3 at);  // what its own fx shows; false if that is nothing
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
+    void flare(EntityId object);  // that one gets brighter and goes out
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
     void leaveMark(const std::string& material, Vec3 at, float size);  // on the ground there, if there is some
@@ -688,7 +689,8 @@ private:
     void handle(const Event& e);
     void showSpawned(const Entity& e);
     void listPickup(const Entity& e);  // if it is something to take
-    void take(size_t pickup);
+    void take(size_t pickup);  // with what would go away because of it
+    bool canCarryMore(const std::string& item) const;
     void startFilm(EntityId camera, const std::string& animation);
     void stepFilm();
     void backFromFilm();
@@ -1047,6 +1049,7 @@ private:
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
+    int lost_ = 0;  // for so many steps it has looked while there was no arrow
     LastStretch lastStretch_;
     std::vector<Vec3> overLand();
     bool straightOn();

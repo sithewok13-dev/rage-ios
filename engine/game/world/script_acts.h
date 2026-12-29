@@ -12,7 +12,7 @@ inline constexpr const char* kChargeLaid = "charge laid";
 
 // One thing that a script does, some time after it was called.
 struct Act {
-    enum What : uint8_t { Show, Hide, Remove, Fire, Targets, Sound, Open, Turn, Give, Move, Say, Line, Lock, Unlock };
+    enum What : uint8_t { Show, Hide, Remove, Fire, Targets, Sound, Open, Turn, Give, Move, Say, Line, Lock, Unlock, Flare };
     float at = 0;
     What what = Fire;
     std::string on = {};    // an entity; ".x": the one that scriptObject.x names; empty: the one with the script
@@ -46,6 +46,7 @@ inline void perform(World& world, Entity& self, const Act& a) {
             break;
         case Act::Say: world.emit(Event::Type::Signal, e->id, world.player(), "voice", a.text); break;
         case Act::Line: world.emit(Event::Type::Signal, e->id, world.player(), "line", a.text); break;
+        case Act::Flare: world.emit(Event::Type::Signal, e->id, world.player(), "flare"); break;  // what glows gets brighter, then dark
         case Act::Lock:
         case Act::Unlock:
             if (DoorLogic* d = doorOf(e)) d->setLocked(world, *e, a.what == Act::Lock);

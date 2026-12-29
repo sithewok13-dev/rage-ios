@@ -136,6 +136,7 @@ public:
     bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < kGivesUpSaving; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
+    const HitBox* trunkBox() const;  // of his chest
     const HitBox* headBox() const;  // null: its model has none
     Vec3 head();                    // the middle of that, as he holds it now; without one where the eyes are
     Vec3 chest() const { return trunk_ ? *trunk_ : motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : middle_)}; }

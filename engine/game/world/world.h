@@ -318,6 +318,8 @@ public:
     // The player took this item: removes it, fires its targets if it wants that, and tells the item group
     // volume it lay in.
     void itemTaken(EntityId item);
+    // What lies with it in an item group that switches off the layer of what is left as soon as one thing is taken.
+    std::vector<EntityId> itemsWith(EntityId item);
 
     // ---- For entity classes and scripts.
     // Activates an entity later in this step, in the order asked.

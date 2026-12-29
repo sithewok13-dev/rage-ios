@@ -54,6 +54,42 @@ size_t layoutMips(Texture& t, uint32_t levels) {
     return offset;
 }
 
+namespace {
+
+// uint8_t(clampf(linearToSrgb(v), 0, 1) * 255 + 0.5f) without its power: that took most of the time of making mips.
+class SrgbBytes {
+public:
+    SrgbBytes() {
+        const auto exact = [](float v) { return uint8_t(clampf(linearToSrgb(v), 0, 1) * 255 + 0.5f); };
+        // The least number for every byte, found among the floats, which are in order as whole numbers too.
+        from_[0] = 0, from_[256] = 2;
+        for (int b = 1; b < 256; ++b) {
+            uint32_t lo = 0, hi = 0x3f800000;  // 0 and 1
+            while (hi - lo > 1) {
+                const uint32_t mid = (lo + hi) / 2;
+                float v;
+                std::memcpy(&v, &mid, 4);
+                (exact(v) >= b ? hi : lo) = mid;
+            }
+            std::memcpy(&from_[b], &hi, 4);
+        }
+        for (int i = 0; i < kParts; ++i) first_[i] = exact(float(i) / kParts);
+    }
+    // v: 0 to 1
+    uint8_t operator()(float v) const {
+        int b = first_[std::min(int(v * kParts), kParts - 1)];
+        while (v >= from_[b + 1]) ++b;
+        return uint8_t(b);
+    }
+
+private:
+    static constexpr int kParts = 4096;
+    float from_[257];
+    uint8_t first_[kParts];
+};
+
+}  // namespace
+
 Texture makeTextureRGBA8(std::string name, uint32_t w, uint32_t h, std::vector<uint8_t> pixels, bool srgb) {
     Texture t;
     t.name = std::move(name);
@@ -62,6 +98,7 @@ Texture makeTextureRGBA8(std::string name, uint32_t w, uint32_t h, std::vector<u
     t.data = std::move(pixels);
     t.data.resize(layoutMips(t, fullMipCount(w, h)));
 
+    static const SrgbBytes toByte;
     float toLinear[256];
     for (int i = 0; i < 256; ++i) toLinear[i] = srgb ? srgbToLinear(i / 255.0f) : i / 255.0f;
     for (size_t l = 1; l < t.mips.size(); ++l) {
@@ -69,20 +106,19 @@ Texture makeTextureRGBA8(std::string name, uint32_t w, uint32_t h, std::vector<u
         const MipLevel& dst = t.mips[l];
         const uint8_t* s = t.data.data() + src.offset;
         uint8_t* d = t.data.data() + dst.offset;
-        for (uint32_t y = 0; y < dst.height; ++y)
-            for (uint32_t x = 0; x < dst.width; ++x)
-                for (int c = 0; c < 4; ++c) {
-                    float sum = 0;
-                    for (int k = 0; k < 4; ++k) {
-                        uint32_t sx = std::min(x * 2 + (k & 1), src.width - 1);
-                        uint32_t sy = std::min(y * 2 + (k >> 1), src.height - 1);
-                        uint8_t v = s[(size_t(sy) * src.width + sx) * 4 + c];
-                        sum += c < 3 ? toLinear[v] : v / 255.0f;
-                    }
-                    sum *= 0.25f;
-                    if (c < 3 && srgb) sum = linearToSrgb(sum);
-                    d[(size_t(y) * dst.width + x) * 4 + c] = uint8_t(clampf(sum, 0, 1) * 255 + 0.5f);
+        for (uint32_t y = 0; y < dst.height; ++y) {
+            const uint8_t* row[2] = {s + size_t(y) * 2 * src.width * 4, s + size_t(std::min(y * 2 + 1, src.height - 1)) * src.width * 4};
+            for (uint32_t x = 0; x < dst.width; ++x, d += 4) {
+                const size_t left = size_t(x) * 2 * 4, right = size_t(std::min(x * 2 + 1, src.width - 1)) * 4;
+                const uint8_t *a = row[0] + left, *b = row[0] + right, *e = row[1] + left, *f = row[1] + right;
+                for (int c = 0; c < 3; ++c) {
+                    const float mean = (toLinear[a[c]] + toLinear[b[c]] + toLinear[e[c]] + toLinear[f[c]]) * 0.25f;
+                    d[c] = srgb ? toByte(mean) : uint8_t(clampf(mean, 0, 1) * 255 + 0.5f);
                 }
+                const float alpha = (a[3] / 255.0f + b[3] / 255.0f + e[3] / 255.0f + f[3] / 255.0f) * 0.25f;
+                d[3] = uint8_t(clampf(alpha, 0, 1) * 255 + 0.5f);
+            }
+        }
     }
     return t;
 }

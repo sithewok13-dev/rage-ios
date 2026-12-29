@@ -167,6 +167,7 @@ inline Bytes pagesFile() {
 }
 
 // As many levels as wanted, with every page there and no order in which are darker, so that one in the wrong place is seen.
+// A field is four pages wide and has the same brightness in the three finest levels: what is only less sharp looks the same.
 inline Bytes manyPagesFile(uint32_t levels) {
     Bytes body;
     struct Place { uint32_t offset, size; };
@@ -176,7 +177,8 @@ inline Bytes manyPagesFile(uint32_t levels) {
             const Place p = add(level - 1, x * 2 + (i & 1), y * 2 + (i >> 1));
             offset[i] = p.offset, size[i] = p.size;
         }
-        const Bytes page = greyPage((x * 37 + y * 101 + x * y * 7) >> 3 & 1, x, y, level, level ? offset : nullptr, level ? size : nullptr);
+        const uint32_t finer = level < 2 ? 2 - level : 0, fx = x >> finer, fy = y >> finer;
+        const Bytes page = greyPage((fx * 37 + fy * 101 + fx * fy * 7) >> 3 & 1, x, y, level, level ? offset : nullptr, level ? size : nullptr);
         const Place at{uint32_t(0x48 + body.b.size()), uint32_t(page.b.size())};
         body.raw(page);
         return at;

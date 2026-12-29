@@ -61,6 +61,7 @@ NSString* str(const std::string& s) {
     if (_choices.empty()) return;
     for (UIView* v in [_scroll.subviews copy]) [v removeFromSuperview];
     _tall = 0, _held = 0;
+    NSMutableArray* const spoken = [NSMutableArray array];  // for VoiceOver each weapon with its ammo, not row by row
     for (size_t i = 0; i < _choices.size(); ++i) {
         const Game::Choice& c = _choices[i];
         const CGFloat x = CGFloat(i) * (kColumn + kGap);
@@ -69,16 +70,19 @@ NSString* str(const std::string& s) {
         // Tags: the weapon times 100, and the kind of rounds from 1 on.
         UIButton* head = [self button:str(c.name) detail:@"" on:c.held tag:NSInteger(i) * 100 bold:YES];
         head.frame = CGRectMake(x, y, kColumn, kHead);
-        if (c.weapon.empty()) head.userInteractionEnabled = NO, head.backgroundColor = nil;
+        [spoken addObject:head];
+        if (c.weapon.empty()) head.userInteractionEnabled = NO, head.backgroundColor = nil, head.accessibilityTraits = UIAccessibilityTraitHeader;
         y += kHead + 5;
         for (size_t k = 0; k < c.rounds.size() && k < 99; ++k) {
             const Game::Choice::Rounds& r = c.rounds[k];
-            [self button:str(r.name) detail:[NSString stringWithFormat:@"%d", r.count] on:(c.held || c.weapon.empty()) && r.loaded tag:NSInteger(i * 100 + k + 1) bold:NO].frame =
-                CGRectMake(x, y, kColumn, kRow);
+            UIButton* const kind = [self button:str(r.name) detail:[NSString stringWithFormat:@"%d", r.count] on:(c.held || c.weapon.empty()) && r.loaded tag:NSInteger(i * 100 + k + 1) bold:NO];
+            kind.frame = CGRectMake(x, y, kColumn, kRow);
+            [spoken addObject:kind];
             y += kRow + 4;
         }
         _tall = std::max(_tall, y);
     }
+    _scroll.accessibilityElements = spoken;
     _scroll.contentSize = CGSizeMake(CGFloat(_choices.size()) * (kColumn + kGap) - kGap, _tall);
     _focus = {int(_held), 0};
     _focus.keep([self columns]);

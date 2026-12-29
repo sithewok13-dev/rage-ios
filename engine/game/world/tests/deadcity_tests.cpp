@@ -193,6 +193,17 @@ TEST(gates_fall_boards_shake_and_floors_come_down) {
     CHECK(std::fabs(where(r, "leaf").y) < 0.1f && there(r, "mri_wall_broken") && !there(r, "mri_wall_clean") && !there(r, "mri_wall_clip") && r.count(Type::ScriptCall, "comes") == 1);
 }
 
+TEST(the_screens_of_the_scanner_go_out) {
+    Rig r;
+    CHECK(r.load(entity("mri_screen", "idDynamicEntity", "") + entity("mri_glowy", "idDynamicEntity", "") + call("taken", "mri_room_screen_fade")));
+    r.world.spawnPlayer();
+    set(r, "taken");
+    r.steps(60 * 3);
+    CHECK(there(r, "mri_screen") && there(r, "mri_glowy"));
+    r.steps(70);
+    CHECK(!there(r, "mri_screen") && !there(r, "mri_glowy"));
+}
+
 TEST(only_strangers_are_sent_away) {
     Rig r;
     CHECK(r.load(entity("out", "idTrigger", kBox + "aiCanActivate = true; triggerOnce = false; wait = 0.05; call = \"removeEntity\";") + entity("mutant", "idAI2", at(300, 0, 0)) + call("run", "spawnFleeingMutants") +

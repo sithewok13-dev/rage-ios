@@ -295,6 +295,25 @@ TEST(bolts_stay_and_come_back) {
     CHECK(r.game->flying().empty() && rounds() == before + 1);
 }
 
+TEST(of_an_electric_bolt_the_steel_is_left) {
+    Rig r;
+    arms(r);
+    r.files["ammo/ammo/spark"] = "{ edit = { projectileDecl = \"spark\"; } }";
+    r.files["projectile/spark"] =
+        "{ edit = { hitscan = false; maxRange = 4000; damageDecl = \"steel\"; splashDamageDecl = \"stun\"; notHitscanInfo = { speed = 3000; entityDef = \"spark\"; physicsProperties = { noGravity = true; } } } }";
+    r.files["entitydef/spark"] = "{ class = \"idProjectile_Arrow\"; edit = { inventoryItem = \"ammo/steel\"; breakChance = 0; } }";
+    r.files["damage/stun"] = "{ edit = { damageTypes = \"DAMAGETYPE_HEALTH DAMAGETYPE_ELECTRIC\"; maxDamage = 0; radius = 180; stuns = true; } }";
+    CHECK(r.start(""));
+    ProjectileDef d;
+    CHECK(readProjectile(*r.assets.decls, "spark", d) && d.sticks && d.item == "ammo/steel");
+    r.game->placePlayer({1960, 0, 0}, 0);
+    r.game->launch(d, r.game->world().player(), {1700, 0, 60}, {3000, 0, 0});
+    r.run(0.3f);
+    CHECK(r.logged("explosion of spark") == 1 && r.game->flying().size() == 1 && r.game->flying()[0].stuck());
+    r.run(1);
+    CHECK(r.game->flying().empty() && r.game->inventory().count("ammo/steel") == 1);
+}
+
 TEST(a_fuse_burns_in_whom_it_hit) {
     Rig r;
     arms(r);

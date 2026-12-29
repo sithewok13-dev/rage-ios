@@ -17,7 +17,7 @@ wall is counted as a flash, though no light flashes. `--calm` is the switch
 
 **What was counted.** Every level, about two minutes of each: walking, fighting where a story step starts there,
 and firing where one may. Of light alone there were never more than two flashes in a second, and with any of the player's guns
-held down in a dark room three at most. With what moves there were up to seven for a few seconds in six levels: attackers who
+held down or tapped in a dark room two at most. With what moves there were up to seven for a few seconds in six levels: attackers who
 swing their arms right before the eye. Nothing of that is light, and it is left as it is.
 
 **What is limited for everybody**
@@ -25,6 +25,8 @@ swing their arms right before the eye. Nothing of that is light, and it is left 
 - flickering lamps stay closer to their mean, in `engine/render/look.h`
 - muzzle flashes of automatic guns are less than half as large as those of single shots (in a dark place a third more is too much
   already), in `Game::drawOwnFlash`
+- streaks of light where a shot hits are no longer than 1.8 metres, `kLongestAtHit` in `engine/game/play/game_effects.cpp`. Those
+  of the pulse cannon were ten metres long and made up to four flashes in a second, more or fewer by chance: count with several seeds
 - films on screens fade very shortly instead of cutting, `calmFilm()` in `engine/formats/screen_video.h`
 - large flames burn more slowly near by, and one sees through them quite close, in `engine/game/play/level_effects.cpp`
 - which fires are left out when there are too many changes slowly, in the same file

@@ -492,6 +492,21 @@ vertex float4 tryVertex(uint vid [[vertex_id]]) { return float4(vid == 1 ? 3 : -
 fragment ScenePixel tryWrite() { return {half4(0, 0, 0, 1), 0.75f}; }
 fragment half4 tryRead(float behind [[color(1)]]) { return half4(half(behind), 1, 0, 1); }
 
+// For MetalRenderer::lookAtPages(): what the GPU itself reads out of a picture, and out of one of several layers.
+kernel void readTexel(texture2d<half> one [[texture(0)]], texture2d_array<half> many [[texture(1)]], constant uint4& at [[buffer(0)]],
+                      device float4* out [[buffer(1)]]) {
+    out[0] = float4(one.read(at.xy));
+    out[1] = float4(many.read(at.xy, at.z));
+}
+// The page at the coarsest level, which is always there: what its entry in the table says, and its middle.
+kernel void readPage(texture2d<uint> table [[texture(0)]], texture2d_array<half> pool [[texture(1)]], constant uint4& at [[buffer(0)]],
+                     device float4* out [[buffer(1)]]) {
+    const uint entry = table.read(uint2(0), at.x).r;
+    const uint2 tile = uint2(entry & 255, entry >> 8 & 255);
+    out[0] = float4(float2(tile), float(entry >> 16 & 4095), float(entry >> 28));
+    out[1] = entry == 0xffffffffu ? float4(-1) : float4(pool.read(tile * at.y + at.y / 2, entry >> 16 & 4095));
+}
+
 // Which page each pixel wants; read back by the CPU. See PageStreamer::Seen.
 fragment uint2 pageFragment(Varyings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
                             constant MaterialUniforms& mat [[buffer(BufferMaterial)]]) {
