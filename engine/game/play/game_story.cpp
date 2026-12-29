@@ -1109,6 +1109,15 @@ void Game::findWay() {
         if (deck.valid() && lengthSq(at - wayTo_) < 1 && at.x > deck.min.x - kBody && at.x < deck.max.x + kBody && at.y > deck.min.y - kBody && at.y < deck.max.y + kBody && at.z > motion_.feet.z - 20 && at.z < motion_.feet.z + 2 * kStandHeight)
             guide_.follow({motion_.feet, {at.x, at.y, motion_.feet.z}}, ground);
     }
+    // Whoever has to die stands where nobody gets to, and too far away to be hit: up to the door that he keeps shut, or to below him.
+    if (const Bandit* const man = assets_.roads.empty() && !assets_.nav.empty() && !guide_.known() && !driving() ? wayMan() : nullptr; man && length(man->feet() - motion_.feet) >= kShotFrom) {
+        const Vec3 feet = motion_.feet, at = man->feet(), back = normalize(Vec3{feet.x - at.x, feet.y - at.y, 0}, {1, 0, 0});
+        std::vector<Vec3> places;
+        if (const Aabb door = solids_->boxOf(wayDoor_); wayDoor_ != kNoEntity && door.valid()) places.push_back({door.center().x, door.center().y, door.min.z});
+        for (const float off : {0.0f, 300.0f, 600.0f}) places.push_back({at.x + back.x * off, at.y + back.y * off, feet.z});
+        for (size_t i = 0; i < places.size() && !guide_.known(); ++i) wayTo_ = places[i], plan();
+        if (!guide_.known()) wayTo_ = at;
+    }
     // Indoors a straight line through the walls would only mislead.
     // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) {
