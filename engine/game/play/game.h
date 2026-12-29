@@ -881,8 +881,10 @@ private:
         Vec3 at;
         float tried = 0;  // seconds of wanting to get away from there
         WedgeSearch search;
+        bool low = false;  // he cannot stand up there
     } wedged_, niche_;
     void stepWedged(float wish);
+    bool standsAt(const SolidQuery& solid, Vec3 at) const;
     void stepNiche(float wish);
     float filledFor_ = 0;  // seconds of wanting to get away from where something has come to rest on him
     Vec3 filledAt_;
