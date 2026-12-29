@@ -554,8 +554,9 @@ TEST(one_can_leave_in_the_middle_of_a_fight) {
     CHECK(r.start(entity("guy", "idAI2", at(800, 0, 0) + facing(-1, 0) + "health = 60;" + carries("weapon/rifle")), o));
     r.run(3);
     CHECK(r.bandit("guy").fighting() && !r.game->calm() && r.game->canLeave());
+    // With little health too: Game::store sees to it that he can go on from there.
     r.game->world().get(r.game->world().player())->actor->health = 20;
-    CHECK(!r.game->canLeave());
+    CHECK(r.game->canLeave());
 }
 
 TEST(a_shot_calls_bandits_and_clubs_need_reach) {

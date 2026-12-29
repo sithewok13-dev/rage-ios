@@ -1765,6 +1765,45 @@ TEST(who_leaves_in_the_middle_of_a_jump_goes_on_where_he_jumped_off) {
     CHECK(saved > 3);
 }
 
+// On a zipline he goes on from where he took hold of it.
+TEST(who_leaves_on_a_zipline_can_take_it_again) {
+    Trip t;
+    t.more = entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"cable\"; }") +
+             entity("cable", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 130; y = 0; z = 180; } item[1] = { x = 1900; y = 0; z = 180; } }");
+    CHECK(t.enter());
+    t.game().placePlayer({60, 0, 1}, 0);
+    t.rig.run(0.3);
+    const Vec3 from = t.game().playerFeet();
+    GameInput use;
+    use.use = true;
+    t.rig.run(0.1, use);
+    CHECK(t.game().riding());
+    t.rig.run(1);
+    CHECK(t.game().riding() && length(t.game().playerFeet() - from) > 100 && t.game().canLeave() && !t.game().calm());
+    CHECK(t.reload());
+    t.rig.run(0.5);
+    CHECK(!t.game().riding() && length(t.game().playerFeet() - from) < 10);
+    t.rig.run(0.1, use);
+    CHECK(t.game().riding());
+}
+
+// With the last bit of health and somebody at his heels he would be dead before he has looked about.
+TEST(who_leaves_nearly_dead_goes_on_with_enough_to_fight) {
+    for (const bool fights : {true, false}) {
+        Trip t;
+        t.options.damageToPlayer = 0;
+        if (fights) t.more = entity("guy", "idAI2", at(800, 0, 0) + facing(-1, 0) + "health = 60;" + carries("weapon/rifle"));
+        CHECK(t.enter());
+        t.game().placePlayer({0, 0, 1}, 0);
+        t.rig.run(3);
+        CHECK(t.game().calm() == !fights && t.game().canLeave());
+        t.game().world().get(t.game().world().player())->actor->health = 5;
+        CHECK(t.reload());
+        const float health = t.game().world().get(t.game().world().player())->actor->health;
+        CHECK(fights ? health >= 40 && health < 50 : health < 40);
+    }
+}
+
 TEST(saving_in_the_air_leaves_the_jump_alone) {
     Trip t;
     CHECK(t.enter());

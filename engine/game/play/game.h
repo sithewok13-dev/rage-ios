@@ -361,8 +361,9 @@ public:
     bool calm() const;
     // Whether what is saved now is a good place to go on from for one who has to leave in the middle of a fight. The
     // enemies will have lost sight of the player by then. What is in the air is gone then, and whoever is in the air
-    // himself stands where he jumped off.
-    bool canLeave() const;
+    // himself stands where he jumped off. `whyNot`: what is in the way.
+    bool canLeave() const { return !unsettled(true); }
+    const char* whyNot() const { return unsettled(true); }
     // Of whoever is in the air: where he stood last, if that is close and still there.
     std::optional<Vec3> stoodLast() const;
     // True once after something worth saving, as soon as it is calm, and otherwise now and then.
@@ -702,7 +703,7 @@ private:
     float turnScale() const;
     bool throughScope() const { return gun_.def().scoped && gun_.zoom() > 0.6f; }  // the eye is at it
     void stepParked();
-    bool settled(bool leaves = false) const;
+    const char* unsettled(bool leaves) const;
     void buryDead();
     void checkpoint();
     EntityId carrierOf(EntityId part) const;
