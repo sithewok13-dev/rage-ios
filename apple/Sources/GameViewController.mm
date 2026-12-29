@@ -36,6 +36,7 @@
 #include "engine/formats/wrong_folder.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/app_name.h"
+#include "engine/game/app/doings.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/film_file.h"
 #include "engine/game/app/first_start.h"
@@ -83,6 +84,9 @@ struct Level {
 NSString* str(const std::string& s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"(unreadable text)";
 }
+
+NSString* const kEndTold = @"RageEndTold";  // the bad end that was told last, see app::endKey
+NSString* endKeyNow() { return str(app::endKey(Diagnostics.version.UTF8String, [Diagnostics lastEnd].UTF8String ?: "")); }
 
 UIImage* imageOf(const app::AreaMap& map) {
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -240,6 +244,10 @@ struct SavingTo {
     BOOL _awake;  // the screen is kept on, see updateSleep
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
     BOOL _copied;  // the version, a moment ago
+    BOOL _reportCopied;  // since the menu was opened
+    BOOL _tellEnd;       // the app ended badly the last time, and that was not told yet
+    app::Doings _doings;
+    std::vector<std::string> _doingsKept;  // of the last half minute of playing before the menu was opened
     double _autoWalk;
 }
 
@@ -338,6 +346,7 @@ struct SavingTo {
     [nc addObserver:self selector:@selector(controllerLeft:) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
+    _tellEnd = [Diagnostics endedBadly] && ![[args stringForKey:kEndTold] isEqualToString:endKeyNow()];
     _writeStatus = [args boolForKey:@"RageStatus"];
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
@@ -575,8 +584,30 @@ static const char* deviceWord() {
     [self ask:ask yes:@"Keep" then:keep];
 }
 
+// All that is needed when something is wrong, ready to be pasted.
+- (void)copyReport {
+    const std::string text = app::reportText([self feedbackWith:nil]);
+    UIPasteboard.generalPasteboard.string = str(text);
+    if (_writeStatus) [str(text) writeToURL:[GameFolder.documents URLByAppendingPathComponent:@"report.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    _reportCopied = YES;
+    [self refreshMenu];
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, @"Copied");
+}
+
+// Told once: neither at every start until the next good end, nor again when the same comes back.
+- (NSString*)endToTell {
+    if (!_tellEnd) return nil;
+    [NSUserDefaults.standardUserDefaults setObject:endKeyNow() forKey:kEndTold];
+    return str(app::endedText());
+}
+
 - (app::FeedbackFacts)feedbackWith:(NSString*)words {
     app::FeedbackFacts f;
+    f.heat = heatName();
+    f.difficulty = app::MenuFacts().difficulties[size_t(std::clamp(_settings.difficulty, 0, 3))];
+    if (const std::string& named = _difficultyNames[size_t(std::clamp(_settings.difficulty, 0, 3))]; !named.empty()) f.difficulty = named;
+    f.doings = [self mission] && !_menuView.hidden && !_doingsKept.empty() ? _doingsKept : runlog::doings();
+    f.doingsThen = [Diagnostics doingsThen];
     f.words = words.UTF8String ?: "";
     f.about = Diagnostics.about.UTF8String;
     f.lastEnd = [Diagnostics lastEnd].UTF8String ?: "";
@@ -823,6 +854,7 @@ static bool regionHasMiles() {
 
 - (void)setActive:(BOOL)active {
     [PressLog.shared note:active ? @"(app to the front)" : @"(app leaves the front)"];
+    runlog::did(active ? "the app comes to the front" : "the app leaves the front");
     _view.paused = !active;
     [self updateResolution];
     _lastFrame = 0;
@@ -893,6 +925,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)showPanel:(NSString*)title body:(NSString*)body {
     [self closeMenu];
     _loadingView.hidden = YES;
+    runlog::did("the app says \"" + std::string(title.UTF8String ?: "") + "\"");
     if (_panel.hidden) _padKeys.hold();
     [_panel setTitle:title body:body];
     [_panel removeButtons];
@@ -911,7 +944,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)hidePanel {
     _panel.hidden = _loadingView.hidden = YES;
     [self closeMenu];
-    _panelBlocksPlay = NO;
+    _panelBlocksPlay = _tellEnd = NO;
     // What is held now was for what was in front.
     _padHeld = _padCrouchWasDown = _padMenuWasDown = _padThingsWasDown = _padModeWasDown = YES, _weaponFor = -1;
     [self updateControlsVisibility];
@@ -1281,9 +1314,16 @@ static uint64_t ownState(uint64_t* bytes) {
     if (!_gameFolder) [_panel addButton:@"How do I get the files?" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Guide]; }];
     [_panel addButton:@"Explore the test level" primary:NO action:^{ [weak playTestLevel]; }];
     [_panel addButton:@"Check again" primary:NO action:^{ [weak checkFolder]; }];
-    if ([Diagnostics endedBadly]) {
-        [_panel appendBody:[NSString stringWithFormat:@"\n\nThe app ended unexpectedly last time. %@", [Diagnostics lastEnd]]];
-        [_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
+    if (NSString* told = [self endToTell]) {
+        [_panel appendBody:[@"\n\n" stringByAppendingString:told]];
+        [_panel addButton:@"Copy a report" primary:NO action:^{
+            GameViewController* me = weak;
+            if (!me) return;
+            [me copyReport];
+            me->_tellEnd = NO;
+            [me showPanel:@"Copied" body:@"Now paste the report where you write to us, and answer the three questions at the top."];
+            [me->_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
+        }];
     }
 }
 
@@ -1320,6 +1360,11 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)openMenuAt:(app::MenuPage)page {
     if (_loading || self.presentedViewController || !_renderer) return;
     [self finishSaving];
+    if (_menuView.hidden) {
+        if ([self mission]) _doingsKept = runlog::doings();
+        _reportCopied = NO;
+    }
+    runlog::did("the menu opens");
     [_gameButtons releaseAll];
     [_controls input].cancelAll();
     _justSaved = NO;
@@ -1407,7 +1452,8 @@ static uint64_t ownState(uint64_t* bytes) {
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
     f.pad = [self padKind], f.lessMotion = UIAccessibilityIsReduceMotionEnabled(), f.lessFlashing = systemWantsCalm();
-    if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
+    if (NSString* told = f.playing ? nil : [self endToTell]) f.notice = told.UTF8String;
+    f.reportCopied = _reportCopied;
     if (_gameFolder) f.help = [NSString stringWithFormat:@"%zu places found in “%@”.", _levels.size(), _gameFolder.lastPathComponent].UTF8String;
     return f;
 }
@@ -1501,6 +1547,7 @@ static uint64_t ownState(uint64_t* bytes) {
         if (game::Race* race = game::Race::of(_level->play->game())) c.kind == Do::RaceAgain ? race->restart(_level->play->game()) : race->leave(_level->play->game());
         return;
     case Do::Feedback: return [self sendFeedback];
+    case Do::CopyReport: return [self copyReport];
     case Do::Measurements:
         Diagnostics.overlay = !Diagnostics.overlay;
         [self updateHud];
@@ -2029,6 +2076,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self showLoading];
     const std::string title = entry ? entry->info.title : "Test level";
     runlog::level(title);
+    runlog::did("on the way to \"" + title + "\"");
     runlog::phase("Loading \"" + title + "\"");
     // A large level needs the memory of the one before it.
     const size_t left = [Diagnostics bytesFree];
@@ -2148,7 +2196,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _reported = NO;
     if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
     _endShown = _endFilmed = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
-    _haptics.reset();
+    _haptics.reset(), _doings.reset(), _doingsKept.clear();
     if (level->play) {
         __weak GameViewController* weak = self;
         level->play->onSoundLost(^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; });
@@ -2556,7 +2604,8 @@ static uint64_t ownState(uint64_t* bytes) {
         PlaySession& play = *_level->play;
         if (!_happens.empty()) [self watchForThumb:dt playing:playing];
         play.setPaused(!playing);
-        play.update(dt, playing ? [self gatherGameInput:dt] : game::GameInput());
+        const game::GameInput in = playing ? [self gatherGameInput:dt] : game::GameInput();
+        play.update(dt, in);
         game::Screen* screen = playing ? play.game().screen() : nullptr;
         if ((screen != nullptr) != _inTown) {
             _inTown = screen != nullptr;
@@ -2566,6 +2615,8 @@ static uint64_t ownState(uint64_t* bytes) {
         const game::GameView v = play.game().picture();
         game::HudState hud = play.game().hud();
         _aimingNow = hud.aim > 0.5f;
+        if (playing)
+            for (const std::string& d : _doings.look(hud, in, play.game().playerFeet(), dt)) runlog::did(d);
         if (playing && _settings.vibration) {
             GCController* shaking = _usingPad ? [self gamepad].controller : nil;
             for (const app::Haptic& h : _haptics.update(hud, dt)) [_phoneHaptics play:h controller:shaking];

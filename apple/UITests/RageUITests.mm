@@ -869,6 +869,72 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertFalse(skip.isHittable || goOn.isHittable);
     XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-film-over"];
+
+    // With VoiceOver nobody can bring the button by touching just anywhere: it is there from the start.
+    [self launch:@[ @"-RageTestFilm", film, @"-RageTestVoiceOver", @"YES" ]];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"film"] doubleValue] > 1; }]);
+    XCUIElement* const always = _app.buttons[@"Skip"];
+    XCTAssertTrue(always.isHittable);
+    [always tap];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return now && [now[@"film"] doubleValue] < 0; }]);
+}
+
+// Something is wrong, and we are to hear of it: after a bad end the app offers a report once, and the menu always does.
+- (void)testTellingUsWhatWentWrong {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game) return;
+    NSFileManager* const files = NSFileManager.defaultManager;
+    NSString* const own = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    XCTAssertTrue([files createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil]);
+    NSArray* const start = @[ @"-RageTestGame", game, @"-RageTestDocuments", own ];
+    NSString* const file = [own stringByAppendingPathComponent:@"report.txt"];  // what went to the clipboard
+    const auto copied = [&]() -> NSString* {
+        [files removeItemAtPath:file error:nil];
+        __block NSString* text = nil;
+        [self press:[self rowOf:@"Copy a report"] until:^BOOL { return (text = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil]).length > 0; }];
+        XCUIElement* const row = self->_app.buttons[@"Copy a report"];
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return [row.value isEqual:@"Copied"]; }]);
+        for (NSString* part in @[ @"1. Where were you?", @"2. What happened?", @"3. What did you expect?", @"App and device: Version ", @"Heat: ", @"Difficulty: ", @"Last time: ", @"The last half minute:", @"The log, the newest at the end" ])
+            XCTAssertTrue([text containsString:part], @"%@", part);
+        // Nothing of where things are on this computer.
+        for (NSString* part in @[ NSUserName(), own.lastPathComponent, @"/Users/", @"~/" ]) XCTAssertFalse([text containsString:part], @"%@", part);
+        return text;
+    };
+    [self launch:start];
+    [self rowOf:@"New game"];
+    [_app terminate];  // for the app that is a sudden end
+    // As if nothing had been told before.
+    [self launch:[start arrayByAddingObjectsFromArray:@[ @"-RageEndTold", @"nothing" ]]];
+    [self rowOf:@"New game"];
+    XCUIElement* const sorry = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Sorry, the app stopped by itself'"]].firstMatch;
+    XCTAssertTrue([sorry waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-report-1-sorry"];
+    NSString* text = copied();
+    XCTAssertTrue([text containsString:@"Last time: It ended suddenly"]);
+    [self screenshot:@"look-report-2-copied"];
+    // The same end again is not told again.
+    [_app terminate];
+    [self launch:start];
+    [self rowOf:@"New game"];
+    XCTAssertFalse([_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Copy a report'"]].firstMatch.exists);
+
+    // In the middle of a game.
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    [NSThread sleepForTimeInterval:2];
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Help and log"]];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-report-3-help"];
+    text = copied();
+    XCTAssertTrue([text containsString:@"story)"] && [text containsString:@" s ago: at 2"], @"%@", [text substringToIndex:MIN(text.length, 2500u)]);
+    XCTAssertFalse([text containsString:@"Place: no level"]);
+    [self screenshot:@"look-report-4-help-copied"];
+    [files removeItemAtPath:own error:nil];
 }
 
 // What somebody says, and the answer to an offer.
