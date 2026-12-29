@@ -831,7 +831,7 @@ void Game::stepShutIn(float wish) {
     if (shut.empty()) return;
     const auto led = std::find_if(shut.begin(), shut.end(), [&](const auto& d) { return leads(d.second); });
     if (led != shut.end()) std::iter_swap(shut.begin(), led);
-    else if (way.size() > 1) return;  // another way is known
+    else if (way.size() > 1 && s.all < kTriesMore) return;  // another way is known, but perhaps through what is shut, too
     for (const auto& [door, box] : shut)
         if (passes(door, box, [&](Vec3 p) { return !room.has(p); })) return log("shut in for good: put before the door");
 }
