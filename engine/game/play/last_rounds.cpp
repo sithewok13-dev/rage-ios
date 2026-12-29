@@ -44,6 +44,17 @@ bool Game::walksUpTo(Vec3 there, float& far) {
     return true;
 }
 
+// They may lie behind something shut that nobody knows how to open. The search takes a door for a way through.
+void Game::getsToRounds(const Entity& rounds) {
+    constexpr double kGivesUp = 45;
+    const float left = guide_.known() ? guide_.length() : length(rounds.origin - motion_.feet);
+    if (std::exchange(roundsAt_, rounds.id) != rounds.id || left < roundsLeft_ - 30) return void((roundsLeft_ = left, roundsNearer_ = seconds()));
+    if (seconds() - roundsNearer_ < kGivesUp) return;
+    log("never gets to these rounds: " + rounds.name);
+    outOfReach_.insert(rounds.id), roundsAt_ = kNoEntity;
+    if (lastRounds_ == rounds.id) lastRounds_ = kNoEntity;
+}
+
 EntityId Game::lastRounds(const Entity& target) {
     // Some mind only one kind of shot.
     const bool picky = Openers::isTarget(*world_, target);
@@ -103,7 +114,7 @@ void Game::seekRounds() {
         const auto [straight, id] = s.left.back();
         s.left.pop_back();
         const Entity* e = world_->get(id);
-        if (!e || straight >= s.least) continue;
+        if (!e || straight >= s.least || outOfReach_.count(id)) continue;
         if (walksUpTo(e->origin, far) && far < s.least) s.least = far, s.best = id;
         return;
     }

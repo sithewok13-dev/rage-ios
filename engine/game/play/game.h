@@ -1063,6 +1063,11 @@ private:
     Vec3 wallAsked_{1e9f, 0, 0};  // and where one was last looked for from
     ShutRoad shutOnRoad(Vec3 from, Vec3 goal, float ahead) const;  // the first one on the road, near its beginning
     EntityId lastRounds_ = kNoEntity;
+    void getsToRounds(const Entity& rounds);  // or gives up on them
+    std::set<EntityId> outOfReach_;           // rounds that he was led to and never got to
+    EntityId roundsAt_ = kNoEntity;
+    float roundsLeft_ = 0;
+    double roundsNearer_ = 0;
     // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.
     struct RoundsSought {
         EntityId target = kNoEntity;

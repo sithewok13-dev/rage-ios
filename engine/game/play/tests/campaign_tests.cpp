@@ -515,6 +515,36 @@ TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
     CHECK(t.game().wayOpener() == w.find("gas")->id);
 }
 
+// The search takes a door for a way through, and this one stays shut.
+TEST(rounds_behind_a_door_that_stays_shut_are_given_up) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 60, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 60, 0}, {20, 340, 50}}, {{-20, 460, 0}, {20, 2000, 300}}}));
+    const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; }";
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("far", "idDynamicEntity", at(0, 400, 0) + "solid = true; " + crate) +
+             entity("near", "idDynamicEntity", at(0, -300, 0) + "solid = true; " + crate) + entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
+             entity("here", "idProp_Moveable", at(-900, 0, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") +
+             entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
+    CHECK(t.enter());
+    World& w = t.game().world();
+    w.applyJob("m", JobState::Accepted);
+    t.game().give("weapon/pistol", 1);
+    const auto left = [&] {
+        int n = t.game().inventory().count("ammo/a");
+        for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
+        return n;
+    };
+    if (left() > 0) t.game().spend("ammo/a", left());
+    t.game().placePlayer({-300, 200, 1}, 0);
+    t.rig.run(20);
+    CHECK(t.game().wayOpener() == w.find("here")->id && left() == 0);
+    t.rig.run(60);  // he never moves, as if it were shut
+    CHECK(t.rig.logged("never gets to these rounds") == 1 && t.rig.logged("a last magazine") == 1 && left() > 0);
+    CHECK(t.game().wayOpener() == w.find("gas")->id);
+}
+
 // A machine shows what it has made while its hatch is still shut. What stands about does not matter, nor what holds the thing.
 TEST(nobody_takes_a_thing_through_a_shut_hatch) {
     for (const bool hatch : {true, false}) {

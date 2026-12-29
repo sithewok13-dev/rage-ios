@@ -765,6 +765,7 @@ void Game::findWay() {
             // First what it is shot with.
             key = opener = rounds, wayOpener_ = rounds->id;
             way_ = wayTo_ = rounds->origin, plan();
+            getsToRounds(*rounds);
         }
         // Some triggers also want him to look somewhere: once he is in one, that way.
         if (const Entity* const sees = opener ? opener : key ? nullptr : world_->get(o.entity); sees && sees->className == "idTrigger_Facing" && sees->clipBounds.valid() && !driving()) {
@@ -1931,7 +1932,7 @@ Game::Shot Game::shotFor(const Entity& target) const {
                 continue;
             }
             for (const Entity& e : world_->entities())
-                if (sameName(e.fields.text("scriptObject.s_InventoryItem"), l.ammo) && e.present() && world_->promptOf(e) && does(w.name, l.ammo)) {
+                if (sameName(e.fields.text("scriptObject.s_InventoryItem"), l.ammo) && e.present() && !outOfReach_.count(e.id) && world_->promptOf(e) && does(w.name, l.ammo)) {
                     found.lying = e.id;
                     break;
                 }
