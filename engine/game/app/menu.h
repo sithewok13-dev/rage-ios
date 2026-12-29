@@ -196,6 +196,7 @@ private:
         MenuPage page;
         int number = 0;
         int focus = 0;
+        std::string on = {};  // what the focus was on, when the rows may be others the next time: see nameOf
     };
     void go(MenuPage page, int number = 0);
     void build();

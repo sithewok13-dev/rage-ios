@@ -85,6 +85,57 @@ jobs:
           name: Rage-unsigned-ipa
           path: Rage-unsigned.ipa
 
+  update:
+    name: Update from an old version
+    needs: linux
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      OLD: 2d170b64b2eba8de1f03be3f5cd925b8b12450fd  # version 1180, which testers had
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build both
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/old" "$OLD"
+          # The old one with the test of today, which only uses what both have.
+          cp apple/UITests/UpdateUITests.mm "$RUNNER_TEMP/old/apple/UITests/RageUITests.mm"
+          for from in "$RUNNER_TEMP/old" "$PWD"; do
+            cmake -S "$from" -B "$from/build-sim" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+              -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT=iphonesimulator -DRAGE_WERROR=ON -DRAGE_UI_TESTS=ON
+            xcodebuild build-for-testing -project "$from/build-sim/rage_ios.xcodeproj" -scheme RageApp -configuration Release \
+              -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -quiet CODE_SIGNING_ALLOWED=NO
+          done
+      - name: Old, new, old, new
+        run: |
+          mkdir -p shots update
+          xcrun clang++ -std=c++17 -I. tests/stand_in_game.cpp -o stand_in_game && ./stand_in_game "$PWD/update/playable" playable
+          id="$(apple/scripts/make_simulator.sh small)"
+          xcrun simctl bootstatus "$id" -b
+          app="com.chihuahua2.rage"
+          step() {
+            echo "== $2 with $1"
+            TEST_RUNNER_RAGE_UPDATE="$PWD/update" TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/shots" xcodebuild test-without-building \
+              -project "$1/build-sim/rage_ios.xcodeproj" -scheme RageApp -configuration Release -destination "id=$id" \
+              -only-testing:"RageUITests/UpdateUITests/$2" > "$2.log" 2>&1 ||
+              { grep -E "error:|Executed" "$2.log" | tail -20; tail -20 "$2.log"; tail -60 "$(xcrun simctl get_app_container "$id" $app data)/Documents/Rage log.txt" || true; exit 1; }
+            grep -E "Executed 1 test" "$2.log" | head -1  # none would be green as well
+            /usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$(xcrun simctl get_app_container "$id" $app)/Info.plist"
+            (cd "$(xcrun simctl get_app_container "$id" $app data)/Documents" && ls -l)
+          }
+          step "$RUNNER_TEMP/old" testBefore
+          step "$PWD" testAfter
+          step "$RUNNER_TEMP/old" testBack
+          step "$PWD" testAgain
+          apple/scripts/upright.sh shots/*.png
+      - name: Reduced copies in the log
+        if: always()
+        run: |
+          python3 -m venv venv && venv/bin/pip install --quiet pillow
+          venv/bin/python apple/scripts/log_pictures.py shots/*.png
+
   simulator:
     name: Run in the simulator
     needs: linux
