@@ -41,7 +41,6 @@ class PageFileSource : public VirtualTextureSource {
 public:
     struct Options {
         bool masked = false;    // keep the coverage mask as alpha
-        bool doubled = false;   // baked surfaces: the game's shaders double the stored colour
         BlockFormats formats = BlockFormats::BC;
     };
     PageFileSource(std::string path, Options options);

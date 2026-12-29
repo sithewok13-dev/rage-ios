@@ -95,13 +95,17 @@ private:
     void addBaked(Vec3 p, PlaceLight& l) const;
 };
 
+constexpr float kLeastLight = 0.34f, kLeastLightHeld = 0.42f;  // mean brightness of the six colours, sun included
+// Of things that only stand about. Where the light falls below it they are then as bright as the walls that the makers lit; with
+// kLeastLight they would glow there. Checked on some hundred things that each level has both ways.
+constexpr float kLeastLightOfScenery = 0.12f;
+
 // Light at a place: from the scene's field, or its Environment without one.
 PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p);
 // The same for what moves, never quite dark: the game also shows reflections on it, which are not drawn here, and in dim
 // rooms they are what one sees of it. `held`: in the player's hands, where it must be made out. `away`: from the eye;
 // what is as near as his hands, such as his arms in a film, has the same upper limit.
-PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away = 1e9f, bool portrait = false);
-constexpr float kLeastLight = 0.34f, kLeastLightHeld = 0.42f;  // mean brightness of the six colours, sun included
+PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away = 1e9f, bool portrait = false, float least = kLeastLight);
 constexpr float kLeastOfSide = 0.42f;                            // of each of the six, where it is bright
 constexpr float kBrightLight = 0.7f, kBrightRoom = 0.3f;         // of each of the six: from the first on it grows ever less, by the second at most
 constexpr float kMostLightHeld = 0.8f;                           // of each of the six

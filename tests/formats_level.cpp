@@ -117,11 +117,11 @@ TEST(level_loads_from_archive) {
     view.eye = {50, 50, 20};
     view.viewProjection = perspectiveReversedInfinite(1, 1, 1) * viewFromAngles(view.eye, 0, radians(-89));
     pages.update(view);
-    // Stored 32 and 64 are shown doubled. The missing page falls back to the coarser level.
-    CHECK_NEAR(floorBrightness(s, pages, 20, 80), 64, 6);
-    CHECK_NEAR(floorBrightness(s, pages, 80, 80), 128, 6);
-    CHECK_NEAR(floorBrightness(s, pages, 20, 20), 128, 6);
-    CHECK_NEAR(floorBrightness(s, pages, 80, 20), 128, 6);
+    // The light in it is shown as it is stored, 32 and 64. The missing page falls back to the coarser level.
+    CHECK_NEAR(floorBrightness(s, pages, 20, 80), 32, 3);
+    CHECK_NEAR(floorBrightness(s, pages, 80, 80), 64, 3);
+    CHECK_NEAR(floorBrightness(s, pages, 20, 20), 64, 3);
+    CHECK_NEAR(floorBrightness(s, pages, 80, 20), 64, 3);
     CHECK(s.collision.indices.size() == 6);
     // For a game with solids of its own.
     Scene played;
@@ -375,7 +375,7 @@ TEST(level_has_plants_and_water) {
     CHECK(s.meshes[plants].vertices.size() == 16 && s.meshes[plants].indices.size() == 24);
     const Material& m = s.materials[s.meshes[plants].submeshes[0].material];
     CHECK(m.alphaMode == AlphaMode::Mask && m.softEdge && m.twoSided && m.albedoTexture != kNone);
-    CHECK_NEAR(screenColor(m.baseColor).x, 2, 1e-3);
+    CHECK_NEAR(screenColor(m.baseColor).x, 1, 1e-3);
     float top = 0;
     for (const Vertex& v : s.meshes[plants].vertices) top = std::max(top, v.position.z);
     CHECK(top > 29.9f && top < 46);  // of 60: above there is nothing to be seen on it
