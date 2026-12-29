@@ -231,6 +231,8 @@ const char* kUsage =
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
+    "  throwbench                  throws what is chosen at whoever is there, from 3 to 45 m and with the eyes beside him\n"
+    "  bagtable                    all else in the bag: what it does, costs and is made of\n"
     "  carguntable                 the same for the guns and rockets of vehicles\n"
     "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
     "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
@@ -1401,6 +1403,83 @@ std::vector<Vec3> floorPlaces(const NavMesh& nav, float every) {
         }
     }
     return places;
+}
+
+// Throws what is chosen at whoever is there, from set distances and with the eyes so far beside him. Says for each what came of it.
+void throwBench(Session& s) {
+    const std::vector<Vec3> places = floorPlaces(s.assets.nav, 90);
+    Game& g = *s.game;
+    std::mt19937 rng(s.options.seed);
+    const std::string item = g.inventory().throwable();
+    for (int round = 0; round < 6; ++round)
+        for (const float metres : {3.0f, 6.0f, 10.0f, 20.0f, 30.0f, 45.0f})
+            for (const float beside : {0.0f, 6.0f, 12.0f, 20.0f}) {
+                // Somebody who is up, and a place on his floor that far away from which he is seen.
+                Bandit* who = nullptr;
+                Vec3 spot;
+                std::vector<Bandit*> all;
+                for (const std::unique_ptr<Bandit>& b : g.bandits())
+                    if (const Entity* e = g.world().get(b->entity()); e && e->present() && !b->dead() && b->quarry() && !b->friendly() && e->actor && !e->actor->unhurt) all.push_back(b.get());
+                std::shuffle(all.begin(), all.end(), rng);
+                for (Bandit* b : all) {
+                    std::vector<Vec3> can;
+                    for (const Vec3& p : places)
+                        if (const float d = length(p + Vec3{0, 0, 65} - b->chest()) / 39.37f; std::abs(d - metres) < std::max(0.6f, metres * 0.08f) && g.solids().sees(p + Vec3{0, 0, 65}, b->chest())) can.push_back(p);
+                    if (can.empty()) continue;
+                    who = b, spot = can[rng() % can.size()];
+                    break;
+                }
+                if (!who) continue;
+                g.give(item, 5, true);
+                const auto turn = [&] {
+                    const Vec3 d = who->chest() - g.playerEye();
+                    return Vec3{std::atan2(d.y, d.x), std::atan2(d.z, std::hypot(d.x, d.y)), 0};
+                };
+                g.placePlayer(spot, std::atan2(who->chest().y - spot.y, who->chest().x - spot.x));
+                const float side = radians(beside) * (rng() % 2 ? 1 : -1);
+                const int before = g.inventory().count(item);
+                const auto left = [&] {
+                    const Entity* e = g.world().get(who->entity());
+                    return e && e->actor && !e->actor->dead ? float(e->actor->health) : 0.0f;
+                };
+                const float health = left();
+                GameInput in;
+                int n = 0;
+                const auto mine = [&]() -> const Projectile* {
+                    for (const Projectile& p : g.flying())
+                        if (p.thrower() == g.world().player()) return &p;
+                    return nullptr;
+                };
+                for (; n < 240 && !mine(); ++n) {
+                    const Vec3 to = turn();
+                    in.yaw = std::remainder(to.x + side - g.yaw(), 2 * kPi), in.pitch = to.y - g.pitch();
+                    in.throwItem = n > 20 && n % 4 == 0;
+                    s.step(in);
+                }
+                if (!mine()) continue;
+                // He may have fallen down from there, or the other has gone behind something: that says nothing.
+                TraceHit between;
+                const float far = length(who->chest() - g.playerEye()) / 39.37f;
+                if (std::abs(far - metres) > std::max(1.0f, metres * 0.2f) || g.solids().trace(g.playerEye(), who->chest(), kShotContents, between)) {
+                    for (n = 0; n < 400 && mine(); ++n) s.step({});
+                    continue;
+                }
+                const double thrown = s.time();
+                double hit = -1;
+                float near = 1e9f;
+                Vec3 end, from = g.playerEye();
+                const Vec3 him = who->chest();
+                const float off = std::acos(clampf(dot(normalize(him - from), forwardFromAngles(g.yaw(), g.pitch())), -1, 1)) * 180 / kPi;
+                for (n = 0; n < 720 && mine(); ++n) {
+                    end = mine()->position(), near = std::min(near, length(end - who->chest()));
+                    s.step({});
+                    if (hit < 0 && left() < health) hit = s.time() - thrown;
+                }
+                const int back = g.inventory().count(item) - before;
+                std::printf("THROW %.0f m, %.0f beside: %s after %.2f s, %s in %.2f s; %.1f degrees, passed at %.0f, ended %.0f from the start; %s was at (%.0f %.0f %.0f), is at (%.0f %.0f %.0f), %d\n", double(metres), double(beside), hit < 0 ? "missed" : left() <= 0 ? "killed" : "hit", hit, back >= 0 ? "caught" : "lost", s.time() - thrown, double(off), double(near), double(length(end - from)),
+                            g.world().get(who->entity())->name.c_str(), double(him.x), double(him.y), double(him.z), double(who->chest().x), double(who->chest().y), double(who->chest().z), int(who->state()));
+                for (n = 0; n < 60; ++n) s.step({});
+            }
 }
 
 // Whether somebody with something to do is led there from wherever he may be: on every piece of floor that he gets to from
@@ -4353,6 +4432,10 @@ int main(int argc, char** argv) {
             std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "guntable") {
             printGunTable(*s.game);
+        } else if (c == "throwbench") {
+            throwBench(s);
+        } else if (c == "bagtable") {
+            printBagTable(*s.game);
         } else if (c == "carguntable") {
             printCarGunTable(*s.assets.decls);
         } else if (c == "racelife") {

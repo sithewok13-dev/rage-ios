@@ -62,6 +62,7 @@ constexpr size_t kPartsNear = 12;         // parts of one thing, in the list of 
 constexpr float kWalkAhead = 260;        // the same on foot, indoors
 constexpr int kSearch = 800;                 // rays a step for the way over the ground: about half a millisecond here
 constexpr int kSearchLost = 5 * kSearch / 2;  // as long as there is no arrow at all
+constexpr int kLostLong = 3 * 60, kSearchLostLong = 6 * kSearch;  // and after so many steps without
 constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of a zipline; how near one has to be
 constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
@@ -327,6 +328,10 @@ void Game::store() {
         const Actor& self = *world_->get(world_->player())->actor;
         float health = self.dead ? self.maxHealth : std::max(1.0f, self.health);
         Inventory::State things = inventory_.state();
+        // A bandage works on, and a wingstick that is on its way back finds him, wherever he goes.
+        if (!self.dead) health = std::min(self.maxHealth, health + std::max(0.0f, healing_));
+        for (const Projectile& p : flying_)
+            if (p.thrower() == world_->player() && p.def().kind == ProjectileDef::Kind::Wingstick && !p.def().item.empty()) ++things.items[p.def().item];
         io.io(version), io.io(health);
         inventoryState(io, things);
         extras[kPlayerPart] = std::move(io.bytes());
@@ -499,7 +504,8 @@ void Game::stepStory(const GameInput& in) {
         if (carWedged_ && driving() && v.looked()) carWedged_ = false, readyCar(true);
     }
     // Nobody should stand about in a new level without an arrow for long.
-    if (!looks) floorWay_.step(motion_.feet, wayKnown_ ? kSearch : kSearchLost), lastStretch_.step(motion_.feet, kSearch);
+    lost_ = wayKnown_ || !floorWay_.seeking() ? 0 : lost_ + 1;
+    if (!looks) floorWay_.step(motion_.feet, wayKnown_ ? kSearch : lost_ > kLostLong ? kSearchLostLong : kSearchLost), lastStretch_.step(motion_.feet, kSearch);
     tellNews();
 }
 

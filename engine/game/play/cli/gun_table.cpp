@@ -5,6 +5,10 @@
 #include <map>
 #include <random>
 
+#include "engine/game/play/gadget.h"
+#include "engine/game/play/projectile.h"
+#include "engine/game/town/crafting.h"
+#include "engine/game/town/goods.h"
 #include "engine/game/vehicle/vehicle_combat.h"
 
 namespace rage::game {
@@ -183,6 +187,73 @@ void printGunTable(Game& game) {
         WeaponDef w;
         if (!game.assets().decls || !readWeapon(*game.assets().decls, gun, w)) continue;
         for (const WeaponDef::Load& l : w.loads) bench.measure(gun, l.ammo, gun == guns[0] ? guns[1] : guns[0]);
+    }
+}
+
+void printBagTable(Game& game) {
+    DeclLibrary& decls = *game.assets().decls;
+    const auto worth = [&](const std::string& item) {
+        Goods g;
+        if (!readGoods(decls, item, g)) return void(std::printf("BAG %s: nothing\n", item.c_str()));
+        std::printf("BAG %s price %d for %d, sells %d for %d, most %d\n", item.c_str(), g.price, g.bundle, g.sellPrice, g.sellBundle, g.most);
+    };
+    const auto flies = [&](const std::string& item, const std::string& projectile) {
+        ProjectileDef d;
+        if (!readProjectile(decls, projectile, d)) return void(std::printf("BAG %s: %s is no missile\n", item.c_str(), projectile.c_str()));
+        std::printf("BAG %s flies %s speed %.0f range %.0f damage %.0f blast %.0f radius %.0f player %.2f fuse %.2f to %.2f turn %.0f victims %d parts %d stuns %d controls %d breaks %.2f shock %.0f\n", item.c_str(), projectile.c_str(),
+                    double(d.speed), double(d.range), double(d.damage), double(d.blast), double(d.blastRadius), double(d.blastOnPlayer), double(d.fuseLeast), double(d.fuse), double(d.turnRate * 180 / kPi), d.victims, d.children,
+                    int(((d.harm | d.blastHarm) & kHarmStuns) != 0), int(d.controls), double(d.breaks), double(d.shock.damage));
+    };
+    for (const char* i : {"throwable/wingstick", "throwable/wingstick_multitarget", "throwable/grenade/highexplosive", "throwable/grenade/emp", "throwable/grenade/cluster", "throwable/grenade/befuddler"}) {
+        worth(i), flies(i, projectileOf(decls, i));
+        if (const std::string better = projectileOf(decls, i, true); better != projectileOf(decls, i)) flies(i, better);
+    }
+    for (const char* i : {"ammo/crossbow/steeltip", "ammo/crossbow/electric", "ammo/crossbow/dynamite", "ammo/crossbow/controller", "ammo/shotgun/poprocket", "ammo/shotgun/empshot", "ammo/regimerocketlauncher/smartcluster", "ammo/pistol/fatmamma"}) {
+        worth(i);
+        if (const Field* a = findGoods(decls, i)) flies(i, a->text("projectileDecl"));
+    }
+    for (const char* i : {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade", "damageboost/damageboost", "inventory/authorityboost/authorityboost"}) {
+        worth(i);
+        GadgetDef g;
+        if (!readGadget(decls, i, g)) {
+            std::printf("BAG %s: no gadget\n", i);
+            continue;
+        }
+        std::printf("BAG %s health %.0f engineer %.0f factor %.1f for %.0f s engineer %.0f; range %.0f; run %.0f; hits %.0f every %.3f s, reach %.0f", i, double(g.health), double(g.engineerHealth), double(g.factor), double(g.seconds), double(g.engineerSeconds),
+                    double(g.range), double(g.speed), double(g.weapon.damage), double(g.weapon.interval), double(g.weapon.range));
+        if (g.kind == GadgetDef::Kind::Turret || g.kind == GadgetDef::Kind::Bot) {
+            const SentryTuning t = sentryTuning(decls, g);
+            std::printf("; turns %.0f a second, %.0f to a side, sees %.0f, ready after %.1f, fires %.1f to %.1f rests %.1f to %.1f", double(t.turnRate * 180 / kPi), double(t.maxTurn * 180 / kPi), double(t.view * 180 / kPi), double(t.ready), double(t.burstLeast), double(t.burstMost), double(t.restLeast), double(t.restMost));
+        }
+        std::printf("\n");
+        if (!g.bomb.empty()) flies(i, g.bomb);
+    }
+    for (const char* i : {"inventory/health/bandages", "inventory/health/superbandage", "inventory/health/adrenaline_boost", "inventory/health/health_builder", "inventory/health/health_regen_pack", "inventory/sellable/food_group", "inventory/lockgrinder"}) worth(i);
+    // What medicine does to somebody who is hurt.
+    Bench bench(game);
+    for (const char* i : {"inventory/health/bandages", "inventory/health/health_regen_pack", "inventory/health/adrenaline_boost", "inventory/health/health_builder"}) {
+        game.give(i, 1, true);
+        Actor& self = *game.world().get(game.world().player())->actor;
+        self.health = 5;
+        GameInput in;
+        in.heal = std::string(i) == "inventory/health/bandages";
+        std::printf("BAG %s of %.0f:", i, double(self.maxHealth));
+        if (!in.heal && !game.useItem(i)) std::printf(" not used");
+        bench.step(in);
+        for (int n = 1; n <= 12; ++n) bench.wait(0.25f), std::printf(" %.0f", double(self.health));
+        std::printf(" of %.0f\n", double(self.maxHealth));
+    }
+    for (const char* n : {"adrenaline_health_pack", "authority_force", "bandages", "cluster_grenade", "damage_enhancer", "dynamite_bolt", "emp_grenade", "fat_mammas", "health_booster", "health_regen_pack", "lockgrinder", "mindsnare_bolt", "mutant_pacifier", "poprockets", "rcbomb",
+                          "rcbomb_upgrade", "sentrybot", "sentrybot_upgrade", "smart_clusterrockets", "turret", "turretfull", "wingstick", "wingstick_multitarget"}) {
+        Recipe r;
+        if (!readRecipe(decls, std::string("inventory/recipes/") + n, r)) {
+            std::printf("BAG plan %s: none\n", n);
+            continue;
+        }
+        Goods g;
+        std::printf("BAG plan %s, price %d: %d (engineer %d) %s of", n, readGoods(decls, r.item, g) ? g.price : -1, r.yields, r.yieldsMore, r.makes.c_str());
+        for (const Recipe::Part& p : r.parts) std::printf(" %d %s%s", p.count, p.item.c_str(), p.used ? "" : " (kept)");
+        std::printf("\n");
     }
 }
 

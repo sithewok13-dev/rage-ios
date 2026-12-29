@@ -502,6 +502,8 @@ void Game::useWeapons(const GameInput& in) {
                     }
                     // In a curve.
                     dir = normalize(look - rightFromYaw(yaw_) * 0.18f + Vec3{0, 0, 0.03f});
+                    if (Bandit* b = banditAt(target)) dir = wingstickWay(*this, def, from, look, atHead ? b->head() : b->chest());
+                    else if (const Dummy* d = dummyOf(target)) dir = wingstickWay(*this, def, from, look, d->at);
                 } else {
                     // In an arc that comes down on what he looks at: a fixed one goes over the heads of those who are near.
                     TraceHit seen;
