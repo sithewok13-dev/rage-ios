@@ -8,6 +8,7 @@
 #include <string>
 
 #include "engine/game/story/people.h"
+#include "engine/game/world/entities.h"
 #include "engine/game/world/entities_common2.h"
 
 using namespace rage;
@@ -243,6 +244,26 @@ TEST(walking_there) {
     CHECK(length(r.world->find("ann")->origin - r.ann().feet()) < 1);
 }
 
+// She opens the door on her way, unless it is locked: then the scene goes on all the same.
+TEST(walking_through_a_door) {
+    for (const bool locked : {false, true}) {
+        Rig r(counter("end") + entity("spot2", "idInfo", at(100, 400)) + entity("door", "idDoor_Parametric", at(70, 200) + (locked ? "locked = true;" : "")) + entity("beside", "idDoor_Parametric", at(220, 200)) +
+              scene("play", "ann", {{"MoveToEntity", {text("spot2"), "", wide(20), "", ""}}, {"Trigger", {text("end")}}}));
+        CHECK(r.enter());
+        const DoorLogic* const door = doorOf(r.world->find("door"));
+        r.start("play");
+        bool through = false;
+        for (int i = 0; i < 100 && !through; ++i) {
+            r.seconds(0.1f);
+            through = r.ann().feet().y > 200;
+            if (through) CHECK((door->state() == DoorLogic::State::Open) == !locked);
+        }
+        CHECK(through && doorOf(r.world->find("beside"))->state() == DoorLogic::State::Closed);
+        r.seconds(6);
+        CHECK(r.set("end"));
+    }
+}
+
 TEST(a_loudspeaker_has_a_subtitle) {
     Rig r(entity("horn", "idSound", at(50, 0) + "waitForTrigger = true; voiceOver = \"vo/horn\"; voiceOverTalkerName = \"#horn\";"));
     CHECK(r.enter());
@@ -272,7 +293,7 @@ TEST(a_line_that_the_level_gives_to_somebody_is_his) {
 }
 
 TEST(who_fights_speaks_from_where_he_is) {
-    Rig r(entity("bob", "idAI2", at(700, 30) + "npcName = \"#bob\";") + entity("line", "idTarget_PlayVoiceOver", at(-3000, 0) + "voiceOver = \"vo/his\"; targets = { num = 1; item[0] = \"bob\"; }"));
+    Rig r(entity("bob", "idAI2", at(700, 30) + "npcName = \"#bob\";") + entity("driver", "idAnimated_AnimWeb", at(900, 0) + "subtitleName = \"#dan\";") + entity("line", "idTarget_PlayVoiceOver", at(-3000, 0) + "voiceOver = \"vo/his\"; targets = { num = 1; item[0] = \"bob\"; }"));
     CHECK(r.enter(false));
     const EntityId line = r.world->find("line")->id, bob = r.world->find("bob")->id;
     const auto said = [&](EntityId by) {
@@ -284,6 +305,12 @@ TEST(who_fights_speaks_from_where_he_is) {
     };
     CHECK(said(bob) == 700 && r.people->subtitle().speaker == "#bob");
     CHECK(said(line) == -3000);
+    // Neither does the driver of an airship fight, but he takes his words along.
+    const EntityId driver = r.world->find("driver")->id;
+    r.people->takeCues();
+    r.people->announce(*r.world, line, driver);
+    const std::vector<SpeechCue> c = r.people->takeCues();
+    CHECK(c.size() == 1 && c[0].mouth.x == 900 && c[0].follows == driver && c[0].speaker == line);
     r.world->find("bob")->actor->dead = true;
     CHECK(said(bob) == -3000);
 }

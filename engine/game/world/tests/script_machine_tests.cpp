@@ -51,6 +51,64 @@ TEST(a_script_opens_locks_and_shuts_doors) {
     CHECK(door(s)->locked() && !door(s)->usable());
 }
 
+// Whoever kicks a door in needs no key.
+TEST(a_script_has_a_locked_door_kicked_in) {
+    Rig r;
+    useLevelScript(r.world, "void push( entity activatedEntity, entity activator ) { $door.open( $player1 ); }\nvoid kick( entity activatedEntity, entity activator ) { $door.kickOpen( $player1, 1.0 ); }\n");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("door", "idDoor_Parametric", at(100, 0, 0) + "locked = true; playerUsable = false; close_time = 0; kick_open_sound = \"thud\";") + relay("pushes", "push") + relay("kicks", "kick")));
+    const auto door = [&] { return doorOf(r.world.find("door")); };
+    r.world.activateByName("pushes", kNoEntity);
+    r.steps(60);
+    CHECK(door()->locked() && door()->state() == DoorLogic::State::Closed);
+    r.world.activateByName("kicks", kNoEntity);
+    r.steps(60);
+    CHECK(!door()->locked() && door()->state() == DoorLogic::State::Open);
+    CHECK(scriptComplaints(r.world).empty());
+}
+
+// To and fro about where it was, with whatever hangs on it, and on from there in a saved game. Nobody waits for the end.
+TEST(a_script_has_a_balloon_bob) {
+    const std::string script = "void main() { $across.bob( 1, 0, '100 0 0' ); $balloon.bob( 2, 0, '0 0 10' ); sys.waitFor( $across ); $told.move( DIR_UP, 5 ); }";
+    const std::string level = entity("world", "idWorldspawn", "") + entity("across", "idMover", at(50, 0, 0)) + entity("balloon", "idMover", at(50, 0, 200) + "bindInfo = { bindParent = \"across\"; }") + entity("told", "idMover", at(0, 0, 0));
+    Rig r;
+    useLevelScript(r.world, script);
+    CHECK(r.load(level));
+    float least = 1e9f, most = -1e9f;
+    for (int i = 0; i < 400; ++i) r.steps(1), least = std::min(least, r.world.find("across")->origin.x), most = std::max(most, r.world.find("across")->origin.x);
+    CHECK_NEAR(least, -50, 1);
+    CHECK_NEAR(most, 150, 1);
+    CHECK_NEAR(r.world.find("told")->origin.z, 5, 0.1);
+    CHECK_NEAR(r.world.find("balloon")->origin.x, r.world.find("across")->origin.x, 0.01);
+    CHECK(std::fabs(r.world.find("balloon")->origin.z - 200) <= 10.01f && scriptComplaints(r.world).empty());
+    Rig s;
+    useLevelScript(s.world, script);
+    WorldOptions o;
+    const std::vector<uint8_t> bytes = r.world.saveState();
+    o.state = &bytes, o.resume = true;
+    CHECK(s.load(level, o));
+    r.steps(50), s.steps(50);
+    CHECK_NEAR(r.world.find("balloon")->origin.x, s.world.find("balloon")->origin.x, 0.01);
+    CHECK_NEAR(r.world.find("balloon")->origin.z, s.world.find("balloon")->origin.z, 0.01);
+}
+
+TEST(what_is_sent_along_a_path_again_begins_where_it_began) {
+    Rig r;
+    useLevelScript(r.world, "void main() { while ( 1 ) { $dust.time( 1 ); $dust.startSpline( $path ); sys.waitFor( $dust ); sys.wait( 0.5 ); } }");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("dust", "idMover", at(10, 0, 0)) + entity("path", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 0; y = 0; z = 0; } item[1] = { x = 300; y = 0; z = 0; } }")));
+    float least = 1e9f, most = -1e9f;
+    int starts = 0;
+    float before = 0;
+    for (int i = 0; i < 600; ++i) {
+        r.steps(1);
+        const float x = r.world.find("dust")->origin.x;
+        starts += x < before - 100, before = x;
+        least = std::min(least, x), most = std::max(most, x);
+    }
+    CHECK(starts >= 4);
+    CHECK_NEAR(least, 10, 0.5);
+    CHECK_NEAR(most, 310, 0.5);
+}
+
 TEST(a_script_sends_a_lift_by_speed_and_by_time) {
     Rig r;
     useLevelScript(r.world,
@@ -142,6 +200,20 @@ TEST(a_script_waits_for_the_player_and_knows_where_they_are) {
     CHECK(scriptComplaints(r.world).empty());
 }
 
+TEST(a_script_counts_vehicles_where_it_needs_the_room) {
+    Rig r;
+    float n = -1;
+    useLevelScript(r.world, "float n;\nvoid look( entity activatedEntity, entity activator ) { n = $room.numVehiclesInVolume(); }");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("room", "idVolume", at(500, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }") + entity("asks", "idTarget_Count", "repeat = true; " + calls("look"))));
+    const auto ask = [&] { return r.world.activateByName("asks", kNoEntity), r.steps(2), n = scriptGlobal(r.world, "n").asNumber(); };
+    CHECK(ask() == 0);
+    Vec3 car{500, 60, 20};
+    r.world.setVehicles([&] { return std::vector<Vec3>{car}; });
+    CHECK(ask() == 1);
+    car.x = 900;
+    CHECK(ask() == 0 && scriptComplaints(r.world).empty());
+}
+
 TEST(of_some_levels_only_parts_of_the_script_are_run) {
     Rig r;
     useLevelScript(r.world,
@@ -153,6 +225,18 @@ TEST(of_some_levels_only_parts_of_the_script_are_run) {
     r.world.activateByName("a", kNoEntity), r.world.activateByName("b", kNoEntity);
     r.steps(3);
     CHECK(scriptGlobal(r.world, "n").asNumber() == 1 && !r.world.find("clip")->present());
+}
+
+TEST(what_a_part_of_a_script_begins_with_is_run_if_asked_for) {
+    for (const bool asked : {false, true}) {
+        Rig r;
+        useLevelScript(r.world, "float n;\nvoid calm() { n = n + 1; }\nvoid main() { calm(); }\n", asked ? std::vector<std::string>{"calm", "main"} : std::vector<std::string>{"calm"});
+        CHECK(r.load(entity("world", "idWorldspawn", "") + entity("again", "idTarget_Count", "call = \"calm\";")));
+        r.steps(3);
+        CHECK(scriptGlobal(r.world, "n").asNumber() == (asked ? 1 : 0));
+        r.world.activateByName("again", kNoEntity), r.steps(3);
+        CHECK(scriptGlobal(r.world, "n").asNumber() == (asked ? 2 : 1));
+    }
 }
 
 TEST(arriving_opens_a_gate_but_never_closes_it) {

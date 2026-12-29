@@ -47,6 +47,8 @@ std::string facts(const FeedbackFacts& f) {
     for (size_t i = 0; i < std::min(kNamed, f.missing.size()); ++i) say("Missing", f.missing[i]);
     if (f.missing.size() > kNamed) out += "and " + std::to_string(f.missing.size() - kNamed) + " more missing\n";
     say("Last time", f.lastEnd);
+    list("Speed and memory, place by place", f.speeds);
+    list("The same, the time before", f.speedsBefore);
     list("The last half minute", f.doings);
     list("The last half minute before the app ended last time", f.doingsThen);
     return out;

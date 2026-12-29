@@ -284,7 +284,12 @@ bool playScene(World& world, const std::vector<SceneStep>& steps, uint32_t& step
         case Kind::Skip:
             world.emit(Event::Type::Signal, actor.id, kNoEntity, "scene step left out", s.name);
             break;
-        case Kind::Trigger: world.activateByName(s.text, world.player()); break;
+        case Kind::Trigger: {
+            // What only calls a function gets told who did it: some of those are about him.
+            const Entity* to = world.find(s.text);
+            world.activateByName(s.text, to && to->targets.empty() && !to->fields.text("call").empty() ? actor.id : world.player());
+            break;
+        }
         case Kind::Wait:
             done = s.seconds >= 0 && t >= s.seconds - 1e-4f;
             if (on && !done) on->waits(world, actor.id, s);

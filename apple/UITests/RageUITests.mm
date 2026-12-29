@@ -801,23 +801,92 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"sounding"] boolValue]; }], @"no sound %@", when);
 }
 
+// The part of the middle of the screen that looks different now from what it was, 0 to 1. The floor of the made-up game is
+// like a chess board without order, a page a field: one in the wrong place, black or lost shows.
+- (double)changedSince:(const std::vector<double>&)before {
+    const std::vector<double> now = [self middleOfTheScreen];
+    size_t n = 0;
+    for (size_t i = 0; i < now.size(); ++i) n += std::abs(now[i] - before[i]) > 0.05;
+    return double(n) / double(now.size());
+}
+
+// A warning that there is little memory takes textures away, and later they come back. He stands still, so all looks the same.
+- (void)checkPagesComeBack {
+    const auto pages = [&] { return [[self status][@"pages"] doubleValue]; };
+    const auto next = [&](NSString* what) {
+        [[_app coordinateWithNormalizedOffset:CGVectorMake(0.2, 0.6)] pressForDuration:3];  // a thumb that does not push
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"happened"] isEqual:what]; }], @"%@: %@", what, [self statusNow]);
+    };
+    const auto told = [&](NSString* beginning) {
+        NSString* const line = [self status][@"pagesTold"];
+        [self note:[NSString stringWithFormat:@"pages: %@", line]];
+        XCTAssertTrue([line hasPrefix:beginning], @"%@", line);
+    };
+    __block std::vector<double> last = [self middleOfTheScreen];
+    XCTAssertTrue([self within:kPatience comes:^BOOL {
+        const BOOL still = [[self statusNow][@"pagesWaiting"] intValue] == 0 && [self changedSince:last] == 0;
+        if (!still) last = [self middleOfTheScreen];
+        return still;
+    }], @"the picture never comes to rest");
+    const std::vector<double> first = last;
+    const std::vector<double>* const before = &first;
+    double mean = 0, spread = 0;
+    for (const double v : first) mean += v / double(first.size());
+    for (const double v : first) spread += (v - mean) * (v - mean) / double(first.size());
+    XCTAssertGreaterThan(std::sqrt(spread), 0.03, @"there is nothing to be seen that could change");
+    const auto same = [&](NSString* when) {
+        __block double changed = 1;
+        const BOOL came = [self within:kPatience comes:^BOOL { return (changed = [self changedSince:*before]) < 0.01; }];
+        [self note:[NSString stringWithFormat:@"pages: %@ %.2f%% of the picture is different", when, changed * 100]];
+        XCTAssertTrue(came, @"%@ %.1f%% of the picture is different", when, changed * 100);
+    };
+    const double all = pages();
+    [self screenshot:@"pages-before"];
+
+    next(@"memory");
+    const double fewer = pages();
+    XCTAssertLessThan(fewer, all * 0.7);
+    XCTAssertGreaterThan(fewer, 0);
+    told(@"Room for pages cut");
+    same(@"with fewer pages");
+
+    next(@"plenty");
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"pages"] doubleValue] == all; }], @"%.0f of %.0f bytes: %@", pages(), all, [self statusNow]);
+    told(@"Room for pages back");
+    [NSThread sleepForTimeInterval:10];  // what comes back is read by now, and a new warning is no longer the same one
+    const int copied = [[self status][@"pagesCopied"] intValue];
+    XCTAssertGreaterThan(copied, 0);
+    [self note:[NSString stringWithFormat:@"pages: copied by the GPU %d times", copied]];
+    same(@"with all of them back");
+    [self screenshot:@"pages-back"];
+
+    // With hardly any memory left the old ones go before there are new ones.
+    next(@"scarce");
+    XCTAssertLessThan(pages(), all * 0.7);
+    told(@"Room for pages cut");
+    XCTAssertTrue([[self status][@"pagesTold"] containsString:@"starting empty"]);
+    same(@"begun again from nothing");
+    XCTAssertEqualObjects([self status][@"gpuError"], @"");
+}
+
 // What can come between while somebody walks, in the made-up game: the app acts it out as the system would tell of it, see
 // watchForThumb. It waits where the player cannot go on, the sound comes back, and nothing stays held.
 - (void)testInterruptions {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
     if (!game) return;
     self.continueAfterFailure = YES;  // one of them says nothing about the next
-    NSArray<NSString*>* const all = @[ @"plugged", @"memory", @"call", @"alarm", @"unplugged" ];
-    [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [all componentsJoinedByString:@","] ]];
+    NSArray<NSString*>* const all = @[ @"plugged", @"call", @"alarm", @"unplugged" ];
+    [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [@"memory,plenty,scarce," stringByAppendingString:[all componentsJoinedByString:@","]] ]];
     [self pressAway:[self rowOf:@"New game"]];
     [self pressAway:[self rowOf:@"Slot 3"]];  // the first one is for the other test
     [[self rowOf:@"Play the opening"] tap];
     [self pressAway:[self rowOf:@"Gentle"]];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertTrue([[self status][@"awake"] boolValue]);
+    [self checkPagesComeBack];
     for (NSString* what in all) {
         const NSUInteger n = [all indexOfObject:what];
-        const BOOL waits = n >= 2;
+        const BOOL waits = n >= 1;
         NSArray* const before = [self status][@"feet"];
         [self dragFrom:CGVectorMake(0.25, n % 2 ? 0.5 : 0.7) to:CGVectorMake(0.25, n % 2 ? 0.7 : 0.5) hold:5];
         __block NSDictionary* s = nil;
@@ -828,8 +897,8 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertFalse([s[@"thumb"] boolValue], @"%@", what);
         if (waits) {
             XCTAssertFalse([s[@"sounding"] boolValue], @"%@", what);
-            XCTAssertEqualObjects(s[@"pausedBy"], n == 4 ? @"Paused: headphones disconnected" : @"Paused: a call, an alarm or Siri", @"%@", what);
-            if (n != 3) [self screenshot:n == 2 ? @"look-paused-call" : @"look-paused-headphones"];
+            XCTAssertEqualObjects(s[@"pausedBy"], n == 3 ? @"Paused: headphones disconnected" : @"Paused: a call, an alarm or Siri", @"%@", what);
+            if (n != 2) [self screenshot:n == 1 ? @"look-paused-call" : @"look-paused-headphones"];
             // A phone that is put down may go dark.
             XCTAssertFalse([s[@"awake"] boolValue], @"%@", what);
             [self note:[NSString stringWithFormat:@"interruptions: %@, the app keeps the screen on: %@, the system: %@, busy: %@", what, s[@"awake"], s[@"systemAwake"], [s[@"busy"] componentsJoinedByString:@" "]]];

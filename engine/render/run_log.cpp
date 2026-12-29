@@ -65,6 +65,7 @@ State* state_ = nullptr;
 Trail* trail_ = nullptr;  // in the same piece of memory
 std::atomic<int> fd_{-1};
 Options options_;
+size_t recent_ = 0;
 int64_t start_ = 0, lastSample_ = 0;
 std::atomic<int> stuck_{0};
 uintptr_t base_ = 0;
@@ -481,11 +482,21 @@ double sample(size_t used, size_t free) {
     state_->now = now - start_;
     state_->used = used, state_->free = free;
     state_->peak = std::max<uint64_t>(state_->peak, used);
+    recent_ = std::max(recent_, used);
     state_->stuck = uint32_t(stuck);
     return double(stuck) / 1000;
 }
 
 void beat() { stuck_ = 0; }
+
+size_t recentPeak() {
+    std::lock_guard<std::mutex> lock(lock_);
+    return recent_;
+}
+void forgetPeak() {
+    std::lock_guard<std::mutex> lock(lock_);
+    recent_ = 0;
+}
 
 size_t peakBytes() {
     std::lock_guard<std::mutex> lock(lock_);

@@ -1,6 +1,7 @@
 #include "engine/game/play/bandit.h"
 
 #include "engine/game/play/game.h"
+#include "engine/game/play/gun_fitting.h"
 #include "engine/game/play/large_way.h"
 #include "engine/game/world/entities.h"
 #include "engine/render/wounds.h"
@@ -729,6 +730,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
     --clip_;
     kick_ = 1;
     game.flash(at, weapon_.automatic || weapon_.pellets > 1 ? 26.0f : 20.0f, target - from);
+    game.lightUp(entity_, weapon_, at);
     game.sound(clip_ == 0 && !weapon_.lastShotSound.empty() ? weapon_.lastShotSound : weapon_.shotSound, at, uint64_t(entity_));
     if (const Vec3 way = normalize(target - from); !weapon_.casing.empty()) game.throwCase(weapon_, at - way * 16, rightFromYaw(std::atan2(way.y, way.x)) + Vec3{0, 0, 0.5f});
     const Vec3 aim = spreadDirection(normalize(target - from), radians(spread), game.rng());
@@ -1338,6 +1340,9 @@ void Bandit::events(Game& game) {
 }
 
 void Bandit::step(Game& game, float dt) {
+    // Only what one sees. In a second to and from that, or whoever falls would go dark all at once.
+    const float light = !friendly_ && !dead() ? 1.0f : 0.0f;
+    foeLight_ = foeLight_ < 0 ? light : foeLight_ + clampf(light - foeLight_, -dt, dt);
     if (sits_) {
         inState_ += dt;
         player_.update(dt);
@@ -1663,11 +1668,47 @@ void Bandit::sever(int joint) {
         if (under[i] = i == size_t(joint) || (parents[i] >= 0 && under[size_t(parents[i])]); under[i]) severed_.push_back({int(i), joint});
 }
 
+// From the gun to where he aims. When the game has it on is not known: here while he sees somebody and could shoot. It
+// comes to rest as his aim does.
+void Bandit::drawLaser(DynamicFrame& frame, const Game& game, const Mat4& gun) {
+    const EffectMeshes& m = game.assets().effects;
+    if (dead() || !fighting() || !sees_ || reload_ > 0 || m.streak == kNone || m.glow == kNone) return;
+    const JointTag* tag = gun_->model.def.tag("_info", "laser_pos");
+    if (!tag) tag = gun_->model.def.tag("_info", "muzzle");
+    if (!tag) return;
+    std::vector<JointMatrix> own;
+    modelMatrices(gun_->model.skeleton, gun_->model.skeleton.bind, own);
+    const Vec3 from = transformPoint(gun, tagTransform(*tag, gun_->model.skeleton, own).translation);
+    const Vec3 to = foe_.feet + (foe_.eye - foe_.feet) * 0.75f;
+    const Axis straight = axisAlong(to - from);
+    const float off = 0.06f * std::exp(-aimTime_ / 0.8f) + 0.002f, turn = aimTime_ * 5;
+    const Vec3 way = normalize(straight.x + straight.y * (off * std::cos(turn)) + straight.z * (off * 0.6f * std::sin(turn * 1.3f)), straight.x);
+    float reach = length(to - from) * 1.5f + 400;
+    bool meets = false;  // the player
+    TraceHit wall;
+    if (game.solids().trace(from, from + way * reach, kShotContents, wall)) reach = std::max(1.0f, length(wall.position - from) - 1);
+    // It ends on whom it meets. Close to one's own eyes it would be a broad band.
+    if (const float along = dot(to - from, way); along > 0 && along < reach && length(from + way * along - to) < 16) reach = std::max(1.0f, along - (foe_.isPlayer ? 60 : 12)), meets = foe_.isPlayer;
+    const auto place = [](Vec3 at, const Axis& a, Vec3 size) {
+        Mat4 r;
+        for (int i = 0; i < 3; ++i) r.m[i] = a.x[i] * size.x, r.m[4 + i] = a.y[i] * size.y, r.m[8 + i] = a.z[i] * size.z, r.m[12 + i] = at[i];
+        return r;
+    };
+    const Vec3 eye = game.view().eye, end = from + way * reach;
+    // The game's beam is 6 units wide, of which a quarter is bright.
+    frame.add(m.streak, place(from, axisAlong(way), {reach, 6, 6})).tint = {1, 0.04f, 0.02f, 0.18f};
+    frame.add(m.streak, place(from, axisAlong(way), {reach, 1.5f, 1.5f})).tint = {1, 0.3f, 0.12f, 0.8f};
+    if (meets) return;
+    // The dot is 6 units wide, but not less than one can see.
+    const float size = std::max(3.0f, length(end - eye) * 0.004f);
+    frame.add(m.glow, place(end, axisAlong(eye - end), {1, size, size})).tint = {1, 0.2f, 0.12f, 1};
+}
+
 void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     if (gone_ || blownUp || !model_ || model_->mesh == kNone) return;
     pose();
     const Mat4 at = placement(ahead);
-    DynamicInstance& body = frame.add(model_->mesh, at);
+    DynamicInstance& body = frame.add(model_->shieldless != kNone && !armour_.showsShield() ? model_->shieldless : model_->mesh, at);
     if (severed_.empty()) frame.pose(body, palette_.data(), palette_.size());
     else {
         // All of it in one point.
@@ -1680,7 +1721,7 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
         }
         frame.pose(body, cut.data(), cut.size());
     }
-    body.hidden = bareParts();
+    body.hidden = bareParts(), body.foe = std::max(0.0f, foeLight_) * model_->dark;
     if (!wounds_.empty() && model_->wounded != kNone) {
         body.firstWound = uint32_t(frame.wounds.size()), body.woundCount = uint32_t(wounds_.size());
         frame.wounds.insert(frame.wounds.end(), wounds_.begin(), wounds_.end());
@@ -1691,7 +1732,9 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     const auto lost = [&](const JointTag& tag) { return std::any_of(severed_.begin(), severed_.end(), [&](const auto& s) { return s.first == model_->model.skeleton.find(tag.joint); }); };
     if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_ && !stowed_ && !lost(*hand_)) {
         DynamicInstance& gun = frame.add(gun_->mesh, at * toMat4(toMatrix(tagTransform(*hand_, model_->model.skeleton, joints_))));
+        const Mat4 held = gun.transform;
         frame.pose(gun, gunPalette_.data(), gunPalette_.size());
+        if (weapon_.laser) drawLaser(frame, game, held);
     }
     if (toolHand_ && (stowed_ || weapon_.name.empty()) && !dead() && !lost(*toolHand_))
         if (const auto it = game.assets().props.find(tool_); it != game.assets().props.end() && it->second != kNone)

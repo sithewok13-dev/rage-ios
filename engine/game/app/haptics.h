@@ -11,6 +11,8 @@ struct Haptic {
     enum class Kind : uint8_t { Shot, Hit, Kill, Hurt, Died, Loaded, Crash, Boost, Notice };
     Kind kind;
     float strength = 1;  // 0..1
+    game::WeaponDef::Rumble rumble{};  // Shot: what the gun does to a controller; all 0: nothing is known of it
+    bool dull = false;               // the same for a phone, which has one motor: a thump, no click
 };
 
 class Haptics {

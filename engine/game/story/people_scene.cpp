@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/game/story/people.h"
+#include "engine/game/world/entities.h"
 
 namespace rage::game {
 namespace {
@@ -15,11 +16,28 @@ constexpr float kPace = 62;           // units per second, for a walk without a 
 const float kTurn = radians(240);
 constexpr float kArrived = 6;
 constexpr float kRoom = 46;           // to whoever stands in the way
+constexpr float kToDoor = 70, kDoorWide = 72;  // from where somebody opens a door before him, and what is no longer in its frame
 constexpr float kLongest = 30;        // seconds; no clip keeps a scene waiting for longer
 constexpr size_t kMostVoices = 8;
 
 float turnBetween(float to, float from) { return std::remainder(to - from, 2 * kPi); }
 float flatLength(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
+
+// The shut door that whoever goes that way comes to next.
+Entity* doorBefore(World& world, Vec3 feet, Vec3 ahead) {
+    for (const Entity& e : world.entities()) {
+        if (e.className != "idDoor_Parametric" || !e.present() || lengthSq(e.origin - feet) > 150 * 150) continue;
+        const DoorLogic* const door = doorOf(world.get(e.id));
+        if (!door || door->locked() || door->state() == DoorLogic::State::Open || door->state() == DoorLogic::State::Closing) continue;
+        const Vec3 from = feet - e.origin;
+        if (door->state() == DoorLogic::State::Opening && flatLength(from) < 1.5f * kToDoor) return world.get(e.id);
+        const float y = dot(from, e.axis.y), by = dot(ahead, e.axis.y) * kToDoor;
+        if ((y > 0) == (y + by > 0)) continue;
+        const float x = dot(from, e.axis.x) + dot(ahead, e.axis.x) * kToDoor * (-y / by);
+        if (std::fabs(x) < kDoorWide && std::fabs(from.z) < 60) return world.get(e.id);
+    }
+    return nullptr;
+}
 
 // "$player0", "$player1": there is only one.
 Entity* named(World& world, const std::string& name) {
@@ -124,6 +142,7 @@ void Person::walk(People& all, World& world, const Listener& who, float dt) {
         blocked_ += dt;
         return;
     }
+    if (Entity* const shut = doorBefore(world, feet_, ahead)) return doorOf(shut)->open(world, *shut, entity_);  // and waits until it is
     const float go = std::min(far, pace_ * dt * std::max(0.0f, std::cos(want)));
     Vec3 to = feet_ + normalize(Vec3{d.x, d.y, 0}) * go;
     to.z += d.z * (go / far);
@@ -374,14 +393,16 @@ void People::announce(World& world, EntityId speaker, EntityId person) {
     if (!e) return;
     const size_t cues = cues_.size(), voices = voices_.size();
     announce(world, speaker, e->fields.text("voiceOver"), e->fields.text("voiceOverTalkerName"));
-    // Who fights is moved by others than us, but the words are still his: from his mouth, not from where the level keeps them.
+    // Who fights, or only sits in something that moves, is none of us, but the words are still his: from his mouth, not from
+    // where the level keeps them.
     const Entity* const who = person != kNoEntity ? world.get(person) : nullptr;
-    if (!who || !who->actor || who->actor->dead || !who->present()) return;
-    const Vec3 mouth = who->origin + Vec3{0, 0, 64};
-    if (cues_.size() > cues) cues_.back().mouth = mouth;
+    if (!who || !who->present() || (who->actor ? who->actor->dead : who->className != "idAnimated_AnimWeb")) return;
+    const Vec3 mouth = who->origin + Vec3{0, 0, who->actor ? 64.0f : 40.0f};  // guesses; the latter for one who sits
+    if (cues_.size() > cues) cues_.back().mouth = mouth, cues_.back().follows = who->id;
     if (voices_.size() == voices) return;
     voices_.back().at = mouth;
-    if (const std::string key = who->fields.text("npcName"); voices_.back().name.empty() && !key.empty()) voices_.back().name = sources_.text ? sources_.text(key) : key;
+    const std::string key = who->fields.text("npcName", who->fields.text("subtitleName"));
+    if (voices_.back().name.empty() && !key.empty()) voices_.back().name = sources_.text ? sources_.text(key) : key;
 }
 
 void People::announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& key) {
@@ -391,7 +412,7 @@ void People::announce(World& world, EntityId speaker, const std::string& voiceOv
     v.entity = speaker, v.at = e->origin;
     v.name = sources_.text && !key.empty() ? sources_.text(key) : key;
     if (!sources_.line(voiceOver, rng_(), v.line)) return;
-    if (!v.line.sample.empty()) cues_.push_back({speaker, v.line.sample, v.at, true});
+    if (!v.line.sample.empty()) cues_.push_back({speaker, v.line.sample, v.at, true, kNoEntity});
     voices_.push_back(std::move(v));
 }
 

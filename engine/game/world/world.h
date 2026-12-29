@@ -307,6 +307,10 @@ public:
     void setPlayerQuery(PlayerQuery query) { query_ = std::move(query); }
     const PlayerQuery& playerQuery() const { return query_; }
 
+    // Where vehicles stand, for scripts that need the room. They are none of the entities.
+    void setVehicles(std::function<std::vector<Vec3>()> where) { vehicles_ = std::move(where); }
+    std::vector<Vec3> vehicles() const { return vehicles_ ? vehicles_() : std::vector<Vec3>(); }
+
     // How long a sound is, or what somebody says; scripts wait for that. 0 if it is not known.
     using SoundSeconds = std::function<double(const std::string& name, bool voiceOver)>;
     void setSoundSeconds(SoundSeconds seconds) { soundSeconds_ = std::move(seconds); }
@@ -427,6 +431,7 @@ private:
     std::string stateProblem_;
     bool renewed_ = false;
     PlayerQuery query_;
+    std::function<std::vector<Vec3>()> vehicles_;
     SoundSeconds soundSeconds_;
     bool driving_ = false;
     std::optional<std::pair<Vec3, Vec3>> view_;

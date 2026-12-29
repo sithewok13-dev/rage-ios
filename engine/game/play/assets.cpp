@@ -25,6 +25,7 @@
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/game_level.h"
 #include "engine/game/world/script_machine.h"
+#include "engine/scene/surface_brightness.h"
 
 namespace rage::game {
 namespace {
@@ -190,6 +191,8 @@ void GameAssets::addTo(LoadOptions& options) {
     };
     for (auto& [name, m] : models)
         if (!m->woundedName.empty() && m->woundedMaterials.size() == m->model.parts.size()) add(m->woundedName, m->model, &m->woundedMaterials);
+    for (auto& [name, m] : models)
+        if (!m->shieldlessName.empty()) add(m->shieldlessName, m->model, &m->shieldlessMaterials);
     for (auto& [name, m] : models) {
         add(m->meshName, m->model);
         for (CharacterModel::Piece& p : m->pieces) add(p.meshName, p.shape), p.shape = {};
@@ -221,8 +224,12 @@ void GameAssets::bind(Scene& scene) {
     for (auto& [name, m] : models) {
         m->mesh = findMesh(scene, m->meshName);
         if (!m->woundedName.empty()) m->wounded = findMesh(scene, m->woundedName);
+        if (!m->shieldlessName.empty()) m->shieldless = findMesh(scene, m->shieldlessName);
         for (CharacterModel::Piece& p : m->pieces) p.mesh = findMesh(scene, p.meshName);
     }
+    SurfaceBrightness surface(scene);
+    for (auto& [name, m] : models)
+        if (!m->hitBoxes.empty() && m->mesh != kNone) m->dark = darkness(surface.of(scene.meshes[m->mesh]));
     for (auto& [shape, mesh] : cloths) mesh = findMesh(scene, clothMeshName(shape));
     for (auto& [kind, mesh] : cables) mesh = findMesh(scene, cableMeshName(kind.first, kind.second));
     // The level may have placed the same model under a name in other letters.
@@ -271,7 +278,7 @@ void GameAssets::bind(Scene& scene) {
     };
     for (const Instance& i : scene.instances) findScreens(i.mesh, i.transform, false);
     for (const SceneObject& o : scene.objects) findScreens(o.mesh, o.transform, true);
-    effects = addEffects(scene);
+    effects = addEffects(scene), roundLight = scene.roundLight;
     particles.bind(scene);
     senses.images.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
@@ -467,7 +474,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             if (const std::string m = lowerName(f.text("meshName")); !m.empty()) out.switched.insert(m);
         }
         if (e.className == "idVehicle_Car" && edit && !out.race) {
-            if (opening && onlyInOpening(e.layers)) {
+            // One that never comes, from what was shown before the game was out, has the same key as the one that waits for him.
+            if (!e.layers.empty() && std::all_of(e.layers.begin(), e.layers.end(), [](const std::string& l) { return lowerName(l).compare(0, 11, "layer/demo/") == 0; })) return;
+            const std::string key = lowerName(fieldsFrom(edit).text("keys"));
+            const bool his = key.compare(0, 15, "inventory/keys/") == 0;
+            if (opening && !his && onlyInOpening(e.layers)) {
                 auto car = std::make_shared<GameAssets::Car>();
                 car->entity = e.name;
                 if (readVehicleSpec(*out.decls, declReader(*game), e.inherit, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.openingCars[e.name] = std::move(car);
@@ -484,8 +495,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 return;
             }
             // Those that wait for the player need a key. The same vehicle can stand in several places.
-            const std::string key = lowerName(fieldsFrom(edit).text("keys"));
-            if (key.compare(0, 15, "inventory/keys/") != 0 || out.carFor(key)) return;
+            if (!his || out.carFor(key)) return;
             if (std::shared_ptr<GameAssets::Car> car = readCar(e.inherit, key)) {
                 car->entity = e.name, car->key = key;
                 if (out.car) out.laterCars.push_back(std::move(car));
@@ -791,10 +801,18 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         out.models[name] = std::move(m);
     }
     const std::map<std::string, Skin> skins = stained.empty() ? std::map<std::string, Skin>() : readSkins(*game, stained);
+    std::map<std::string, bool> telling;
     for (auto& entry : out.models) {
         CharacterModel& m = *entry.second;
         std::vector<AnimatedModel::Part>& parts = m.model.parts;
         parts.erase(std::remove_if(parts.begin(), parts.end(), [&](const auto& p) { return hiddenOfMesh.count(lowerName(m.meshName + " " + p.surface)); }), parts.end());
+        for (const AnimatedModel::Part& p : parts) {
+            const auto [known, fresh] = telling.try_emplace(p.material, false);
+            if (fresh) known->second = showsShield(*game, p.material);
+            m.shieldlessMaterials.push_back(known->second ? p.material + kShieldless : p.material);
+            if (known->second) m.shieldlessName = m.meshName + kShieldless;
+        }
+        if (m.shieldlessName.empty()) m.shieldlessMaterials.clear();
         const auto skin = stained.find(entry.first);
         if (skin == stained.end()) continue;
         const auto it = skins.find(skin->second);

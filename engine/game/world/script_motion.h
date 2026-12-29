@@ -31,6 +31,7 @@ public:
     void spin(World& world, Entity& self, Vec3 perSecond);
     // To and fro for ever. Guess: `speed` and `phase` as a sine takes them, in radians.
     void sway(World& world, Entity& self, float speed, float phase, Vec3 depth);
+    void bob(World& world, Entity& self, float speed, float phase, Vec3 depth);  // the same, but along `depth`
     void stopMoving() { way_ = Way::None; }
     void stopTurning() { turn_ = Turn::None; }
     void setAngles(World& world, Entity& self, Vec3 angles);
@@ -40,13 +41,13 @@ public:
     void rebase(World& world, const Entity& self, EntityId parent);
 
     void tick(World& world, Entity& self);
-    bool busy() const { return way_ != Way::None || turn_ == Turn::Once; }  // with something that ends
+    bool busy() const { return (way_ != Way::None && way_ != Way::Bob) || turn_ == Turn::Once; }  // with something that ends
     bool turning() const { return turn_ != Turn::None; }
     bool moving() const { return way_ != Way::None; }
     void state(StateIo& io);
 
 private:
-    enum class Way : uint8_t { None, Line, Spline };
+    enum class Way : uint8_t { None, Line, Spline, Bob };
     enum class Turn : uint8_t { None, Once, Endless, Sway };
     void place(World& world, Entity& self, Vec3 origin, const Axis& axis);
     void startTurn(World& world, Entity& self, Turn turn, Vec3 change);
@@ -54,12 +55,12 @@ private:
 
     Way way_ = Way::None;
     Turn turn_ = Turn::None;
-    Vec3 from_, to_;           // relative to the parent; a spline only has the first, as what is added to its points
+    Vec3 from_, to_;           // relative to the parent; a spline only has the first, as what is added to its points; bobbing: the middle and the depth
     EntityId spline_ = kNoEntity;
     std::vector<Vec3> points_;  // of the spline; not saved
     std::vector<float> lengths_;
     uint64_t moveStart_ = 0, moveTicks_ = 0, turnStart_ = 0, turnTicks_ = 0;
-    float moveUp_ = 0, moveDown_ = 0, turnUp_ = 0, turnDown_ = 0;  // the last two are speed and phase when it sways
+    float moveUp_ = 0, moveDown_ = 0, turnUp_ = 0, turnDown_ = 0;  // speed and phase when it bobs or sways
     Vec3 turnFrom_, change_;    // for ever: per second; swaying: the most
     Vec3 now_;                  // the angles it has, which may be beyond a full circle
 };
