@@ -1433,6 +1433,9 @@ TEST(loading_only_goes_on) {
     p.set(Part::Level, NAN);
     grows(1);
     p.set(Part::Graphics, 0);
+    CHECK(p.known() < 0.65f);  // the pages of the picture are still to come, and that takes a third of the time
+    p.set(Part::Graphics, 0.5f);
+    CHECK(p.known() > 0.7f);
     p.set(Part::Collision, 0);
     grows(1);
     CHECK(last < 1 && last > 0.9f);
