@@ -1590,6 +1590,47 @@ TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
     CHECK(saved > 5);
 }
 
+// The app can be put away at any moment, in the middle of a jump too, and with something in the air.
+TEST(who_leaves_in_the_middle_of_a_jump_goes_on_where_he_jumped_off) {
+    int saved = 0;
+    for (int moment = 0; moment < 90; moment += 3) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-1000, -600, -50}, {0, 600, 0}}, {{-1000, -600, -1000}, {3000, 600, -900}}}));
+        CHECK(t.enter());
+        t.game().placePlayer({-120, 0, 1}, 0);
+        t.rig.run(0.5);
+        GameInput jump = forward();
+        jump.jump = true;
+        t.rig.run(moment / 60.0, forward());
+        t.rig.run(4 / 60.0, jump);
+        const Vec3 at = t.game().playerFeet();
+        const bool air = !t.game().playerGrounded();
+        if (!t.game().canLeave()) {
+            CHECK(air);  // too far down by now
+            continue;
+        }
+        CHECK(!air || !t.game().calm());
+        saved += air;
+        CHECK(t.reload());
+        t.rig.run(2);
+        CHECK(t.game().playerGrounded() && t.game().playerFeet().z > -15 && length(t.game().playerFeet() - at) < 240);  // the edge is round for him
+    }
+    CHECK(saved > 3);
+}
+
+TEST(saving_in_the_air_leaves_the_jump_alone) {
+    Trip t;
+    CHECK(t.enter());
+    t.rig.run(0.5);
+    GameInput jump;
+    jump.jump = true;
+    t.rig.run(0.15, jump);
+    CHECK(!t.game().playerGrounded() && t.game().canLeave());
+    const Vec3 at = t.game().playerFeet(), was = t.game().world().get(t.game().world().player())->origin;
+    t.campaign.pack(t.game());
+    CHECK(length(t.game().playerFeet() - at) == 0 && length(t.game().world().get(t.game().world().player())->origin - was) == 0);
+}
+
 // Its nose stands against a wall, and the way leads back.
 TEST(who_comes_out_finds_the_vehicle_ready_to_leave) {
     for (const bool there : {true, false}) {
