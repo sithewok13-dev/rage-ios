@@ -351,6 +351,15 @@ class ClearGateLogic : public EntityLogic {
     }
 };
 
+// durar_start_cinematic: it gets dark while somebody else takes his place for the film, which begins a moment later.
+class IntoFilmLogic : public EntityLogic {
+    void called(World& world, Entity& self, EntityId) override {
+        world.emit(Event::Type::Signal, world.player(), kNoEntity, "fade", "1.25", 1);
+        world.afterScript(self, 1.5, 0, kNoEntity);
+    }
+    void timer(World& world, Entity&, int, EntityId) override { world.emit(Event::Type::Signal, world.player(), kNoEntity, "fade", "0.05", 0); }
+};
+
 // removeMutant: who has crossed the track goes away. Who is run over on it lies there for a moment.
 class RunnerGoneLogic : public EntityLogic {
     void called(World& world, Entity& self, EntityId who) override {
@@ -407,7 +416,8 @@ void registerScriptObjects(World& w) {
                                                                       {0, Act::Remove, "func_dynamic_osbridge_barricade3"},
                                                                       {0, Act::Remove, "func_dynamic_135"},
                                                                       {0, Act::Show, "func_dynamic_osbridge_downposition"}}));
-    // The buggy. What durar_start_cinematic does, a black picture, comes with the cinematic.
+    // The buggy.
+    w.registerScript("durar_start_cinematic", make<IntoFilmLogic>());
     w.registerScript("durar_repeat_get_radio", make<AskForRadioLogic>());
     sequence("durar_enable_vehicle_cinematic", {{0, Act::Give, "inventory/keys/dunebuster"}, {0, Act::Fire, "target_assign_vehicle_buggy"}, {0, Act::Fire, "target_relay_opendurargaragedoors"},
                                                 {0, Act::Fire, "target_show_clipboard_dan"}, {0, Act::Fire, "target_remove_monocle_dan"}, {0, Act::Fire, "target_teleport_claudius_neargate"}});
