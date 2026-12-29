@@ -381,7 +381,7 @@ void People::announce(World& world, EntityId speaker, const std::string& voiceOv
     v.entity = speaker, v.at = e->origin;
     v.name = sources_.text && !key.empty() ? sources_.text(key) : key;
     if (!sources_.line(voiceOver, rng_(), v.line)) return;
-    if (!v.line.sample.empty()) cues_.push_back({speaker, v.line.sample, v.at});
+    if (!v.line.sample.empty()) cues_.push_back({speaker, v.line.sample, v.at, true});
     voices_.push_back(std::move(v));
 }
 

@@ -46,6 +46,7 @@ struct PlayOptions {
     float speed = 1;
     float fadeIn = 0;
     bool loudspeaker = false;        // of the level, not somebody's mouth: walls take less of its words
+    bool task = false;               // speech that says what is to be done: all else gives way further
 };
 inline PlayOptions at(Vec3 position) {
     PlayOptions o;
@@ -147,7 +148,7 @@ private:
         std::shared_ptr<SoundSample> sample;
         Vec3 position;
         bool positioned = false, looping = false, global = false;
-        bool loudspeaker = false;
+        bool loudspeaker = false, task = false;
         bool shout = false;      // the voice of an enemy: no words that one has to hear
         bool fresh = true;       // asked for since the last update
         bool started = false;    // time runs

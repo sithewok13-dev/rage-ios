@@ -84,6 +84,7 @@ struct Rig {
     std::unique_ptr<People> people;
     Listener who;
     std::vector<std::string> cues, subtitles;
+    bool task = false;  // the last of them
     std::vector<Notice> notices;
 
     bool enter(std::string* problem = nullptr) {
@@ -110,7 +111,7 @@ struct Rig {
             story.handle(world->takeEvents());
             story.step(*world);
             for (const Notice& x : story.takeNotices()) notices.push_back(x);
-            for (const SpeechCue& c : people->takeCues()) cues.push_back(c.sample);
+            for (const SpeechCue& c : people->takeCues()) cues.push_back(c.sample), task = c.task;
             const std::string s = people->subtitle().text;
             if (!s.empty() && (subtitles.empty() || subtitles.back() != s)) subtitles.push_back(s);
         }
@@ -409,11 +410,11 @@ TEST(a_job_from_offer_to_reward) {
     CHECK(!r.story.take(*r.world, kNoEntity) && !r.story.take(*r.world, 9999));
 
     r.steps(2);
-    CHECK(r.subtitles == std::vector<std::string>{"#vo/hey"} && r.cues.back() == "vo/hey.wav");
+    CHECK(r.subtitles == std::vector<std::string>{"#vo/hey"} && r.cues.back() == "vo/hey.wav" && !r.task);
     CHECK(r.people->usable() == r.ann().entity());
     r.people->use(*r.world);
     r.steps(30);
-    CHECK(r.subtitles.back() == "#vo/offer" && !r.people->offer());
+    CHECK(r.subtitles.back() == "#vo/offer" && r.task && !r.people->offer());
     r.steps(125);
     CHECK(r.people->offer() && r.people->offer()->job == kJob && r.people->offer()->title == "#fetch" && r.people->offer()->giver == "#ann");
     CHECK(r.people->usable() == kNoEntity);
