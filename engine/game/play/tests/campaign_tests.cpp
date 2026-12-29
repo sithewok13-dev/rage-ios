@@ -1966,6 +1966,31 @@ TEST(a_journey_that_could_not_be_made_begins_when_its_files_are_there) {
     CHECK(t.campaign.story().leaving());
 }
 
+// Where no door leads there, the line for the goal says how to get on, for as long as it takes.
+TEST(a_story_that_waits_for_its_files_keeps_saying_so) {
+    for (const std::string map : {"game/island", "game/cave"}) {
+        Trip t;
+        bool there = false;
+        t.options.noWayTo = [&](const std::string& to) { return to == map && !there ? Campaign::missingText(map, "virtualtextures/some.pages") : std::string(); };
+        t.more = entity("to_there", "idTarget_LevelTransition", "mapName = \"" + map + "\"; ") + entity("taken", "idTarget_JobTriggered", "jobDecl = \"journey\"; jobStatus = \"JOBSTATUS_ACCEPTED\"; " + target("to_there"));
+        CHECK(t.enter());
+        t.rig.run(3);
+        const auto told = [&] { return t.game().hud().objective.find("Copy more of the game") != std::string::npos; };
+        CHECK(t.game().storyWaitsFor().empty() && !told());
+        t.game().world().applyJob("journey", JobState::Accepted);
+        t.rig.run(30);
+        const bool door = map == "game/cave";
+        CHECK(!t.campaign.story().leaving() && told() == !door && t.game().storyWaitsFor() == (door ? "" : map));
+        CHECK(t.reload());
+        t.rig.run(30);
+        CHECK(told() == !door);
+        there = true;
+        CHECK(t.reload());
+        t.rig.run(3);
+        CHECK(t.campaign.story().leaving() && !told());
+    }
+}
+
 // One that is nothing but a journey and may be made again and again.
 TEST(a_journey_for_its_own_sake_can_be_asked_for_again) {
     Trip t;

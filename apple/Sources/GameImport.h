@@ -24,7 +24,6 @@
 @property(nonatomic, readonly) NSUInteger files;             // that a whole game has
 @property(nonatomic, readonly) double speed;  // bytes a second, as fast as the folder was read; 0: not known
 @property(nonatomic, readonly) std::vector<std::string> languages;  // whose voices are there
-- (BOOL)firstPartHolds:(const std::vector<std::string>&)maps;  // all of them that the folder has
 @property(nonatomic) BOOL onlyFirst;
 @property(nonatomic, readonly) BOOL outOfReach;  // its folder was, at the last look or when the copy broke off
 - (uint64_t)state;  // of the folder; see rage::folderState

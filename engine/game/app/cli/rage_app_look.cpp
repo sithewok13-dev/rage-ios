@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "engine/game/app/area_map.h"
+#include "engine/game/app/feedback.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/menu_layout.h"
 #include "engine/game/play/campaign.h"
@@ -123,7 +124,7 @@ int main(int argc, char** argv) {
     Menu m;
     MenuFacts start = facts;
     start.playing = start.mission = start.campaign = false;
-    start.notice = "The app ended unexpectedly last time: most likely closed by iOS for its memory, while playing.";
+    start.notice = endedText();
     m.open(start, {});
     out << ",", writePage(out, m, area);
     m.open(facts, {}, MenuPage::NewGame);

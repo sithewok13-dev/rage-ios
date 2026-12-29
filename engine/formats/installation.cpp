@@ -274,13 +274,6 @@ bool hasStory(const Installation& what) {
     return std::any_of(what.levels.begin(), what.levels.end(), [](const std::string& l) { return isOf(l, "wasteland1/"); });
 }
 
-bool holdsAll(const Installation& part, const Installation& whole, const std::vector<std::string>& maps) {
-    // Both lists are in order.
-    return std::none_of(maps.begin(), maps.end(), [&](const std::string& m) {
-        return std::binary_search(whole.levels.begin(), whole.levels.end(), m) && !std::binary_search(part.levels.begin(), part.levels.end(), m);
-    });
-}
-
 bool isInsideInstallation(const std::string& folder) {
     std::error_code ec;
     if (fs::is_regular_file(realPath(folder, "gameresources.resources"), ec)) return true;
