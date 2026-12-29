@@ -66,6 +66,49 @@ TEST(a_script_has_a_locked_door_kicked_in) {
     CHECK(scriptComplaints(r.world).empty());
 }
 
+// To and fro about where it was, with whatever hangs on it, and on from there in a saved game. Nobody waits for the end.
+TEST(a_script_has_a_balloon_bob) {
+    const std::string script = "void main() { $across.bob( 1, 0, '100 0 0' ); $balloon.bob( 2, 0, '0 0 10' ); sys.waitFor( $across ); $told.move( DIR_UP, 5 ); }";
+    const std::string level = entity("world", "idWorldspawn", "") + entity("across", "idMover", at(50, 0, 0)) + entity("balloon", "idMover", at(50, 0, 200) + "bindInfo = { bindParent = \"across\"; }") + entity("told", "idMover", at(0, 0, 0));
+    Rig r;
+    useLevelScript(r.world, script);
+    CHECK(r.load(level));
+    float least = 1e9f, most = -1e9f;
+    for (int i = 0; i < 400; ++i) r.steps(1), least = std::min(least, r.world.find("across")->origin.x), most = std::max(most, r.world.find("across")->origin.x);
+    CHECK_NEAR(least, -50, 1);
+    CHECK_NEAR(most, 150, 1);
+    CHECK_NEAR(r.world.find("told")->origin.z, 5, 0.1);
+    CHECK_NEAR(r.world.find("balloon")->origin.x, r.world.find("across")->origin.x, 0.01);
+    CHECK(std::fabs(r.world.find("balloon")->origin.z - 200) <= 10.01f && scriptComplaints(r.world).empty());
+    Rig s;
+    useLevelScript(s.world, script);
+    WorldOptions o;
+    const std::vector<uint8_t> bytes = r.world.saveState();
+    o.state = &bytes, o.resume = true;
+    CHECK(s.load(level, o));
+    r.steps(50), s.steps(50);
+    CHECK_NEAR(r.world.find("balloon")->origin.x, s.world.find("balloon")->origin.x, 0.01);
+    CHECK_NEAR(r.world.find("balloon")->origin.z, s.world.find("balloon")->origin.z, 0.01);
+}
+
+TEST(what_is_sent_along_a_path_again_begins_where_it_began) {
+    Rig r;
+    useLevelScript(r.world, "void main() { while ( 1 ) { $dust.time( 1 ); $dust.startSpline( $path ); sys.waitFor( $dust ); sys.wait( 0.5 ); } }");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("dust", "idMover", at(10, 0, 0)) + entity("path", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 0; y = 0; z = 0; } item[1] = { x = 300; y = 0; z = 0; } }")));
+    float least = 1e9f, most = -1e9f;
+    int starts = 0;
+    float before = 0;
+    for (int i = 0; i < 600; ++i) {
+        r.steps(1);
+        const float x = r.world.find("dust")->origin.x;
+        starts += x < before - 100, before = x;
+        least = std::min(least, x), most = std::max(most, x);
+    }
+    CHECK(starts >= 4);
+    CHECK_NEAR(least, 10, 0.5);
+    CHECK_NEAR(most, 310, 0.5);
+}
+
 TEST(a_script_sends_a_lift_by_speed_and_by_time) {
     Rig r;
     useLevelScript(r.world,

@@ -47,6 +47,11 @@ const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/deadcity2", "slums_sniper_mutant_2"}, {"game/wasteland1/deadcity2", "locked_door"},
     {"game/wasteland1/dam_facility", "setGuysOnFire"},
     {"game/wasteland1/wellspring", "resistanceOpen"},  // the door of the bar, for who leaves it with him
+    // What moves by itself: a sign in the wind, the ape on a roof, two pumps with their steam, dust in the street.
+    {"game/wasteland1/wellspring", "swingsign"}, {"game/wasteland1/wellspring", "mover_gorilla"}, {"game/wasteland1/wellspring", "nearwell_machinemovement"},
+    {"game/wasteland1/wellspring", "outsidebar_machinemovement"}, {"game/wasteland1/wellspring", "dustCyclone"},
+    {"game/wasteland1/ghost_hideout", "balloon"},
+    {"game/tracks/dusty8", "mover_ballonBob"}, {"game/tracks/dusty8", "mover_BobOnly"},
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
@@ -233,7 +238,7 @@ public:
             if (const int f = p_.function("main"); f >= 0 && link_->whole) spawnThread(world, f, kNoEntity, {});
         }
         for (auto& [id, m] : motions_)
-            if (Entity* e = world.get(id); e && e->active && (m.busy() || m.turning())) m.tick(world, *e);
+            if (Entity* e = world.get(id); e && e->active && (m.moving() || m.turning())) m.tick(world, *e);
         for (Thread& t : threads_) {  // new ones go to the end and have run already
             if (t.dead) continue;
             switch (t.wait) {
@@ -860,6 +865,9 @@ private:
         if (name == "rotateOnce") return motionOf(*e).turnBy(world, *e, vector(a, 0)), Value();
         if (name == "rotateTo") return motionOf(*e).turnTo(world, *e, vector(a, 0)), Value();
         if (name == "sway") return motionOf(*e).sway(world, *e, float(number(a, 0)), float(number(a, 1)), vector(a, 2)), Value();
+        if (name == "bob") return motionOf(*e).bob(world, *e, float(number(a, 0)), float(number(a, 1)), vector(a, 2)), Value();
+        // Movers keep the way they face on a path as it is. What a mover does to the dust and plants around it is not shown.
+        if (name == "disableSplineAngles" || name == "removeInitialSplineAngles" || name == "enableInfluence" || name == "disableInfluence") return {};
         if (name == "rotateUpTo" || name == "rotateDownTo") return motionOf(*e).turnTo(world, *e, int(number(a, 0)), float(number(a, 1)), name == "rotateUpTo"), Value();
         if (name == "stopMoving" || name == "stopSpline") return motionOf(*e).stopMoving(), Value();
         if (name == "stopRotating") return motionOf(*e).stopTurning(), Value();
@@ -1150,7 +1158,7 @@ std::vector<std::string> scriptComplaints(World& world) {
 bool scriptMoves(World& world, EntityId mover) {
     const Machine* m = machineOf(world);
     const ScriptMotion* motion = m ? m->motion(mover) : nullptr;
-    return motion && (motion->busy() || motion->turning());
+    return motion && (motion->moving() || motion->turning());
 }
 
 ScriptValue scriptGlobal(World& world, const std::string& name) {

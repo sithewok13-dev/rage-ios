@@ -218,7 +218,8 @@ TEST(only_the_named_part_of_a_script_is_run) {
     r.world.activateByName("one", r.world.player()), r.world.activateByName("two", r.world.player());
     r.steps(5);
     CHECK(scriptGlobal(r.world, "ran").number == 10);
-    CHECK(levelScriptParts("game/wasteland1/wellspring") == std::vector<std::string>{"resistanceOpen"});
+    const std::vector<std::string> spring = levelScriptParts("game/wasteland1/wellspring");
+    CHECK(spring.size() > 1 && spring[0] == "resistanceOpen");
     CHECK(runsLevelScript("game/wasteland2/wasteland2") && levelScriptParts("game/wasteland2/wasteland2").empty());
     CHECK(!runsLevelScript("game/wasteland1/deadcity2") && levelScriptParts("game/wasteland1/deadcity2").size() > levelScriptParts("game/wasteland1/deadcity1").size() && !levelScriptParts("game/wasteland1/deadcity1").empty());
 }
