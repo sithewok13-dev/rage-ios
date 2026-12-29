@@ -1632,7 +1632,7 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     if (gone_ || blownUp || !model_ || model_->mesh == kNone) return;
     pose();
     const Mat4 at = placement(ahead);
-    DynamicInstance& body = frame.add(model_->mesh, at);
+    DynamicInstance& body = frame.add(model_->shieldless != kNone && !armour_.showsShield() ? model_->shieldless : model_->mesh, at);
     if (severed_.empty()) frame.pose(body, palette_.data(), palette_.size());
     else {
         // All of it in one point.
