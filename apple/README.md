@@ -71,13 +71,13 @@ and stays the one that "Continue" and "Back to my game" lead to, also after the 
 The app keeps a small text file, `Rage log.txt`, next to the game folder (Files app: On My iPhone > Serenity Now). The
 menu makes a report of it with the version, the device, its heat, the place, the difficulty, what the player did in the last half
 minute, and how the app ended last time: closed, crashed, stuck, or most likely ended by iOS for its memory. "Copy a report" under
-"Help and log" puts it on the clipboard, with three questions at its top; "Send feedback" makes a file of it with what the player
+"Help" puts it on the clipboard, with three questions at its top; "Send a report" makes a file of it with what the player
 writes, for them to send wherever they like. After a bad end the first page offers a report too, once for each kind of end. The
 last half minute is also kept if iOS ends the app, and goes into the log at the next start. At the top of the menu's page is
-the version, as "Help and log" shows it: the number of commits, the date of the last one, and its name. The file
+the version, as "Help" shows it: the number of commits, the date of the last one, and its name. The file
 has the device model, the iOS version, level names, load phases, memory,
 frame times, every ten minutes and at the end of a level how it ran (frames per second, the slowest frames, processor and
-graphics chip, heat, battery, low power mode, size of the picture; "Send feedback" says it in plain words), positions in the level, warnings and crash addresses. It has nothing personal: of the paths of files only the name
+graphics chip, heat, battery, low power mode, size of the picture; "Send a report" says it in plain words), positions in the level, warnings and crash addresses. It has nothing personal: of the paths of files only the name
 of a file is written, and only of the game's and the app's own, so that no name of a folder, drive, computer or zip gets in. The app has no network code. To turn crash addresses (`app + 0x...`) into function names, use the same build:
 `atos -o Rage.app/Rage -arch arm64 -l 0x100000000 0x1000ABCDE`, with the address
 added to 0x100000000.

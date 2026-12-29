@@ -2723,7 +2723,7 @@ void Game::tellNarrow(float pedal) {
     if (!barsCars(assets_.roads.route(v.position(), wayTo_), 0, kAhead, ++slowTimes_ >= kLong)) return;
     slowTimes_ = 0;
     narrowAt_ = v.position();
-    message({}, "No vehicle gets through here. Get off and go on on foot", 5);
+    message({}, "Vehicles cannot get through here. Get off and walk", 5);
     log("too narrow for a vehicle: on foot from here");
 }
 
