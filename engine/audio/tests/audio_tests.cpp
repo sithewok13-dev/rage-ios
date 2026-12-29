@@ -679,6 +679,34 @@ TEST(speech_is_never_lost) {
     CHECK_NEAR(rms(w.run(0.2).l) / before, 1, 0.1);
 }
 
+// What says what is to be done is heard from further off, and more gives way to it than to chatter.
+TEST(all_makes_more_way_for_a_task) {
+    World w;
+    w.source->clips["words.wav"] = sine(1500, 8000, 0.03);
+    w.source->decls["sound words"] =
+        "{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
+    const auto loop = [&] { return tone(w.run(0.2).l, 400, 48000); };
+    w.sounds.play("loop", at({90, 0, 0}));
+    w.run(0.3);
+    const double before = loop();
+    const auto beside = [&](float x, bool task) {
+        PlayOptions o = at({x, 0, 0});
+        o.task = task;
+        const SoundHandle h = w.sounds.play("words", o);
+        w.run(0.7);
+        const double now = loop() / before;
+        w.sounds.stop(h);
+        w.run(2);
+        CHECK_NEAR(loop() / before, 1, 0.05);
+        return now;
+    };
+    CHECK_NEAR(beside(50, false), 0.355, 0.03);  // 9 dB
+    CHECK_NEAR(beside(50, true), 0.178, 0.02);   // 15 dB
+    CHECK_NEAR(beside(700, false), 1, 0.05);     // 19 dB quieter by the distance
+    CHECK_NEAR(beside(700, true), 0.178, 0.02);
+    CHECK_NEAR(beside(950, true), 1, 0.05);
+}
+
 // What enemies shout is no speech: all else is only a little quieter then, and it steps back itself while somebody speaks.
 TEST(little_makes_way_for_shouts) {
     World w;

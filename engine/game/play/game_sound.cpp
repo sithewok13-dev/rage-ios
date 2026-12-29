@@ -57,7 +57,7 @@ void GameSound::begin(Game& game) {
 void GameSound::play(const SoundCue& c) {
     PlayOptions o;
     o.position = c.position, o.positioned = c.positioned;
-    o.owner = c.owner, o.channel = c.channel, o.volumeDb = c.volumeDb, o.loudspeaker = c.loudspeaker;
+    o.owner = c.owner, o.channel = c.channel, o.volumeDb = c.volumeDb, o.loudspeaker = c.loudspeaker, o.task = c.task;
     switch (c.kind) {
     case SoundCue::Kind::Play: {
         // What goes on and on and is nobody's could never be stopped: once through is enough.

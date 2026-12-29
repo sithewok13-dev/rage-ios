@@ -2209,8 +2209,11 @@ float Game::tell(const std::string& name, Vec3 at, uint64_t owner, bool everywhe
     const EntityId who = speakerOf(owner);
     VoiceLine line;
     if (people_) people_->cut(who);
-    if (!people_ || !people_->caption(who, name, nameKey, uint32_t(world_->tick()), near ? &at : nullptr, line) || line.sample.empty()) return voice(name, at, owner), 0.0f;
-    speak(line.sample, at, owner);
+    const bool recorded = people_ && people_->caption(who, name, nameKey, uint32_t(world_->tick()), near ? &at : nullptr, line) && !line.sample.empty();
+    if (recorded) speak(line.sample, at, owner);
+    else voice(name, at, owner), line.seconds = 0;
+    // Who speaks to the player from afar comes along in the car: a radio, whatever place the level gives it.
+    if (everywhere) sounds_.back().task = true, sounds_.back().positioned = !driving() && !riding();
     return line.seconds;
 }
 
