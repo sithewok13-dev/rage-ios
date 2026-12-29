@@ -171,7 +171,7 @@ const char* kUsage =
     "  around                      what stands around him, as far as 150 units\n"
     "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
     "  trek ENTITY|X,Y,Z           drives as near to it as a vehicle gets, over open ground too\n"
-    "  chase DRONE X,Y,Z>X,Y,Z...  [N]  along a line at full power and off its end, until the drone was hit, at most N times\n"
+    "  takeoff DRONE X,Y,Z>X,Y,Z...  [N]  along a line at full power and off its end, until the drone was hit, at most N times\n"
     "  reaches DRONE               whether the vehicle can get to a drone in the air at all, with nobody at the wheel\n"
     "  leap DRONE [RUNS]           put the vehicle down all round a drone in the air and drive at it, until that works; with\n"
     "                              RUNS only on roads, and what is printed then can be given to vault\n"
@@ -3106,7 +3106,7 @@ int main(int argc, char** argv) {
                 in.throttle = s.game->car()->vehicle.speed() > 40 ? -0.6f : 0;
                 s.step(in);
             }
-        } else if (c == "chase" && s.game->car()) {
+        } else if (c == "takeoff" && s.game->car()) {
             // Along a line that "reaches" has found, from standing and at full power all the way: nothing is slower than that
             // line, so nothing may brake, and once past its last place the wheel is let go.
             const std::string name = word();
@@ -3120,7 +3120,7 @@ int main(int argc, char** argv) {
             const int tries = int(number(8));
             const Entity* const e = s.game->world().find(name);
             if (!e || !known || line.size() < 2 || !s.game->driving()) {
-                fail("chase " + name);
+                fail("takeoff " + name);
                 continue;
             }
             const EntityId id = e->id;
@@ -3207,9 +3207,9 @@ int main(int argc, char** argv) {
                 const bool thrown = !s.game->driving() && s.game->playerAlive();
                 flies(goal, near, above, there);
                 if (thrown) remount();
-                std::printf("%8.2f  chase %s %s: from (%.0f %.0f %.0f), left the ground with %.0f, passed %.0f away, %.0f above\n", s.time(), name.c_str(), there() ? "HIT" : "missed", double(began.x), double(began.y), double(began.z), double(lip), double(near), double(above));
+                std::printf("%8.2f  takeoff %s %s: from (%.0f %.0f %.0f), left the ground with %.0f, passed %.0f away, %.0f above\n", s.time(), name.c_str(), there() ? "HIT" : "missed", double(began.x), double(began.y), double(began.z), double(lip), double(near), double(above));
             }
-            if (!there()) fail("chase " + name);
+            if (!there()) fail("takeoff " + name);
             for (int k = 0; k < 60 * 6 && s.game->driving(); ++k) {
                 GameInput in;
                 in.throttle = s.game->car()->vehicle.speed() > 40 ? -0.6f : 0;
