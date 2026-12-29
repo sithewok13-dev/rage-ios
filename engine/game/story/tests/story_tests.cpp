@@ -582,6 +582,26 @@ TEST(there_and_back_with_a_save_at_every_stage) {
     CHECK(r->story.jobs().state(kJob) == JobState::Completed && r->story.count("inventory/coin") == 15);
 }
 
+// Whoever drives out of town before he has talked to whom it goes on with has nothing to do outside.
+TEST(outside_the_objective_leads_back_to_who_is_next_in_town) {
+    Rig r;
+    r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"), "jobType = \"JOBTYPE_REQUIRED\"; ");
+    r.files["map/land/land"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("gate", "idVolume_ShowGui_Leveltransition", at(700, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                               entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"town\";");
+    r.story.newGame("land/land", "spot");
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);  // he has not been there yet
+    const auto go = [&](const char* map, const char* spot) { return r.story.goTo(map, spot), r.story.leave(*r.world), r.enter(); };
+    CHECK(go("town", "spot_a"));
+    CHECK(r.story.objective(*r.world).personKey == "#ann");
+    CHECK(go("land/land", "spot"));
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.personKey == "#ann" && o.job == kJob && o.hasPlace && o.entity == r.world->find("gate")->id);
+    // Not once that has gone on without him.
+    r.world->applyJob(kJob, JobState::Failed);
+    CHECK(r.story.objective(*r.world).personKey.empty());
+}
+
 TEST(the_objective_leads_there_and_back) {
     Rig r;
     r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"),

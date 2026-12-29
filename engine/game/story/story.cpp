@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <sstream>
 #include <tuple>
 
 #include "engine/game/story/save_file.h"
@@ -33,7 +34,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed", *const kNextUp = "next up", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -745,6 +746,20 @@ constexpr float kBeforeGate = 300;  // from it
 // The main story may only have a mark in some other level. Whoever is done with a side job then needs the way out.
 Objective Story::objective(World& world) {
     Objective o = nextGoal(world);
+    // Between two jobs only the town knows with whom it goes on. Whoever drives out has nothing to do there: then back to him.
+    const std::string who = !o.hasPlace || !o.noteKey.empty() ? "" : o.personKey;
+    if (!isOpenCountry(map_)) {
+        const auto was = extras_.find(kNextUp);
+        const std::string now = map_ + "\n" + who + "\n" + o.job + "\n" + char('0' + int(jobs_.state(o.job)));
+        const std::string old = was == extras_.end() ? "" : std::string(was->second.begin(), was->second.end());
+        if (!who.empty() && old != now) extras_[kNextUp].assign(now.begin(), now.end());
+        else if (who.empty() && old.compare(0, map_.size() + 1, map_ + "\n") == 0) extras_.erase(was);
+    } else if (const auto was = extras_.find(kNextUp); was != extras_.end() && !o.hasPlace && o.noteKey.empty() && o.personKey.empty()) {
+        std::istringstream in(std::string(was->second.begin(), was->second.end()));
+        std::string town, name, job, state;
+        std::getline(in, town), std::getline(in, name), std::getline(in, job), std::getline(in, state);
+        if (state == std::string(1, char('0' + int(jobs_.state(job)))) && placeIs(world, wayOut(world, [&](const std::string& map) { return map == town; }), o)) o.personKey = name, o.job = job;
+    }
     if (!o.hasPlace && !isOpenCountry(map_) && overHere()) {
         const Entity* out = wayOut(world, isOpenCountry);
         placeIs(world, out ? out : wayOut(world, [&](const std::string& map) { return map != map_; }), o);
