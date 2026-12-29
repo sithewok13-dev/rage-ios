@@ -10,13 +10,21 @@ an assumption. Swings of half that size are counted as well ("faint ones"), beca
 without reaching the threshold.
 
 **How to count.** `rage_play GAMEDIR LEVEL --flashes [--calm] [--log] COMMAND...` looks at 30 pictures a second and prints
-the seconds with many flashes and the most there were. What only turning around does is left out. `--calm` is the switch
+the seconds with many flashes and the most there were. What only turning around does is left out. A second
+number, "of light alone", leaves out who and what moves by itself as well: somebody pale who fights quite close before a dark
+wall is counted as a flash, though no light flashes. `--calm` is the switch
 "Reduce flashing". It is a measurement by a rule in the software preview, not on a phone, and no medical guarantee.
+
+**What was counted.** Every level but Subway Town, about two minutes of each: walking, fighting where a story step starts there,
+and firing where one may. Of light alone there were never more than two flashes in a second, and with any of the player's guns
+held down in a dark room three at most. With what moves there were up to seven for a few seconds in six levels: attackers who
+swing their arms right before the eye. Nothing of that is light, and it is left as it is.
 
 **What is limited for everybody**
 
 - flickering lamps stay closer to their mean, in `engine/render/look.h`
-- muzzle flashes of automatic guns are smaller, in `Game::drawOwnFlash`
+- muzzle flashes of automatic guns are less than half as large as those of single shots (in a dark place a third more is too much
+  already), in `Game::drawOwnFlash`
 - films on screens fade very shortly instead of cutting, `calmFilm()` in `engine/formats/screen_video.h`
 - large flames burn more slowly near by, and one sees through them quite close, in `engine/game/play/level_effects.cpp`
 - which fires are left out when there are too many changes slowly, in the same file

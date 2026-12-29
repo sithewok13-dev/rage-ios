@@ -25,6 +25,7 @@
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/game_level.h"
 #include "engine/game/world/script_machine.h"
+#include "engine/scene/surface_brightness.h"
 
 namespace rage::game {
 namespace {
@@ -226,6 +227,9 @@ void GameAssets::bind(Scene& scene) {
         if (!m->shieldlessName.empty()) m->shieldless = findMesh(scene, m->shieldlessName);
         for (CharacterModel::Piece& p : m->pieces) p.mesh = findMesh(scene, p.meshName);
     }
+    SurfaceBrightness surface(scene);
+    for (auto& [name, m] : models)
+        if (!m->hitBoxes.empty() && m->mesh != kNone) m->dark = darkness(surface.of(scene.meshes[m->mesh]));
     for (auto& [shape, mesh] : cloths) mesh = findMesh(scene, clothMeshName(shape));
     for (auto& [kind, mesh] : cables) mesh = findMesh(scene, cableMeshName(kind.first, kind.second));
     // The level may have placed the same model under a name in other letters.

@@ -187,6 +187,8 @@ PlaceLight LightField::at(Vec3 p) const {
 
 PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p) { return field ? field->at(p) : placeLight(env); }
 
+float leastLight(const DynamicInstance& i) { return i.scenery ? kLeastLightOfScenery : kLeastLight + (kLeastLightOfFoe - kLeastLight) * clampf(i.foe, 0, 1); }
+
 PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away, bool portrait, float least) {
     PlaceLight l, own;
     const float counts = portrait && field ? field->portraitAt(p, own) : 0;

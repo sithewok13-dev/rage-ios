@@ -111,6 +111,7 @@ struct DynamicInstance {
     uint32_t firstJoint = 0, jointCount = 0;  // in DynamicFrame::joints; 0 joints: bind pose
     bool portrait = false;    // has lamps of its own in the level, if any are near: LightField::portrait
     bool scenery = false;     // nothing that one has to make out in the dark: kLeastLightOfScenery
+    float foe = 0;            // somebody one has to see before they shoot. 1: with kLeastLightOfFoe, 0: with kLeastLight
     uint64_t hidden = 0;      // bit n: submeshes of part n are not drawn, armour that came off
     // In DynamicFrame::wounds. What has any leaves gaps there, which its twin with `wounded` set fills, and only those:
     // engine/render/wounds.h. For virtual textures that do not blend; all else is drawn whole by the first of the two.

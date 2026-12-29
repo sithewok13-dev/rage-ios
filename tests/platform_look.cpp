@@ -328,6 +328,11 @@ TEST(things_have_the_light_of_their_place) {
         const int scenery = renderSoftware(dark, p).pixel(16, 16)[1];
         CHECK(plain > 60 && scenery > 15);
         CHECK_NEAR(float(scenery) / plain, kLeastLightOfScenery / kLeastLight, 0.03);
+        // Who fights the player is brighter, and changes slowly to and from that.
+        frame.world[0].scenery = false, frame.world[0].foe = 1;
+        CHECK_NEAR(float(renderSoftware(dark, p).pixel(16, 16)[1]) / plain, kLeastLightOfFoe / kLeastLight, 0.06);
+        frame.world[0].foe = 0.5f;
+        CHECK_NEAR(leastLight(frame.world[0]), (kLeastLightOfFoe + kLeastLight) / 2, 1e-4);
     }
     // The same baked into the vertices.
     bakePlaceLight(s, *f);
@@ -836,7 +841,7 @@ TEST(a_shot_lights_the_wall) {
     look.fogColor = {1, 1, 1};
     DynamicFrame f;
     const auto light = [&](float away, bool calm = false) {
-        f.shines.clear(), f.shines.push_back({p.eye + Vec3{away, 0, 0}, 2, {0.8f, 0.8f, 0.8f}, 3});
+        f.shines.assign(1, Shine{p.eye + Vec3{away, 0, 0}, 2, {0.8f, 0.8f, 0.8f}, 3});
         RenderQuality q = p.quality;
         q.calm = calm;
         std::vector<ThrownDraw> out;
