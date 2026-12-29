@@ -210,6 +210,23 @@ TEST(etc2_blocks) {
     }
 }
 
+// Whoever makes this faster: the blocks were always the same so far, and pictures can be compared because of that.
+TEST(etc2_blocks_are_the_same_as_ever) {
+    uint32_t r = 1;
+    uint64_t rgb = 0xcbf29ce484222325ull, alpha = rgb;
+    for (uint32_t b = 0; b < 20000; ++b) {
+        uint8_t in[64], block[8];
+        const auto next = [&] { return r = r * 1664525 + 1013904223, r >> 16; };
+        const uint32_t wide = 1 + next() % (b % 2 ? 24 : 256), slope = next() % 20, from = next() % 256;
+        for (uint32_t i = 0; i < 64; ++i) in[i] = uint8_t(from + (b % 3 ? next() % wide : 0) + slope * (i / 4 % 4) + i % 4 * (b % 5));
+        encodeEtc2Rgb(in, block);
+        for (uint8_t v : block) rgb = (rgb ^ v) * 0x100000001b3ull;
+        encodeEacAlpha(in, block);
+        for (uint8_t v : block) alpha = (alpha ^ v) * 0x100000001b3ull;
+    }
+    CHECK(rgb == 0x2195b436f0c595e2ull && alpha == 0x3e5d4b34e3216fa3ull);
+}
+
 TEST(streamer_loads_what_the_view_needs) {
     std::shared_ptr<FakePages> source;
     Client c(floorScene(32, 64, &source), size_t(64) << 20);
@@ -230,6 +247,20 @@ TEST(streamer_loads_what_the_view_needs) {
     far.checkTables();
     CHECK(far.levelAt(16, 16) >= 1);
     CHECK(far.s.stats().loaded < c.s.stats().loaded);
+}
+
+TEST(streamer_fetches_everything_before_the_first_picture) {
+    for (size_t least : {1, 32, 1000}) {
+        std::shared_ptr<FakePages> one, two;
+        Client a(floorScene(32, 64, &one), size_t(64) << 20), b(floorScene(32, 64, &two), size_t(64) << 20);
+        a.s.setView(above(10, 10, 2)), b.s.setView(above(10, 10, 2));
+        a.settle();
+        size_t pages = 0;
+        while (b.s.fetch(least)) pages += b.take(64);  // comes to an end though fewer than `least` are left
+        b.checkTables();
+        CHECK(pages == b.s.stats().loaded && pages == a.s.stats().loaded && two->reads == one->reads);
+        CHECK(b.s.stats().waiting == 0 && !b.s.fetch(least));
+    }
 }
 
 TEST(streamer_reads_every_page_once_while_plans_change) {

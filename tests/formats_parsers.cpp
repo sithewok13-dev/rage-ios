@@ -22,6 +22,62 @@ TEST(inflate_stored_and_fixed_blocks) {
     CHECK(inflateRaw(fixed, sizeof fixed, out, 12) == InflateResult::Ok && !std::memcmp(out, "abcabcabcabc", 12));
 }
 
+// inflateRaw has a quick way for the middle of the data, inflateStream has none: they must agree on everything.
+TEST(inflate_is_the_same_both_ways) {
+    uint32_t seed = 9;
+    const auto next = [&](uint32_t n) { return seed = seed * 1664525 + 1013904223, (seed >> 12) % n; };
+    for (int round = 0; round < 60; ++round) {
+        std::vector<uint8_t> plain, packed;
+        uint64_t bits = 0;
+        int count = 0;
+        const auto put = [&](uint32_t value, int n) {
+            for (bits |= uint64_t(value) << count, count += n; count >= 8; bits >>= 8, count -= 8) packed.push_back(uint8_t(bits));
+        };
+        const auto code = [&](uint32_t value, int n) { while (n--) put(value >> n & 1, 1); };  // codes come from the top
+        const auto symbol = [&](uint32_t s) {
+            if (s < 144) code(48 + s, 8);
+            else if (s < 256) code(400 + s - 144, 9);
+            else if (s < 280) code(s - 256, 7);
+            else code(192 + s - 280, 8);
+        };
+        put(1, 1), put(1, 2);
+        const size_t size = 200 + next(4000);
+        while (plain.size() < size) {
+            if (plain.empty() || next(3)) {
+                plain.push_back(uint8_t(next(256))), symbol(plain.back());
+                continue;
+            }
+            // Lengths 3 to 10, 11 to 12 and 258; distances 1 to 4 and, with 7 more bits, 257 to 384.
+            const uint32_t kind = next(10), length = kind < 8 ? 3 + kind : kind == 8 ? 11 + next(2) : 258;
+            symbol(kind < 9 ? 257 + kind : 285);
+            if (kind == 8) put(length - 11, 1);
+            uint32_t distance = 1 + next(uint32_t(std::min<size_t>(4, plain.size())));
+            if (plain.size() > 400 && next(2)) distance = 257 + next(128), code(16, 5), put(distance - 257, 7);
+            else code(distance - 1, 5);
+            for (uint32_t k = 0; k < length; ++k) plain.push_back(plain[plain.size() - distance]);
+        }
+        symbol(256);
+        if (count) put(0, 8 - count);
+        for (int broken = 0; broken < 20; ++broken) {
+            std::vector<uint8_t> in = packed;
+            if (broken == 1) in.resize(next(uint32_t(in.size())));
+            if (broken > 1) in[next(uint32_t(in.size()))] ^= uint8_t(1u << next(8));
+            in.shrink_to_fit();
+            std::vector<uint8_t> a(plain.size()), b;
+            size_t at = 0;
+            const auto read = [&](uint8_t* to, size_t most) {
+                const size_t n = std::min(most, in.size() - at);
+                return std::copy_n(in.begin() + std::ptrdiff_t(at), n, to), at += n, n;
+            };
+            const InflateResult x = inflateRaw(in.data(), in.size(), a.data(), a.size());
+            const InflateResult y = inflateStream(read, plain.size(), [&](const uint8_t* p, size_t n) { return b.insert(b.end(), p, p + n), true; });
+            if (!broken) CHECK(x == InflateResult::Ok && y == InflateResult::Ok && a == plain);
+            if (x == InflateResult::Ok && y == InflateResult::Ok) CHECK(a == b);
+            if (y == InflateResult::Ok) CHECK(x == InflateResult::Ok);
+        }
+    }
+}
+
 TEST(decl_styles) {
     Decl d;
     std::string error;
