@@ -470,13 +470,15 @@ TEST(who_is_locked_in_for_good_is_let_out_but_not_in) {
 // The same in a wide hall, where nothing shows that he is shut in. Only a save from when one still walked through locked
 // doors lets him out of there; so it does once more if he saves again before that.
 TEST(a_save_from_when_locked_doors_let_everybody_through_lets_him_out) {
-    for (const int how : {0, 1, 2}) {  // an older save; one from today; an older one that is saved again
+    // An older save; one from today; an older one that is saved again; the first two with a door that something might open.
+    for (const int how : {0, 1, 2, 3, 4}) {
         Trip t;
         twoRooms(t.rig.assets.nav);
         t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
         t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(800, 0, 0)) + entity("door", "idDoor_Parametric", at(0, 0, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/wide\"; }");
+        if (how > 2) t.more += entity("opener", "idTarget_Unlock", target("door"));
         CHECK(t.enter());
         auto& kept = t.campaign.story().extras();
         const auto again = [&] {
@@ -484,7 +486,7 @@ TEST(a_save_from_when_locked_doors_let_everybody_through_lets_him_out) {
             return t.enter();
         };
         CHECK(again());
-        if (how != 1) {
+        if (how != 1 && how != 4) {
             t.game().store();
             CHECK(kept.erase("walked through doors") == 1);
             CHECK(t.enter());
@@ -495,7 +497,9 @@ TEST(a_save_from_when_locked_doors_let_everybody_through_lets_him_out) {
         GameInput go;
         go.forward = 1;
         t.rig.run(50, go);
-        CHECK((t.game().playerFeet().x > 0) == (how != 1));
+        CHECK((t.game().playerFeet().x > 0) == (how == 0 || how == 2));
+        t.rig.run(300, go);
+        CHECK((t.game().playerFeet().x > 0) == (how != 1 && how != 4));
     }
 }
 

@@ -739,7 +739,7 @@ void Game::stepShutOut(float wish) {
 // He stands in a room all of whose doors are locked, and nothing that he has or finds there opens one. An older save may
 // have him there, from when one still walked through them. He is let out by the door that the arrow leads through.
 void Game::stepShutIn(float wish) {
-    constexpr float kTries = 20, kTriesMore = 60, kNearDoor = 70, kWidest = 1200, kAhead = 800;
+    constexpr float kTries = 20, kTriesMore = 60, kTriesLong = 180, kNearDoor = 70, kWidest = 1200, kAhead = 800;
     ShutIn& s = shutIn_;
     using State = PitSearch::State;
     if (length(motion_.feet - s.at) > kPitWide) return void((s.at = motion_.feet, s.tried = s.all = 0, s.room.drop()));
@@ -781,7 +781,9 @@ void Game::stepShutIn(float wish) {
             for (size_t i = 0; i < locks.doors.size(); ++i) {
                 const Aabb box = locks.shut[i].box;
                 const Vec3 mid = box.center(), here = motion_.feet - mid;
-                if (!locks.shut[i].forGood || !doorOf(world_->get(locks.doors[i])) || std::find(s.through.begin(), s.through.end(), locks.doors[i]) != s.through.end() || !leads(box)) continue;
+                // Something may still open it; but that may have been passed by back then, or been lost.
+                if (!locks.shut[i].forGood && s.all < kTriesLong) continue;
+                if (!doorOf(world_->get(locks.doors[i])) || std::find(s.through.begin(), s.through.end(), locks.doors[i]) != s.through.end() || !leads(box)) continue;
                 if (passes(locks.doors[i], box, [&](Vec3 p) { return (p.x - mid.x) * here.x + (p.y - mid.y) * here.y < 0; })) return log("behind a door that he once walked through: put before it");
             }
         }
