@@ -1369,30 +1369,50 @@ std::vector<Vec3> floorPlaces(const NavMesh& nav, float every) {
 // here, as things are now.
 void arrows(Session& s, float every) {
     const NavMesh& nav = s.assets.nav;
-    const Vec3 home = s.game->playerFeet();
-    std::vector<Vec3> places;
-    {
+    std::vector<Vec3> all = floorPlaces(nav, every), places;
+    const auto reached = [&](const Vec3 home) {
+        places.clear();
         const std::vector<Aabb> shut = s.game->solids().obstacles(Mover::Player);
         NavOptions options;
         options.moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
         options.obstacles = shut.data(), options.obstacleCount = shut.size();
         NavScratch scratch;
-        for (const Vec3 p : floorPlaces(nav, every))
+        for (const Vec3 p : all)
             if (NavPath path; nav.findPath(home, p, options, scratch, path) && path.complete) places.push_back(p);
-    }
+    };
+    reached(s.game->playerFeet());
     int asked = 0, none = 0;
+    size_t stood = 0;
     float longest = 0;
     const std::string map = s.game->assets().map;
-    for (const Vec3 p : places) {
+    while (!places.empty()) {
+        const Vec3 p = places.front();
+        places.erase(places.begin());
+        all.erase(std::find_if(all.begin(), all.end(), [&](Vec3 a) { return lengthSq(a - p) < 1; }));
         for (int i = 0; i < 1200 && !s.game->playerAlive(); ++i) s.step({});
         if (s.game->assets().map != map || s.game->leaving() || !s.game->playerAlive() || s.game->driving()) break;
         s.game->placePlayer(p, 0);
+        ++stood;
         const double from = s.time();
         HudState h;
+        // A film may take him to where there is no way back from: then it is about the places there.
+        bool taken = false;
+        Vec3 last = p;
+        const auto step = [&] {
+            s.step({});
+            const Vec3 now = s.game->playerFeet();
+            taken |= std::hypot(now.x - last.x, now.y - last.y) > 200;
+            last = now;
+        };
         do {
-            for (int i = 0; i < 15; ++i) s.step({});
+            for (int i = 0; i < 15; ++i) step();
             h = s.game->hud();
         } while (!h.way && s.time() - from < 6 && s.game->playerAlive() && !s.game->leaving());
+        if (taken) {
+            for (int i = 0; i < 1200 && s.game->hud().film; ++i) s.step({});
+            reached(s.game->playerFeet());
+            continue;
+        }
         if (h.objective.empty() || h.film || h.remote || !s.game->playerAlive() || s.game->screen() || s.game->leaving()) continue;
         ++asked;
         if (h.way) {
@@ -1402,12 +1422,13 @@ void arrows(Session& s, float every) {
         ++none;
         const Entity* const opener = s.game->world().get(s.game->wayOpener());
         const std::string by = opener ? opener->name : "-";
-        while (!s.game->hud().way && s.time() - from < 40 && s.game->playerAlive() && !s.game->leaving()) s.step({});
+        while (!s.game->hud().way && s.time() - from < 40 && s.game->playerAlive() && !s.game->leaving()) step();
         const Vec3 at = s.game->playerFeet();
-        std::printf("NO ARROW %s at (%.0f %.0f %.0f) \"%s\" opener %s, %s, then at (%.0f %.0f %.0f)\n", map.c_str(), double(p.x), double(p.y), double(p.z), h.objective.c_str(), by.c_str(),
+        const Entity* const goal = s.campaign ? s.game->world().get(s.campaign->story().objective(s.game->world()).entity) : nullptr;
+        std::printf("NO ARROW %s at (%.0f %.0f %.0f) \"%s\" to %s, opener %s, %s, then at (%.0f %.0f %.0f)\n", map.c_str(), double(p.x), double(p.y), double(p.z), h.objective.c_str(), goal ? goal->name.c_str() : "nothing", by.c_str(),
                     s.game->hud().way ? (std::to_string(int(s.time() - from)) + " s").c_str() : "never", double(at.x), double(at.y), double(at.z));
     }
-    std::printf("ARROWS %s: %zu places, %d asked, %d without, %.1f s at most\n", map.c_str(), places.size(), asked, none, double(longest));
+    std::printf("ARROWS %s: %zu places, %d asked, %d without, %.1f s at most\n", map.c_str(), stood, asked, none, double(longest));
 }
 
 // Pictures of a whole level, to look through for what is wrong with it.
