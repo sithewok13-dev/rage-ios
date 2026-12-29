@@ -213,7 +213,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     pitch_ = kick_ = kickYaw_ = kickHold_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = inRow_ = abyss_ = sameAbyss_ = 0, stirred_ = false, landed_ = -10, earlier_.clear();
-    fall_ = {}, wedged_ = {}, niche_ = {}, offLift_ = {}, begins_ = true;
+    fall_ = {}, wedged_ = {}, niche_ = {}, lid_ = {}, offLift_ = {}, begins_ = true;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
     kills_ = 0;
@@ -370,6 +370,81 @@ bool Game::treadAt(Vec3 at, float& height) const {
 }
 
 // Where the way that the arrow leads is out of there. The start of the level may be behind a gate that has shut for good.
+// He dropped into the hollow below a lift while that was up, and it came down again. Its lever may be up there, and nothing else leads out.
+void Game::stepLid(float wish) {
+    constexpr int kAcross = 9, kDecks = 6;
+    constexpr float kTries = 25, kHigh = 250, kAside = 60;  // seconds; from his feet to where one stands on it. Guesses
+    Lid& l = lid_;
+    if (length(motion_.feet - l.at) > kPitWide) return void((l.at = motion_.feet, l.tried = 0, l.room.drop()));
+    if (l.room.state() != PitSearch::State::Searching) {
+        if (wish < 0.5f || !motion_.grounded || (l.tried += kStep) < kTries) return;
+        l.tried = 0, l.lift = kNoEntity;
+        if (foughtHere() || world_->get(solids_->under(tuning_.capsule, motion_.feet))) return;
+        const auto called = [&](const Entity& e) {
+            const auto& ways = world_->passages();
+            const auto& all = world_->entities();
+            return std::any_of(ways.begin(), ways.end(), [&](const World::Passage& p) { return p.floor == e.id; }) ||
+                   std::any_of(all.begin(), all.end(), [&](const Entity& by) { return by.className == "idMover" && std::any_of(by.targets.begin(), by.targets.end(), [&](const std::string& t) { return sameName(t, e.name); }); });
+        };
+        for (const Entity& e : world_->entities()) {
+            const Aabb box = e.className == "idMover" && e.present() ? solids_->boxOf(e.id) : Aabb();
+            const Vec3 f = motion_.feet;
+            if (box.valid() && f.x > box.min.x - kAside && f.x < box.max.x + kAside && f.y > box.min.y - kAside && f.y < box.max.y + kAside && box.max.z > f.z + 30 && box.min.z < f.z + kHigh && called(e)) l.lift = e.id;
+        }
+        if (l.lift == kNoEntity) return;
+        l.from = world_->get(l.lift)->origin;
+        l.room.begin(motion_.feet, true, false);
+    }
+    // As wide as he is, for a line gets out between the lift and the edge of its shaft, and only where he can stand: who would know that
+    // he has to crawl. What does not fit is given as too high for him.
+    const Capsule c{tuning_.capsule.radius, kStandHeight};
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
+    const auto trace = [&](Vec3 a, Vec3 b, TraceHit& hit) {
+        const Vec3 d = b - a, flat{d.x, d.y, 0};
+        const float r = 0.7f * tuning_.capsule.radius;
+        const bool upright = lengthSq(flat) < 1;
+        const Vec3 side = upright ? Vec3{r, 0, 0} : normalize(Vec3{-d.y, d.x, 0}) * r;
+        bool any = solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit);
+        for (const Vec3 by : {side, side * -1.0f, Vec3{0, r, 0}, Vec3{0, -r, 0}}) {
+            if (!upright && by.x == 0 && side.x != 0) break;
+            TraceHit beside;
+            if (!solids_->trace(a + by, b + by, kContentsSolid | kContentsPlayerClip, beside) || (any && beside.fraction >= hit.fraction)) continue;
+            hit = beside, hit.position -= by, any = true;
+        }
+        Contact in;
+        if (any && upright && b.z < a.z && solid.deepest(c, hit.position + Vec3{0, 0, 2}, 3, in)) hit.position.z = a.z + 1000;
+        return any;
+    };
+    if (l.room.step(trace) != PitSearch::State::Pit) return;
+    const PitSearch room = std::exchange(l.room, {});
+    const Entity* const lift = world_->get(l.lift);
+    if (!lift || !lift->present() || length(lift->origin - l.from) > 1 || !room.has(motion_.feet)) return;
+    for (const Ladder& way : solids_->ladders())
+        if (room.has(way.foot) || room.has(way.landing)) return;
+    const Aabb box = solids_->boxOf(l.lift);
+    const Vec3 size = box.extent();
+    Vec3 best;
+    float least = FLT_MAX;
+    for (int i = 0; i < kAcross * kAcross; ++i) {
+        Vec3 from{box.min.x + size.x * (float(i % kAcross) + 0.5f) / kAcross, box.min.y + size.y * (float(i / kAcross) + 0.5f) / kAcross, box.max.z + 5};
+        TraceHit hit;
+        for (int k = 0; k < kDecks && solids_->trace(from, {from.x, from.y, std::max(box.min.z, motion_.feet.z) - 5}, kContentsSolid | kContentsPlayerClip, hit); ++k) {
+            const Vec3 at = hit.position + Vec3{0, 0, 1};
+            from.z = hit.position.z - 5;
+            Contact in;
+            const float far = length(at - motion_.feet);
+            if (hit.normal.z < 0.7f || at.z < motion_.feet.z + 30 || at.z > motion_.feet.z + kHigh || far >= least || room.has(at) || solid.deepest(c, at, 1, in) || solids_->under(c, at) != l.lift) continue;
+            best = at, least = far;
+        }
+    }
+    if (least == FLT_MAX) return;
+    safePlace_ = best, safeYaw_ = yaw_, safeOn_ = l.lift, safeLocal_ = lift->axis.toLocal(best - lift->origin);
+    earlier_.clear(), lately_.clear(), staysShut_.forget();
+    placePlayer(best, yaw_);
+    fade_ = 1;
+    log("shut in under a lift that came down: put onto it");
+}
+
 bool Game::onwards(Aabb pit) {
     pit.min -= Vec3{40, 40, 200}, pit.max += Vec3{40, 40, 60};
     const std::vector<Vec3>& way = guide_.line();
@@ -1131,7 +1206,7 @@ void Game::step(const GameInput& input) {
     if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
-    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_)), stepShutIn(length(wish_)), stepLedge(length(wish_));
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepLid(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_)), stepShutIn(length(wish_)), stepLedge(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 

@@ -897,6 +897,13 @@ private:
     } hall_;
     void stepHall(float wish);
     bool caught() const;
+    struct Lid {
+        Vec3 at, from;
+        float tried = 0;
+        EntityId lift = kNoEntity;
+        PitSearch room;
+    } lid_;
+    void stepLid(float wish);
     bool onwards(Aabb pit);
     bool treadAt(Vec3 at, float& height) const;
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
