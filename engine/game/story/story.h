@@ -198,6 +198,7 @@ private:
     SaveInfo info(int64_t now);
     const Interactions& interactions(const std::string& decl, const std::string& npcName);
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
+    void keepNext(World& world);
     Objective nextGoal(World& world);
     bool overHere() const;  // a level that is only there for side jobs, and those are done
     std::string noteOf(const std::string& job) const;  // the newest of a job under way
