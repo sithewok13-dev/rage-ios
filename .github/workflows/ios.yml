@@ -145,7 +145,7 @@ jobs:
           python3 -m venv venv && venv/bin/pip install --quiet pillow
           for f in shots/*.png; do if [ -e "$f" ]; then venv/bin/python apple/scripts/log_pictures.py "$f"; fi; done
 
-  # Only when a push asks for it with "[the oldest iOS]": the images have none before 18.5, so Apple's is downloaded, 7 GB.
+  # Only when a push asks for it with "[the oldest iOS]": the images have none before 18.5, so Apple's is downloaded.
   oldest:
     name: The oldest iOS
     runs-on: macos-15
@@ -156,6 +156,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Symbols that the oldest iOS has
+        run: python3 apple/scripts/check_symbols.py 15.0 apple/Sources engine/game
       - name: An old iOS
         run: |
           xcrun simctl list runtimes  # wakes the service; without it the first one asked for failed, whatever it was
