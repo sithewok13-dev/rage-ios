@@ -184,24 +184,64 @@ Vec3 wingstickWay(Game& game, const ProjectileDef& def, Vec3 from, Vec3 look, Ve
     return curve(-0.18f);
 }
 
+namespace {
+
+// One step on the way home. Tighter the closer it is, or it would circle. Round to the side, not over its head or into
+// the ground. `side`: -1 to the right, 1 to the left, 0 the shorter way.
+Vec3 homeward(Vec3 dir, Vec3 to, float side, float dt) {
+    Vec3 way = normalize(to);
+    if (dot(way, dir) < -0.2f) {
+        if (side == 0) side = dir.x * way.y - dir.y * way.x < 0 ? -1.0f : 1.0f;
+        way = normalize(Vec3{-dir.y, dir.x, 0} * side, way);
+    }
+    return steer(dir, way, (kSteer * 1.6f + 400 / std::max(100.0f, length(to)) * 4) * dt);
+}
+
+}  // namespace
+
+// Turns for home, on the side where nothing is in the way. `off`: it has hit somebody and may as well fly off him.
+void Projectile::turnBack(Game& game, Vec3 home, Vec3& dir, bool off) {
+    returning_ = true;
+    constexpr float dt = 1.0f / kTicksPerSecond;  // just as it will fly, or it grazes a wall after all
+    const float speed = std::max(50.0f, length(velocity_));
+    const auto clear = [&](Vec3 way, float side) {
+        Vec3 at = at_;
+        for (float t = 0; t < 4; t += dt) {
+            if (length(home - at) < kCatch) return true;
+            way = homeward(way, home - at, side, dt);
+            const Vec3 to = at + way * (speed * dt);
+            TraceHit wall;
+            if (game.solids().trace(at, to, kShotContents, wall)) return false;
+            at = to;
+        }
+        return false;
+    };
+    const float shorter = dir.x * (home.y - at_.y) - dir.y * (home.x - at_.x) < 0 ? -1.0f : 1.0f;
+    for (const float side : {shorter, -shorter})
+        if (clear(dir, side)) return void(side_ = side);
+    side_ = 0;
+    if (!off) return;
+    const Vec3 straight = normalize(home - at_, dir), flat{-straight.y, straight.x, 0};
+    for (const float side : {-0.35f, 0.35f, 0.0f})
+        if (const Vec3 way = normalize(straight + flat * side); clear(way, 0)) return void(dir = way);
+}
+
 bool Projectile::stepWingstick(Game& game, float dt) {
     spin_ += 18 * dt;
     const bool mine = thrower_ == game.world().player();
     float speed = std::max(50.0f, length(velocity_));
     Vec3 dir = velocity_ * (1 / speed);
-    if (!returning_ && flown_ > (target_ != kNoEntity ? def_.range : std::min(def_.range, kOutward))) returning_ = true;
+    const Entity* const owner = game.world().get(thrower_);
+    const Vec3 home = mine ? game.playerEye() - Vec3{0, 0, 16} : owner ? owner->origin + Vec3{0, 0, 60} : at_;
+    if (!returning_ && flown_ > (target_ != kNoEntity ? def_.range : std::min(def_.range, kOutward))) turnBack(game, home, dir, false);
     if (returning_) {
-        const Entity* home = game.world().get(thrower_);
-        if (!home || age_ > 8) return game.sound(def_.breakSound, at_), gone(game);
-        const Vec3 to = (mine ? game.playerEye() - Vec3{0, 0, 16} : home->origin + Vec3{0, 0, 60}) - at_;
+        if (!owner || age_ > 8) return game.sound(def_.breakSound, at_), gone(game);
+        const Vec3 to = home - at_;
         if (length(to) < kCatch) {
             if (mine) game.caught(def_);
             return gone(game);
         }
-        // Tighter the closer it is, or it would circle. Round to the side, not over its head or into the ground.
-        Vec3 way = normalize(to);
-        if (dot(way, dir) < -0.2f) way = normalize(Vec3{-dir.y, dir.x, 0} * (dir.x * way.y - dir.y * way.x < 0 ? -1.0f : 1.0f), way);
-        dir = steer(dir, way, (kSteer * 1.6f + 400 / std::max(100.0f, length(to)) * 4) * dt);
+        dir = homeward(dir, to, side_, dt);
     } else if (target_ != kNoEntity) {
         Bandit* b = game.banditAt(target_);
         if (b && !b->dead()) dir = steer(dir, normalize((atHead_ ? b->head() : b->chest()) - at_, dir), (kSteer + 4 * age_) * dt);
@@ -262,7 +302,11 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         }
         if (target_ == kNoEntity) {
             if (game.random(0, 1) < kBreaks) return at_ = at, game.sound(def_.breakSound, at), gone(game);
-            returning_ = true;
+            // Before what is behind him gets in the way.
+            at_ = at;
+            turnBack(game, home, dir, true);
+            velocity_ = dir * speed;
+            return true;
         }
     } else if (stopped) {
         at_ = end;

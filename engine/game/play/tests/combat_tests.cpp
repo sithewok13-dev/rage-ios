@@ -508,6 +508,25 @@ TEST(a_wingstick_keeps_clear_of_what_stands_beside_the_way) {
     CHECK(close.y < 0.3f);
 }
 
+TEST(a_wingstick_comes_back_from_somebody_at_a_wall) {
+    // He stands with his back to it: there is no room for a wide curve behind him.
+    int back = 0, n = 0;
+    for (const float beside : {-60.0f, -40.0f, -20.0f, 0.0f, 20.0f, 40.0f, 60.0f, 80.0f, 100.0f, 120.0f}) {
+        Rig r;
+        stock(r);
+        CHECK(r.start(guy("guy", 1960, 0, carries("weapon/club") + "health = 60;", -1)));
+        r.game->placePlayer({1500, beside, 0}, 0);
+        for (int i = 0; i < int(beside + 60) * 2; ++i) r.game->random(0, 1);  // other dice for each
+        r.game->give("throwable/wingstick", 3);
+        r.run(kTick, press(&GameInput::throwItem));
+        r.run(4);
+        if (!r.bandit("guy").dead()) continue;
+        ++n;
+        back += r.game->inventory().count("throwable/wingstick") == 3;
+    }
+    CHECK(n >= 8 && back >= n * 4 / 10 && back < n);  // some break on him
+}
+
 TEST(grenades_bounce_and_go_off) {
     const Vec3 v = lobVelocity({0, 0, 50}, {300, 40, 0}, 1000, 0.8f);
     const Vec3 end = Vec3{0, 0, 50} + v * 0.8f - Vec3{0, 0, 0.5f * 1000 * 0.64f};
