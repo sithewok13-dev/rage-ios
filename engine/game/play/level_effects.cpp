@@ -133,7 +133,7 @@ class EffectsPart : public GamePart {
             if (self->className == "idEntityFx") return on ? start(g, *self, lowerName(e.text2), "", false) : stop(g, *self, "");
             for (Emitter& m : emitters_) {
                 if (m.id != self->id) continue;
-                if (on) m.age = 0, m.on = true, m.seen = true, m.ended = once ? double(std::max(0.05f, m.def->seconds() - longest(*m.def))) : 1e9;
+                if (on) m.age = 0, m.on = true, m.seen = true, m.ended = once ? onceOver(*m.def) : 1e9;
                 else m.on = false, m.ended = std::min(m.ended, m.age);
             }
         } else if (e.text == "script fx") {
@@ -201,6 +201,13 @@ class EffectsPart : public GamePart {
         r.until = r.age, r.gone = r.age + (r.particle ? longest(*r.particle) : 0.0f);
         if (!r.what().sound.empty() && r.what().looping) g.silence(uint64_t(r.id));
         if (!r.begun) r.gone = -1;
+    }
+    // When what was let go once makes nothing new any more: each part of it is played as often as it says, or, where that is for ever, one time.
+    static double onceOver(const ParticleDef& d) {
+        double over = std::max(0.05, double(d.seconds() - longest(d)));
+        for (const ParticleStage& s : d.stages)
+            if (s.sceneMaterial != kNone && s.cycles > 1) over = std::max(over, std::max(0.0, double(s.delay)) + double(s.cycles) * double(std::max({0.02f, s.life.at(0, 0), s.life.at(0, 1)}) + std::max(0.0f, s.dead)));
+        return std::min(over, 600.0);
     }
     static float longest(const ParticleDef& d) {
         float most = 0;

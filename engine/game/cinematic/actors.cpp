@@ -1,6 +1,7 @@
 #include "engine/game/cinematic/actors.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace rage::game {
 namespace {
@@ -296,7 +297,8 @@ void CastMember::follow(World& world, DeclLibrary& decls, const Sources& sources
             logic->baseAt = l.base.translation, logic->baseTurn = l.base.rotation;
         }
         build(*logic, decls, sources);
-        heard_ = first ? time(*logic, world) : 0;
+        // This comes before the step of the World, so what belongs to the last one before saving is still to be told.
+        heard_ = first ? std::max(0.0, std::round(time(*logic, world) * kTicksPerSecond) - 1) / kTicksPerSecond : 0;
     }
     if (!logic->over && settled(heard_)) {
         // Only the end matters from now on, and all events up to it were told.

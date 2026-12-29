@@ -20,7 +20,8 @@ endif()
 find_package(Threads REQUIRED)
 
 function(rage_warnings target)
-  target_compile_options(${target} PRIVATE -Wall -Wextra $<$<BOOL:${RAGE_WERROR}>:-Werror>)
+  # Xcode asks for the last one by itself: so it is found here, before the Macs.
+  target_compile_options(${target} PRIVATE -Wall -Wextra $<$<CXX_COMPILER_ID:Clang>:-Wshorten-64-to-32> $<$<BOOL:${RAGE_WERROR}>:-Werror>)
 endfunction()
 
 file(GLOB RAGE_ENGINE_SOURCES CONFIGURE_DEPENDS
@@ -67,7 +68,7 @@ add_executable(rage_preview engine/render/preview/main.cpp)
 target_link_libraries(rage_preview PRIVATE rage_software rage_levels)
 rage_warnings(rage_preview)
 
-add_executable(rage_play engine/game/play/cli/rage_play.cpp engine/game/play/cli/bot.cpp engine/game/play/cli/monkey.cpp engine/game/play/cli/race_life.cpp engine/game/play/cli/watcher.cpp)
+add_executable(rage_play engine/game/play/cli/rage_play.cpp engine/game/play/cli/bot.cpp engine/game/play/cli/monkey.cpp engine/game/play/cli/race_life.cpp engine/game/play/cli/watcher.cpp engine/game/play/cli/gun_table.cpp)
 target_link_libraries(rage_play PRIVATE rage_app rage_game rage_software rage_levels)
 rage_warnings(rage_play)
 add_executable(rage_load engine/game/play/cli/rage_load.cpp)

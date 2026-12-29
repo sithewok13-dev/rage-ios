@@ -50,7 +50,8 @@ jobs:
 
   ipa:
     name: Unsigned IPA
-    needs: linux
+    # At once, beside Linux: what only Xcode finds is known after minutes. The simulators wait for both.
+    if: ${{ !contains(github.event.head_commit.message, '[only the update]') && !contains(github.event.head_commit.message, '[the oldest iOS]') }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -204,7 +205,7 @@ jobs:
 
   simulator:
     name: Run in the simulator
-    needs: linux
+    needs: [linux, ipa]
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -268,7 +269,7 @@ jobs:
 
   screens:
     name: Small and large screens
-    needs: linux
+    needs: [linux, ipa]
     runs-on: macos-15
     timeout-minutes: 100
     steps:

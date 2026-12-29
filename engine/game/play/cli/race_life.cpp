@@ -103,7 +103,7 @@ private:
         std::string why;
         const std::unique_ptr<Screen> board = makeRaceBoard({e}, certificates(), [&](const std::string& k) { return k.empty() ? k : g().assets().strings.get(k); }, "", [&](const RaceEntry& r) {
             if (why = g().noWayTo(r.race.map); !why.empty()) return why;
-            return why = enterRace(*g().assets().decls, *g().story(), r.race, rng_(), g().world().map(), "") ? "" : "it cannot be started with what he has";
+            return why = enterRace(*g().assets().decls, *g().story(), r.race, uint32_t(rng_()), g().world().map(), "") ? "" : "it cannot be started with what he has";
         });
         board->page({874, 402}), board->press("do race");
         if (!why.empty()) return host_.say(name_ + ": " + why), false;

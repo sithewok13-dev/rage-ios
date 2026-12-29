@@ -92,8 +92,10 @@ bool ScriptMotion::follow(World& world, Entity& self, const Entity& spline) {
     points_ = splinePoints(spline);
     if (points_.size() < 2) return points_.clear(), false;
     lengths_.clear();
+    // Sent along the same path again from its end, it begins where it began. Else it would be off by the whole path.
+    const bool again = spline_ == spline.id && way_ == Way::None && lengthSq(localOrigin(world, self) - toLocal(world, self.bindParent, points_.back()) - from_) < 1;
     spline_ = spline.id;
-    from_ = localOrigin(world, self) - toLocal(world, self.bindParent, points_[0]);
+    if (!again) from_ = localOrigin(world, self) - toLocal(world, self.bindParent, points_[0]);
     // A loop that starts over goes on where it is, not a little further off each time.
     if (lengthSq(from_) < 1) from_ = {};
     float whole = 0;
@@ -156,6 +158,16 @@ void ScriptMotion::sway(World& world, Entity& self, float speed, float phase, Ve
     turnUp_ = clampf(speed, -60, 60), turnDown_ = std::fmod(phase, 2 * kPi);
 }
 
+void ScriptMotion::bob(World& world, Entity& self, float speed, float phase, Vec3 depth) {
+    if (!std::isfinite(speed) || !std::isfinite(phase) || !isFinite(depth)) return;
+    // Told so again it goes on about the same place.
+    if (way_ != Way::Bob) from_ = localOrigin(world, self);
+    to_ = depth;
+    way_ = Way::Bob;
+    moveStart_ = world.tick();
+    moveUp_ = clampf(speed, -60, 60), moveDown_ = std::fmod(phase, 2 * kPi);
+}
+
 Vec3 ScriptMotion::turned(float t) const {
     switch (turn_) {
     case Turn::Once: return change_ * easedPart(t * kTicksPerSecond, float(turnTicks_), turnUp_ * kTicksPerSecond, turnDown_ * kTicksPerSecond);
@@ -174,7 +186,9 @@ void ScriptMotion::setAngles(World& world, Entity& self, Vec3 a) {
 }
 
 void ScriptMotion::rebase(World& world, const Entity& self, EntityId parent) {
-    if (way_ == Way::Line) {
+    if (way_ == Way::Bob) {
+        from_ = toLocal(world, parent, toWorld(world, self.bindParent, from_));
+    } else if (way_ == Way::Line) {
         from_ = toLocal(world, parent, toWorld(world, self.bindParent, from_));
         to_ = toLocal(world, parent, toWorld(world, self.bindParent, to_));
     } else if (way_ == Way::Spline) {
@@ -199,7 +213,10 @@ void ScriptMotion::tick(World& world, Entity& self) {
     const bool ended = busy();
     Vec3 origin = localOrigin(world, self);
     Axis axis = localAxis(world, self);
-    if (way_ != Way::None) {
+    if (way_ == Way::Bob) {
+        const double t = double(world.tick() - moveStart_) / kTicksPerSecond;
+        origin = from_ + to_ * float(std::sin(double(moveUp_) * t + double(moveDown_)));
+    } else if (way_ != Way::None) {
         const uint64_t t = world.tick() - moveStart_;
         const float part = easedPart(float(t), float(moveTicks_), moveUp_ * kTicksPerSecond, moveDown_ * kTicksPerSecond);
         if (way_ == Way::Line) {
@@ -243,7 +260,7 @@ void ScriptMotion::tick(World& world, Entity& self) {
 
 void ScriptMotion::state(StateIo& io) {
     io.io(time), io.io(accelerate), io.io(decelerate), io.io(speed);
-    io.enumeration(way_, Way::Spline), io.enumeration(turn_, Turn::Sway);
+    io.enumeration(way_, Way::Bob), io.enumeration(turn_, Turn::Sway);
     io.io(from_), io.io(to_), io.io(spline_), io.io(moveStart_), io.io(moveTicks_), io.io(turnStart_), io.io(turnTicks_);
     io.io(moveUp_), io.io(moveDown_), io.io(turnUp_), io.io(turnDown_), io.io(turnFrom_), io.io(change_), io.io(now_);
     if (io.reading()) points_.clear(), lengths_.clear();

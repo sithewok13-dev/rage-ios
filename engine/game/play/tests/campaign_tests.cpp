@@ -301,6 +301,25 @@ TEST(the_arrow_leads_to_the_way_out_that_is_not_locked) {
     CHECK(pointed() == w.find("near")->id);
 }
 
+// The nearer one is where nobody gets back to: he has jumped down from there, say.
+TEST(the_arrow_leads_to_the_way_out_that_he_gets_to) {
+    Trip t;
+    twoRooms(t.rig.assets.nav, false, true);
+    t.rig.assets.solids.build(boxes({{{-1000, -500, -50}, {1000, 500, 0}}, {{-20, -2000, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}, {{20, -20, 0}, {2000, 20, 300}}}));
+    t.rig.files["job/m"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"elsewhere\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; } }";
+    const auto exit = [](const std::string& name, int y) { return entity(name, "idVolume_ShowGui_Leveltransition", at(600, y, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + target("to_wild")); };
+    t.more = entity("world", "idWorldspawn", "") + exit("near", -300) + exit("other", 400) + entity("to_wild", "idTarget_LevelTransition", at(0, 0, 0) + "mapName = \"game/wild/wild\"; spawnSpot = \"mouth\";");
+    CHECK(t.enter());
+    World& w = t.game().world();
+    t.game().placePlayer({-500, -300, 1}, 0);
+    w.applyJob("m", JobState::Accepted);
+    const auto pointed = [&] { return t.campaign.story().objective(w).entity; };
+    CHECK(pointed() == w.find("near")->id);
+    t.rig.run(25);
+    CHECK(pointed() == w.find("other")->id && t.game().hud().way && t.game().guide().known());
+}
+
 // The core of a field stands behind it, and can be shot from this side, over a wall that nobody gets over.
 TEST(on_the_way_to_a_console_the_core_of_another_gate_is_shot_first) {
     Trip t;
@@ -410,6 +429,77 @@ TEST(who_is_shut_in_by_what_never_moves_is_let_out) {
         CHECK(t.game().playerFeet().x < -310);
         t.rig.run(50);
         CHECK((t.game().playerFeet().x > -300) == !opens);
+    }
+}
+
+// An older save may have him in a room whose door is solid only now, and locked for good. He is let out, but not where
+// something opens it, nor where he can make what grinds the lock open. And nobody gets in like that.
+TEST(who_is_locked_in_for_good_is_let_out_but_not_in) {
+    enum { Locked, Opened, Grinder, Outside };
+    for (const int how : {Locked, Opened, Grinder, Outside}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.files["inventoryitem/inventory/ingredients/gears"] = "{ edit = { maxInventoryCount = 9; } }";
+        t.rig.files["inventoryitem/inventory/recipes/lockgrinder"] = "{ edit = { recipe = \"grinder\"; } }";
+        t.rig.files["recipe/grinder"] = "{ edit = { produces = \"inventory/lockgrinder\"; ingredients = { num = 1; item[0] = { inventoryDecl = \"inventory/ingredients/gears\"; count = 2; } } } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-900, -200, 0}, {-500, -190, 200}}, {{-900, 190, 0}, {-500, 200, 200}}, {{-900, -200, 0}, {-890, 200, 200}},
+                                         {{-510, -200, 0}, {-500, -40, 200}}, {{-510, 40, 0}, {-500, 200, 200}}}));
+        const auto was = t.rig.assets.shapes;
+        t.rig.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/door" ? makeShape(boxes({{{-4, -40, 0}, {4, 40, 200}}})) : was(name); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", how == Outside ? at(-800, 0, 0) : at(600, -300, 0)) +
+                 entity("door", "idDoor_Parametric", at(-505, 0, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/door\"; }") +
+                 (how == Opened ? entity("switch", "idTrigger", at(900, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("door")) : "") +
+                 (how == Grinder ? entity("lock", "idProp_LockGrinder", at(-520, 0, 50)) : "");
+        CHECK(t.enter());
+        t.game().give("inventory/recipes/lockgrinder", 1), t.game().give("inventory/ingredients/gears", how == Grinder ? 2 : 1);
+        CHECK(t.game().inventory().count("inventory/ingredients/gears") == (how == Grinder ? 2 : 1));
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({how == Outside ? -420.f : -600.f, 0, 1}, how == Outside ? kPi : 0);
+        t.rig.run(10);
+        const auto inside = [&] { return t.game().playerFeet().x < -500; };
+        CHECK(inside() == (how != Outside));
+        GameInput go;
+        go.forward = 1;
+        t.rig.run(50, go);
+        CHECK(inside() == (how == Opened || how == Grinder));
+    }
+}
+
+// The same in a wide hall, where nothing shows that he is shut in. Only a save from when one still walked through locked
+// doors lets him out of there; so it does once more if he saves again before that.
+TEST(a_save_from_when_locked_doors_let_everybody_through_lets_him_out) {
+    // An older save; one from today; an older one that is saved again; the first two with a door that something might open.
+    for (const int how : {0, 1, 2, 3, 4}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(800, 0, 0)) + entity("door", "idDoor_Parametric", at(0, 0, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/wide\"; }");
+        if (how > 2) t.more += entity("opener", "idTarget_Unlock", target("door"));
+        CHECK(t.enter());
+        auto& kept = t.campaign.story().extras();
+        const auto again = [&] {
+            t.game().store();
+            return t.enter();
+        };
+        CHECK(again());
+        if (how != 1 && how != 4) {
+            t.game().store();
+            CHECK(kept.erase("walked through doors") == 1);
+            CHECK(t.enter());
+        }
+        if (how == 2) CHECK(again());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-100, 0, 1}, 0);
+        GameInput go;
+        go.forward = 1;
+        t.rig.run(50, go);
+        CHECK((t.game().playerFeet().x > 0) == (how == 0 || how == 2));
+        t.rig.run(300, go);
+        CHECK((t.game().playerFeet().x > 0) == (how != 1 && how != 4));
     }
 }
 
@@ -1089,6 +1179,36 @@ TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
         CHECK((v.position().x > 1200) == (!thing || stays));
         const std::vector<std::string>& log = t.rig.log;
         CHECK(std::any_of(log.begin(), log.end(), [](const std::string& l) { return l.find("too narrow for a vehicle") != std::string::npos; }) == stays);
+    }
+}
+
+// A footbridge is built too narrow for a vehicle. Whoever keeps trying is told to get off, but not where nobody gets on on foot either.
+TEST(who_drives_against_what_is_built_too_narrow_is_told_to_walk) {
+    for (const bool walks : {true, false}) {
+        Trip t;
+        std::vector<Box> all{{{-14000, -5000, -50}, {14000, 5000, 0}}, {{1000, -900, 0}, {1400, -35, 300}}, {{1000, 35, 0}, {1400, 900, 300}}};
+        if (!walks) all.push_back({{1600, -900, 0}, {1640, 900, 300}});
+        t.rig.assets.solids.build(boxes(all));
+        t.rig.assets.nav = floorTo(12500);
+        t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{1000, 0, 0}}, {{3000, 0, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(3000, 0, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.campaign.story().give(kKey, 1);
+        Vehicle& v = t.game().car()->vehicle;
+        t.rig.run(1);
+        CHECK(v.moveTo({600, 0, 0}, 0));
+        t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        t.rig.run(1);
+        CHECK(t.game().driving());
+        const auto told = [&] { return t.rig.logged("too narrow for a vehicle"); };
+        t.rig.run(6, forward());
+        CHECK(told() == 0);
+        t.rig.run(14, forward());
+        CHECK(v.position().x < 1100 && told() == (walks ? 1 : 0));
     }
 }
 

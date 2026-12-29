@@ -79,6 +79,26 @@ void Game::getsToRounds(const Entity& rounds) {
     if (lastRounds_ == rounds.id) lastRounds_ = kNoEntity;
 }
 
+bool Game::lastMagazine() {
+    keepCount();  // the gun in the hand counts its rounds itself
+    if (!inventory_.throwable().empty()) return false;
+    std::string item;
+    int clip = 0;
+    for (const Inventory::Weapon& w : inventory_.weapons()) {
+        WeaponDef gun;
+        if (!readArm(w.name, gun, w.ammo) || gun.melee) continue;
+        if (w.clip > 0) return false;
+        for (const WeaponDef::Load& l : gun.loads) {
+            if (inventory_.count(l.ammo) > 0) return false;
+            if (item.empty() && l.clipSize > 0) item = l.ammo, clip = l.clipSize;
+        }
+    }
+    if (item.empty()) return false;
+    give(item, clip);
+    log("nothing left to shoot with: a last magazine");
+    return true;
+}
+
 EntityId Game::lastRounds(const Entity& target) {
     // Some mind only one kind of shot.
     const bool picky = Openers::isTarget(*world_, target);

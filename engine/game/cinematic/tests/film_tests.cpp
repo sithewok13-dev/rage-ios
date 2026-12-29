@@ -350,6 +350,32 @@ TEST(poses_can_be_held_and_are_saved) {
     CHECK(s.head() > there + 3);
 }
 
+// In the dam a clip blows up the door that the player has to go through, and that comes only once.
+TEST(what_a_clip_sets_off_comes_once_whenever_it_is_saved) {
+    for (int ticks = 1; ticks < 45; ++ticks) {
+        Set s;
+        // At each frame up to where it goes over into the next one.
+        AnimEvents all{"walk", {}};
+        for (int f = 0; f < 20; ++f) all.events.push_back(happening("ae_trigger", f, {"steps"}));
+        s.puppet("test/man.md6", "head")->model.def.events = {all};
+        Story story(*s.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(s.start(Set::counters() + Set::man(), o));
+        s.run(0.2);
+        s.set("walk");
+        s.run(ticks / 60.0);
+        const std::vector<uint8_t> file = story.save(s.game->world());
+        Story again(*s.assets.decls);
+        CHECK(again.load(file, s.error));
+        o.story = &again;
+        CHECK(s.start(Set::counters() + Set::man(), o));
+        s.run(1.5);
+        CHECK(s.calls("steps") == 20);
+    }
+}
+
 TEST(clips_that_carry_their_actor_away) {
     // Both clips move the joint only, so give the walk to the root: the pose starts over where the first one ended.
     Set s;

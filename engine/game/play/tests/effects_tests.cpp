@@ -65,6 +65,24 @@ TEST(emitters_of_a_level_go_on_and_off) {
     CHECK(broken.failed());
 }
 
+// What is let go once plays each of its parts as often as that says, not one time only.
+TEST(what_is_let_go_once_plays_all_its_rounds) {
+    Rig r;
+    ParticleDef d;
+    std::string error;
+    CHECK(parseParticle("{\n \"stage\" {\n count 10\n material m\n cycles 4\n time constant \"1.0\"\n sizeX constant \"5.0\"\n }\n}", {}, d, error));
+    for (ParticleStage& s : d.stages) s.sceneMaterial = 0;
+    r.assets.particles.put("test/four", std::move(d));
+    CHECK(r.start(entity("dust", "idParticleEmitter", at(300, 0, 60) + "cycleTrigger = true; startOff = true; particleSystem = \"test/four\";\n")));
+    r.run(1);
+    CHECK(drawn(r) == 0);
+    r.game->world().activateByName("dust", r.game->world().player());
+    r.run(3);
+    CHECK_NEAR(double(drawn(r)), 10, 2);
+    r.run(3);
+    CHECK(drawn(r) == 0);
+}
+
 // There is only room for so many. Who is left out must not come and go with every little change.
 TEST(emitters_do_not_blink_where_there_are_too_many) {
     Rig r;

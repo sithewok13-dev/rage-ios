@@ -524,6 +524,22 @@ TEST(a_grenade_may_fall_apart_into_others) {
     CHECK(r.logged("explosion") == 21 && r.game->flying().empty());
 }
 
+// 70 ms are not a whole number of steps: what one interval runs over by must not be lost, or he shoots a sixth more slowly.
+TEST(automatic_fire_of_others_keeps_to_its_interval) {
+    Rig r;
+    stock(r);
+    r.files["weapon/weapon/hose"] =
+        "{ edit = { initialAmmoDecl = \"ammo/drop\"; initialBurstMode = \"BURSTMODE_FULLAUTO\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/drop\"; clipSize = 200; } } firingInterval = 70; maxRange = 3000;"
+        " skillSettings = { skillSettings[1] = { minBurstDuration = 5000; maxBurstDuration = 5000; } } } }";
+    r.files["ammo/ammo/drop"] = "{ edit = { projectileDecl = \"drop\"; } }";
+    r.files["projectile/drop"] = "{ edit = { hitscan = false; maxRange = 3000; notHitscanInfo = { speed = 30; physicsProperties = { noGravity = true; } } } }";
+    CHECK(r.start(guy("guy", 700, 0, carries("weapon/hose"))));
+    for (int i = 0; i < 600 && r.game->flying().size() < 2; ++i) r.run(kTick);  // he waits a moment after his first
+    const size_t before = r.game->flying().size();
+    for (int i = 0; i < 120; ++i) r.run(kTick);
+    CHECK(before == 2 && r.game->flying().size() >= 29 && r.game->flying().size() <= 31);
+}
+
 TEST(clubs_can_be_thrown) {
     Rig r;
     stock(r);

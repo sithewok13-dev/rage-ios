@@ -71,6 +71,25 @@ TEST(shots_of_a_burst_come_by_their_gap) {
     CHECK(!g.step(kTick, true, false, false).fired);  // too soon
 }
 
+TEST(guns_are_as_fast_as_they_say_whatever_the_steps_are) {
+    for (const float interval : {0.1f, 0.12f, 0.25f, 0.07f})
+        for (const bool held : {true, false}) {
+            WeaponDef d;
+            d.clipSize = 1000, d.interval = interval, d.automatic = held;
+            Gun g;
+            g.equip(d, 1000, 0, {});
+            int shots = 0;
+            for (int i = 0; i < 60 * 12; ++i) shots += g.step(kTick, held || i % 2 == 0, false, false).fired;
+            if (held || interval > 0.1f) CHECK_NEAR(float(shots), 12 / interval, held ? 1.5f : 3.5f);
+            // A pause is no credit: two in a row are as far apart as ever.
+            for (int i = 0; i < 100; ++i) g.step(kTick, false, false, false);
+            CHECK(g.step(kTick, true, false, false).fired);
+            int n = 1;
+            while (n < 100 && !g.step(kTick, held || n % 2 == 0, false, false).fired) ++n;
+            CHECK(float(n) * kTick > interval - 1e-3f);
+        }
+}
+
 TEST(kick_and_the_rest_come_from_the_decls) {
     Rig r;
     r.files["weapon/weapon/gun"] =
@@ -78,8 +97,8 @@ TEST(kick_and_the_rest_come_from_the_decls) {
         " allowQuickuseDuringReload = false; barrelSpin = true; nameRotation = \"b\"; restSpin = 90; ironSightZoom = { zoomedFOV = 50; crouched_scale = 0.75; } } }";
     r.files["ammo/ammo/g"] = "{ edit = { projectileDecl = \"g\"; ammoSlot = 2; lowAmmoWarningCount = 5; lowAmmoWarningSound = \"low\"; } }";
     r.files["projectile/g"] =
-        "{ edit = { damageDecl = \"a\"; aimAssistRange = 512; impactEffectTable = \"Dents\"; weaponFeedBack = { pitchKickAmount = 3; pitchKickAmountDelta = 1; pitchKickSpeedInto = 40;"
-        " pitchKickSpeedFrom = 1e9; yawKick = -1; controllerShakeHighMag = 5; controllerShakeHighTime = 50; controllerShakeLowMag = 0.4; doUniqueKick = true; } } }";
+        "{ edit = { damageDecl = \"a\"; aimAssistRange = 512; impactEffectTable = \"Dents\"; tracerInfo = { tracerMtr = \"t\"; tracers = 4; } weaponFeedBack = { pitchKickAmount = 3; pitchKickAmountDelta = 1; pitchKickSpeedInto = 40;"
+        " pitchKickSpeedFrom = 1e9; kickRecoveryDelay = 250; yawKick = -1; controllerShakeHighMag = 5; controllerShakeHighTime = 50; controllerShakeLowMag = 0.4; doUniqueKick = true; } } }";
     WeaponDef w;
     CHECK(readWeapon(*r.assets.decls, "weapon/gun", w));
     CHECK_NEAR(w.kick.pitch, radians(3.0f), 1e-5f);
@@ -90,14 +109,35 @@ TEST(kick_and_the_rest_come_from_the_decls) {
     CHECK(w.rumble.fast == 1 && w.rumble.slowSeconds == 0);
     CHECK_NEAR(w.rumble.fastSeconds, 0.05f, 1e-5f);
     CHECK_NEAR(w.rumble.slow, 0.4f, 1e-5f);
+    CHECK_NEAR(w.kick.hold, 0.25f, 1e-5f);
     CHECK(w.kick.oneWay && !w.throwsWhileReloading);
     CHECK(w.fx == "fx/gun" && w.ammoKind == 2 && w.impactTable == "dents");
-    CHECK(w.lowAmmo == 5 && w.lowAmmoSound == "low");
+    CHECK(w.tracerEvery == 4 && w.lowAmmo == 5 && w.lowAmmoSound == "low");
     CHECK_NEAR(w.assistRange, 512, 0.1f);
     CHECK_NEAR(w.barrelRest, radians(90.0f), 1e-5f);
     CHECK_NEAR(w.zoomCrouch, 0.75f, 1e-5f);
     CHECK(readWeapon(*r.assets.decls, "weapon/pistol", w));  // says nothing of all this
-    CHECK(w.throwsWhileReloading && w.lowAmmo == 0 && w.assistRange == 1088);
+    CHECK(w.throwsWhileReloading && w.tracerEvery == 0 && w.lowAmmo == 0 && w.assistRange == 1088);
+}
+
+TEST(the_view_stays_up_as_long_as_the_round_says) {
+    float after[2];
+    for (const int k : {0, 1}) {
+        Rig r;
+        r.files["projectile/a"] = std::string("{ edit = { damageDecl = \"a\"; weaponFeedBack = { pitchKickAmount = 4; pitchKickSpeedInto = 100; pitchKickSpeedFrom = 40; ") + (k ? "kickRecoveryDelay = 250; " : "") + "} } }";
+        CHECK(r.start(entity("g", "idTarget", at(0, 0, 0))));
+        CHECK(r.game->give("weapon/pistol") == 1 && r.game->selectWeapon("weapon/pistol"));
+        r.run(1.5);
+        const float level = r.game->view().pitch;
+        GameInput in;
+        in.fire = true;
+        r.run(kTick, in), r.run(0.2);
+        after[k] = r.game->view().pitch - level;
+        r.run(1);
+        CHECK_NEAR(r.game->view().pitch, level, 1e-4f);
+    }
+    CHECK_NEAR(after[0], 0, 1e-4f);
+    CHECK(after[1] > radians(1.0f));
 }
 
 TEST(some_aim_with_a_beam) {

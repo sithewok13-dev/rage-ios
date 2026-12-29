@@ -218,6 +218,17 @@ TEST(a_bottle_travels_along_its_rail) {
     CHECK(!offers(r, "box") && moverOf(r.world.find("anchor_spawn")) == nullptr);
 }
 
+TEST(it_gets_dark_before_the_buggys_film_and_light_with_it) {
+    Rig r;
+    CHECK(r.load(entity("film", "idTarget_Count", "call = \"durar_start_cinematic\";")));
+    r.world.spawnPlayer();
+    set(r, "film");
+    r.steps(80), r.take();
+    CHECK(r.count(Type::Signal, "fade") == 1);
+    r.steps(20), r.take();
+    CHECK(r.count(Type::Signal, "fade") == 1 && std::any_of(r.seen.begin(), r.seen.end(), [](const Event& e) { return e.text == "fade" && e.value == 0; }));
+}
+
 TEST(the_buggy_is_handed_over) {
     const std::string level = entity("ask", "idTarget_Count", "call = \"durar_repeat_get_radio\";") + entity("target_actionscript_repeat_durar_pickupradio", "idTarget_Count", "repeat = true; call = \"asks\";") +
                               entity("film_over", "idTarget_Count", "call = \"durar_enable_vehicle_cinematic\";") +

@@ -203,6 +203,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         // Several one after the other.
         if (const float over = clampf(seconds(*p, "burstDuration", 0), 0, 5); over > 0 && out.pellets > 1) out.burstShots = std::exchange(out.pellets, 1), out.burstSeconds = over;
         out.pierces = p->boolean("hitscan_till_solid");
+        if (const std::string& look = p->text("tracerInfo.tracerMtr"); !look.empty() && look != "NULL") out.tracerEvery = std::clamp(int(p->number("tracerInfo.tracers")), 0, 100);
         if (p->find("notHitscanInfo") && p->text("fxDecl").find("plasma") != std::string::npos) out.shine = WeaponDef::Shine::Plasma;
         if (lowerName(p->text("clientType")).find("rocket") != std::string::npos && out.silenced) out.shine = WeaponDef::Shine::None;
         if (const Field* falloff = p->find("damageFalloff"); falloff && !falloff->block) {
@@ -222,6 +223,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
             WeaponDef::Kick& k = out.kick;
             k.pitch = angle("pitchKickAmount", 2, 0, 20), k.pitchVaries = angle("pitchKickAmountDelta", 0, 0, 20), k.yaw = angle("yawKick", 0, -20, 20);
             k.up = angle("pitchKickSpeedInto", 10, 1, 500), k.back = angle("pitchKickSpeedFrom", 20, 1, 500);
+            k.hold = clampf(seconds(*f, "kickRecoveryDelay", 0), 0, 2);
             k.side = angle("yawKickSpeedInto", 10, 1, 500), k.sideBack = angle("yawKickSpeedFrom", 20, 1, 500);
             k.oneWay = f->boolean("doUniqueKick");
         }
@@ -263,7 +265,9 @@ void Gun::equip(const WeaponDef& def, int clip, int reserve, const ReloadTimes& 
 
 Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     Result r;
-    wait_ = std::max(0.0f, wait_ - dt);
+    // What a step was too long by comes off the next pause, or a gun that is not in time with the steps would be slower.
+    wait_ = wait_ > 0 ? wait_ - dt : 0;
+    if (std::fabs(wait_) < 1e-4f) wait_ = 0;
     heat_ = std::max(0.0f, heat_ - def_.spreadMax * 2 * dt);
     const float zoom = aim && (!reloading() || (def_.boltAction && def_.clipSize == 1 && zoom_ > 0)) && def_.zoomFov > 0 ? 1.0f : 0.0f;
     if (!aim) scope_ = 0;
@@ -338,7 +342,7 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     if (queued_ && wait_ <= 0) {
         queued_ = waits_ = false, charge_ = 0;
         // An empty one with rounds left reloads below. A pull must not put that off, or whoever keeps pulling never could.
-        if (clip_ > 0 || reserve_ <= 0) wait_ = def_.interval;
+        if (clip_ > 0 || reserve_ <= 0) wait_ += def_.interval;
         if (clip_ > 0) {
             --clip_;
             heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);

@@ -51,6 +51,9 @@ LevelEntity toEntity(const DeclNode& def, const DeclNode* layers) {
     const DeclNode* render = entityField(edit, "renderModelInfo");
     e.renderModel = text(render, "model");
     if (e.renderModel == "NULL") e.renderModel.clear();
+    // The model of these is only the frame, or one that the game does not have; the leaf is named beside it.
+    if (e.className == "idDoor_Parametric")
+        if (std::string leaf = text(edit, "door"); !leaf.empty() && leaf != "NULL") e.renderModel = std::move(leaf);
     e.customMaterial = text(render, "customMaterial");
     readVec(entityField(render, "scale"), e.scale);
     readVec(entityField(render, "color"), e.color, "rgb");

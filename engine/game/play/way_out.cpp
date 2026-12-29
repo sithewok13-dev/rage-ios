@@ -112,13 +112,17 @@ bool walksTo(const Traces& trace, Vec3 from, Vec3& to, const Fits& fits) {
     return true;
 }
 
-void PitSearch::begin(Vec3 from, bool hall) {
-    hall_ = hall, square_ = hall ? 2 * kSquare : kSquare;
+void PitSearch::begin(Vec3 from, bool hall, bool voids) {
+    hall_ = hall, voids_ = voids, square_ = hall ? 2 * kSquare : kSquare;
     from_ = from, cells_.assign(1, from), known_.clear(), known_.insert(key(from));
     reached_ = {from, from}, next_ = 0, way_ = traces_ = 0, state_ = State::Searching;
 }
 
 PitSearch::Key PitSearch::key(Vec3 p) const { return {int(std::lround((p.x - from_.x) / square_)), int(std::lround((p.y - from_.y) / square_)), int(std::floor(p.z / 40))}; }
+
+bool PitSearch::has(Vec3 p) const {
+    return std::any_of(cells_.begin(), cells_.end(), [&](Vec3 c) { return std::fabs(c.x - p.x) < square_ && std::fabs(c.y - p.y) < square_ && std::fabs(c.z - p.z) < 60; });
+}
 
 PitSearch::State PitSearch::step(const Traces& trace, int most) {
     const int upTo = traces_ + most;
@@ -132,8 +136,9 @@ PitSearch::State PitSearch::step(const Traces& trace, int most) {
 
 // From one place as far as a jump goes, one way. False if that leads out.
 bool PitSearch::leap(const Traces& trace, Vec3 at, int way) {
-    constexpr float kUpTo = 80, kAbyss = 4000, kHalf = 12;
-    const float far = hall_ ? 3000 : 600;
+    constexpr float kAbyss = 4000, kHalf = 12;
+    const float up = voids_ ? 80 : 64;  // or as high as he really gets
+    const float far = !voids_ ? 1500 : hall_ ? 3000 : 600;
     const int leap = hall_ ? 3 : 5;
     const size_t most = hall_ ? 3000 : 260;
     const Vec3 d{std::cos(float(way) * kPi / 8), std::sin(float(way) * kPi / 8), 0}, side = Vec3{-d.y, d.x, 0} * kHalf;
@@ -142,13 +147,16 @@ bool PitSearch::leap(const Traces& trace, Vec3 at, int way) {
     for (int n = 1; n <= leap; ++n) {
         const Vec3 to = at + d * (square_ * float(n));
         bool open = false;
-        for (const float h : {30.0f, 60.0f, kUpTo + 20}) {
+        for (const float h : {30.0f, 60.0f, up + 20}) {
             bool free = true;
             for (const float s : {0.0f, 1.0f, -1.0f}) free = free && !runsInto(at + side * s + Vec3{0, 0, h}, to + side * s + Vec3{0, 0, h});
             if (!free) continue;
             open = true;
-            if (!runsInto(to + Vec3{0, 0, h}, to - Vec3{0, 0, kAbyss})) return false;  // that is no place to stay, but it leads out
-            if (hit.position.z > at.z + kUpTo || (hit.normal.z < 0.5f && hit.position.z > at.z - kSquare)) continue;  // down a steep slope one slides
+            if (!runsInto(to + Vec3{0, 0, h}, to - Vec3{0, 0, kAbyss})) {
+                if (voids_) return false;  // that is no place to stay, but it leads out
+                continue;
+            }
+            if (hit.position.z > at.z + up || (hit.normal.z < (voids_ ? 0.5f : 0.7f) && hit.position.z > at.z - kSquare)) continue;  // down a steep slope one slides
             const Vec3 p = hit.position;
             if (!known_.insert(key(p)).second) continue;
             if (length(p - from_) > far || cells_.size() >= most) return false;

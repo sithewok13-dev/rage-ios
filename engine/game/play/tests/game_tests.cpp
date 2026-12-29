@@ -882,6 +882,20 @@ TEST(sound_follows_the_game_without_data) {
     CHECK(r.game->takeSounds().empty());
 }
 
+TEST(who_moves_takes_his_sounds_along) {
+    Rig r;
+    CHECK(r.start(entity("guy", "idAI2", at(600, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
+    const EntityId guy = r.game->world().find("guy")->id, player = r.game->world().player();
+    const auto follows = [&](uint64_t owner) {
+        r.game->takeSounds();
+        r.game->sound("roar", {600, 0, 60}, owner);
+        const std::vector<SoundCue> all = r.game->takeSounds();
+        return all.size() == 1 ? all[0].follows : EntityId(-2);
+    };
+    CHECK(follows(uint64_t(guy)) == guy);
+    CHECK(follows(0) == kNoEntity && follows(uint64_t(player)) == kNoEntity && follows(1ull << 54) == kNoEntity);
+}
+
 TEST(short_taps_count_at_any_frame_rate) {
     Rig r;
     CHECK(r.start(""));
@@ -977,6 +991,26 @@ TEST(who_gets_into_a_gap_and_not_out_again_is_put_beside_it) {
         CHECK(r.game->playerFeet().z < -30);
         for (int i = 0; i < 400 && !r.logged("wedged in there"); ++i) r.run(0.1, forward());
         CHECK((r.game->playerFeet().z > -5) == !lever && r.logged("wedged in there") == (lever ? 0 : 1));
+    }
+}
+
+// The same below something so low that he only gets in crouched: he cannot jump there, and is not taken to stand in it. If there
+// is room to get up beside it he is left alone, as he may well jump out.
+TEST(who_has_crawled_into_a_gap_and_cannot_get_up_is_helped_too) {
+    for (const bool room : {false, true}) {
+        Rig r;
+        std::vector<Box> all{{{-900, -900, -100}, {900, 900, -45}}, {{-900, -900, -45}, {280, 900, 0}}, {{330, -900, -45}, {900, 900, 0}}, {{280, -900, -45}, {330, -25, 0}}, {{280, 25, -45}, {330, 900, 0}}, {{280, -25, 12}, {300, 25, 16}}};
+        if (!room) all.push_back({{300, -25, 12}, {330, 25, 16}});
+        r.assets.solids.build(boxes(all));
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1))));
+        GameInput in = forward();
+        in.crouch = true;
+        r.run(1, in);
+        r.game->placePlayer({room ? 296.0f : 305.0f, 0, -44}, kPi);
+        r.run(5, in);
+        CHECK(r.game->playerFeet().z < -30 && r.game->playerCrouching());
+        for (int i = 0; i < 200 && !r.logged("wedged in there"); ++i) r.run(0.1, in);
+        CHECK(r.logged("wedged in there") == (room ? 0 : 1) && (r.game->playerFeet().z > -5) == !room);
     }
 }
 
