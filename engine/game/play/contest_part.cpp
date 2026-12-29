@@ -70,8 +70,9 @@ public:
     void event(Game& g, const Event& e) override {
         World& w = g.world();
         const Entity* self = w.get(e.entity);
-        if (e.type == Event::Type::Damaged || (e.type == Event::Type::Signal && e.text == "contest start")) quiet_ = 0;
-        if (quiet_ <= 0 && (e.type != Event::Type::Damaged || (e.other == w.player() && e.entity != w.player()))) dry_ = 0;
+        const bool starts = e.type == Event::Type::Signal && e.text == "contest start";
+        if (e.type == Event::Type::Damaged || starts) quiet_ = 0;
+        if (starts || (e.type == Event::Type::Damaged && e.other == w.player() && e.entity != w.player())) dry_ = 0;
         if (e.type == Event::Type::Died && e.entity == w.player()) {
             shut();
             if (g.story() && g.story()->trip() && !job_.empty()) lost_ = kLieDead;
