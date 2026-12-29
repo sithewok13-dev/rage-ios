@@ -71,7 +71,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
         const uint64_t least = parts ? f.first : f.all;
         o.everything = f.all + kSpare <= f.room;
         o.first = parts && f.first + kSpare <= f.room;
-        o.firstIsBest = o.first && !o.everything;  // or the story stops at the gate to the second wasteland
+        o.firstIsBest = o.first && !o.everything;  // or the story stops after the first
         o.title = o.everything || o.first ? "Copy your game?" : "Not enough free space";
         if (f.zip) o.body = "The game is in a zip file, and the app can unpack it.\n\nUnpacked: " + takes(f.all) + ".\n";
         else if (parts) o.body = "Everything: " + takes(f.all) + ".\nOnly the first part: " + takes(f.first) + ".\n";
@@ -83,7 +83,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
             return o;
         }
         if (parts) o.body += o.everything ? "With everything you can play the story to the end. " : "There is not enough space for everything, but the first part is enough to begin with. ";
-        if (parts) o.body += "With only the first part, the story stops at the gate to the second wasteland, about halfway. The towns, side jobs, and races behind it are missing too. You can copy the rest later and go on from there.";
+        if (parts) o.body += "With only the first part, the story stops after the first wasteland, a little more than halfway. The towns, side jobs, and races of the second one are missing too. You can copy the rest later and go on from there.";
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
         o.body += "Keep the app open, and do not lock the screen. If it stops, you can continue later. The app changes nothing in the folder you chose.";

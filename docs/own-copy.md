@@ -62,7 +62,7 @@ from a computer or a drive.
 3. On the same panel, only the first part of the world to begin with (9.7 GB, 9.3 GB without the sewers), the rest later: "Copy more of the game" in the
    menu, or where the story leads to a place that is not there yet. The first part includes the race that the story asks for,
    which is kept with the tracks. The app recommends everything wherever there is room for it: with the first part alone
-   the story stops at the gate to the second wasteland.
+   the story stops after the first wasteland.
 4. Say which edition it is. Other editions may have other patches or languages; the tool lists what it finds, but only the
    one above has been looked at.
 
