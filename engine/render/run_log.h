@@ -40,6 +40,10 @@ struct Previous {
 // unclear what still belongs to it, too much goes, not too little.
 std::string withoutPlaces(std::string line);
 
+// The same with a "?" for each piece that is no text in UTF-8, as is left of a letter that was cut in two: the system takes all
+// of a text or nothing.
+std::string readable(const std::string& text);
+
 // Once per process. False if the files cannot be written; the reason for the last end is found either way.
 bool open(const Options& options, Previous& previous);
 

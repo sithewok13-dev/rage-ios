@@ -638,7 +638,7 @@ static const char* deviceWord() {
     f.speedsBefore = _speedsBefore;
     if (f.running.empty())  // what is wrong may have ended the app
         if (NSString* before = [NSUserDefaults.standardUserDefaults stringForKey:kRanBefore]) f.running = std::string("the time before: ") + (before.UTF8String ?: "");
-    f.log = Diagnostics.log.UTF8String ?: "";
+    f.log = Diagnostics.log;
     if (!_level) return f;
     f.place = _level->name;
     if (_level->campaign) f.place += " (" + _level->campaign->map() + (_level->campaign->keeps() ? ", story)" : ", tried)");
