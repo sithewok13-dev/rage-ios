@@ -161,7 +161,6 @@ const char* pauseText(Pause why) {
     case Pause::Call: return "Paused: a call, an alarm or Siri";
     case Pause::Headphones: return "Paused: headphones disconnected";
     case Pause::Controller: return "Paused: controller disconnected";
-    case Pause::Window: return "Paused: another window was in front";
     }
     return "";
 }

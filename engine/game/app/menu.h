@@ -65,7 +65,7 @@ struct MenuCommand {
 
 // What the menu is told.
 // What took the game out of the player's hands, if it was not the player. The system does not say whether it is a call.
-enum class Pause { None, Call, Headphones, Controller, Window };
+enum class Pause { None, Call, Headphones, Controller };
 const char* pauseText(Pause why);  // "" for None
 
 struct MenuFacts {
