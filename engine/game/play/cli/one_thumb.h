@@ -13,10 +13,11 @@ namespace rage::game {
 
 class OneThumb {
 public:
-    GameInput step(const GameInput& all, bool driving, float seconds) {
+    // `climbs`: on a ladder it takes a pause for being stuck, and a jump would let go.
+    GameInput step(const GameInput& all, bool driving, bool climbs, float seconds) {
         // What it wants to press is kept until it is there: the test player only taps.
         for (int i = 0; i < kButtons; ++i)
-            if (all.*button(i) && !(driving && i == kBoost)) wanted_[i] = 0.4f;
+            if (all.*button(i) && !(driving && i == kBoost) && !(climbs && i == kJump)) wanted_[i] = 0.4f;
             else wanted_[i] -= seconds;
         if (all.weapon >= 0) weapon_ = all.weapon, weaponFor_ = 0.6f;
         else weaponFor_ -= seconds;
@@ -41,7 +42,7 @@ public:
 private:
     enum class At : uint8_t { Stick, Look, Button };
     static constexpr float kWay = 0.18f, kTurn = 0.6f, kPress = 0.1f;  // seconds
-    static constexpr int kButtons = 15, kFire = 3, kBoost = 13;
+    static constexpr int kButtons = 15, kJump = 2, kFire = 3, kBoost = 13;
     static bool GameInput::*button(int i) {
         static constexpr bool GameInput::* const all[kButtons] = {
             &GameInput::accept, &GameInput::decline, &GameInput::jump, &GameInput::fire, &GameInput::use, &GameInput::heal, &GameInput::reload, &GameInput::melee,

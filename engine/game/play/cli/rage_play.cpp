@@ -1142,7 +1142,7 @@ public:
         const double worked = atWork();
         const bool alive = game->playerAlive();
         const double before = time();
-        if (oneThumb) in = thumb.step(in, game->driving(), 1.0f / kTicksPerSecond);
+        if (oneThumb) in = thumb.step(in, game->driving(), game->climbing(), 1.0f / kTicksPerSecond);
         if (sums) {
             for (const float v : {in.forward, in.right, in.yaw, in.pitch, in.throttle}) pressed = hashBytes(&v, sizeof v, pressed);
             for (const bool b : {in.fire, in.aim, in.jump, in.use, in.reload, in.heal, in.sprint, in.crouch, in.throwItem, in.melee}) pressed = hashBytes(&b, sizeof b, pressed);
