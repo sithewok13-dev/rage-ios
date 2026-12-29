@@ -964,34 +964,36 @@ static const NSTimeInterval kPatience = 90;
         }
         XCTAssertGreaterThanOrEqual(same, 8u);
     };
-    XCUIElement* const all = _app.buttons[@"Copy everything"];
-    XCUIElement* const again = _app.buttons[@"Try again"];
+    // Asked for each time: an element belongs to the app that was started last when it was made. What is left of a copy that
+    // broke off may be only "the rest".
+    const auto button = [&](NSString* name) { return self->_app.buttons[name]; };
+    const auto all = [&] { return [self->_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label IN %@", @[ @"Copy everything", @"Copy the rest" ]]].firstMatch; };
+    NSString *const choose = @"Choose the game's folder", *const again = @"Try again", *const unpack = @"Unpack it";
 
     // The drive is pulled out, and is not back yet, and is.
     [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", drive, @"-RageTestSlow", @"2" ]];
-    XCUIElement* const choose = _app.buttons[@"Choose the game's folder"];
-    XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([button(choose) waitForExistenceWithTimeout:kPatience]);
     const CGSize size = _app.windows.firstMatch.frame.size;
     if (MIN(size.width, size.height) > 380) return;
-    [self press:choose for:all];
-    [self press:all for:_app.staticTexts[@"Copying your game"]];
+    [self press:button(choose) for:all()];
+    [self press:all() for:_app.staticTexts[@"Copying your game"]];
     [NSThread sleepForTimeInterval:3];
     XCTAssertTrue([files removeItemAtPath:drive error:nil]);
     told(@"The copy stopped", @"The app cannot reach the folder", @"1-pulled-out");
-    [self press:again for:_app.staticTexts[@"The folder is out of reach"]];
+    [self press:button(again) for:_app.staticTexts[@"The folder is out of reach"]];
     told(@"The folder is out of reach", @"The app cannot reach the folder", @"2-still-out");
     XCTAssertTrue([files copyItemAtPath:playable toPath:drive error:nil]);
-    [self press:again for:all];
-    [self pressAway:all];
+    [self press:button(again) for:all()];
+    [self pressAway:all()];
     [self rowOf:@"Help and log"];
     whole();
 
     // The computer does not answer. It is stopped, and asked about.
     XCTAssertTrue([files removeItemAtPath:[own stringByAppendingPathComponent:@"Rage"] error:nil]);
     [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", drive, @"-RageTestSlow", @"45" ]];
-    XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
-    [self press:choose for:all];
-    [self press:all for:_app.staticTexts[@"Copying your game"]];
+    XCTAssertTrue([button(choose) waitForExistenceWithTimeout:kPatience]);
+    [self press:button(choose) for:all()];
+    [self press:all() for:_app.staticTexts[@"Copying your game"]];
     XCTAssertTrue([text(@"The drive or the computer has not answered") waitForExistenceWithTimeout:40]);
     [self screenshot:@"look-broken-3-no-answer"];
     [self press:_app.buttons[@"Stop"] for:text(@"It stops as soon as")];
@@ -1003,18 +1005,21 @@ static const NSTimeInterval kPatience = 90;
     [[NSFileCoordinator new] coordinateReadingItemAtURL:[NSURL fileURLWithPath:drive] options:NSFileCoordinatorReadingForUploading error:nil byAccessor:^(NSURL* made) { good = [NSData dataWithContentsOfURL:made]; }];
     XCTAssertTrue(good.length > 1000);
     NSMutableData* const bad = [good mutableCopy];
-    [bad resetBytesInRange:NSMakeRange(good.length / 2, 100)];
+    // In the packed bytes of the archive, a little after its name, which stands there before the list at the end.
+    const NSRange name = [good rangeOfData:[@"gameresources.resources" dataUsingEncoding:NSUTF8StringEncoding] options:0 range:NSMakeRange(0, good.length)];
+    XCTAssertTrue(name.location != NSNotFound && NSMaxRange(name) + 200 < good.length);
+    if (name.location == NSNotFound || NSMaxRange(name) + 200 >= good.length) return;
+    memset(static_cast<char*>(bad.mutableBytes) + NSMaxRange(name) + 60, 0x55, 100);
     XCTAssertTrue(![bad isEqual:good] && [bad writeToFile:zip atomically:YES]);
     [files removeItemAtPath:[own stringByAppendingPathComponent:@"Rage"] error:nil];
     [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", packed ]];
     [self pressAway:_app.buttons[@"Do not ask again"]];
-    XCUIElement* const unpack = _app.buttons[@"Unpack it"];
-    [self press:choose for:unpack];
-    [self press:unpack for:_app.staticTexts[@"The copy stopped"]];
+    [self press:button(choose) for:button(unpack)];
+    [self press:button(unpack) for:_app.staticTexts[@"The copy stopped"]];
     told(@"The copy stopped", @"The zip file is damaged", @"4-damaged-zip");
     XCTAssertTrue([[NSData dataWithContentsOfFile:zip] isEqual:bad] && [good writeToFile:zip atomically:YES]);
-    [self press:again for:unpack];
-    [self pressAway:unpack];
+    [self press:button(again) for:button(unpack)];
+    [self pressAway:button(unpack)];
     [self rowOf:@"Help and log"];
     whole();
     [files removeItemAtPath:here error:nil];
