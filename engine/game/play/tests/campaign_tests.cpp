@@ -859,6 +859,12 @@ TEST(who_stands_under_a_lift_that_comes_down_is_crushed) {
         CHECK(t.game().playerAlive());
         send(130, 60);
         CHECK(t.game().playerAlive() == !crushes);
+        if (crushes) continue;
+        // Down to the ground: he is beside it, and not below the level.
+        send(60, 20);
+        t.rig.run(1);
+        const Vec3 feet = t.game().playerFeet();
+        CHECK(t.game().playerAlive() && std::fabs(feet.z) < 2 && std::max(std::fabs(feet.x - 500), std::fabs(feet.y)) > 165);
     }
 }
 
