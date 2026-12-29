@@ -1553,14 +1553,23 @@ int main(int argc, char** argv) {
     };
     // Along the roads with the thumb on the stick, and a stop at the end.
     bool elsewhere = false;  // it stopped because the arrow leads to another place by now
+    std::optional<Vec3> getOff;  // no road leads all the way for a vehicle, only as far as this
     auto driveTo = [&](Vec3 p, double end, double patience, const std::function<bool()>& until = nullptr, bool arrow = false) {
         const double begun = s.time();
         double turned = begun;
-        elsewhere = false;
+        elsewhere = false, getOff.reset();
         Vehicle& v = s.game->car()->vehicle;
         std::vector<RoadPoint> way;
         const auto plan = [&] {
             way = s.assets.roads.route(v.position(), p, until ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::Drive);
+            // Straight ahead from there is against the next cliff, or it is right above. The arrow leads him to where he gets off.
+            const auto near = [&] { return !way.empty() && length(Vec3{way.back().position.x - p.x, way.back().position.y - p.y, 0}) < 700 && std::fabs(way.back().position.z - p.z) < 300; };
+            if (!until && !near()) {
+                std::vector<RoadPoint> walks = s.assets.roads.route(v.position(), p, RoadNetwork::Use::DriveThenWalk);
+                const bool nearer = !walks.empty() && walks.back().onFoot && (way.empty() || length(walks.back().position - p) < length(way.back().position - p));
+                walks.erase(std::find_if(walks.begin(), walks.end(), [](const RoadPoint& r) { return r.onFoot; }), walks.end());
+                if (nearer && !walks.empty()) way = std::move(walks), getOff = p = way.back().position;
+            }
             // The road marks run close by some walls; whoever sits in a vehicle keeps off them.
             for (RoadPoint& r : way) {
                 const Vec3 at = r.position + Vec3{0, 0, 50};
@@ -3922,6 +3931,7 @@ int main(int argc, char** argv) {
             if (c != "walk") {
                 driveTo(p, end, 60);
                 const Vec3 at = s.game->car()->vehicle.position();
+                if (getOff) std::printf("%8.2f  no road for vehicles to %s: the rest from (%.0f %.0f %.0f) is on foot\n", s.time(), name.c_str(), double(getOff->x), double(getOff->y), double(getOff->z)), p = *getOff;
                 if (c == "drive" && length(Vec3{at.x - p.x, at.y - p.y, 0}) > 700) fail("drive " + name + ": did not arrive"), s.state();
             } else {
                 std::vector<RoadPoint> way = s.assets.roads.route(s.game->playerFeet(), p, RoadNetwork::Use::Walk);
