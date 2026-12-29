@@ -162,6 +162,8 @@ public:
     EntityId foe() const { return foe_.id; }
     bool firing() const { return firing_ > 0; }
     Vec3 velocity() const { return motion_.velocity; }
+    const ClipPlayer& moves() const { return player_; }
+    Vec3 barrel() { return muzzle(); }  // the end of it
     // Comes down on a jet pack from there, and fights when it is on the ground. False if it cannot, or that is too low.
     // For drop ships: show the soldier first (World::setHidden), then call this. `land`: where, near to below it.
     bool dropFrom(Game& game, Vec3 from, const Vec3* land = nullptr);
@@ -251,6 +253,9 @@ private:
     void enter(Game& game, State s);
     bool heeds(Game& game, State s);  // whether orders let it go over to that
     void serve(Game& game, float dt);
+    // Walls that are there for characters only do not hold for long whom the level sends through them.
+    static constexpr float kHeld = 0.4f;
+    bool passes() const { return told_.held > kHeld; }
     bool orderedClip(Game& game, bool moves);
     void orderedMotion(const RigidTransform& moved, Game& game);
     void findPost(Game& game, const Entity& self);
@@ -305,6 +310,7 @@ private:
     bool ranged() const { return !weapon_.melee; }
     bool marksman() const;
     float fireRange() const;
+    bool gunFree(Game& game, Vec3 target, Vec3 middle);
     bool low() const { return state_ == State::Cover && crouched_ && act_ != Act::Run && !(act_ == Act::Fire && side_ == 0); }
     void checkFloor(Game& game);
     void squeeze(Game& game, float dt);
@@ -402,7 +408,10 @@ private:
         bool knows = false;      // where the player is: goes for him when it is over
         bool ready = false;      // the weapon is up
         int gait = 0;
-        bool going = false, lost = false;
+        bool going = false;
+        bool must = false;  // the level has it get there in any case
+        float ahead = 0;    // seconds: straight on from where the path data end
+        float held = 0;     // seconds that it has got nowhere by that
         Vec3 goal;
         float under = 0, expected = 0;  // seconds on the way
         float settle = 0, turn = 0;     // seconds left to come to stand exactly where and how it was told; how far that is
@@ -430,6 +439,10 @@ private:
     // What it knows of the player.
     bool sees_ = false;
     bool hits_ = false;        // no more than air between it and what it sees; some things stop bullets only
+    bool gunBarred_ = false;   // it looks over or round something that its gun does not
+    float gunFor_ = 0;         // seconds of that
+    static constexpr float kAnswersFor = 4;
+    float answers_ = 0;        // seconds: shot at from afar, it shoots back from further than it would by itself
     float barred_ = 0;         // seconds in which that was not so
     float notice_ = 0, sinceSeen_ = 1e9f, senseWait_ = 0;
     Vec3 lastKnown_;
