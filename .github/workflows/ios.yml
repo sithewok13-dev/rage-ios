@@ -308,6 +308,10 @@ jobs:
             for f in "Rage log.txt" status.json; do if [ -e "$docs/$f" ]; then cp "$docs/$f" "looks/$device/"; fi; done
             find ~/Library/Logs/DiagnosticReports -name 'Rage*' -newer stand_in_game -exec cp {} "looks/$device/" \; || true
             grep -hE "Room for pages|Copying the pages|cancelled" "looks/$device/Rage log.txt" | tail -30 || true
+            # testInterruptions must not pass without that having happened. The log drops old lines, the notes do not.
+            for said in "Room for pages cut .* keeping what fits" "Room for pages back" "copied by the GPU" "Room for pages cut .* starting empty"; do
+              grep -qE "$said" "looks/$device/notes.txt" || { echo "$device: never came to \"$said\""; failed=1; }
+            done
             if [ -e "looks/$device/look-failed.png" ]; then
               echo "== the app's log on $device"; tail -60 "looks/$device/Rage log.txt" || true
               echo "== crashes on $device"; find "looks/$device" -name 'Rage*.ips' -exec head -c 6000 {} \;
