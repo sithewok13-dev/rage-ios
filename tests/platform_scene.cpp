@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -54,6 +55,8 @@ TEST(test_level_is_valid_and_deterministic) {
             Vec3 n = cross(b.position - a.position, c.position - a.position);
             CHECK(dot(n, a.normal) > 0);  // winding agrees with normals
             CHECK_NEAR(length(a.normal), 1, 1e-4);
+            const auto sways = [&](const Submesh& u) { return i >= u.firstIndex && i < u.firstIndex + u.indexCount && level().materials[u.material].sways > 0; };
+            if (std::any_of(m.submeshes.begin(), m.submeshes.end(), sways)) continue;
             // Tangent frame agrees with the UVs.
             Vec2 du = b.uv - a.uv, dv = c.uv - a.uv;
             Vec3 e1 = b.position - a.position, e2 = c.position - a.position;

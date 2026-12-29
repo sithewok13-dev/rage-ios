@@ -303,6 +303,49 @@ TEST(extra_effects_go_first_and_come_back_late) {
     }
 }
 
+// They fade out and in.
+TEST(extra_effects_do_not_jump) {
+    ExtraEffects x;
+    CHECK(x.share() == 1 && !x.fading());
+    float before = 1;
+    const auto step = [&](bool warm) {
+        x.add(8, 16, false, false, warm, 1 / 60.0f);
+        CHECK(std::fabs(x.share() - before) < 0.04f && x.share() >= 0 && x.share() <= 1);
+        before = x.share();
+    };
+    step(true);
+    CHECK(!x.on() && x.fading() && x.share() > 0.9f && x.mayHelp(17, 16) && !x.mayHelp(30, 16));
+    for (int i = 0; i < 40; ++i) step(true);
+    CHECK(x.share() == 0 && !x.fading() && !x.mayHelp(17, 16));
+    for (int i = 0; i < 60 * 300 && !x.on(); ++i) step(false);
+    CHECK(x.on() && x.fading());
+    for (int i = 0; i < 40; ++i) step(false);
+    CHECK(x.share() == 1 && !x.fading());
+}
+
+// At the end of the way there is nothing left that would go at a stroke, and half way it is half of it.
+TEST(fading_extra_effects_end_where_they_are_off) {
+    Scene s = makeTestLevel();
+    const auto look = [&](Vec3 eye, float yaw, float pitch, float extras, bool off) {
+        RenderParams p;
+        p.width = 160, p.height = 90, p.threads = 2, p.eye = eye, p.view = viewFromAngles(eye, radians(yaw), radians(pitch)), p.nearPlane = 0.05f;
+        p.quality = p.quality.spared(off), p.quality.extras = extras;
+        return renderSoftware(s, p);
+    };
+    const auto apart = [](const Image& a, const Image& b) {
+        double sum = 0;
+        for (size_t i = 0; i < a.rgba.size(); ++i) sum += std::abs(int(a.rgba[i]) - int(b.rgba[i]));
+        return sum / double(a.rgba.size());
+    };
+    struct { Vec3 at; float yaw, pitch; } const views[] = {{{9.5f, 6.5f, 1.7f}, 80, -8}, {{2, 5, 1.65f}, 0, 0}};  // what reflects, and lamps
+    for (const auto& v : views) {
+        const Image all = look(v.at, v.yaw, v.pitch, 1, false), half = look(v.at, v.yaw, v.pitch, 0.5f, false), none = look(v.at, v.yaw, v.pitch, 0, false), off = look(v.at, v.yaw, v.pitch, 1, true);
+        // Bumps in the light of what reflects are drawn along with that, and go with it.
+        CHECK(apart(all, off) > 5 && apart(none, off) < 0.05 * apart(all, off));
+        CHECK(apart(half, off) > 0.3 * apart(all, off) && apart(half, off) < 0.8 * apart(all, off));
+    }
+}
+
 // Both as the app uses them, on a device that gets hot, is made slower by that, and cools down again.
 TEST(a_hot_device_gives_up_effects_before_sharpness_and_gets_both_back) {
     constexpr float kFrame = 1 / 60.0f, kBudget = 1000 * kFrame, kExtras = 1.15f;  // what they cost, about
@@ -312,10 +355,10 @@ TEST(a_hot_device_gives_up_effects_before_sharpness_and_gets_both_back) {
     const auto play = [&](float seconds, float gpu, bool hot) {
         changes = late = 0;
         for (float t = 0; t < seconds; t += kFrame) {
-            const float ms = gpu * size.scale() * size.scale() * (extras.on() ? kExtras : 1);
+            const float ms = gpu * size.scale() * size.scale() * (1 + (kExtras - 1) * (extras.share() > 0 ? 1 : 0));  // they cost all of it until they are gone
             late += ms > kBudget;
             changes += extras.add(ms, kBudget, size.behind(), size.farBehind(), hot, kFrame);
-            changes += size.add(ms, kFrame);
+            changes += !extras.mayHelp(ms, kBudget) && size.add(ms, kFrame);
         }
     };
     play(120, 12, false);

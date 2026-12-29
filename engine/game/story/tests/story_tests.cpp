@@ -368,6 +368,37 @@ TEST(a_show_that_is_over_can_be_booked_again) {
     CHECK(jobs.state("jobs/errand_1") == JobState::Completed);
 }
 
+// Also when it was won before, and what it took then is not taken again.
+TEST(who_loses_a_show_that_he_had_won_is_brought_home) {
+    for (const bool won : {false, true}) {
+        Rig r;
+        addErrands(r.files);
+        r.files["job/jobs/show"] = "{ edit = { jobNameId = \"#str_show\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"item/ticket\"; count = 1; removeInventory = true; } }"
+                                   " jobAutoTransitionInfo = { acceptSpawnInfo = { mapName = \"game/cave.map\"; spawnSpot = \"other\"; layerList = { num = 1; item[0] = \"lay/errand\"; } delayTime = 500; }"
+                                   " failSpawnInfo = { mapName = \"town\"; spawnSpot = \"spot_b\"; delayTime = 1000; } } } }";
+        r.files["job/jobs/after"] = "{ edit = { preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/show\"; } } } }";
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        if (won) r.world->applyJob("jobs/show", JobState::Completed), r.world->applyJob("jobs/after", JobState::Accepted);
+        r.steps(2);
+        r.world->jobs().takeAgain("jobs/show");
+        r.world->applyJob("jobs/show", JobState::Accepted);
+        r.steps(60);
+        CHECK(r.story.leaving());
+        r.story.leave(*r.world);
+        CHECK(r.enter() && r.story.trip());
+        r.steps(2);
+        r.story.give("item/ticket", 1);
+        r.world->applyJob("jobs/show", JobState::Failed);
+        r.steps(1);
+        CHECK(r.story.jobs().state("jobs/show") == (won ? JobState::Completed : JobState::Failed) && r.story.count("item/ticket") == 1);
+        r.steps(90);
+        CHECK(r.story.leaving());
+        r.story.leave(*r.world);
+        CHECK(r.story.map() == "town" && !r.story.trip());
+    }
+}
+
 TEST(a_trip_that_ends_otherwise_can_be_made_again) {
     Rig r;
     addErrands(r.files);

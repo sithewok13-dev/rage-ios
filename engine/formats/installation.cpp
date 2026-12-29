@@ -8,6 +8,7 @@
 #include <memory>
 #include <system_error>
 
+#include <unistd.h>
 #ifdef __APPLE__
 #include <fcntl.h>
 #endif
@@ -25,6 +26,7 @@ struct Close {
 };
 using File = std::unique_ptr<std::FILE, Close>;
 
+constexpr uint64_t kKeepFree = 100'000'000;    // for saved games and the log
 constexpr uint8_t kPages[4] = {0x4, 0x99, 0x33, 0x77};  // how a .pages file begins
 
 bool endsWith(std::string_view s, std::string_view end) { return s.size() > end.size() && s.substr(s.size() - end.size()) == end; }
@@ -62,9 +64,11 @@ bool isOf(const std::string& level, const std::string& only) {
 }
 
 bool complete(const std::string& outDir, const InstallationFile& f) {
+    if (f.again) return false;
     std::error_code ec;
     const uint64_t size = fs::file_size(fs::path(outDir) / f.path, ec);
-    return !ec && size == f.size;
+    // Sounds that are longer here than there are from a better copy, and stay.
+    return !ec && (size == f.size || (f.there && f.partly && size > f.size));
 }
 
 // What there is of a file whose copy broke off, and next to it a note of what it is a copy of.
@@ -323,6 +327,40 @@ std::string summaryOf(const Installation& what) {
            (patches == 1 ? " patch" : " patches") + ", voices: " + (voices.empty() ? "none" : voices) + (missing.empty() ? "" : "; missing: " + missing) + (partly.empty() ? "" : "; only in part: " + partly);
 }
 
+size_t markDamaged(const std::string& root, Installation& what, const std::string& outDir) {
+    constexpr uint64_t kPiece = 1 << 16, kPlaces = 3;
+    size_t found = 0;
+    std::vector<uint8_t> a(kPiece), b(kPiece);
+    for (InstallationFile& f : what.files) {
+        f.again = false;
+        if (!f.there || f.size == 0 || !complete(outDir, f) || f.partly) continue;
+        if (GameData game; f.path == "base/gameresources.resources") {
+            if (std::string error; !game.open(outDir, GameData::Mode::SinglePlayer, error)) f.again = true, ++found;
+            continue;
+        }
+        const File here(std::fopen((fs::path(outDir) / f.path).string().c_str(), "rb"));
+        File original;
+        const size_t n = size_t(std::min(f.size, kPiece));
+        for (uint64_t i = 0; here && i <= kPlaces; ++i) {
+            const uint64_t at = (f.size - n) / kPlaces * i + (i == kPlaces ? (f.size - n) % kPlaces : 0);
+            if (!seek(here.get(), at) || std::fread(a.data(), 1, n, here.get()) != n) break;
+            if (std::any_of(a.begin(), a.begin() + std::ptrdiff_t(n), [](uint8_t v) { return v != 0; })) continue;
+            if (!original) original.reset(std::fopen((fs::path(root) / (f.from.empty() ? f.path : f.from)).string().c_str(), "rb"));
+            if (!original || !seek(original.get(), at) || std::fread(b.data(), 1, n, original.get()) != n) break;
+            if (std::equal(a.begin(), a.begin() + std::ptrdiff_t(n), b.begin())) continue;
+            f.again = true, ++found;
+            break;
+        }
+    }
+    return found;
+}
+
+Reach reachOf(const std::string& folder) {
+    std::error_code ec;
+    const fs::directory_iterator it(folder, ec);
+    return ec ? Reach::Gone : it == fs::directory_iterator() ? Reach::Empty : Reach::There;
+}
+
 void removeUnfinished(const std::string& outDir) {
     std::error_code ec;
     std::vector<fs::path> left;
@@ -334,14 +372,20 @@ void removeUnfinished(const std::string& outDir) {
     for (const fs::path& p : left) fs::remove(p, ec);
 }
 
-bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error, const std::function<bool(float)>& progress) {
+bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error, const std::function<bool(float)>& progress, const std::function<uint64_t()>& room) {
     std::error_code ec;
     if (fs::weakly_canonical(root, ec) == fs::weakly_canonical(outDir, ec)) return error = "this is the folder of the game itself", false;
     fs::create_directories(outDir, ec);
     const uint64_t total = what.bytes(), needed = what.bytesLeft(outDir);
     uint64_t done = 0;
-    const fs::space_info space = fs::space(outDir, ec);
-    if (!ec && space.available < needed) return error = "there is not enough free space: " + std::to_string((needed - space.available) / 1000000 + 1) + " MB more are needed", false;
+    const auto available = [&] {
+        std::error_code none;
+        const fs::space_info space = room ? fs::space_info{} : fs::space(outDir, none);
+        return room ? room() : none ? ~uint64_t(0) : uint64_t(space.available);
+    };
+    if (const uint64_t have = available(); needed && have < needed + kKeepFree) return error = "there is not enough free space: " + std::to_string((needed + kKeepFree - have) / 1000000 + 1) + " MB more are needed", false;
+    size_t unread = 0;
+    uint64_t written = 0;  // since the last look at what is free
     std::vector<uint8_t> piece(1 << 20);
     for (const InstallationFile& f : what.files) {
         if (!f.there) continue;
@@ -353,33 +397,46 @@ bool copyInstallation(const std::string& root, const Installation& what, const s
         fs::create_directories(target.parent_path(), ec);
         const uint64_t had = goOnAt(from, target, f.size);
         const std::string state = stateOf(from);
+        const uint64_t before = done;
         done += had;
         File in(std::fopen(from.string().c_str(), "rb")), copy(std::fopen(partial.string().c_str(), had ? "ab" : "wb"));
-        std::string problem = !in || (had && !seek(in.get(), had)) ? "cannot be read" : !copy ? "cannot be written" : "";
+        bool original = !in || (had && !seek(in.get(), had));  // the trouble is with that, and not with this device
+        std::string problem = original ? "cannot be read" : !copy ? "cannot be written" : "";
         if (problem.empty() && !had) {
             const File note{std::fopen(noteOf(target).string().c_str(), "wb")};
             if (note) std::fwrite(state.data(), 1, state.size(), note.get());  // without it the copy starts over next time
         }
         for (uint64_t left = f.size - had; left && problem.empty();) {
             const size_t n = size_t(std::min<uint64_t>(left, piece.size()));
-            if (std::fread(piece.data(), 1, n, in.get()) != n) problem = "cannot be read to its end";
+            if (std::fread(piece.data(), 1, n, in.get()) != n) problem = "cannot be read to its end", original = true;
             else if (std::fwrite(piece.data(), 1, n, copy.get()) != n) problem = "cannot be written; is the disk full?";
-            left -= n, done += n;
+            left -= n, done += n, written += n;
+            if (problem.empty() && written >= (64u << 20)) {
+                written = 0;
+                if (left && available() < kKeepFree) problem = "cannot be written: the disk is almost full";
+            }
             if (problem.empty() && progress && !progress(float(double(done) / double(total)))) problem = "was not copied, as asked";
         }
+        // Really on the disk before it gets its name, and before the one that had it goes: the battery may give out.
+        if (copy && problem.empty() && (std::fflush(copy.get()) != 0 || fsync(fileno(copy.get())) != 0)) problem = "cannot be written; is the disk full?";
         if (copy && std::fclose(copy.release()) != 0 && problem.empty()) problem = "cannot be written; is the disk full?";
         if (problem.empty() && had && (fs::file_size(partial, ec) != f.size || ec || stateOf(from) != state || !goOnAt(from, target, f.size))) {
             fs::remove(partial, ec), fs::remove(noteOf(target), ec);
-            problem = "was not copied right, and has to be read again from its beginning";
+            problem = "was not copied right, and has to be read again from its beginning", original = true;
         }
         if (problem.empty()) {
             fs::rename(partial, target, ec);
             if (ec) problem = "cannot be written: " + ec.message();
             else fs::remove(noteOf(target), ec);
         }
-        if (!problem.empty()) return error = f.path + " " + problem, false;  // what is there of it stays
+        if (problem.empty()) continue;
+        // What is there of it stays.
+        if (unread == 0) error = f.path + " " + problem;
+        if (!original || !hasGame(root)) return error = f.path + " " + problem, false;
+        ++unread, done = before;
     }
-    return true;
+    if (unread > 1) error += ", and " + std::to_string(unread - 1) + (unread == 2 ? " other file" : " other files");
+    return unread == 0;
 }
 
 }  // namespace rage

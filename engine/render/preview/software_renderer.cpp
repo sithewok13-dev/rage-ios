@@ -547,6 +547,10 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         auto shadeVertex = [&](uint32_t index) {
             const Vertex& v = mesh.vertices[index];
             Vec3 at = v.position, normal = v.normal;
+            if (const float most = mat.sways * p.quality.wind() * v.tangent.x; most > 0) {
+                const Vec2 by = swayNow(at, p.time);
+                at.x += by.x * most, at.y += by.y * most;
+            }
             if (item.palette) {
                 PaletteMatrix q;
                 for (float& f : q.m) f = 0;
@@ -602,7 +606,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     std::vector<Vec3> color(size_t(W) * H, shaded ? finish(screenColor(env.skyColor), 0, 0, true) : env.skyColor);
     std::vector<float> depth(size_t(W) * H, 0.0f);
     // What shines there, for the glare: what is drawn over it hides it, what shines adds to it.
-    const float glare = shaded && p.quality.glare ? glareStrength(look) : 0;
+    const float glare = shaded && p.quality.glare ? glareStrength(look) * p.quality.extras : 0;
     const bool glares = glare > 0 && std::any_of(tris.begin(), tris.end(), [](const RasterTriangle& t) { return t.glare != Glare::None; });
     std::vector<float> shine(glares ? size_t(W) * size_t(H) : 0, 0.0f);
     auto shineAt = [&](size_t at, float covers, Vec3 light, float alpha, Glare how, float w, bool sky) {
@@ -687,7 +691,13 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                             const bool lit = t.light || mat.litByVertex, known = alongTexture(facing, toRight, below, dx, dy, u, v);
                             Vec3 more;
                             if (known) leans = leaning(how, facing, u, v);
-                            if (known && how.w > 0) (lit ? more : mirrored) = lit ? reflectionOfLit(env, look, how, ray, leans) : reflection(env, look, how, ray, facing, u, v);
+                            if (known && how.w > 0) (lit ? more : mirrored) = lit ? reflectionOfLit(env, look, how, ray, leans) : reflection(env, look, how, ray, facing, u, v), (lit ? more : mirrored) = (lit ? more : mirrored) * p.quality.extras;
+                            if (const float side = known && lit ? grazingShare(mat, ray, leans) * p.quality.extras : 0; side > 0) {
+                                const Vec3 all = reflectionOfLit(env, look, {how.x, how.y, how.z, 1}, ray, leans) * p.quality.extras, to = mat.grazingShine;
+                                more = lerp(more, {all.x * to.x, all.y * to.y, all.z * to.z}, side);
+                                const Vec3 own = lerp({c.x, c.y, c.z}, {mat.grazing.x, mat.grazing.y, mat.grazing.z}, side);
+                                c.x = own.x, c.y = own.y, c.z = own.z;
+                            }
                             const Vec3 light = t.light ? t.light->on(leans) : Vec3{1, 1, 1};
                             c.x = (c.x + more.x) * light.x, c.y = (c.y + more.y) * light.y, c.z = (c.z + more.z) * light.z;
                         }
@@ -722,7 +732,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                             const float texels = std::max(std::sqrt(wide * tall), std::max(wide, tall) / 4) * float(tex->levels[0].w);
                             return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, texels)));
                         };
-                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place, p.quality.reflections);
+                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place, p.quality.reflections ? p.quality.extras : 0);
                         color[at] = lerp(color[at], finish({q.x, q.y, q.z}, float(w), 0, false), q.w);
                         shineAt(at, q.w, {}, 0, Glare::None, float(w), false);
                         continue;
@@ -762,7 +772,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         if (somethingAround && mat.mirrors()) {
                             const Vec3 ray = (right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2)) * t.spread - back;
                             const Vec4 q = tex ? sample(*tex, a[0], a[1], 0) : Vec4{1, 1, 1, 1};
-                            color[at] = vmin(color[at] + finish(reflectionOfGlass(env, look, mat, {q.x, q.y, q.z}, ray, n), float(w), 1, false), {1, 1, 1});
+                            color[at] = vmin(color[at] + finish(reflectionOfGlass(env, look, mat, {q.x, q.y, q.z}, ray, n) * p.quality.extras, float(w), 1, false), {1, 1, 1});
                         }
                         shineAt(at, mat.filter ? 0 : alpha * (1 - mat.glow), {c.x, c.y, c.z}, whole, mat.glare, float(w), mat.sky);
                     } else {

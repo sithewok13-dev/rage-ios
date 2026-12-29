@@ -362,7 +362,7 @@ Scene makeTestLevel() {
     mat(kChart, "orientation chart", chartTex, true);
     mat(kCrate, "crate", crateTex, false);
     Material& fence = mat(kFence, "fence", fenceTex, false);
-    fence.alphaMode = AlphaMode::Mask, fence.twoSided = true, fence.softEdge = true;
+    fence.alphaMode = AlphaMode::Mask, fence.twoSided = true, fence.softEdge = true, fence.sways = 0.3f;
     Material& glass = mat(kGlass, "glass", kNone, true);
     glass.alphaMode = AlphaMode::Blend, glass.baseColor = {0.25f, 0.55f, 0.60f, 0.35f}, glass.mirror = {0.2f, 0.4f, 0.5f, 1};
     mat(kLamp, "lamp", kNone, true).baseColor = {1.0f, 0.93f, 0.78f, 1};
@@ -377,9 +377,16 @@ Scene makeTestLevel() {
     Material& panel = mat(kPanel, "glazed tiles", kNone, true);
     panel.virtualTexture = 0, panel.reflects = true;
     Material& panelLit = mat(kPanelLit, "glazed box", kNone, false);
-    panelLit.virtualTexture = 0, panelLit.reflects = true;
+    panelLit.virtualTexture = 0, panelLit.reflects = true, panelLit.grazing = {0.1f, 0.05f, 0, 0.6f}, panelLit.grazingShine = {0.2f, 0.3f, 0.6f};
     s.virtualTextures.push_back(std::make_shared<PanelPages>());
     s.environment.around.push_back(panelSurroundings()), s.environment.look.around = 0;
+    // Seen from the middle of the yard everything is graded, less so far away. No other place has any grading.
+    LookArea yard;
+    yard.center = {22, 24, 1.7f}, yard.extent = {0.8f, 0.8f, 0.8f}, yard.look = s.environment.look;
+    Grading& g = yard.look.grading;
+    g.desaturate = 0.3f, g.midtone = {20, -10, -30}, g.dodge = {0.1f, 0.1f, 0}, g.burn = {0.9f, 0.85f, 0.9f}, g.multiply = {1, 0.9f, 0.7f}, g.screen = {0.05f, 0.05f, 0.15f};
+    yard.look.exposure = 1.2f, yard.look.depthOfField = {0, 3, 16, 0.8f}, yard.look.gradedLess = 1;
+    s.environment.areas.push_back(yard);
     const float T = 0.3f;  // wall thickness
     // Wall with a doorway, running along y at x0..x0+T.
     auto wallX = [&](uint32_t m, float x0, float y0, float y1, float z0, float z1, float d0, float d1, float dz0, float dz1) {
@@ -450,7 +457,9 @@ Scene makeTestLevel() {
     for (int i = 0; i < 6; ++i) b.box(kConcrete, {30 + 0.4f * i, 26 + 0.4f * i, 0.25f * i}, {36 - 0.4f * i, 32 - 0.4f * i, 0.25f * (i + 1)}, 47);
     b.ramp(kConcrete, 15, 18, 28, 30, 0, 3);  // 56 degrees: must not be climbable
     b.box(kConcrete, {15, 30, 0}, {18, 33, 3}, 47);
+    const size_t fenceFrom = b.part.vertices.size();
     b.quad(kFence, {20, 25, 0}, {8, 0, 0}, {0, 0, 2}, 2);
+    for (size_t i = fenceFrom; i < b.part.vertices.size(); ++i) b.part.vertices[i].tangent.x = b.part.vertices[i].position.z / 2;
     b.endPart("yard details");
 
     b.box(kLamp, {5.6f, 4.8f, 3.9f}, {6.4f, 5.2f, 4}, 31);

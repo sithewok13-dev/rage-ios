@@ -2,6 +2,7 @@
 // on the ground itself, in small squares, from the goal outwards until whoever goes there is found. That takes
 // longer than one picture may, so it is done bit by bit and kept for as long as the goal is the same.
 #pragma once
+#include <functional>
 #include <cstdint>
 #include <unordered_map>
 #include <utility>
@@ -45,6 +46,9 @@ public:
 
     // While it still looks: what is left of the way last found to the same goal, for whoever is still on it.
     std::vector<Vec3> meanwhile(Vec3 from) const;
+
+    // The nearest place that `fits` and from where a way was found that needs nothing to open; false if there is none so near.
+    bool nearest(Vec3 from, float within, Vec3& to, const std::function<bool(Vec3)>& fits = {}) const;
 
     bool low(Vec3 from) const;  // whether one has to crouch there, or a few steps on
 

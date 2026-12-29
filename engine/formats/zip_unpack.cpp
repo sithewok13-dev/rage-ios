@@ -16,6 +16,7 @@
 
 #include "engine/formats/game_files.h"
 #include "engine/formats/inflate.h"
+#include "engine/formats/installation.h"
 
 namespace rage {
 namespace {
@@ -79,7 +80,8 @@ bool readDirectory(std::FILE* f, uint64_t fileSize, std::vector<Entry>& out, std
                 end = i;
                 break;
             }
-    if (end == tailSize) return fail("it is not complete; wait for the copy to finish or download it again");
+    if (end == tailSize) return fail("it is not complete; wait for the copy to finish, or make it or download it again");
+    if (const uint32_t part = le16(&tail[end + 4]); part != 0 && part != 0xffff) return fail("it is one of several parts. Unpack them on the computer, and copy the folder");
     const uint64_t endAt = fileSize - tailSize + end;
     uint64_t count = le16(&tail[end + 10]), dirSize = le32(&tail[end + 12]), dirAt = le32(&tail[end + 16]);
     bool large = false;
@@ -158,6 +160,7 @@ bool chooseGame(std::vector<Entry>& entries, std::string& error) {
 
 constexpr uint64_t kSpare = 64u << 20;  // for saves and the log
 constexpr const char* kGone = "it cannot be read to its end";  // the drive was pulled out
+constexpr const char* kDamaged = "it is damaged; make it or download it again";
 constexpr const char* kStopped = "was not unpacked, as asked";
 
 // The state of the checksum after everything that `path` holds. False if it can't be read to its end.
@@ -216,7 +219,8 @@ bool unpackGameZip(const std::string& zipPath, const std::string& outDir, std::s
     uint64_t total = 0, done = 0;
     const uint64_t needed = bytesLeft(entries, outDir);
     for (const Entry& e : entries) total += e.size;
-    if (room == kAskDevice) {
+    const bool asks = room == kAskDevice;
+    if (asks) {
         const fs::space_info space = fs::space(outDir, ec);
         room = ec ? kAskDevice : uint64_t(space.available);
     }
@@ -226,8 +230,17 @@ bool unpackGameZip(const std::string& zipPath, const std::string& outDir, std::s
         return false;
     }
 
+    // Never to the brim, or no game could be saved any more. Something else may be filling it too.
+    uint64_t written = 0;
+    const auto brim = [&](size_t n) {
+        if ((written += n) < (64u << 20) || !asks) return false;
+        written = 0;
+        const fs::space_info space = fs::space(outDir, ec);
+        return !ec && space.available < kSpare / 2;
+    };
     std::vector<uint8_t> piece(1 << 20);
     bool stop = false;
+    size_t damaged = 0;  // one that is does not keep the others back
     const auto tell = [&](size_t n) {
         done += n;
         if (progress && total && !progress(std::min(1.0f, float(double(done) / double(total))))) stop = true;
@@ -244,11 +257,15 @@ bool unpackGameZip(const std::string& zipPath, const std::string& outDir, std::s
         if (fs::exists(note, ec)) fs::remove(partial, ec), fs::remove(note, ec);
         uint8_t local[30];
         if (!readAt(in.get(), e.header, local, sizeof local) || std::memcmp(local, "PK\3\4", 4) != 0) {
-            error = "it is damaged; download it again";
-            return false;
+            if (std::ferror(in.get())) return error = kGone, false;
+            ++damaged, done = before + e.size;
+            continue;
         }
         const uint64_t data = e.header + 30 + le16(local + 26) + le16(local + 28);
-        if (data > fileSize || e.packed > fileSize - data) return error = "it is damaged; download it again", false;
+        if (data > fileSize || e.packed > fileSize - data) {
+            ++damaged, done = before + e.size;
+            continue;
+        }
         const char* problem = nullptr;
         for (bool again = true; again;) {
             again = false, problem = nullptr, done = before, crc = 0xffffffffu;
@@ -257,7 +274,7 @@ bool unpackGameZip(const std::string& zipPath, const std::string& outDir, std::s
             if (had > e.size || (had && !crcOfFile(partial, had, piece, crc, tell))) had = 0, crc = 0xffffffffu, done = before;
             File out(std::fopen(partial.c_str(), had ? "ab" : "wb"));
             if (!out) problem = "its files could not be written";
-            else if (fseeko(in.get(), off_t(data + had), SEEK_SET) != 0) problem = "it is damaged; download it again";
+            else if (fseeko(in.get(), off_t(data + had), SEEK_SET) != 0) problem = kDamaged;
             constexpr const char* kFull = "its files could not be written; is the device full?";
             if (e.deflated && !problem) {
                 uint64_t packed = e.packed;
@@ -269,16 +286,16 @@ bool unpackGameZip(const std::string& zipPath, const std::string& outDir, std::s
                     e.size,
                     [&](const uint8_t* p, size_t n) {
                         crc = crcUpdate(crc, p, n);
-                        if (std::fwrite(p, 1, n, out.get()) != n) return problem = kFull, false;
+                        if (std::fwrite(p, 1, n, out.get()) != n || brim(n)) return problem = kFull, false;
                         tell(n);
                         return !stop;
                     });
-                if (!problem && !stop && r != InflateResult::Ok) problem = std::ferror(in.get()) ? kGone : "it is damaged; download it again";
+                if (!problem && !stop && r != InflateResult::Ok) problem = std::ferror(in.get()) ? kGone : kDamaged;
             }
             for (uint64_t left = e.deflated ? 0 : e.size - had; left && !problem && !stop;) {
                 const size_t n = size_t(std::min<uint64_t>(left, piece.size()));
-                if (std::fread(piece.data(), 1, n, in.get()) != n) problem = std::ferror(in.get()) ? kGone : "it is damaged; download it again";
-                else if (std::fwrite(piece.data(), 1, n, out.get()) != n) problem = kFull;
+                if (std::fread(piece.data(), 1, n, in.get()) != n) problem = std::ferror(in.get()) ? kGone : kDamaged;
+                else if (std::fwrite(piece.data(), 1, n, out.get()) != n || brim(n)) problem = kFull;
                 crc = crcUpdate(crc, piece.data(), n);
                 left -= n;
                 tell(n);
@@ -287,19 +304,24 @@ bool unpackGameZip(const std::string& zipPath, const std::string& outDir, std::s
             if (stop && !problem) return error = kStopped, false;  // what is there of it stays
             if (!problem && (std::fflush(out.get()) != 0 || fsync(fileno(out.get())) != 0)) problem = kFull;
             if (out && std::fclose(out.release()) != 0 && !problem) problem = kFull;
-            if (!problem && (crc ^ 0xffffffffu) != e.crc) problem = "it is damaged; download it again", again = had > 0;
-            if (problem && problem != kGone) fs::remove(partial, ec);
+            if (!problem && (crc ^ 0xffffffffu) != e.crc) problem = kDamaged, again = had > 0;
+            // A part that is packed cannot be gone on with, and one that is damaged is of no use.
+            if (problem && problem != kGone && (e.deflated || problem == kDamaged)) fs::remove(partial, ec);
+        }
+        // Whoever made the zip had only a part of this one, and here it is whole.
+        if (!problem && fs::exists(target, ec) && !pagesWhole(partial.string()) && pagesWhole(target.string())) {
+            fs::remove(partial, ec);
+            continue;
         }
         if (!problem) {
             fs::rename(partial, target, ec);
             if (ec) problem = "its files could not be written", fs::remove(partial, ec);
         }
-        if (problem) {
-            error = problem;
-            return false;
-        }
+        if (problem == kDamaged) ++damaged;
+        else if (problem) return error = problem, false;
     }
-    return true;
+    if (damaged) error = kDamaged;
+    return damaged == 0;
 }
 
 bool isUnpacked(const std::string& zipPath, const std::string& outDir, const std::function<bool(float)>& progress) {

@@ -15,6 +15,7 @@ TEST(foliage_file) {
     CHECK(parseFoliage(good.data(), good.size(), f, error));
     CHECK(f.names.size() == 1 && f.names[0] == "bush" && f.types.size() == 2 && f.plants.size() == 3);
     if (f.plants.size() != 3) return;
+    CHECK_NEAR(f.types[0].sway, 0.05, 1e-6);
     CHECK(f.types[0].width == 30 && f.types[0].height == 60 && !f.types[0].crossed && f.types[1].crossed);
     CHECK_NEAR(f.types[0].widthVariation, 0.25, 1e-6);
     CHECK(f.plants[0].position[0] == 10 && f.plants[0].position[1] == 20 && f.plants[0].type == 0);

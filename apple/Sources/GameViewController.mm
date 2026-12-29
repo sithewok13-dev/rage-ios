@@ -674,16 +674,21 @@ static const char* heatName() {
     return chosen > 0 ? chosen : _resolution.scale();
 }
 
-- (void)updateResolution {
+- (void)updateQuality {
     // Where the phone cannot keep up, less smoke as well.
     if (_renderer) {
-        RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on(), _extras.least());
-        q.calm = _calm;
+        RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!(_extras.share() > 0), _extras.least());
+        q.calm = _calm, q.extras = _extras.share();
+        if (UIAccessibilityIsReduceMotionEnabled()) q.sways = false;
         // What is far out of focus: only with this launch argument, not for players yet.
         static const bool focus = [NSUserDefaults.standardUserDefaults boolForKey:@"RageFocus"];
         q.focus = focus && _extras.on() && _renderer->prepareFocus();
         _renderer->setQuality(q);
     }
+}
+
+- (void)updateResolution {
+    [self updateQuality];
     // Until the view is on a screen it does not know how fine that is.
     if (UIScreen* screen = self.view.window.windowScene.screen) {
         _view.contentScaleFactor = screen.nativeScale;
@@ -1085,6 +1090,13 @@ static uint64_t ownState(uint64_t* bytes) {
             if (!me) return;
             me->_copying = NO;
             me->_watch = FolderWatch(state);
+            if (problem && copy.outOfReach) {
+                [me showPanel:@"The folder is out of reach" body:problem];
+                [me->_panel addButton:@"Try again" primary:YES action:^{ [weak offerCopy:copy]; }];
+                [me->_panel addButton:@"Choose the folder" primary:NO action:^{ [weak chooseGameFolder]; }];
+                [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+                return;
+            }
             if (problem) {
                 [me showPanel:@"This folder cannot be used" body:problem];
                 [me->_panel addButton:@"Choose another folder" primary:YES action:^{ [weak chooseGameFolder]; }];
@@ -1123,34 +1135,60 @@ static uint64_t ownState(uint64_t* bytes) {
     __weak GameViewController* weak = self;
     NSString* const title = copy.zip ? @"Unpacking your game" : @"Copying your game";
     [self showPanel:title body:@"Keep the app open, and do not lock the screen."];
-    [_panel addButton:@"Stop" primary:NO action:^{ *stop = true; }];
+    const auto pieces = std::make_shared<std::atomic<uint64_t>>(0);
+    [_panel addButton:@"Stop" primary:NO action:^{
+        *stop = true;
+        GameViewController* me = weak;
+        if (me && me->_copying) [me->_panel setTitle:title body:@"It stops as soon as the drive or the computer answers. What is already here stays."];
+    }];
+    // For half a minute it goes on when another app is opened.
+    UIApplication* const phone = UIApplication.sharedApplication;
+    __block UIBackgroundTaskIdentifier away = [phone beginBackgroundTaskWithName:@"copy" expirationHandler:^{
+        [phone endBackgroundTask:away];
+        away = UIBackgroundTaskInvalid;
+    }];
+    // A network that is gone may keep a read waiting for minutes. This counts only while the app is awake.
+    __block uint64_t before = 0;
+    __block int quiet = 0;
+    [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer* timer) {
+        GameViewController* me = weak;
+        if (!me || !me->_copying || *stop) return [timer invalidate];
+        const uint64_t now = *pieces;
+        quiet = now == before ? quiet + 5 : 0, before = now;
+        if (quiet >= 20) [me->_panel setTitle:title body:str(app::noAnswerText(quiet))];
+    }];
     dispatch_async(_loader, ^{
         const CFTimeInterval begun = CACurrentMediaTime();
-        __block CFTimeInterval told = begun, last = begun, away = 0;
+        __block CFTimeInterval told = begun, last = begun, slept = 0;
         NSString* problem = [copy bring:^BOOL(uint64_t done, uint64_t of) {
             const CFTimeInterval now = CACurrentMediaTime();
-            if (now - last > 5) away += now - last;  // the app was asleep
+            ++*pieces;
+            if (now - last > 5) slept += now - last;  // the app was asleep
             last = now;
             if (now - told < 0.5) return !*stop;
             told = now;
             NSMutableString* body = [NSMutableString stringWithFormat:@"%.0f %%, %@ of %@.", 100 * double(done) / double(std::max<uint64_t>(of, 1)), str(app::sizeText(done)), str(app::sizeText(of))];
             // As fast as so far. At the start that says nothing yet.
-            if (now - begun > 10 && done) [body appendFormat:@" It takes %s more.", app::roughTime(double(of - done) / double(done) * (now - begun - away)).c_str()];
+            if (now - begun > 10 && done) [body appendFormat:@" It takes %s more.", app::roughTime(double(of - done) / double(done) * (now - begun - slept)).c_str()];
             [body appendString:@"\n\nKeep the app open, and do not lock the screen."];
             dispatch_async(dispatch_get_main_queue(), ^{
                 GameViewController* me = weak;
-                if (me && me->_copying) [me->_panel setTitle:title body:body];
+                if (me && me->_copying && !*stop) [me->_panel setTitle:title body:body];
             });
             return !*stop;
         }];
         const bool stopped = *stop;
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (away != UIBackgroundTaskInvalid) [phone endBackgroundTask:away];
+            away = UIBackgroundTaskInvalid;
             GameViewController* me = weak;
             if (!me) return;
             me->_copying = NO;
             runlog::line("Copying the game: %s after %.0f s", problem ? problem.UTF8String : "complete", CACurrentMediaTime() - begun);
             if (!problem || stopped) return [me checkFolder];
-            [me showPanel:@"The copy stopped" body:str(app::copyFailedText(problem.UTF8String))];
+            // Once the drive is back, the app notices.
+            if (copy.outOfReach) me->_lookedAt = copy, me->_watch = FolderWatch(0);
+            [me showPanel:@"The copy stopped" body:str(app::copyFailedText(problem.UTF8String, !copy.outOfReach, deviceWord()))];
             [me->_panel addButton:@"Try again" primary:YES action:^{ [weak offerCopy:copy]; }];
             [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
         });
@@ -2596,14 +2634,15 @@ static uint64_t ownState(uint64_t* bytes) {
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
     if (gpu && playing && !_loading) {
         const bool warm = NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious;
+        const bool fading = _extras.fading();
         if (_extras.add(float(_renderer->stats().gpuMs), _resolution.budget(), _settings.pictureScale() == 0 && _resolution.behind(), _settings.pictureScale() == 0 && _resolution.farBehind(), warm, dt)) {
             [self updateResolution];
             runlog::line("Effects %s, heat %s, gpu %.1f ms of %.1f, this frame %.1f ms, picture %.0f%%",
                          _extras.on() ? "up: all that is set" : _extras.least() ? "down to the least: little smoke, no shadows" : "down: no glare, reflections, lights on walls",
                          heatName(), _renderer->stats().gpuMs, double(_resolution.budget()), double(dt) * 1000, double([self pictureScale]) * 100);
-        }
+        } else if (fading) [self updateQuality];
     }
-    if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
+    if (gpu && playing && !_loading && _settings.pictureScale() == 0 && !_extras.mayHelp(float(_renderer->stats().gpuMs), _resolution.budget()) && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
     [self watchOnePass:gpu != nullptr];
     _renderer->skipBehindWalls(_settings.walls == app::Walls::Automatic ? _walls.on() : _settings.walls == app::Walls::On);
     _renderer->draw(view, gpu, cam, moving);

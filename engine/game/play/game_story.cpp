@@ -93,6 +93,8 @@ constexpr float kShutAhead = 4000;        // so far along the road one looks for
 constexpr size_t kShutWalls = 8;
 constexpr float kRoundAWall = 40000;      // no longer way round it than that
 constexpr float kRoadEnds = 400;          // no more way than that is left
+constexpr uint64_t kInHollow = 30 * kTicksPerSecond;  // long enough to find the way out oneself
+constexpr float kOutOfHollow = 200;
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kShaft = 24;              // of a lift, wider than its platform by
 constexpr float kBeforeLift = 60;         // where one stands before getting on
@@ -763,6 +765,7 @@ void Game::findWay() {
             // First what it is shot with.
             key = opener = rounds, wayOpener_ = rounds->id;
             way_ = wayTo_ = rounds->origin, plan();
+            getsToRounds(*rounds);
         }
         // Some triggers also want him to look somewhere: once he is in one, that way.
         if (const Entity* const sees = opener ? opener : key ? nullptr : world_->get(o.entity); sees && sees->className == "idTrigger_Facing" && sees->clipBounds.valid() && !driving()) {
@@ -810,6 +813,22 @@ void Game::findWay() {
                         break;
                     }
             }
+        // Or in the hollow of a slab, whose pieces are then all behind him or beside him.
+        bool hollow = false;
+        if (guide_.known())
+            for (const EntityId id : untouched) {
+                const Aabb b = solids_->boxOf(id);
+                const Vec3 at = motion_.feet;
+                if (!solids_->stays(id) || at.x < b.min.x || at.x > b.max.x || at.y < b.min.y || at.y > b.max.y || at.z + kBody < b.min.z || at.z > b.max.z) continue;
+                const FloorWay::Shut it{b, true, solids_->askew(id, true)};
+                const std::vector<Vec3>& line = guide_.line();
+                for (size_t i = 1; it.thing.shape && i < line.size(); ++i)
+                    if (FloorWay::meets(line[i - 1], line[i], it, false)) {
+                        now.push_back(b), hollow = true;
+                        break;
+                    }
+            }
+        if (!hollow) hollow_ = 0;
         // The ground search knows nothing of what stands on the ground: what its way ran into just now.
         if (wayBlocked_ != kNoEntity) now.push_back(solids_->boxOf(wayBlocked_));
         std::vector<Aabb> still = narrow;
@@ -870,8 +889,11 @@ void Game::findWay() {
                 const Entity* const it = driving() || car ? nullptr : world_->get(solids_->ownerOf(b));
                 return it && ((it->className == "idProp_Breakable" && it->fields.number("health") > 0) || it->className == "idDamageableEntity");
             };
-            for (const Aabb& b : closed) all.push_back({b, !opens(b) && !breaks(b), solids_->askew(solids_->ownerOf(b))});
-            for (const EntityId id : untouched) all.push_back({solids_->boxOf(id), true, solids_->askew(id, true)});
+            // What never moves the search knows as ground, which one may get over.
+            for (const Aabb& b : closed)
+                if (!solids_->stays(solids_->ownerOf(b))) all.push_back({b, !opens(b) && !breaks(b), solids_->askew(solids_->ownerOf(b))});
+            for (const EntityId id : untouched)
+                if (!solids_->stays(id)) all.push_back({solids_->boxOf(id), true, solids_->askew(id, true)});
             // A gate that keeps the player out does not open for the car either, so he need not stand before it first.
             if (std::exchange(carShutFor_, o.entity) != o.entity) carShut_.clear();
             if (car)
@@ -899,6 +921,23 @@ void Game::findWay() {
             const bool found = !line.empty();
             // Also while it is only asked again for the car, or he would turn back each time.
             if (line.empty()) line = floorWay_.meanwhile(motion_.feet);
+            // He slipped in between, and only a jump at the right place gets him out. Whoever does not find it stands there for good.
+            // The search is right beside him all the while, but gets no nearer.
+            const auto fits = [&](Vec3 at) {
+                Vec3 other;
+                bool stuck = false;
+                return !solids_->freePlace(Mover::Player, tuning_.capsule, at, world_->player(), other, &stuck) && !stuck;
+            };
+            Vec3 to;
+            if (!line.empty() || !hollow || !floorWay_.nearest(motion_.feet, kOutOfHollow, to)) hollow_ = 0;
+            else if (!hollow_) hollow_ = ticks_;
+            else if (ticks_ - hollow_ > kInHollow && playerAlive() && !driving() && !seat_ && ride_.empty() && floorWay_.nearest(motion_.feet, kOutOfHollow, to, fits)) {
+                hollow_ = 0;
+                log("out of the hollow to " + std::to_string(int(to.x)) + " " + std::to_string(int(to.y)) + " " + std::to_string(int(to.z)));
+                placePlayer(to, yaw_);
+                news_.push_back({"", "You were stuck there. You are out again.", 5});
+                return wayKnown_ = false, guide_.clear();
+            }
             if (detour && !plunge && !locks.on(guide_.line(), false)) {
                 float far = 0;
                 bool falls = false;  // that is for where nothing else leads
@@ -1893,7 +1932,7 @@ Game::Shot Game::shotFor(const Entity& target) const {
                 continue;
             }
             for (const Entity& e : world_->entities())
-                if (sameName(e.fields.text("scriptObject.s_InventoryItem"), l.ammo) && e.present() && world_->promptOf(e) && does(w.name, l.ammo)) {
+                if (sameName(e.fields.text("scriptObject.s_InventoryItem"), l.ammo) && e.present() && !outOfReach(e.id) && world_->promptOf(e) && does(w.name, l.ammo)) {
                     found.lying = e.id;
                     break;
                 }
