@@ -1102,21 +1102,38 @@ public:
         // The gun is before the eye wherever that is.
         lastFrame.viewModel.clear(), frame.viewModel.clear();
         if (moved && flashSecond >= 0) before = paint(v, lastFrame, lastTime, 192, 88, r);
-        const FlashMeter::Now& m = meter.add(paint(v, frame, now, 192, 88, r), now, before.rgba.empty() ? nullptr : &before);
+        const Image shown = paint(v, frame, now, 192, 88, r);
+        const FlashMeter::Now& m = meter.add(shown, now, before.rgba.empty() ? nullptr : &before);
+        // The same without what moves by itself: somebody pale before a dark wall is no light that flashes.
+        if (flashSecond >= 0) {
+            const auto effect = [&](const DynamicInstance& i) { return i.jointCount == 0 && scene.meshes[i.mesh].name.rfind("effect", 0) == 0; };
+            std::vector<DynamicInstance> world;
+            for (const DynamicInstance& i : frame.world)
+                if (!effect(i)) world.push_back(i);
+            for (const DynamicInstance& i : lastFrame.world)
+                if (effect(i)) world.push_back(i);
+            lastFrame.world = std::move(world), lastFrame.joints = frame.joints, lastFrame.wounds = frame.wounds;
+            before = paint(v, lastFrame, lastTime, 192, 88, r);
+            const FlashMeter::Now& l = lightMeter.add(shown, now, &before);
+            lightNow = std::max({lightNow, l.flashes, l.red});
+        }
         lastFrame = frame, lastTime = now;
         turned = std::max(turned, std::fabs(std::remainder(v.yaw - lastView.yaw, 2 * kPi)) + std::fabs(v.pitch - lastView.pitch)), lastView = v;
         if (whole != flashSecond) {
             const float most = std::max(flashNow.flashes, flashNow.red);
+            lightSeconds += lightNow > 3, lightMost = std::max(lightMost, lightNow);
             flashSeconds += most > 3, faintSeconds += flashNow.faint > 3;
-            if (std::max(most, flashNow.faint) > 3) std::printf("%8.0f  FLASHES %.1f, red %.1f, faint ones %.1f in a second, light %.2f to %.2f, looks around at %.0f degrees a second\n", flashSecond, double(flashNow.flashes), double(flashNow.red), double(flashNow.faint), double(lightLow), double(lightHigh), double(turned) * 30 * 180 / double(kPi));
+            if (std::max(most, flashNow.faint) > 3) std::printf("%8.0f  FLASHES %.1f, of light alone %.1f, red %.1f, faint ones %.1f in a second, light %.2f to %.2f, looks around at %.0f degrees a second\n", flashSecond, double(flashNow.flashes), double(lightNow), double(flashNow.red), double(flashNow.faint), double(lightLow), double(lightHigh), double(turned) * 30 * 180 / double(kPi));
             flashMost = std::max(flashMost, most), faintMost = std::max(faintMost, flashNow.faint);
-            flashSecond = whole, flashNow = {}, lightLow = lightHigh = m.light, turned = 0;
+            flashSecond = whole, flashNow = {}, lightNow = 0, lightLow = lightHigh = m.light, turned = 0;
         }
         flashNow.flashes = std::max(flashNow.flashes, m.flashes), flashNow.red = std::max(flashNow.red, m.red), flashNow.faint = std::max(flashNow.faint, m.faint);
         lightLow = std::min(lightLow, m.light), lightHigh = std::max(lightHigh, m.light);
     }
     std::map<uint32_t, std::shared_ptr<const void>> decoded;
-    FlashMeter meter;
+    FlashMeter meter, lightMeter;
+    float lightNow = 0, lightMost = 0;
+    int lightSeconds = 0;
     FlashMeter::Now flashNow;
     GameView lastView;
     DynamicFrame lastFrame;
@@ -4782,7 +4799,7 @@ int main(int argc, char** argv) {
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
     if (s.ledger) s.printLedger();
     if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
-    if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.faintMost), s.faintSeconds);
+    if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; of light alone, without what moves by itself, %.1f and %d; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.lightMost), s.lightSeconds, double(s.faintMost), s.faintSeconds);
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
     return failures ? 1 : 0;
 }
