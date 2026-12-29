@@ -126,7 +126,11 @@ class DefibPart : public GamePart {
         r.pair = pair_, r.pairs = kPairs;
         r.time = clampf(left_ / whole_, 0, 1), r.hold = clampf(hold_ / kHold, 0, 1);
         h.title = "Defibrillator";
-        h.text = stage_ == Stage::Hold ? "Hold with both thumbs" : stage_ == Stage::Fall && first_ ? "Your suit can bring you back. Swipe with both thumbs the way the arrows point, then hold both. The faster you are, the more health you get." : "Swipe with both thumbs the way the arrows point";
+        if (stage_ == Stage::Hold) h.text = "Hold with both thumbs", h.textPad = "Hold both triggers";
+        else h.text = "Swipe with both thumbs the way the arrows point", h.textPad = "Push both sticks the way the arrows point";
+        if (stage_ == Stage::Fall && first_) {
+            for (std::string* t : {&h.text, &h.textPad}) *t = "Your suit can bring you back. " + *t + (t == &h.text ? ", then hold both." : ", then hold both triggers.") + " The faster you are, the more health you get.";
+        }
     }
 
     enum class Stage : uint8_t { None, Fall, Arrows, Hold };

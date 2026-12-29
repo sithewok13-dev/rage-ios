@@ -47,6 +47,10 @@ TEST(who_falls_can_get_up_again_where_he_lies) {
     CHECK(r.game->hud().defibs == 1 && !r.rise().on);
     r.fall();
     CHECK(!r.game->playerAlive() && r.rise().on && r.game->rising());
+    // Whoever has a controller is not told of thumbs.
+    const HudState told = r.game->hud();
+    CHECK(told.text.find("thumbs") != std::string::npos && told.text.find("stick") == std::string::npos);
+    CHECK(told.textPad.find("sticks") != std::string::npos && told.textPad.find("triggers") != std::string::npos && told.textPad.find("thumb") == std::string::npos);
     CHECK(r.follow());
     CHECK(!r.game->rising() && !r.rise().on && r.game->phase() == Game::Phase::Playing);
     uint64_t beats = 0, begun = 0, stopped = 0;

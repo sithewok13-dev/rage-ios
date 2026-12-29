@@ -400,7 +400,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
         } else if ([scene isEqualToString:@"rise"]) {
             _preview.dead = true, _preview.health = 0, _preview.prompt.clear(), _preview.way = false;
-            _preview.title = "Defibrillator", _preview.text = "Swipe with both thumbs the way the arrows point";
+            _preview.title = "Defibrillator", _preview.text = "Swipe with both thumbs the way the arrows point", _preview.textPad = "Push both sticks the way the arrows point";
             _preview.rise.on = _preview.rise.arrows = true, _preview.rise.left = 1, _preview.rise.right = 2, _preview.rise.pairs = 1, _preview.rise.time = 0.7f;
         } else if ([scene isEqualToString:@"talk"]) {
             _preview.title.clear(), _preview.text.clear();
@@ -1185,6 +1185,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 [me->_panel addButton:@"Try again" primary:YES action:^{ [weak offerCopy:copy]; }];
                 [me->_panel addButton:@"Choose the folder" primary:NO action:^{ [weak chooseGameFolder]; }];
                 [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+                [me->_panel lastButtonGoesBack];
                 return;
             }
             if (problem) {
@@ -1192,6 +1193,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 [me->_panel addButton:@"Choose another folder" primary:YES action:^{ [weak chooseGameFolder]; }];
                 [me->_panel addButton:@"Check again" primary:NO action:^{ [weak offerCopy:copy]; }];
                 [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+                [me->_panel lastButtonGoesBack];
                 return;
             }
             runlog::line("Copying the game: %.1f MB for all, %.1f MB for the first part, %.0f MB free", double(copy.all) / 1e6, double(copy.first) / 1e6, double(copy.room) / 1e6);
@@ -1214,6 +1216,7 @@ static uint64_t ownState(uint64_t* bytes) {
             if (offer.first && !offer.firstIsBest) first();
             if (!offer.whole || (!offer.everything && !offer.first)) [me->_panel addButton:@"Check again" primary:!offer.everything && !offer.first action:^{ [weak offerCopy:copy]; }];
             [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+            [me->_panel lastButtonGoesBack];
         });
     });
 }
@@ -1281,6 +1284,7 @@ static uint64_t ownState(uint64_t* bytes) {
             [me showPanel:@"The copy stopped" body:str(app::copyFailedText(problem.UTF8String, !copy.outOfReach, deviceWord()))];
             [me->_panel addButton:@"Try again" primary:YES action:^{ [weak offerCopy:copy]; }];
             [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+            [me->_panel lastButtonGoesBack];
         });
     });
 }
@@ -1356,6 +1360,7 @@ static uint64_t ownState(uint64_t* bytes) {
             [self showPanel:@"Continue copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.\n\nFirst connect the drive, or make sure that the computer is awake."];
             [_panel addButton:@"Continue" primary:YES action:^{ [weak offerCopy:copy]; }];
             [_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+            [_panel lastButtonGoesBack];
             [_panel addButton:@"Do not ask again" primary:NO action:^{
                 [GameImport forget];
                 [weak checkFolder];
@@ -2155,7 +2160,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self tellRun:_report.end()];
     runlog::forgetPeak();  // what is loaded now counts for the new level
-    [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level"];
+    [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level" pad:_usingPad kind:[self padKind]];
     [self showLoading];
     const std::string title = entry ? entry->info.title : "Test level";
     runlog::level(title);
@@ -2369,6 +2374,7 @@ static uint64_t ownState(uint64_t* bytes) {
                body:[NSString stringWithFormat:@"Enemies killed: %d. Time: %d min %d s.", g.hud().kills, seconds / 60, seconds % 60]];
     __weak GameViewController* weak = self;
     [_panel addButton:@"Keep exploring" primary:NO action:^{ [weak hidePanel]; }];
+    [_panel lastButtonGoesBack];
     [_panel addButton:@"Play again" primary:NO action:^{ [weak restart]; }];
     [_panel addButton:@"Choose a place" primary:YES action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
 }
@@ -2383,7 +2389,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // The controller works the shop; only the menu comes before it.
         GCExtendedGamepad* pad = [self gamepad];
         const BOOL menu = pad && pad.buttonMenu.isPressed;
-        if (menu && !_padMenuWasDown) [self openMenu];
+        if (menu && !_padMenuWasDown) [self setUsingPad:YES], [self openMenu];
         _padMenuWasDown = menu, _padHeld = _padCrouchWasDown = _padThingsWasDown = YES;
         return in;
     }
@@ -2481,7 +2487,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // Pressing the stick starts a run that lasts until it is let go.
         if (pad.leftThumbstickButton.isPressed) _sprinting = YES;
         if (length(l) > 0 || length(r) > 0 || pad.rightTrigger.value > 0.4f || pad.leftTrigger.value > 0.4f || a || b || x || y || pad.rightShoulder.isPressed ||
-            pad.leftShoulder.isPressed)
+            pad.leftShoulder.isPressed || menu || things || pad.dpad.up.isPressed || pad.dpad.down.isPressed || pad.dpad.left.isPressed || pad.dpad.right.isPressed)
             [self setUsingPad:YES];
         _padCrouchWasDown = b, _padMenuWasDown = menu, _padThingsWasDown = things;
     }
@@ -2514,7 +2520,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (g.accept || g.decline) _preview.offer = false;
     if (game::HudState::Rise& r = _preview.rise; r.on) {
         r.leftDone |= g.riseLeft == r.left, r.rightDone |= g.riseRight == r.right;
-        if (r.arrows && r.leftDone && r.rightDone) r.arrows = false, r.holding = true, r.hold = 0.4f, _preview.text = "Hold with both thumbs";
+        if (r.arrows && r.leftDone && r.rightDone) r.arrows = false, r.holding = true, r.hold = 0.4f, _preview.text = "Hold with both thumbs", _preview.textPad = "Hold both triggers";
     }
     _previewBefore = g;
     MoveInput in;

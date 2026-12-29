@@ -195,7 +195,7 @@ std::string zipFailedText(const std::string& name, const std::string& error) {
 }
 
 std::string outOfReachText() {
-    return "The app cannot reach the folder with the game anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then tap “Try again”.\n\n"
+    return "The app cannot reach the folder with the game anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then choose “Try again”.\n\n"
            "What is already copied stays. If it still does not work, open the folder in the Files app once, or choose it again here.";
 }
 
@@ -220,14 +220,14 @@ std::string copyFailedText(const std::string& error, bool reachable, const std::
     switch (copyEnd(error, reachable)) {
     case CopyEnd::OutOfReach: return outOfReachText();
     case CopyEnd::Full:
-        return "There is no more free space on this " + device + ". Large apps and videos are listed in the Settings app under General, " + device + " Storage. Delete what you do not need, then tap “Try again”: the app says how much is still missing.\n\n"
+        return "There is no more free space on this " + device + ". Large apps and videos are listed in the Settings app under General, " + device + " Storage. Delete what you do not need, then choose “Try again”: the app says how much is still missing.\n\n"
                "What is already copied stays, and the copy continues from there.";
     case CopyEnd::DamagedZip:
-        return "The zip file is damaged, so not everything in it could be unpacked. Make the zip or download it again, and put it in the same place. Then tap “Try again”.\n\nWhat was unpacked is fine and stays. The app did not change the zip file.";
+        return "The zip file is damaged, so not everything in it could be unpacked. Make the zip or download it again, and put it in the same place. Then choose “Try again”.\n\nWhat was unpacked is fine and stays. The app did not change the zip file.";
     case CopyEnd::Unreadable:
-        s = "Everything else that could be read is copied and stays, but not this. Tap “Try again”. If it stops here once more, the file on the drive or the computer is damaged. Then copy the game there again, or repair it. " + std::string(kRepair);
+        s = "Everything else that could be read is copied and stays, but not this. Choose “Try again”. If it stops here once more, the file on the drive or the computer is damaged. Then copy the game there again, or repair it. " + std::string(kRepair);
         break;
-    case CopyEnd::Other: s = "What was copied so far stays, and the copy continues from there. Tap “Try again”."; break;
+    case CopyEnd::Other: s = "What was copied so far stays, and the copy continues from there. Choose “Try again”."; break;
     }
     return s + "\n\nWhat happened: " + error + (!error.empty() && error.back() == '.' ? "" : ".");
 }

@@ -121,17 +121,17 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 186: either, the app can delete
 - 186: . This cannot be undone.
 - 193: The zip and the unpacked game must fit on this device at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.
-- 198: The app cannot reach the folder with the game anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then tap “Try again”.
+- 198: The app cannot reach the folder with the game anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then choose “Try again”.
 - 199: What is already copied stays. If it still does not work, open the folder in the Files app once, or choose it again here.
 - 203: The drive or the computer has not answered for
 - 203: seconds. Make sure that it is connected and awake.  The copy goes on by itself as soon as it answers. If you stop it, what is already here stays.
 - 223: There is no more free space on this
 - 223: . Large apps and videos are listed in the Settings app under General,
-- 223: Storage. Delete what you do not need, then tap “Try again”: the app says how much is still missing.
+- 223: Storage. Delete what you do not need, then choose “Try again”: the app says how much is still missing.
 - 224: What is already copied stays, and the copy continues from there.
-- 226: The zip file is damaged, so not everything in it could be unpacked. Make the zip or download it again, and put it in the same place. Then tap “Try again”.  What was unpacked is fine and stays. The app did not change the zip file.
-- 228: Everything else that could be read is copied and stays, but not this. Tap “Try again”. If it stops here once more, the file on the drive or the computer is damaged. Then copy the game there again, or repair it.
-- 230: What was copied so far stays, and the copy continues from there. Tap “Try again”.
+- 226: The zip file is damaged, so not everything in it could be unpacked. Make the zip or download it again, and put it in the same place. Then choose “Try again”.  What was unpacked is fine and stays. The app did not change the zip file.
+- 228: Everything else that could be read is copied and stays, but not this. Choose “Try again”. If it stops here once more, the file on the drive or the computer is damaged. Then copy the game there again, or repair it.
+- 230: What was copied so far stays, and the copy continues from there. Choose “Try again”.
 - 232: What happened:
 
 **engine/formats/zip_unpack.cpp**
@@ -224,142 +224,142 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 1185: Try again
 - 1186: Choose the folder
 - 1187: Not now
-- 1191: This folder cannot be used
-- 1192: Choose another folder
-- 1193: Check again
-- 1194: Not now
-- 1208: OK
-- 1211: Only the first part
-- 1213: Unpack it
-- 1213: Copy everything
-- 1213: Copy the rest
-- 1215: Check again
-- 1216: Not now
-- 1226: Unpacking your game
-- 1226: Copying your game
-- 1227: Keep the app open, and do not lock the screen.
-- 1229: Stop
-- 1232: It stops as soon as the drive or the computer answers. What is already here stays.
-- 1260: %.0f%%, %@ of %@.
-- 1262: It takes %@ more.
-- 1263: Keep the app open, and do not lock the screen.
-- 1281: The copy stopped
-- 1282: Try again
-- 1283: Not now
-- 1291: This place is not here yet
-- 1292: “%@” was not copied. It is part of %@ of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved, and you can continue afterwards.  The missing file is %@.
-- 1293: the first part
-- 1294: Choose the game's folder
-- 1295: Menu
-- 1301: Checking the files
-- 1302: The app deletes the zip file only if every file from it is on this device and correct.
-- 1302: The app deletes a zip file only if every file from it is on this device and correct.
-- 1325: The zip file was not deleted
-- 1325: %lu of %lu zip files were not deleted
-- 1326: A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.  You can delete it yourself in the Files app: open %@.
-- 1327: OK
-- 1346: Delete the zip file?
-- 1346: Delete the zip files?
-- 1347: Keep it
-- 1347: Keep them
-- 1351: Delete the zip
-- 1351: Delete the zips
-- 1356: Continue copying your game?
-- 1356: It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.  First connect the drive, or make sure that the computer is awake.
-- 1357: Continue
-- 1358: Not now
-- 1359: Do not ask again
-- 1376: Add your game files
-- 1379: The game cannot be read
-- 1379: This version of the app cannot read this copy of the game.
-- 1381: Choose the game's folder
-- 1382: How do I get the files?
-- 1383: Explore the test level
-- 1384: Check again
-- 1387: Copy a report
-- 1392: Copied
-- 1393: OK
-- 1410: Test level
-- 1470: Name of the level
-- 1472: Name of a job
-- 1472: What there is to do, in a few sentences, and what it is good for.
-- 1472: Another one
-- 1472: It is over.
-- 1475: An achievement with a long name
-- 1475: A short one
-- 1475: What there is to do for it, about as long as the longest of the game are
-- 1479: A part of the work
-- 1479: What somebody did there
-- 1479: First Name Lastname
-- 1479: Something else, with a long title
-- 1479: Another Name With Many Parts
-- 1479: One more
-- 1479: Somebody
-- 1480: Pistol
-- 1480: Weapons
-- 1480: Shotgun
-- 1480: Weapons
-- 1480: Grenades
-- 1480: To throw
-- 1525: %zu places found in “%@”.
-- 1873: Could not save
-- 1875: OK
-- 1957: Could not load the saved game
-- 1958: OK
-- 1974: Could not load this place
-- 1975: Send a report
-- 1976: OK
-- 1992: The place "
-- 1992: " is not in this copy of the game.
-- 2010: This cannot start
-- 2010: It needs files that are missing from your copy of the game.
-- 2011: OK
-- 2034: The place "
-- 2034: " is not in this copy of the game.
-- 2045: That was it. Nothing from this is saved.
-- 2046: Play again
-- 2047: Try something else
-- 2048: Back to my game
-- 2049: To the menu
-- 2084: Could not save
-- 2085: OK
-- 2110: Some files are missing
-- 2111: Without these files, parts of this place have a plain color. To add them, choose “Copy more of the game” in the menu.
-- 2112: Play
-- 2118: First weapon
-- 2118: Rounds
-- 2118: Other rounds
-- 2118: Second weapon
-- 2118: Bolts
-- 2118: To throw
-- 2118: Grenades
-- 2118: Wingsticks
-- 2118: To use
-- 2118: Bandages
-- 2118: Sentry Turret
-- 2158: Test level
-- 2160: Test level
-- 2269: Could not load this place
-- 2270: Send a report
-- 2271: OK
-- 2327: Could not start this place
-- 2347: You keep dying here
-- 2348: If you cannot get any further from the last save, go back to where you entered “%@”. You lose what you did and picked up since then: %@ of playing time.  In the menu you can also go back further, or change the difficulty.
-- 2350: Try again
-- 2351: Go back
-- 2352: Menu
-- 2368: Job complete
-- 2369: Enemies killed: %d. Time: %d min %d s.
-- 2371: Keep exploring
-- 2372: Play again
-- 2373: Choose a place
-- 2546: Walk
-- 2546: Fly
-- 2547: Up
-- 2547: Jump
-- 2844: %.0f fps   frame %.1f ms   gpu %.1f ms %@ %zu of %zu parts, %.1fk triangles
-- 2847: %.0f fps   worst frame %.0f ms   cpu %.1f ms   gpu %.1f ms %@, at most %.0f MB
-- 2856: Saved
+- 1192: This folder cannot be used
+- 1193: Choose another folder
+- 1194: Check again
+- 1195: Not now
+- 1210: OK
+- 1213: Only the first part
+- 1215: Unpack it
+- 1215: Copy everything
+- 1215: Copy the rest
+- 1217: Check again
+- 1218: Not now
+- 1229: Unpacking your game
+- 1229: Copying your game
+- 1230: Keep the app open, and do not lock the screen.
+- 1232: Stop
+- 1235: It stops as soon as the drive or the computer answers. What is already here stays.
+- 1263: %.0f%%, %@ of %@.
+- 1265: It takes %@ more.
+- 1266: Keep the app open, and do not lock the screen.
+- 1284: The copy stopped
+- 1285: Try again
+- 1286: Not now
+- 1295: This place is not here yet
+- 1296: “%@” was not copied. It is part of %@ of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved, and you can continue afterwards.  The missing file is %@.
+- 1297: the first part
+- 1298: Choose the game's folder
+- 1299: Menu
+- 1305: Checking the files
+- 1306: The app deletes the zip file only if every file from it is on this device and correct.
+- 1306: The app deletes a zip file only if every file from it is on this device and correct.
+- 1329: The zip file was not deleted
+- 1329: %lu of %lu zip files were not deleted
+- 1330: A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.  You can delete it yourself in the Files app: open %@.
+- 1331: OK
+- 1350: Delete the zip file?
+- 1350: Delete the zip files?
+- 1351: Keep it
+- 1351: Keep them
+- 1355: Delete the zip
+- 1355: Delete the zips
+- 1360: Continue copying your game?
+- 1360: It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.  First connect the drive, or make sure that the computer is awake.
+- 1361: Continue
+- 1362: Not now
+- 1364: Do not ask again
+- 1381: Add your game files
+- 1384: The game cannot be read
+- 1384: This version of the app cannot read this copy of the game.
+- 1386: Choose the game's folder
+- 1387: How do I get the files?
+- 1388: Explore the test level
+- 1389: Check again
+- 1392: Copy a report
+- 1397: Copied
+- 1398: OK
+- 1415: Test level
+- 1475: Name of the level
+- 1477: Name of a job
+- 1477: What there is to do, in a few sentences, and what it is good for.
+- 1477: Another one
+- 1477: It is over.
+- 1480: An achievement with a long name
+- 1480: A short one
+- 1480: What there is to do for it, about as long as the longest of the game are
+- 1484: A part of the work
+- 1484: What somebody did there
+- 1484: First Name Lastname
+- 1484: Something else, with a long title
+- 1484: Another Name With Many Parts
+- 1484: One more
+- 1484: Somebody
+- 1485: Pistol
+- 1485: Weapons
+- 1485: Shotgun
+- 1485: Weapons
+- 1485: Grenades
+- 1485: To throw
+- 1530: %zu places found in “%@”.
+- 1878: Could not save
+- 1880: OK
+- 1962: Could not load the saved game
+- 1963: OK
+- 1979: Could not load this place
+- 1980: Send a report
+- 1981: OK
+- 1997: The place "
+- 1997: " is not in this copy of the game.
+- 2015: This cannot start
+- 2015: It needs files that are missing from your copy of the game.
+- 2016: OK
+- 2039: The place "
+- 2039: " is not in this copy of the game.
+- 2050: That was it. Nothing from this is saved.
+- 2051: Play again
+- 2052: Try something else
+- 2053: Back to my game
+- 2054: To the menu
+- 2089: Could not save
+- 2090: OK
+- 2115: Some files are missing
+- 2116: Without these files, parts of this place have a plain color. To add them, choose “Copy more of the game” in the menu.
+- 2117: Play
+- 2123: First weapon
+- 2123: Rounds
+- 2123: Other rounds
+- 2123: Second weapon
+- 2123: Bolts
+- 2123: To throw
+- 2123: Grenades
+- 2123: Wingsticks
+- 2123: To use
+- 2123: Bandages
+- 2123: Sentry Turret
+- 2163: Test level
+- 2165: Test level
+- 2274: Could not load this place
+- 2275: Send a report
+- 2276: OK
+- 2332: Could not start this place
+- 2352: You keep dying here
+- 2353: If you cannot get any further from the last save, go back to where you entered “%@”. You lose what you did and picked up since then: %@ of playing time.  In the menu you can also go back further, or change the difficulty.
+- 2355: Try again
+- 2356: Go back
+- 2357: Menu
+- 2373: Job complete
+- 2374: Enemies killed: %d. Time: %d min %d s.
+- 2376: Keep exploring
+- 2378: Play again
+- 2379: Choose a place
+- 2552: Walk
+- 2552: Fly
+- 2553: Up
+- 2553: Jump
+- 2850: %.0f fps   frame %.1f ms   gpu %.1f ms %@ %zu of %zu parts, %.1fk triangles
+- 2853: %.0f fps   worst frame %.0f ms   cpu %.1f ms   gpu %.1f ms %@, at most %.0f MB
+- 2862: Saved
 
 ## The menu, with settings and help
 
@@ -613,7 +613,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 532: This version,
 - 537: Help
 - 538: Copied
-- 538: Tap to copy
+- 538: Copy it
 - 539: Something is wrong?
 - 543: Tell us in your own words
 - 546: Send a report
@@ -764,55 +764,57 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 29: The first steps
 - 30: By touch
 - 30: Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, a button with a hand appears. “Help” in the menu explains every button.
-- 31: Where to go
-- 31: The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows.
-- 32: Saving
-- 32: The game saves by itself. You can keep three separate games.
-- 33: Can't get any further?
-- 33: In the menu, choose “Stuck? Back to the start of this place”. You lose what you did since you got there. The menu asks first, and shows how much playing time that is.
-- 34: Still stuck?
-- 34: “Go back further” in the menu takes you to the place before, or to an earlier save. Your last save is kept there too.
-- 35: Too hard?
-- 35: Settings, Difficulty. You can change it at any time.
-- 36: Tips
-- 37: The shotgun
-- 37: No shop sells it. You get it only as a reward for the radio tower job, from the Outrigger settlement.
-- 38: What shops show
-- 38: You see ammo and upgrades only for weapons that you own. Sell ammo for weapons that you do not have.
-- 39: Before the prison
-- 39: Stock up on ammo in Wellspring. The next shop is a long way off, in Subway Town.
-- 40: Short of money?
-- 40: Side jobs pay, 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
-- 41: Armored enemies
-- 41: Keep Steel, Feltrite and AV2x ammo for them. It does twice the damage to armor.
-- 42: Energy cores
-- 42: Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds.
-- 48: Works
-- 49: The story
-- 49: From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so.
-- 50: Everything else
-- 50: Side jobs, job boards, the sewers, races, the garage, shops, the workbench, Mutant Bash TV, and the card, dice, knife and banjo games.
-- 51: Achievements
-- 51: Our test player has reached all 44. They stay in this app: there is no Game Center.
-- 52: Playing
-- 52: By touch or with a controller. Keyboard and mouse do not work in the game. The game saves by itself, and you can keep three separate games.
-- 53: Not yet, or different
-- 54: Multiplayer
-- 54: Not included. Only the story for one player.
-- 55: The Scorchers
-- 55: We have not tried this add-on. The sewers, which came separately, work.
-- 56: Languages
-- 56: People speak the language of your copy of the game. The menus of this app are in English only. We have tried only the English version of the game.
-- 57: Older devices
-- 57: The app needs iOS 15 or later. We have tried it from iOS 16.4 on, but only in a simulator on a computer.
-- 58: Long sessions
-- 58: We have tried only one real iPhone so far. If yours gets hot or slow, choose lower effects in the settings, under Graphics.
-- 59: The two movies
-- 59: The movies at the start and the end play only if you convert them on a computer first.
-- 60: Other versions
-- 60: We tried it with the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try.
-- 61: Feel
-- 61: Some rules are not written in the game's files, so we had to guess them. If something feels wrong, tell us: “Help”, then “Copy a report”.
+- 31: With a controller
+- 31: It works for the whole game and its menus: connect it in the Settings app under Bluetooth, and “Help” in the menu explains every button. Only what belongs to iOS is made for touch: choosing the folder, writing a comment and sharing a report. The button that goes back closes these windows.
+- 32: Where to go
+- 32: The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows.
+- 33: Saving
+- 33: The game saves by itself. You can keep three separate games.
+- 34: Can't get any further?
+- 34: In the menu, choose “Stuck? Back to the start of this place”. You lose what you did since you got there. The menu asks first, and shows how much playing time that is.
+- 35: Still stuck?
+- 35: “Go back further” in the menu takes you to the place before, or to an earlier save. Your last save is kept there too.
+- 36: Too hard?
+- 36: Settings, Difficulty. You can change it at any time.
+- 37: Tips
+- 38: The shotgun
+- 38: No shop sells it. You get it only as a reward for the radio tower job, from the Outrigger settlement.
+- 39: What shops show
+- 39: You see ammo and upgrades only for weapons that you own. Sell ammo for weapons that you do not have.
+- 40: Before the prison
+- 40: Stock up on ammo in Wellspring. The next shop is a long way off, in Subway Town.
+- 41: Short of money?
+- 41: Side jobs pay, 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
+- 42: Armored enemies
+- 42: Keep Steel, Feltrite and AV2x ammo for them. It does twice the damage to armor.
+- 43: Energy cores
+- 43: Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds.
+- 49: Works
+- 50: The story
+- 50: From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so.
+- 51: Everything else
+- 51: Side jobs, job boards, the sewers, races, the garage, shops, the workbench, Mutant Bash TV, and the card, dice, knife and banjo games.
+- 52: Achievements
+- 52: Our test player has reached all 44. They stay in this app: there is no Game Center.
+- 53: Playing
+- 53: By touch or with a controller. Keyboard and mouse do not work in the game. The game saves by itself, and you can keep three separate games.
+- 54: Not yet, or different
+- 55: Multiplayer
+- 55: Not included. Only the story for one player.
+- 56: The Scorchers
+- 56: We have not tried this add-on. The sewers, which came separately, work.
+- 57: Languages
+- 57: People speak the language of your copy of the game. The menus of this app are in English only. We have tried only the English version of the game.
+- 58: Older devices
+- 58: The app needs iOS 15 or later. We have tried it from iOS 16.4 on, but only in a simulator on a computer.
+- 59: Long sessions
+- 59: We have tried only one real iPhone so far. If yours gets hot or slow, choose lower effects in the settings, under Graphics.
+- 60: The two movies
+- 60: The movies at the start and the end play only if you convert them on a computer first.
+- 61: Other versions
+- 61: We tried it with the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try.
+- 62: Feel
+- 62: Some rules are not written in the game's files, so we had to guess them. If something feels wrong, tell us: “Help”, then “Copy a report”.
 
 ## News (yours)
 
@@ -1096,14 +1098,20 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **apple/Sources/LoadingView.mm**
 
-- 10: Push the stick all the way forward to run.
-- 11: While you fire, drag the same finger to look around.
-- 12: Tap the cross to use a bandage. It appears when you are hurt.
-- 13: The game saves by itself, and you can save in the menu, too.
-- 14: The arrow at the top points to what comes next. The menu has a map of the wasteland.
-- 15: In the settings you can change the size of the buttons, or move them to the other side.
-- 16: Several weapons take more than one kind of ammo.
-- 17: Flipped over? Tap the round arrow to put your vehicle back on its wheels.
+- 11: Push the stick all the way forward to run.
+- 11: Press the left stick to run.
+- 12: While you fire, drag the same finger to look around.
+- 12: Hold [RB] to choose a weapon, something to throw or a gadget.
+- 13: Tap the cross to use a bandage. It appears when you are hurt.
+- 13: Press D-pad up to use a bandage.
+- 14: The game saves by itself, and you can save in the menu, too.
+- 15: The arrow at the top points to what comes next. The menu has a map of the wasteland.
+- 16: In the settings you can change the size of the buttons, or move them to the other side.
+- 16: [Options] opens your inventory. Next to it are your jobs and the map.
+- 17: Several weapons take more than one kind of ammo.
+- 17: Several weapons take more than one kind of ammo. D-pad left changes it.
+- 18: Flipped over? Tap the round arrow to put your vehicle back on its wheels.
+- 18: Flipped over? Press D-pad up to put your vehicle back on its wheels.
 
 ## Hints while playing
 
@@ -1267,8 +1275,13 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 - 128: Defibrillator
 - 129: Hold with both thumbs
-- 129: Your suit can bring you back. Swipe with both thumbs the way the arrows point, then hold both. The faster you are, the more health you get.
-- 129: Swipe with both thumbs the way the arrows point
+- 129: Hold both triggers
+- 130: Swipe with both thumbs the way the arrows point
+- 130: Push both sticks the way the arrows point
+- 132: Your suit can bring you back.
+- 132: , then hold both.
+- 132: , then hold both triggers.
+- 132: The faster you are, the more health you get.
 
 **engine/game/play/gadget_part.cpp**
 
@@ -1384,9 +1397,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 417: Defibrillator ready
 - 417: Defibrillator %d%%
 - 426: [A]: accept     [B]: decline
-- 444: You died
-- 445: Hold both triggers
-- 445: Push both sticks the way the arrows point
+- 445: You died
 
 **engine/game/opening/opening_classes.cpp**
 

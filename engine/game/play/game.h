@@ -121,6 +121,7 @@ struct HudState {
     std::string objective;       // the mission's current note
     std::string prompt;          // what the use button does here, empty for nothing
     std::string title, text;     // a message over the picture
+    std::string textPad;         // the same for a controller, if it is not the same
     // The defibrillator: how full it is, 0..1, and how often it helps; below 0: he has none.
     float defib = -1;
     int defibs = 0;
