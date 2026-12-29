@@ -1470,12 +1470,13 @@ TEST(the_arrow_waits_while_somebody_near_fights_the_player) {
 }
 
 // The door opens once he is dead, who stands on a gallery that nobody gets up to. The arrow stays on him as long as he can be
-// hit from here, says where he is, and does not fade because of him.
+// hit from here, says where he is, and does not fade because of him. From further away it leads to below him, if anything does.
 TEST(the_arrow_names_the_man_the_door_waits_for) {
-    for (const float x : {-300.f, -950.f}) {
-        const bool near = x > -500;
+    for (const int which : {0, 1, 2}) {
+        const float x = which == 0 ? -300.f : -950.f;
+        const bool near = which == 0, leads = which == 2;
         Trip t;
-        twoRooms(t.rig.assets.nav, false);
+        twoRooms(t.rig.assets.nav, leads);
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"count\"; } }";
         t.rig.assets.effects.glow = 7;
@@ -1493,7 +1494,8 @@ TEST(the_arrow_names_the_man_the_door_waits_for) {
         bool waits = false;
         for (int i = 0; i < 80; ++i) t.rig.run(0.1), waits |= t.game().hud().wayWaits;
         const HudState h = t.game().hud();
-        CHECK(!t.game().guide().known() && h.way == near && h.wayName == (near ? "Enemy above" : "") && !waits && marks() == int(near));
+        CHECK(t.game().guide().known() == leads && h.way == (near || leads) && h.wayName == (h.way ? "Enemy above" : "") && !waits && marks() == int(h.way));
+        if (leads) CHECK(h.wayMeters > 20);
         t.game().world().damage(t.game().world().find("raider")->id, 500, t.game().world().player());
         t.rig.run(1);
         CHECK(!t.game().wayMan() && t.game().hud().wayName.empty() && marks() == 0);
