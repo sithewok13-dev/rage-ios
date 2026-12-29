@@ -1052,6 +1052,11 @@ TEST(starting_further_on) {
     for (const StoryStep& s : storySteps()) {
         CHECK(names.insert(s.name).second && startAtStep(r.story, r.decls, s.name) && r.story.map() == s.map && r.story.spot() == s.spot);
         for (const auto& [job, state] : s.jobs) CHECK(r.story.jobs().state(job) == state);
+        // The best car can be won to the end, also by whoever begins behind the place where most have it.
+        if (s.name == "bridge" || s.name == "bridge_done" || s.name == "prime") {
+            const std::vector<std::string> on = r.story.worldOptions().layers.value_or(std::vector<std::string>());
+            CHECK(std::count(on.begin(), on.end(), "lay/job/subway/subway_starky") == 1);
+        }
     }
     CHECK(!startAtStep(r.story, r.decls, "nowhere") && r.story.jobs().state("jobs/wasteland1/hagar/dans_message") == JobState::Completed);
 }
