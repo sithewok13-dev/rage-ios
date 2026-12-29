@@ -265,8 +265,7 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     // What a step was too long by comes off the next pause, or a gun that is not in time with the steps would be slower.
     wait_ = wait_ > 0 ? wait_ - dt : 0;
     if (std::fabs(wait_) < 1e-4f) wait_ = 0;
-    // How fast it calms down is a guess. Not while an automatic gun goes on, or the most that the data has would never be reached.
-    if (!def_.automatic || wait_ <= 0) heat_ = std::max(0.0f, heat_ - def_.spreadMax * 2 * dt);
+    heat_ = std::max(0.0f, heat_ - def_.spreadMax * 2 * dt);
     const float zoom = aim && (!reloading() || (def_.boltAction && def_.clipSize == 1 && zoom_ > 0)) && def_.zoomFov > 0 ? 1.0f : 0.0f;
     if (!aim) scope_ = 0;
     if (!def_.scopes.empty()) {
