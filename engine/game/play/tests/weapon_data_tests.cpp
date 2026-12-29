@@ -90,6 +90,24 @@ TEST(guns_are_as_fast_as_they_say_whatever_the_steps_are) {
         }
 }
 
+TEST(going_on_firing_widens_the_cone_as_far_as_the_round_says) {
+    WeaponDef d;
+    d.clipSize = 100, d.interval = 0.12f, d.automatic = true, d.spread = 0.02f, d.spreadPerShot = 0.004f, d.spreadMax = 0.02f;
+    Gun g;
+    g.equip(d, 100, 0, {});
+    for (int i = 0; i < 20; ++i) g.step(kTick, true, false, false);
+    CHECK(g.spread(false, 0) > 0.024f && g.spread(false, 0) < 0.032f);
+    float most = 0;
+    for (int i = 0; i < 120; ++i) g.step(kTick, true, false, false), most = std::max(most, g.spread(false, 0));
+    CHECK_NEAR(most, 0.04f, 1e-5f);
+    for (int i = 0; i < 60; ++i) g.step(kTick, false, false, false);
+    CHECK_NEAR(g.spread(false, 0), 0.02f, 1e-6f);
+    // Whoever pulls the trigger for each shot has it calm down in between.
+    d.automatic = false, d.interval = 0.9f, d.spreadPerShot = 0.01f;
+    g.equip(d, 100, 0, {});
+    for (int i = 0; i < 400; ++i) g.step(kTick, i % 60 == 0, false, false), CHECK(g.spread(false, 0) < 0.031f);
+}
+
 TEST(kick_and_the_rest_come_from_the_decls) {
     Rig r;
     r.files["weapon/weapon/gun"] =
