@@ -721,8 +721,8 @@ static const char* heatName() {
     const bool keep = left == 0 || left > wanted + 48 * kMegabyte;
     _poolTime = CACurrentMediaTime();
     if (!_renderer->shrinkPages(_level->gpu, wanted, keep)) return;
-    _pagesTold = [NSString stringWithFormat:@"Room for pages cut from %zu to %zu MB, %s, %zu MB free before", now / kMegabyte, [self bytesOfPages] / kMegabyte,
-                                            keep ? "keeping what fits" : "starting empty", left / kMegabyte];
+    _pagesTold = [NSString stringWithFormat:@"Room for pages cut from %zu to %zu MB, %@, %zu MB free before", now / kMegabyte, [self bytesOfPages] / kMegabyte,
+                                            keep ? @"keeping what fits" : @"starting empty", left / kMegabyte];
     runlog::line("%s", _pagesTold.UTF8String);
 }
 
