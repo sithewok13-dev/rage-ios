@@ -1105,9 +1105,11 @@ bool Game::cutsOff(const Entity& mover) const {
 
 void Game::update(float dt, const GameInput& input) {
     if (!world_) return;
-    if (dt > 0) rest_ += std::min(dt, 0.1f) * pace_ * slowed_;
-    // A display at the same rate as the game must not alternate between no step and two because of small errors.
-    if (std::fabs(rest_ - kStep) < 0.002f) rest_ = kStep;
+    float pace = pace_ * slowed_;
+    if (dt > 0) rest_ += std::min(dt, 0.1f) * pace;
+    // A display at the same rate as the game must not alternate between no step and two because of small errors. In slow
+    // motion no step comes with every picture anyway, and rounding would make it faster or slower by how many there are.
+    if (pace == 1 && std::fabs(rest_ - kStep) < 0.002f) rest_ = kStep;
     GameInput in = input;
     // A button that is let go again before the next step still counts.
     for (bool GameInput::*b : {&GameInput::jump, &GameInput::fire, &GameInput::reload, &GameInput::use, &GameInput::heal, &GameInput::nextWeapon, &GameInput::previousWeapon, &GameInput::nextAmmo, &GameInput::throwItem,
@@ -1115,7 +1117,8 @@ void Game::update(float dt, const GameInput& input) {
     if (in.weapon < 0) in.weapon = tapped_.weapon;
     tapped_.weapon = in.weapon;
     for (uint8_t GameInput::*w : {&GameInput::riseLeft, &GameInput::riseRight}) in.*w = tapped_.*w = in.*w ? in.*w : tapped_.*w;
-    if (rest_ < kStep) {
+    constexpr float kFull = kStep - 1e-5f;  // two halves are a step, however they are rounded
+    if (rest_ < kFull) {
         // Turning must not wait for the next step.
         if (driving()) {
             carLook_ = carLook_ + Vec2{in.yaw, in.pitch};
@@ -1127,10 +1130,12 @@ void Game::update(float dt, const GameInput& input) {
     } else {
         tapped_ = {};
     }
-    while (rest_ >= kStep) {
+    while (rest_ >= kFull) {
         rest_ -= kStep;
         step(in);
         in.yaw = in.pitch = 0;
+        // Slow motion that begins in the middle of a long picture.
+        if (const float now = pace_ * slowed_; now != pace) rest_ *= now / pace, pace = now;
     }
     ahead_ = rest_ < 1e-5f ? 1 : rest_ / kStep;
 }
