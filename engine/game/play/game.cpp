@@ -265,6 +265,13 @@ bool Game::start(const GameOptions& options, std::string& error) {
         const Bandit* const b = banditAt(who);
         return !b || !b->quarry();
     });
+    world_->setSight([this](Vec3 feet) {
+        const Vec3 eye = playerEye(), d = feet - eye;
+        if (film_.running) return World::Sight::None;  // what a film shows keeps its time
+        for (const float up : {15.0f, 40.0f, 65.0f})
+            if (solids_->sees(feet + Vec3{0, 0, up}, eye)) return std::fabs(std::remainder(std::atan2(d.y, d.x) - yaw_, 2 * kPi)) < radians(45.0f) ? World::Sight::Ahead : World::Sight::Aside;
+        return World::Sight::None;
+    });
     world_->setVehicles([this] { return car_ ? std::vector<Vec3>{car_->vehicle.position()} : std::vector<Vec3>(); });
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;
