@@ -651,6 +651,38 @@ TEST(after_the_end_continue_leads_to_before_the_last_mission) {
     CHECK(std::none_of(m.rows().begin(), m.rows().end(), [](const MenuRow& r) { return r.title == "See the end again"; }) && press(m, "Continue").entrance == -1);
 }
 
+TEST(an_older_version_says_that_a_save_is_from_a_newer_one) {
+    Folder folder;
+    rig::Rig rig;
+    rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    std::string error;
+    game::Campaign c;
+    c.open(rig.assets.decls, slotFile(folder.path, 0));
+    const auto slot = [&] { return readSlots(folder.path)[0]; };
+    const auto saved = [&](int build) { return game::Story::setBuild(build), c.write(c.story().save(5000), error); };
+    c.story().goTo("game/open", "in");
+    CHECK(c.story().goThere() && saved(0));
+    game::Story::setBuild(1800);
+    CHECK(slot().good && !slot().newer);  // as before there was a number in it
+    CHECK(saved(1801) && !slot().newer);
+    game::Story::setBuild(1800);
+    CHECK(slot().good && slot().newer);
+
+    MenuFacts f;
+    f.story = true, f.slots = readSlots(folder.path), f.slotTitle[0] = "The open country";
+    Menu m;
+    m.open(f, {});
+    const MenuRow& on = m.rows()[size_t(find(m, "Continue"))];
+    CHECK(on.ask.find("newer version") != std::string::npos && !on.answer.empty() && on.enabled);
+
+    CHECK(c.resume(error) && c.map() == "game/open" && saved(1800) && !slot().newer);  // once it has been saved here
+    f.slots = readSlots(folder.path);
+    m.open(f, {});
+    CHECK(m.rows()[size_t(find(m, "Continue"))].ask.empty());
+    game::Story::setBuild(0);
+    CHECK(!slot().newer);
+}
+
 TEST(who_keeps_dying_is_offered_a_way_out) {
     Deaths d;
     CHECK(!d.died("game/a", 100) && !d.died("game/a", 80) && d.died("game/a", 95));
@@ -1352,28 +1384,51 @@ TEST(the_menu_fits_the_screens) {
         for (int page = 0; page < int(MenuPage::Confirm); ++page) {
             Menu m;
             m.open(playing(), {}, MenuPage(page));
-            const MenuLayout l = layMenu(m, a, textHeight);
-            CHECK(l.rows.size() == m.rows().size() && l.tabs.size() == m.tabs().size());
-            CHECK(l.card.x >= a.left && l.card.y >= a.top && l.card.right() <= a.width - a.right && l.card.bottom() <= a.height - a.bottom);
-            CHECK(l.list.h > 180 && l.list.w > 400 && l.list.bottom() <= l.card.bottom());
-            for (const MenuBox& t : l.tabs) CHECK(t.bottom() <= l.card.bottom() && t.h >= 40 && t.right() < l.list.x);
-            float y = 0;
-            for (size_t i = 0; i < l.rows.size(); ++i) {
-                const MenuLayout::Row& r = l.rows[i];
-                CHECK(r.box.y >= y && r.box.w <= l.list.w);
-                y = r.box.bottom();
-                CHECK(r.title.w > 60 || m.rows()[i].kind == MenuRow::Kind::Map);
-                CHECK(r.title.y >= r.box.y && r.detail.bottom() <= r.box.bottom());
-                if (r.bar.w > 0) CHECK(r.bar.x >= r.title.right() && r.bar.right() <= r.value.x);
-            }
-            CHECK(l.listHeight >= y);
-            // Whatever has the focus can be seen.
-            float at = 0;
-            for (int i = 0; i < int(l.rows.size()); ++i) {
-                at = l.scrollTo(i, at);
-                CHECK(l.rows[size_t(i)].box.y >= at - 0.01f && (l.rows[size_t(i)].box.bottom() <= at + l.list.h + 0.01f || l.rows[size_t(i)].box.h > l.list.h));
+            for (const float text : {1.0f, 1.4f}) {
+                const MenuLayout l = layMenu(m, a, textHeight, text);
+                CHECK(l.rows.size() == m.rows().size() && l.tabs.size() == m.tabs().size());
+                CHECK(l.card.x >= a.left && l.card.y >= a.top && l.card.right() <= a.width - a.right && l.card.bottom() <= a.height - a.bottom);
+                CHECK(l.list.h > 180 && l.list.w > 400 && l.list.bottom() <= l.card.bottom());
+                for (const MenuBox& t : l.tabs) CHECK(t.bottom() <= l.card.bottom() && t.h >= 40 && t.right() < l.list.x);
+                float y = 0;
+                for (size_t i = 0; i < l.rows.size(); ++i) {
+                    const MenuLayout::Row& r = l.rows[i];
+                    CHECK(r.box.y >= y && r.box.w <= l.list.w);
+                    y = r.box.bottom();
+                    CHECK(r.title.w > 60 || m.rows()[i].kind == MenuRow::Kind::Map);
+                    CHECK(r.title.y >= r.box.y && r.detail.bottom() <= r.box.bottom());
+                    if (r.bar.w > 0) CHECK(r.bar.x >= r.title.right() && r.bar.right() <= r.value.x);
+                }
+                CHECK(l.listHeight >= y);
+                // Whatever has the focus can be seen.
+                float at = 0;
+                for (int i = 0; i < int(l.rows.size()); ++i) {
+                    at = l.scrollTo(i, at);
+                    CHECK(l.rows[size_t(i)].box.y >= at - 0.01f && (l.rows[size_t(i)].box.bottom() <= at + l.list.h + 0.01f || l.rows[size_t(i)].box.h > l.list.h));
+                }
             }
         }
+}
+
+TEST(what_a_row_is_set_to_has_room_and_a_high_one_is_read_to_its_end) {
+    MenuFacts f = playing();
+    f.journal.jobs[1].followed = true;
+    f.journal.jobs[1].text = std::string(900, 'x');
+    Menu m;
+    m.open(f, {}, MenuPage::Jobs);
+    const size_t i = size_t(find(m, "Two"));
+    const std::string& value = m.rows()[i].value;
+    for (const float width : {667.0f, 852.0f}) CHECK(layMenu(m, {width, 375, 0, 0, 0, 0}, textHeight).rows[i].value.w > float(value.size()) * 15 * 0.5f * 0.95f);
+    const MenuLayout l = layMenu(m, {568, 320, 0, 0, 0, 0}, textHeight, 1.4f);
+    const MenuBox& b = l.rows[i].box;
+    CHECK(b.h > l.list.h);
+    float at = l.scrollTo(int(i), 0);
+    CHECK(at == b.y && l.readOn(int(i), at, false) == at);
+    for (int k = 0; k < 20 && l.readOn(int(i), at, true) != at; ++k) at = l.readOn(int(i), at, true);
+    CHECK_NEAR(at + l.list.h, b.bottom(), 0.01);
+    for (int k = 0; k < 20 && l.readOn(int(i), at, false) != at; ++k) at = l.readOn(int(i), at, false);
+    CHECK_NEAR(at, b.y, 0.01);
+    CHECK(l.readOn(0, 5, true) == 5 && l.readOn(-1, 5, true) == 5);  // that can be seen as a whole
 }
 
 TEST(the_map_moves_within_its_edges) {

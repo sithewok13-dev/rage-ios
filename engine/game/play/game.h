@@ -993,6 +993,7 @@ private:
     int missed_ = 0;  // how often he has tried for long
     void watchArrow();
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
+    bool outNarrow_ = false;     // outSearch_ looks once more in small squares, as the large ones led nowhere
     bool downMountain_ = false;  // or a long way down to another road: the nearest one draws him back to the cliff
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred

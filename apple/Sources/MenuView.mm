@@ -43,7 +43,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 @interface MenuRowView : UIControl
 @property(nonatomic) UISlider* slider;
 @property(nonatomic) BOOL sliding;  // a finger has the slider; isTracking is not always set then
-- (void)show:(const MenuRow&)row at:(const MenuLayout::Row&)at focus:(BOOL)focus;
+- (void)show:(const MenuRow&)row at:(const MenuLayout::Row&)at text:(float)text focus:(BOOL)focus;
 @end
 
 @implementation MenuRowView {
@@ -61,7 +61,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.7].CGColor;
         _title = label(self, font(MenuLayout::kTitleSize, true), UIColor.whiteColor);
         _detail = label(self, font(MenuLayout::kDetailSize, false), [UIColor colorWithWhite:1 alpha:0.7]);
-        _value = label(self, [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium], soft());
+        _value = label(self, [UIFont monospacedDigitSystemFontOfSize:MenuLayout::kValueSize weight:UIFontWeightMedium], soft());
         _value.textAlignment = NSTextAlignmentRight;
         _value.adjustsFontSizeToFitWidth = YES;
         _value.numberOfLines = 1;
@@ -80,15 +80,17 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     return self;
 }
 
-- (void)show:(const MenuRow&)r at:(const MenuLayout::Row&)at focus:(BOOL)focus {
+- (void)show:(const MenuRow&)r at:(const MenuLayout::Row&)at text:(float)text focus:(BOOL)focus {
     using Kind = MenuRow::Kind;
     self.frame = rect(at.box);
     const auto inside = [&](const MenuBox& b) { return CGRectMake(b.x - at.box.x, b.y - at.box.y, b.w, b.h); };
     const BOOL heading = r.kind == Kind::Heading, words = r.kind == Kind::Text || heading;
-    _title.font = heading ? [UIFont systemFontOfSize:MenuLayout::kHeadingSize weight:UIFontWeightSemibold] : font(MenuLayout::kTitleSize, r.kind != Kind::Text);
+    _title.font = heading ? [UIFont systemFontOfSize:MenuLayout::kHeadingSize * text weight:UIFontWeightSemibold] : font(MenuLayout::kTitleSize * text, r.kind != Kind::Text);
     _title.textColor = heading ? soft() : r.danger ? [UIColor colorWithRed:1 green:0.42 blue:0.36 alpha:1] : UIColor.whiteColor;
     _title.text = heading ? str(r.title).uppercaseString : str(r.title);
     _title.frame = inside(at.title);
+    _detail.font = font(MenuLayout::kDetailSize * text, false);
+    _value.font = [UIFont monospacedDigitSystemFontOfSize:MenuLayout::kValueSize * text weight:UIFontWeightMedium];
     _detail.text = str(r.detail);
     _detail.frame = inside(at.detail);
     _detail.textColor = [UIColor colorWithWhite:1 alpha:r.primary ? 0.85 : 0.7];
@@ -316,6 +318,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         self.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
         self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         self.accessibilityViewIsModal = YES;
+        _textScale = 1;
         _card = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterialDark]];
         _card.layer.cornerRadius = 18;
         _card.layer.cornerCurve = kCACornerCurveContinuous;
@@ -371,6 +374,12 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 - (void)setStatus:(NSString*)status {
     _status = [status copy];
     _title.accessibilityValue = _status;
+}
+
+- (void)setTextScale:(CGFloat)scale {
+    if (scale == _textScale) return;
+    _textScale = scale;
+    [self setNeedsLayout];
 }
 
 - (void)setShowsFocus:(BOOL)on {
@@ -446,7 +455,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     }
     const CGSize s = self.bounds.size;
     const UIEdgeInsets safe = self.safeAreaInsets;
-    _layout = layMenu(_menu, {float(s.width), float(s.height), float(safe.left), float(safe.top), float(safe.right), float(safe.bottom)}, textHeight);
+    _layout = layMenu(_menu, {float(s.width), float(s.height), float(safe.left), float(safe.top), float(safe.right), float(safe.bottom)}, textHeight, float(_textScale));
     _card.frame = rect(_layout.card);
     _back.frame = rect(_layout.back), _back.hidden = !_menu.canGoBack();
     _close.frame = rect(_layout.close), _close.hidden = !_menu.facts().playing;
@@ -474,7 +483,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     for (size_t i = 0; i < _rows.count; ++i) {
         MenuRowView* row = _rows[i];
         row.hidden = i >= n;
-        if (i < n) [row show:_menu.rows()[i] at:_layout.rows[i] focus:_showsFocus && int(i) == _menu.focus()];
+        if (i < n) [row show:_menu.rows()[i] at:_layout.rows[i] text:_layout.text focus:_showsFocus && int(i) == _menu.focus()];
     }
     if (_alone && (map || NSUInteger(_alone.tag) >= n || !_menu.rows()[size_t(_alone.tag)].showsGame)) [self aside:nil];
     if (_alone) [self showAside];  // the rows have just been made as usual
@@ -589,6 +598,10 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     const MenuPage page = _menu.page();
     const int before = _menu.focus();
     if (_alone && key != MenuKey::Left && key != MenuKey::Right) [self aside:nil];
+    if (_pane.hidden && (key == MenuKey::Up || key == MenuKey::Down)) {
+        const CGFloat now = _list.contentOffset.y, to = _layout.readOn(before, float(now), key == MenuKey::Down);
+        if (std::fabs(to - now) > 0.5) return [_list setContentOffset:CGPointMake(0, to) animated:NO];
+    }
     [self done:_menu.key(key)];
     if ((key == MenuKey::Left || key == MenuKey::Right) && _menu.isOpen() && _menu.page() == page) {
         const int at = _menu.focus();

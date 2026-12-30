@@ -12,6 +12,7 @@
 - (void)push:(CGPoint)stick dt:(float)dt;            // the right stick: through a long text or over the map
 - (BOOL)pressed;                                     // a finger is on something: what is under it may not change now
 - (void)settle;                                      // it takes the place of something else unasked: no touch and no key for a moment
+@property(nonatomic) CGFloat textScale;              // how much larger than usual the rows write
 @property(nonatomic) BOOL showsFocus;                // with a controller
 @property(nonatomic, copy) void (^onCommand)(const rage::app::MenuCommand& command);
 @property(nonatomic, copy) void (^onPage)(void);     // another page came up

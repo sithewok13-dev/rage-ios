@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 
+static constexpr CGFloat kTitle = 20, kBody = 15;
+
 @implementation PanelView {
     UILabel* _title;
     UILabel* _body;
@@ -26,12 +28,13 @@
         card.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:card];
 
+        _textScale = 1;
         _title = [UILabel new];
-        _title.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
+        _title.font = [UIFont systemFontOfSize:kTitle weight:UIFontWeightSemibold];
         _title.numberOfLines = 0;
         _title.accessibilityTraits = UIAccessibilityTraitHeader;
         _body = [UILabel new];
-        _body.font = [UIFont systemFontOfSize:15];
+        _body.font = [UIFont systemFontOfSize:kBody];
         _body.textColor = UIColor.secondaryLabelColor;
         _body.numberOfLines = 0;
         // What does not fit scrolls; it must not end in dots.
@@ -97,6 +100,14 @@
     [super layoutSubviews];
 }
 
+- (void)setTextScale:(CGFloat)scale {
+    if (scale == _textScale) return;
+    _textScale = scale;
+    _title.font = [UIFont systemFontOfSize:kTitle * scale weight:UIFontWeightSemibold];
+    _body.font = [UIFont systemFontOfSize:kBody * scale];
+    [self setNeedsLayout];
+}
+
 - (void)setTitle:(NSString*)title body:(NSString*)body {
     _title.text = title;
     _body.text = body;
@@ -139,7 +150,7 @@
     c.title = title;
     c.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
     c.buttonSize = UIButtonConfigurationSizeLarge;
-    c.contentInsets = NSDirectionalEdgeInsetsMake(14, 8, 14, 8);  // up to five are next to each other
+    c.contentInsets = NSDirectionalEdgeInsetsMake(14, 5, 14, 5);  // up to five are next to each other
     if (primary) c.baseBackgroundColor = [UIColor colorWithRed:0.78 green:0.36 blue:0.16 alpha:1];
     c.baseForegroundColor = UIColor.whiteColor;
     UIButton* b = [UIButton buttonWithConfiguration:c
@@ -151,6 +162,8 @@
     b.layer.borderColor = UIColor.whiteColor.CGColor;
     [_buttons addArrangedSubview:b];
     [_actions addObject:[action copy]];
+    // They write as large as the system does. Next to each other they have no room for all of that, and would cover the text.
+    _buttons.maximumContentSizeCategory = _actions.count > 3 ? UIContentSizeCategoryLarge : UIContentSizeCategoryExtraExtraLarge;
     if (primary) _focus = NSInteger(_actions.count) - 1;
     [self paintFocus];
 }

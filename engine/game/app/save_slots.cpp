@@ -16,7 +16,9 @@ SaveSlot readOne(const std::string& file, std::vector<game::Entrance>* entrances
     std::vector<uint8_t> bytes;
     s.good = s.there && game::readSaveFile(file, bytes, s.problem) && game::Story::readInfo(bytes, s.info, s.problem);
     if (s.good) {
-        std::vector<game::Entrance> came = game::Story::readEntrances(bytes, &s.over);
+        int build = 0;
+        std::vector<game::Entrance> came = game::Story::readEntrances(bytes, &s.over, &build);
+        s.newer = game::Story::build() > 0 && build > game::Story::build();
         if (entrances) *entrances = std::move(came);
     }
     return s;
@@ -40,7 +42,7 @@ SaveSlots readSlots(const std::string& folder) {
         if (s.good || s.earlier.empty()) continue;
         if (!s.there) s.problem = "it is missing";
         s.there = s.good = true, s.info = s.earlier.front().info;
-        s.over = readOne(s.earlier.front().file, &came).over;
+        s.over = readOne(s.earlier.front().file, &came).over, s.newer = s.earlier.front().newer;
         readEntrances(s, came);
     }
     return slots;
