@@ -98,6 +98,7 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageScreen YES` | in the test level, all that can lie on the finished picture: red edges, marks of hits, blood and water on the lens, blur |
 | `-RageTestFolder PATH` | "Choose the game's folder" takes this one without asking |
 | `-RageTestGame PATH` | this is the game's folder on the device |
+| `-RageTestLoads 20` | with it, begins so many new games one after the other and notes the memory in use after each |
 | `-RageTestVoiceOver YES` | the button for skipping a film stays, as with VoiceOver or Switch Control |
 | `-RageEndTold nothing` | a bad end of the last time is told as if it were the first of its kind |
 | `-RageTestSlow YES` or `0.03` | copying takes three seconds, or so many, for each file or megabyte |
