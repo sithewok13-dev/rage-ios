@@ -71,7 +71,7 @@ constexpr float kUnderLift = 400;  // so far below it one still fell down its sh
 constexpr float kFloorBelow = 200;  // a place to come back to has one this close
 constexpr float kEarlier = 300;  // so far apart are the places kept to go back to
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
-constexpr float kGreat = 600;  // health of those who keep their wounds when the player dies
+constexpr float kGreat = 450;  // health of those who keep their wounds when the player dies: two clips, which is what he comes back with, do not bring them down
 constexpr float kSettlerRadius = 14;
 constexpr float kPushFor = 0.6f;   // seconds of pushing until a settler lets the player by
 constexpr float kUnitsPerMeter = 39.37f;
@@ -137,7 +137,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     walls_.clear(), blockers_.clear(), grindsAt_ = wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, noBombCar_ = 0, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), allBehind_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
-    rng_.seed(options.seed), looksRng_.seed(options.seed);
+    rng_.seed(options.seed), looksRng_.seed(options.seed), luckRng_.seed(options.seed * 2654435761u + 77);
     people_.reset(), car_.reset();
     news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = 0, opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
@@ -2212,7 +2212,7 @@ void Game::rise(float share, float peace) {
     if (playerAlive() || !self || !self->actor) return;
     self->actor->dead = false;
     self->actor->health = std::max(1.0f, self->actor->maxHealth * clampf(share, 0, 1));
-    rising(false, 1);
+    rising(false, 1), helpedUp_ = true;
     phase_ = complete_ ? Phase::Complete : Phase::Playing;
     deadFor_ = 0, hurt_ = 0, sinceHurt_ = 0, healing_ = 0, fade_ = 0, deadlyPlace_ = 0;
     sparedFor_ = std::max(sparedFor_, peace);
@@ -2221,7 +2221,7 @@ void Game::rise(float share, float peace) {
 
 void Game::respawn() {
     Entity* self = world_->get(world_->player());
-    self->actor->dead = false;
+    self->actor->dead = false, helpedUp_ = false;
     self->actor->health = self->actor->maxHealth;
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         Entity* e = world_->get(b->entity());

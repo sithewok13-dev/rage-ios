@@ -608,6 +608,23 @@ TEST(goes_back_along_its_way) {
     CHECK_NEAR(d.v.position().x, -9000, 5);
 }
 
+// It would die in there for ever.
+TEST(does_not_go_back_into_the_pit_it_died_in) {
+    Ground g;
+    g.box({-20000, -20000, -50}, {-1000, 20000, 0}).box({1000, -20000, -50}, {20000, 20000, 0}).box({-1000, -20000, -650}, {1000, 20000, -600});
+    g.box({-5200, -20000, 0}, {-5150, 20000, 200}).box({-4600, -20000, 0}, {-4550, 20000, 200}).box({-5200, 260, 0}, {-4550, 300, 200});  // there is little room where it began
+    Drive d(g, {-4900, 0, 0}, kPi / 2);
+    d.run(0.3f, go(0));
+    RigidTransform pit;
+    pit.translation = {0, 0, -590};
+    d.v.put(pit);
+    for (int i = 0; i < 4; ++i) {
+        d.v.goBack(2500);
+        CHECK(d.v.position().z > -50 && d.v.position().x < -4000);
+        d.v.put(pit);
+    }
+}
+
 // As after loading a game that was saved there: nothing else is known than the place where it is stuck.
 TEST(gets_free_where_nothing_better_is_known) {
     Ground g;

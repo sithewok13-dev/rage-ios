@@ -18,6 +18,7 @@ public:
     // `pace`: how hard he tries just now, about 1. `others`: where the rest are.
     DriveInput step(const Vehicle& self, const std::vector<const Vehicle*>& others, float pace);
     void moved(float along = -1) { s_ = along, still_ = back_ = best_ = 0, tries_ = 0; }  // he is somewhere else now; -1: the nearest place on his line
+    void fares(float side, float skill) { side_ = side, skill_ = skill; }  // as he feels today, see the constructor
     void leaps(std::vector<float> at) { leaps_ = std::move(at); }  // see findLeaps
     bool lost() const { return tries_ > 2; }                   // he will not get away from here by himself
     const RaceLine& line() const { return line_; }

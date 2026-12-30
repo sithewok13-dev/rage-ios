@@ -237,6 +237,7 @@ TEST(player_fades_between_clips) {
     const Skeleton s = makeSkeletonOf3();
     ClipPlayer player;
     Pose pose;
+    player.update(1.0f / 60);
     player.pose(s, pose);  // nothing playing: bind pose
     CHECK_NEAR(pose[2].translation.x, 5, 0);
     player.play(std::make_shared<AnimClip>(clip), true, 0.2f);
@@ -248,6 +249,36 @@ TEST(player_fades_between_clips) {
     player.update(0.2f);
     player.pose(s, pose);
     CHECK_NEAR(pose[2].translation.x, 7, 0);
+}
+
+// Shots go by the pose, so it must not matter who has asked for it before, or how often.
+TEST(the_pose_does_not_depend_on_who_has_looked) {
+    AnimClip clip;
+    std::string error;
+    CHECK(clip.parse(makeClip(), error));
+    const auto one = std::make_shared<AnimClip>(clip), two = std::make_shared<AnimClip>(clip);
+    const Skeleton s = makeSkeletonOf3();
+    ClipPlayer seen, sometimes, never;
+    Pose a, b, c;
+    uint32_t random = 7;
+    float most = 0;
+    for (int i = 0; i < 4000; ++i) {
+        random = random * 1664525 + 1013904223;
+        // Often in the middle of a fade, and at times twice in a step.
+        for (uint32_t n = (random >> 8) % 23 == 0 ? 1 + (random >> 16) % 2 : 0; n > 0; --n) {
+            const float fade = float((random >> 20) % 4) * 0.1f;
+            for (ClipPlayer* p : {&seen, &sometimes, &never}) p->play((random >> 24) % 5 == 0 ? nullptr : n == 1 ? one : two, (random >> 12) % 2 != 0, fade);
+        }
+        for (ClipPlayer* p : {&seen, &sometimes, &never}) p->update(1.0f / 60);
+        seen.pose(s, a), seen.pose(s, a);
+        if ((random >> 6) % 7 == 0) sometimes.pose(s, b);
+        if (i % 97 != 96) continue;
+        // One that has never been asked, and will not have been the next time either.
+        ClipPlayer asked = never;
+        asked.pose(s, c), sometimes.pose(s, b);
+        for (size_t j = 0; j < a.size(); ++j) most = std::max({most, length(a[j].translation - b[j].translation), length(a[j].translation - c[j].translation)});
+    }
+    CHECK(most == 0);
 }
 
 TEST(damaged_clips_are_refused_or_harmless) {

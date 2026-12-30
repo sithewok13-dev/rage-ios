@@ -44,6 +44,7 @@
 #include "engine/game/play/cli/one_thumb.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/leaps.h"
+#include "engine/game/play/cli/made_out.h"
 #include "engine/game/play/cli/things.h"
 #include "engine/game/play/cli/sudden_ends.h"
 #include "engine/game/play/cli/revisit.h"
@@ -116,6 +117,8 @@ const char* kUsage =
     "  --paced        a step every 1/60 second as in the app, so that what works beside the game has its time; tells at the end how long steps took\n"
     "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
     "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
+    "                 With RAGE_KEPT=PATH what would be saved is written to PATH0, PATH1 and so on, to find what differs\n"
+    "  --draws        after every step all is asked for that a picture would show, as in the app, but no picture is made\n"
     "  --sums-from SECONDS  the same at every step from then on\n"
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
@@ -218,6 +221,10 @@ const char* kUsage =
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
     "                              and so on: the two widest views and the closest wall; from the FIRST place on\n"
+    "  madeout NAME PLACES.txt [foes] [all]   how bright everything there to be taken or used is, or everybody hostile, and how it\n"
+    "                              stands out from what is around it, with pictures. PLACES: from where, made by the first run;\n"
+    "                              give the same to another build and compare the two outputs with made_out.py.\n"
+    "                              all: also what only comes or shows later, or was taken\n"
     "  answer yes|no|story               to the offer of a job\n"
     "  agree                       yes, if there is an offer\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
@@ -698,9 +705,14 @@ public:
             // When somebody played is not how.
             auto& extras = campaign->story().extras();
             const auto entrances = extras.extract("entrances");
+            // The screens in the level are only there with its pictures.
+            std::map<std::string, std::vector<uint8_t>> shown;
+            for (auto e = extras.lower_bound("part consoles "); e != extras.end() && e->first.compare(0, 14, "part consoles ") == 0;) shown.insert(extras.extract(e++));
             const std::vector<uint8_t> all = campaign->story().save(game->world(), 0);
             if (!entrances.empty()) extras.insert_or_assign(entrances.key(), entrances.mapped());
+            extras.merge(shown);
             kept = hashBytes(all.data(), all.size());
+            if (const char* to = std::getenv("RAGE_KEPT")) std::ofstream(std::string(to) + std::to_string(summed++), std::ios::binary).write(reinterpret_cast<const char*>(all.data()), std::streamsize(all.size()));
         } else {
             const std::vector<uint8_t> all = game->world().saveState();
             kept = hashBytes(all.data(), all.size());
@@ -1350,6 +1362,7 @@ public:
             const std::vector<SoundCue> cues = game->takeSounds();
             if (told) tell(cues);
         }
+        if (draws) game->draw(frame);
         if (sums && (steps % size_t(kTicksPerSecond) == 0 || time() >= sumsFrom)) addUp();
         if (flashes) measureFlashes();
         if (filmEvery > 0 && time() >= nextFilm) {
@@ -1479,6 +1492,24 @@ public:
         return s.loaded > 0 && s.waiting == 0;
     }
 
+    // The level as it is now, for MadeOut.
+    Image look(const GameView& v, ViewMode mode) {
+        game->draw(frame);
+        frame.viewModel.clear();
+        RenderParams p;
+        p.width = MadeOut::kWide, p.height = MadeOut::kHigh, p.threads = 2, p.mode = mode;
+        p.eye = v.eye, p.view = viewMatrix(v), p.fovY = v.fovY, p.nearPlane = 0.05f * assets.unitsPerMeter, p.time = time(), p.dynamic = &frame;
+        p.quality = quality, p.quality.calm = calm, p.quality.brightness = brightness;
+        if (mode == ViewMode::Shaded) {
+            DynamicDraws draws;
+            draws.build(scene);
+            draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(p.width) / float(p.height), p.nearPlane) * p.view, p.eye);
+            const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
+            for (int i = 0; i < 4; ++i) pages->update(streamingView(p), moving);
+        }
+        return renderSoftware(scene, p, nullptr, pages.get());
+    }
+
     void shot(const std::string& name) { shot(name, nullptr); }
     void shot(const std::string& name, const GameView* from) {
         if (!pictures) return;
@@ -1582,7 +1613,8 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
-    bool sums = false;  // see addUp
+    bool sums = false, draws = false;  // see addUp
+    size_t summed = 0;
     double sumsFrom = 1e9;
     uint64_t pressed = 0;
     bool asks = false;  // see askAll
@@ -1981,6 +2013,7 @@ int main(int argc, char** argv) {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
         }
+        else if (o == "--draws") s.draws = true;
         else if (o == "--sums") s.sums = true;
         else if (o == "--sums-from") s.sums = true, s.sumsFrom = std::atof(next());
         else if (o == "--asks") s.asks = true;
@@ -2003,7 +2036,7 @@ int main(int argc, char** argv) {
     }
 #endif
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "madeout" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
     // Without the materials no fire is drawn.
     s.pictures |= std::count(todo.begin(), todo.end(), "surroundings") > 0;
 #ifdef __linux__
@@ -2166,7 +2199,11 @@ int main(int argc, char** argv) {
         const double begun = s.time();
         double turned = begun;
         elsewhere = false, getOff.reset();
-        Vehicle& v = s.game->car()->vehicle;
+        auto* const mine = s.game->car();
+        if (!mine) return;
+        Vehicle& v = mine->vehicle;
+        // Whoever falls, or comes to another level, may have another one after a step, or none; `v` is gone by then.
+        const auto kept = [&] { return s.game->car() == mine; };
         std::vector<RoadPoint> way;
         const auto plan = [&] {
             way = s.assets.roads.route(v.position(), p, until ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::Drive);
@@ -2213,7 +2250,9 @@ int main(int argc, char** argv) {
             if (length(v.position() - here) > (until ? 900 : 350)) here = v.position(), hereSince = s.time();
             if (stuck > (until ? 1.5 : 4) || s.time() - hereSince > (until ? 4.5 : 15)) in.recover = true, stuck = 0, ++helped, hereSince = s.time();
             s.step(in);
-            if (!s.game->driving() && v.spec().throwsDriver && s.game->playerAlive() && remount()) ++thrown, plan(), thumb.restart(), planned = since = hereSince = s.time();
+            if (!kept()) break;
+            if (!s.game->driving() && v.spec().throwsDriver && s.game->playerAlive() && remount() && kept()) ++thrown, plan(), thumb.restart(), planned = since = hereSince = s.time();
+            if (!kept()) break;
             // The marks on the ground are found anew all the time, so who has strayed gets others.
             if (thumb.off > 350 && s.time() - planned > 3) plan(), thumb.restart(), planned = s.time();
             top = std::max(top, s.game->hud().speed);
@@ -2231,7 +2270,7 @@ int main(int argc, char** argv) {
             else if (away < 3000 && s.time() - since > 2 * patience && helped > 0) break;  // a gate too narrow for how it drives
         }
         GameInput brake;
-        for (int n = 0; n < 240 && !until && s.game->driving() && std::fabs(v.speed()) > 40; ++n) brake.forward = v.speed() > 0 ? -1.0f : 1.0f, s.step(brake);
+        for (int n = 0; n < 240 && !until && kept() && s.game->driving() && std::fabs(v.speed()) > 40; ++n) brake.forward = v.speed() > 0 ? -1.0f : 1.0f, s.step(brake);
         std::printf("%8.2f  drove to %.0f %.0f for %.0f s, up to %.0f km/h, put back %d times%s\n", s.time(), double(p.x), double(p.y), s.time() - begun, double(top), helped, thrown ? (", thrown off " + std::to_string(thrown)).c_str() : "");
     };
     // Full speed ahead, up to `speed`; slower round the place that is only on the way.
@@ -2456,11 +2495,12 @@ int main(int argc, char** argv) {
         run(1, {});
     };
     int spent = 0;  // what was left in the purse after the last shop
+    std::string savedFor;  // the gun that he saves up for
     // To a store of bombs: with a car from where the way on foot ends, and one lies about if there is none in the bag.
     double cleared = -1e9, lacked = -1e9;
     int sent = 0;
     EntityId missed = kNoEntity;  // the car that it did not get to
-    afresh.push_back([&] { spent = sent = 0, cleared = lacked = -1e9, missed = kNoEntity; });
+    afresh.push_back([&] { savedFor.clear(), spent = sent = 0, cleared = lacked = -1e9, missed = kNoEntity; });
     auto blowUp = [&](const Entity& store) {
         const auto cars = [&] {
             int n = 0;
@@ -2905,12 +2945,22 @@ int main(int argc, char** argv) {
                     if (WeaponDef d; readWeapon(*s.assets.decls, w.name, d) && !d.melee && d.hitscan && d.interval < 0.2f) return true;
                 return false;
             };
+            constexpr int kPlenty = 300;  // rounds
             std::string best;
             int most = automatic() ? 60 : -1;
             for (const std::string& item : goods)
                 if (WeaponDef d; gunOf(item, d) && !owned(item))
-                    if (Goods g; price(item, g) && g.price + 60 <= have(kDollars) && rounds(d) > most) most = rounds(d), best = item;
+                    if (Goods g; price(item, g) && g.price + (rounds(d) >= kPlenty ? 0 : 60) <= have(kDollars) && rounds(d) > most) most = rounds(d), best = item;
             if (!best.empty()) act("buy", best, "do buy"), std::printf("  stockup: buys %s, %d rounds were there, money %d\n", best.c_str(), most, have(kDollars));
+            // A person who has hundreds of rounds for a gun that is on sale in this town saves up for it, and buys nothing but bandages before.
+            const auto savesFor = [&](const std::string& item) {
+                WeaponDef d;
+                Goods g;
+                return gunOf(item, d) && !owned(item) && rounds(d) >= kPlenty && readGoods(*s.assets.decls, item, g) && g.price > 0;
+            };
+            if (const auto gun = std::find_if(goods.begin(), goods.end(), savesFor); s.person && gun != goods.end()) savedFor = *gun;
+            if (!savedFor.empty() && owned(savedFor)) savedFor.clear();
+            const bool saves = !savedFor.empty();
             // Then a little of everything, in turn, till a few coins are left.
             int keep = 40, times = 1;
             const auto fill = [&](const std::string& item, int upTo) {
@@ -2920,7 +2970,9 @@ int main(int argc, char** argv) {
                 act("buy", item, "do buy");
                 return have(item) > had;
             };
-            for (bool more = true; more || times == 1;) {
+            while (saves && fill(kBandages, 5)) {}
+            if (saves) std::printf("  stockup: saves up for a gun\n");
+            for (bool more = true; !saves && (more || times == 1);) {
                 if (!more) keep = 300, times = 3;  // rich enough for more of the same
                 more = fill(kBandages, 10);
                 for (const char* w : {"throwable/wingstick", "throwable/grenade/highexplosive"}) more |= fill(w, times * 5);
@@ -3354,6 +3406,16 @@ int main(int argc, char** argv) {
             sweep(s, name, every, first, count);
         } else if (c == "arrows") {
             arrows(s, std::max(100.0f, number(400)));
+        } else if (c == "madeout") {
+            const std::string name = word(), places = word();
+            const auto said = [&](const char* what) { return at < todo.size() && todo[at] == what ? ++at, true : false; };
+            const bool foes = said("foes"), all = said("all");
+            MadeOut check(*s.game, [&](const GameView& v, ViewMode m) { return s.look(v, m); });
+            if (all) {
+                check.everything();
+                for (int i = 0; i < 40; ++i) s.step({});
+            }
+            check.run(name, places, s.out, foes);
         } else if (c == "shotof") {
             const std::string who = word(), name = word();
             const float angle = radians(number(30)), distance = number(170);
@@ -3406,16 +3468,16 @@ int main(int argc, char** argv) {
                 EntityId who = kNoEntity;
                 float best = 500;
                 for (const Entity& e : s.game->world().entities())
-                    if (const Person* p = e.present() ? people->find(e.id) : nullptr)
+                    if (Person* p = e.present() ? people->find(e.id) : nullptr)
                         if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = e.id;
                 for (int n = 0; who != kNoEntity && n < 300 && people->usable() == kNoEntity && people->find(who); ++n) s.step(best > 260 ? s.bot->look(people->find(who)->head()) : s.bot->meet(people->find(who)->head()));
             }
             // Who greets from the side has to be faced as well.
             if (people && people->usable() == kNoEntity && !people->offer()) {
-                const Person* who = nullptr;
+                Person* who = nullptr;
                 float best = 260;
                 for (const Entity& e : s.game->world().entities())
-                    if (const Person* p = e.present() ? people->find(e.id) : nullptr)
+                    if (Person* p = e.present() ? people->find(e.id) : nullptr)
                         if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = p;
                 for (int n = 0; who && n < 60 && people->usable() == kNoEntity; ++n) s.step(s.bot->look(who->head()));
             }
@@ -4745,6 +4807,7 @@ int main(int argc, char** argv) {
             }
             if (c != "walk") {
                 driveTo(p, end, 60);
+                if (!s.game->car()) continue;
                 const Vec3 at = s.game->car()->vehicle.position();
                 if (getOff) std::printf("%8.2f  no road for vehicles to %s: the rest from (%.0f %.0f %.0f) is on foot\n", s.time(), name.c_str(), double(getOff->x), double(getOff->y), double(getOff->z)), p = *getOff;
                 if (c == "drive" && length(Vec3{at.x - p.x, at.y - p.y, 0}) > 700) fail("drive " + name + ": did not arrive"), s.state();
@@ -5027,6 +5090,11 @@ int main(int argc, char** argv) {
             std::vector<std::string> more{"try", "stuck", "0", "state", "try", "arrow", "30"};
             if (files.size() > 1 && !files[1].empty()) more.insert(more.end(), {"try", "stuck", "1", "state"});
             todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
+        } else if (c == "gone") {
+            // The app ends without warning: what is on the disk is all there is.
+            std::printf("%8.2f  gone\n", s.time());
+            std::fflush(nullptr);
+            ::_exit(0);
         } else if (c == "stuck") {
             // As the menu does it: to where the player came into this level, 0, or into the one before, 1.
             const size_t which = size_t(number(0));

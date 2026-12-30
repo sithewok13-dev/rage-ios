@@ -259,6 +259,9 @@ public:
     // For what is only seen. How much of that there is depends on what could be loaded for pictures, and it must not
     // change how the game goes on.
     float looks(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(looksRng_); }
+    // For what comes with something seen and still counts, such as the kick of a gun. Not from rng(): what the enemies do
+    // would be shifted by every shot.
+    float luck(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(luckRng_); }
     double seconds() const { return double(ticks_) / kTicksPerSecond; }
     // For what sways, turns or glows without end: a float has only 1/60 s left after a day or two. Starts again
     // every 7100 s, which is 113 times 20 pi: every wave of so many tenths of a radian per second is where it began, and
@@ -276,6 +279,7 @@ public:
     void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1; }
     bool rising() const { return rising_; }
     void rise(float share, float peace);
+    bool helpedUp() const { return helpedUp_; }  // the last time that he fell, instead of being put back
     bool playerCrouching() const { return crouching_; }
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
@@ -813,7 +817,7 @@ private:
     } lens_;
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
-    std::mt19937 rng_, looksRng_;
+    std::mt19937 rng_, looksRng_, luckRng_;
     Phase phase_ = Phase::Playing;
     uint64_t ticks_ = 0, roomAgain_ = 0;
     float rest_ = 0;    // time not simulated yet
@@ -1011,6 +1015,7 @@ private:
     bool outNarrow_ = false;     // outSearch_ looks once more in small squares, as the large ones led nowhere
     bool downMountain_ = false;  // or a long way down to another road: the nearest one draws him back to the cliff
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
+    bool helpedUp_ = false;
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
     bool stirred_ = false;  // has walked or jumped since he is back
     int64_t landed_ = -10;  // the tick when a fall last hurt him

@@ -584,6 +584,20 @@ TEST(a_bandit_goes_round_what_only_stops_bullets) {
     CHECK(r.bandit("guy").fighting() && r.bandit("guy").feet().x < 260 && r.logged("Damaged player1") > 0);
 }
 
+// Two clips, which is all that he may have when he comes back, would never bring down a heavy one that is whole again.
+TEST(the_heavy_ones_keep_their_wounds_when_the_player_falls) {
+    Rig r;
+    CHECK(r.start(entity("heavy", "idAI2", at(3000, 0, 0) + facing(1, 0) + "health = 500; maxHealth = 500;" + carries("weapon/club")) +
+                  entity("light", "idAI2", at(3000, 300, 0) + facing(1, 0) + "health = 200; maxHealth = 200;" + carries("weapon/club"))));
+    const auto health = [&](const char* name) { return r.game->world().find(name)->actor->health; };
+    r.game->world().get(r.bandit("heavy").entity())->actor->health = 180;
+    r.game->world().get(r.bandit("light").entity())->actor->health = 80;
+    r.game->hurtPlayer(9000, {500, 0, 40}, kNoEntity);
+    CHECK(!r.game->playerAlive());
+    for (int i = 0; i < 60 * 10 && !r.game->playerAlive(); ++i) r.run(1 / 60.0);
+    CHECK(r.game->playerAlive() && health("heavy") == 180 && health("light") == 200);
+}
+
 TEST(player_dies_and_comes_back) {
     Rig r;
     GameOptions o;
