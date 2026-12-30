@@ -70,11 +70,12 @@ TouchShown touchShown(const game::HudState& hud) {
         for (const TouchButton b : all) shown[size_t(b)] = on;
     };
     using B = TouchButton;
-    // While he steers a bomb car there is only the trigger, which sets it off.
+    // While he steers a bomb car the trigger sets it off.
     const bool foot = !hud.rise.on && !hud.driving && !hud.offer && !hud.film && !hud.remote, gun = foot && !hud.fists;
+    const bool stands = foot && !hud.seated;
     const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;
     set({B::Fire}, foot || armed || (hud.remote && !hud.film));
-    set({B::Jump, B::Crouch}, foot);
+    set({B::Jump, B::Crouch}, stands);
     set({B::Aim, B::Reload, B::Melee}, gun);
     set({B::Use}, !hud.offer && !hud.rise.on && !hud.prompt.empty());
     set({B::Heal}, drives ? hud.repairs > 0 && hud.vehicleHealth < hud.vehicleMaxHealth : foot && hud.bandages > 0 && hud.health < hud.maxHealth);
@@ -83,8 +84,9 @@ TouchShown touchShown(const game::HudState& hud) {
     set({B::NextThrow}, (foot || drives) && hud.throwableKinds > 1);
     set({B::Ammo}, gun && hud.ammoKinds > 1);
     set({B::Scope}, gun && hud.scope && hud.scopeLevels > 1);
-    set({B::Gadget}, foot && hud.gadgets > 0);
-    set({B::Boost, B::Handbrake}, drives);
+    set({B::Gadget}, stands && hud.gadgets > 0);
+    set({B::Boost}, drives || (hud.remote && hud.remoteBoost && !hud.film));
+    set({B::Handbrake}, drives || (hud.remote && hud.remoteHandbrake && !hud.film));
     set({B::Recover}, hud.driving && hud.stuck && !hud.film);
     set({B::Accept, B::Decline}, hud.offer);
     return shown;

@@ -2816,6 +2816,7 @@ HudState Game::hud() const {
     h.prompt = prompt_, h.title = title_, h.text = text_;
     h.fade = director_ ? view().fade : fade_;
     h.dead = !playerAlive();
+    h.seated = seated();
     h.complete = phase_ == Phase::Complete;
     h.kills = kills_;
     const auto name = [&](const std::string& item) { return itemName(item); };

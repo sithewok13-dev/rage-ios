@@ -160,7 +160,9 @@ struct HudState {
     std::string gadget;          // the turret, bomb car or such that was used last; empty: there is none
     int gadgets = 0;
     float stronger = 0;          // seconds that the player still hits harder
-    bool remote = false;         // he steers something from afar: `fire` sets it off, `speed` is its own
+    bool seated = false;         // he sits at a mounted gun or the like, where he cannot jump, crouch or put anything up
+    bool remote = false;         // he steers something from afar: `fire` sets it off, `speed` and `boost` are its own
+    bool remoteBoost = false, remoteHandbrake = false;  // it has them
     float signal = 1;            // of the picture from there; 0: lost
     int ammoKinds = 0, throwableKinds = 0;  // there are of each to choose from, what is loaded included
     // Somebody talks.
@@ -306,6 +308,7 @@ public:
     // Puts the player into a vehicle at a place, whatever he had before.
     void seat(GameAssets::Car& kind, Vec3 at, float yaw);
     std::vector<Car*> otherCars();  // of the parts
+    const Vehicle* steered(std::vector<VehicleEvent>& happened);  // see GamePart
     struct Mark {
         EntityId entity = kNoEntity;
         Vec3 at, velocity;

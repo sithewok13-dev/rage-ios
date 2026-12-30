@@ -54,6 +54,12 @@ bool Game::handsDown() const {
     return std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->handsDown(); });
 }
 
+const Vehicle* Game::steered(std::vector<VehicleEvent>& happened) {
+    for (const auto& p : parts_)
+        if (const Vehicle* v = p->steered(happened)) return v;
+    return nullptr;
+}
+
 std::vector<Game::Car*> Game::otherCars() {
     std::vector<Car*> out;
     for (const auto& p : parts_) p->vehicles(out);

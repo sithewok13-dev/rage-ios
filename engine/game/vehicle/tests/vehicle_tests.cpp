@@ -139,6 +139,7 @@ TEST(spec_from_decls) {
     CHECK(std::fabs(s.boostSeconds - 2 * VehicleSpec().boostSeconds) < 1e-3f);
     CHECK_NEAR(s.maxSpeed, 1760, 0.1);
     CHECK_NEAR(s.reverseSpeed, 0.8f, 1e-3);
+    CHECK_NEAR(s.boostSpeed, VehicleSpec().boostSpeed, 1e-3);
     CHECK(s.sounds.explode == "bang" && s.sounds.lockedOn == "beep");
     CHECK(s.sounds.landing[0] == "soft" && s.sounds.landing[1] == "thud" && s.sounds.landing[2] == "thud");
     CHECK_NEAR(s.brake, 500, 0.1);

@@ -283,6 +283,26 @@ static NSString* text(const std::string& s) {
     [self place:_message at:CGRectMake(CGRectGetMidX(self.bounds) - wide / 2, CGRectGetMaxY(_title.frame) + 2, wide, 0) most:76 * _textScale up:NO];
 }
 
+// What a new job is about may be longer than there is room for. All of it stands in the menu.
+- (void)tell:(const std::string&)said ofJob:(BOOL)job {
+    const CGFloat wide = std::min<CGFloat>(400, self.bounds.size.width * 0.5), line = _message.font.lineHeight, most = std::min<CGFloat>(76 * _textScale, std::ceil(4 * line));
+    CGFloat width = wide;
+    if (_touched && !said.empty()) {
+        const CGFloat top = CGRectGetMaxY(_title.frame) + 2;
+        width = rage::app::besideButtons(_buttons, _shownButtons, {float(CGRectGetMidX(self.bounds) - wide / 2), float(wide)}, float(top), float(top + most)).width;
+    }
+    if (said == _told && width == _toldWidth && line == _toldLine) return;
+    _told = said, _toldWidth = width, _toldLine = line;
+    if (said.empty()) return put(_message, @"");
+    UILabel* const all = [UILabel new];
+    all.font = _message.font, all.numberOfLines = 0;
+    const auto fits = [&](const std::string& s) {
+        all.text = text(s);
+        return std::ceil([all sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height) <= most;
+    };
+    put(_message, text(rage::app::wholeSentences(said, job ? "More in the menu, under “Jobs”." : "", fits)));
+}
+
 // Only as wide as it is, for there are buttons on both sides of it.
 - (void)placePrompt {
     const CGFloat line = std::ceil(22 * _textScale), wide = std::min<CGFloat>(320, std::ceil([_prompt sizeThatFits:CGSizeMake(320, CGFLOAT_MAX)].width) + 2);
@@ -431,6 +451,7 @@ static CGPathRef risePath(bool arrow) {
         // nothing: a cinematic has the picture to itself
     } else if (hud.remote) {
         [gear addObject:[NSString stringWithFormat:@"%@   Signal %d%%", text(rage::app::speedText(hud.speed, _miles)), int(std::round(hud.signal * 100))]];
+        if (hud.remoteBoost) [gear addObject:[NSString stringWithFormat:@"Boost %d%%", int(std::round(hud.boost * 100))]];
     } else if (hud.driving) {
         [gear addObject:[NSString stringWithFormat:@"Boost %d%%", int(std::round(hud.boost * 100))]];
         if (hud.vehicleMaxHealth > 0) [gear addObject:[NSString stringWithFormat:@"Vehicle %d%%", int(std::ceil(hud.vehicleHealth / hud.vehicleMaxHealth * 100))]];

@@ -131,6 +131,7 @@ struct SavingTo {
     GameButtonsView* _gameButtons;
     ArmsView* _arms;
     BOOL _scoped;  // the picture is seen through a scope
+    BOOL _seated, _remote;  // see HudState
     UILabel* _hud;
     UIStackView* _topButtons;
     UIStackView* _actionButtons;
@@ -2547,7 +2548,13 @@ static uint64_t ownState(uint64_t* bytes) {
             if (_settings.aimHolds(true)) in.aim |= aim;
             else if (aim && !_padAimWasDown) _gameButtons.aiming = !_gameButtons.aiming, in.aim = _gameButtons.aiming;
             _padAimWasDown = aim;
-            if (!_padHeld) {
+            if (_padHeld) {
+                // meant for something else
+            } else if (_remote) {
+                in.boost |= a, in.handbrake |= x || b, in.use |= y;
+            } else if (_seated) {
+                in.use |= y;
+            } else {
                 in.reload |= x, in.use |= y;
                 if (_settings.crouchHolds()) in.crouch |= b;
                 else if (b && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
@@ -2817,7 +2824,7 @@ static uint64_t ownState(uint64_t* bytes) {
         [_gameHud keepClearOf:_gameButtons.hidden ? nullptr : &[_gameButtons layout]];
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
-        _scoped = hud.scope;
+        _scoped = hud.scope, _seated = hud.seated, _remote = hud.remote;
         if (!_arms.hidden && (hud.dead || hud.driving || hud.film || hud.offer)) [_arms close];
         if (_level->campaign && playing) {
             if (!_level->campaign->keeps()) {

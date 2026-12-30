@@ -1591,6 +1591,10 @@ TEST(what_is_on_the_glass_in_each_state) {
     foot.fists = true;  // a mounted gun says so too
     s = touchShown(foot);
     CHECK(on(s, B::Fire) && on(s, B::Use) && !on(s, B::Aim) && !on(s, B::Reload) && !on(s, B::Scope));
+    foot.seated = true;
+    s = touchShown(foot);
+    CHECK(on(s, B::Fire) && on(s, B::Use) && on(s, B::Heal) && !on(s, B::Jump) && !on(s, B::Crouch) && !on(s, B::Gadget));
+    foot.seated = false;
     game::HudState car = foot;
     car.driving = true;
     s = touchShown(car);
@@ -1602,6 +1606,9 @@ TEST(what_is_on_the_glass_in_each_state) {
     other.remote = true;
     s = touchShown(other);
     CHECK(count(s) == 2 && on(s, B::Fire) && on(s, B::Use));
+    other.remoteBoost = other.remoteHandbrake = true;
+    s = touchShown(other);
+    CHECK(count(s) == 4 && on(s, B::Boost) && on(s, B::Handbrake));
     other = foot, other.offer = true;
     s = touchShown(other);
     CHECK(count(s) == 2 && on(s, B::Accept) && on(s, B::Decline));
