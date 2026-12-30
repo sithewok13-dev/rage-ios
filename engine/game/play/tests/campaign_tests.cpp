@@ -2,6 +2,7 @@
 #include <thread>
 #include <unistd.h>
 
+#include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/campaign.h"
 #include "engine/game/story/save_history.h"
 #include "engine/game/town/screen.h"
@@ -562,6 +563,44 @@ TEST(who_is_locked_in_for_good_is_let_out_but_not_in) {
         go.forward = 1;
         t.rig.run(50, go);
         CHECK(inside() == (how == Opened || how == Grinder));
+    }
+}
+
+// The door of the first Ark is of its own kind and in several pieces, the first of them over his head. It shows, locked,
+// once he has gone. During the opening another keeps him in, and has to.
+TEST(nobody_is_left_behind_the_shut_door_of_the_first_ark) {
+    for (const bool opening : {false, true}) {
+        Rig r;
+        r.files["job/jobs/support/support_game_start"] = r.files["job/jobs/wasteland1/hagar/hidden/talk_to_dan_1"] = "{ edit = { } }";
+        r.assets.map = Story::kFirstMap;
+        twoRooms(r.assets.nav);
+        r.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-900, -200, 0}, {-500, -190, 300}}, {{-900, 190, 0}, {-500, 200, 300}}, {{-900, -200, 0}, {-890, 200, 300}},
+                                     {{-510, -200, 0}, {-500, -40, 300}}, {{-510, 40, 0}, {-500, 200, 300}}, {{-510, -40, 240}, {-500, 40, 300}}}));
+        CHECK(r.start(entity("world", "idWorldspawn", "") + entity("door", "idDoor_Animated", at(-505, 0, 0) + "locked = true;")));
+        World& w = r.game->world();
+        // As they come with its picture.
+        for (const Aabb& piece : {Aabb{{-4, -40, 160}, {4, 40, 240}}, Aabb{{-4, -40, 0}, {4, 0, 160}}, Aabb{{-4, 0, 0}, {4, 40, 160}}})
+            r.game->solids().add(w, w.find("door")->id, makeShape(boxes({{piece.min, piece.max}})), {}, Axis());
+        w.applyJob("jobs/support/support_game_start", JobState::Completed);
+        if (!opening) w.applyJob("jobs/wasteland1/hagar/hidden/talk_to_dan_1", JobState::Accepted);
+        const EntityId door = w.find("door")->id;
+        CHECK(animatedDoorOf(w.find("door")) && animatedDoorOf(w.find("door"))->locked());
+        r.game->placePlayer({-600, 15, 1}, 0);
+        GameInput go;
+        go.forward = 1;
+        for (int n = 0; n < 90 && r.game->playerFeet().x < -500; ++n) r.run(1, go);
+        CHECK((r.logged("shut in for good") > 0) == !opening);
+        // It was away as he went out, and falls shut behind him.
+        w.setHidden(door, true);
+        r.game->placePlayer({-600, 15, 1}, 0);
+        r.run(6);  // the quiet moment is inside, the next one well after
+        r.game->placePlayer({-400, 15, 1}, 0);
+        w.setHidden(door, false);
+        r.run(1.5);
+        w.damage(w.player(), 1000, kNoEntity);
+        r.run(10);
+        CHECK(r.game->playerAlive() && (r.logged("the way back is shut") > 0) == !opening);
+        CHECK(opening || r.game->playerFeet().x > -500);
     }
 }
 

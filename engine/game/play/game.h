@@ -639,6 +639,8 @@ private:
     bool mayBurn(const Entity& e) const;  // or soon again
     void watchFires();
     Locks locksOnTheWay();
+    // Those and the doors of the first Ark, which are of a kind of their own. Once the opening is over nothing opens a locked one.
+    Locks locksAndArk();
     EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
     std::set<EntityId> byGoal_;                         // locked doors that nothing but the goal itself opens: no way to it leads through them
