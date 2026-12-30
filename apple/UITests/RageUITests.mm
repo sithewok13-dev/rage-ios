@@ -13,9 +13,19 @@
 
 @implementation RageUITests {
     XCUIApplication* _app;
+    NSDate* _begun;
+    int _launches;
+    NSTimeInterval _launching, _waiting;  // in all, for the note at the end
+}
+
+// Where the time went. What is left is the test's own: touches, questions, pictures, and rests of a fixed length.
+- (void)tearDown {
+    [self note:[NSString stringWithFormat:@"time: %.0f s, of these %.0f s for %d starts of the app, %.0f s of waiting for something to come", -_begun.timeIntervalSinceNow, _launching, _launches, _waiting]];
+    [super tearDown];
 }
 
 - (void)setUp {
+    _begun = [NSDate date];
     self.continueAfterFailure = NO;
     XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
 }
@@ -23,7 +33,9 @@
 - (void)launch:(NSArray<NSString*>*)arguments {
     _app = [XCUIApplication new];
     _app.launchArguments = [@[ @"-RageStatus", @"YES" ] arrayByAddingObjectsFromArray:arguments];
+    NSDate* const asked = [NSDate date];
     [_app launch];
+    ++_launches, _launching -= asked.timeIntervalSinceNow;
     // It happens that the simulator goes on to say where things are as if the device stood upright, while the app and the
     // picture lie on their side: then all that is measured or dragged is turned by a quarter. The app has no upright view.
     const auto lies = [&]() -> BOOL {
@@ -94,11 +106,13 @@ static const NSTimeInterval kPatience = 90;
 
 - (BOOL)within:(NSTimeInterval)seconds comes:(BOOL (^)(void))what {
     NSDate* const begun = [NSDate date];
-    while (!what()) {
-        if (_app.state == XCUIApplicationStateNotRunning) return NO;
-        if (-begun.timeIntervalSinceNow > seconds) return NO;
+    BOOL came = what();
+    while (!came && _app.state != XCUIApplicationStateNotRunning && -begun.timeIntervalSinceNow <= seconds) {
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];  // news of the app's state come this way
+        came = what();
     }
+    _waiting -= begun.timeIntervalSinceNow;
+    if (!came) return NO;
     if (-begun.timeIntervalSinceNow > 15) [self note:[NSString stringWithFormat:@"slow: waited %.0f s", -begun.timeIntervalSinceNow]];
     return YES;
 }
@@ -1004,7 +1018,7 @@ static const NSTimeInterval kPatience = 90;
     // Away for a while.
     NSArray* const before = [self status][@"feet"];
     [self goHome];
-    [NSThread sleepForTimeInterval:90];
+    [NSThread sleepForTimeInterval:40];  // longer than the half minute after which iOS puts to sleep whatever is still busy
     [_app activate];
     [self waitFor:@"panel" toBe:@YES];
     [self screenshot:@"look-interrupted"];
