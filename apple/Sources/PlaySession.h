@@ -34,8 +34,6 @@ public:
 
     rage::game::Game& game() { return *game_; }
     const std::string& map() const { return assets_.map; }
-    const std::set<std::string>& tripLayers() const { return tripLayers_; }  // see Campaign::tripLayers()
-    bool opening() const { return opening_; }  // whether it has what only the start of the game needs
     const rage::game::GameAssets& assets() const { return assets_; }
     const rage::DynamicFrame& frame() const { return frame_; }
 
@@ -49,7 +47,6 @@ private:
     void (^soundLost_)(BOOL unplugged) = nil;
     rage::DynamicFrame frame_;
     rage::app::Settings settings_;
-    bool paused_ = true, opening_ = false;
+    bool paused_ = true;
     float sinceDeeds_ = 0;  // since they were written; see AppSettings.h
-    std::set<std::string> tripLayers_;
 };

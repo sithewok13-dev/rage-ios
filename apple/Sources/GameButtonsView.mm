@@ -63,6 +63,7 @@ const Look kLooks[kCount] = {
     BOOL _left;
     float _shownScale;
     std::string _gadget, _throwable;
+    bool _driving;
     BOOL _boostInFront;  // where the trigger is otherwise: a vehicle without weapons
 }
 
@@ -228,6 +229,7 @@ const Look kLooks[kCount] = {
     // It says what it is about to use.
     if (hud.gadgets > 0 && hud.gadget != _gadget) _gadget = hud.gadget, _buttons[Gadget].accessibilityLabel = [@"Use " stringByAppendingString:@(_gadget.c_str()) ?: @""];
     if (hud.throwables > 0 && hud.throwable != _throwable) _throwable = hud.throwable, _buttons[Throw].accessibilityLabel = [(hud.driving ? @"Use " : @"Throw ") stringByAppendingString:@(_throwable.c_str()) ?: @""];
+    if (hud.driving != _driving) _driving = hud.driving, _buttons[Heal].accessibilityLabel = _driving ? @"Repair" : @(kLooks[Heal].label);
     // While he steers a bomb car there is only the trigger, which sets it off.
     const bool foot = !hud.rise.on && !hud.driving && !hud.offer && !hud.film && !hud.remote, gun = foot && !hud.fists;
     const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;

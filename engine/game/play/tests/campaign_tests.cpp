@@ -187,6 +187,29 @@ TEST(the_arrow_leads_round_what_is_a_wall_only_for_the_player) {
     }
 }
 
+// Also in open country, where there are roads: both doors that the characters know of never open.
+TEST(the_arrow_leads_round_the_house_whose_front_door_never_opens) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.assets.roads.build({{"road", {{{-1900, -1900, 0}}, {{0, -1900, 0}}, {{1900, -1900, 0}}}}});
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, -330, 300}}, {{-20, -270, 0}, {20, 50, 300}}, {{-20, 150, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}}));
+    const auto door = [](const std::string& name, int y) { return entity(name, "idDoor_Parametric", at(0, y, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + door("front", -300) + door("back", 400);
+    CHECK(t.enter());
+    t.game().placePlayer({-500, -300, 1}, 0);
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(8);
+    const std::vector<Vec3>& line = t.game().guide().line();
+    CHECK(t.game().guide().known() && line.size() > 2);
+    for (size_t i = 1; i < line.size(); ++i)
+        if (line[i - 1].x < 0 && line[i].x >= 0) {
+            const Vec3 p = lerp(line[i - 1], line[i], -line[i - 1].x / (line[i].x - line[i - 1].x));
+            CHECK(p.y > 50 && p.y < 150);
+        }
+}
+
 // No way leads into the other room, but who walks into the trap wakes up there. One that only puts him elsewhere in his
 // own room is no use.
 TEST(the_arrow_leads_into_the_trap_that_puts_the_player_where_it_goes_on) {
@@ -987,6 +1010,50 @@ TEST(who_was_sent_after_the_player_still_is_when_the_game_goes_on) {
     }
 }
 
+// Whoever hunts the player goes on with that after a load, to where he had last seen him, and gets back neither his armour
+// nor what he has thrown; whoever finds the level again after he had left it finds him on his way back to his post.
+TEST(an_enemy_goes_on_with_a_save_as_he_was) {
+    for (const bool left : {false, true}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{-1000, -3000, 0}, {-960, 3000, 300}}}));
+        t.more = entity("raider", "idAI2", at(-3000, 0, 0) + facing(-1, 0) + "health = 500; maxHealth = 500;\n" + carries("weapon/pistol") +
+                                               "actorEditable = { damageGroups = { num = 1; item[0] = { groupName = \"torso\"; locationArmor = 50; armoredDamageScale = 0.1; } } }");
+        CHECK(t.enter());
+        t.rig.run(0.2);
+        const Vec3 post = t.rig.bandit("raider").feet();
+        t.rig.bandit("raider").hear(t.game(), {-1500, 0, 0});
+        t.rig.run(3.5);
+        Bandit& b = t.rig.bandit("raider");
+        CHECK(b.fighting() && !b.threatens() && length(b.feet() - post) > 200);
+        HitBox torso;
+        torso.damageGroup = "torso";
+        bool stopped = false;
+        b.takes(t.game(), &torso, 60, {}, false, stopped);
+        CHECK(b.armour().pieces() == 0);
+        const Vec3 was = b.feet();
+        if (left) {
+            t.campaign.story().goTo("game/cave", "mouth");
+            t.campaign.leave(t.game());
+            CHECK(t.enter());
+            t.rig.run(0.2);
+            t.campaign.story().goTo(kTown, Story::kFirstSpot);
+            t.campaign.leave(t.game());
+            CHECK(t.enter());
+        } else {
+            CHECK(t.reload());
+        }
+        Bandit& now = t.rig.bandit("raider");
+        CHECK(length(now.feet() - was) < 5 && now.armour().pieces() == 0 && !now.fighting());
+        t.rig.run(5);
+        CHECK(!now.fighting());  // a moment to look about
+        t.rig.run(3);
+        CHECK(now.fighting() == !left);
+        if (!left) continue;
+        t.rig.run(30);
+        CHECK(length(now.feet() - post) < 60);
+    }
+}
+
 TEST(a_campaign_starts_with_nothing_and_keeps_what_is_taken) {
     Trip t;
     SaveInfo info;
@@ -1164,6 +1231,27 @@ TEST(getting_in_gives_the_next_goal_even_if_it_was_missed_before) {
         CHECK(jobs.notes() == (missed ? std::vector<std::string>{"north"} : std::vector<std::string>{}));
         t.press(&GameInput::use), in();
         CHECK(jobs.notes().size() == (missed ? 1u : 0u));
+    }
+}
+
+// Who takes one thing off that shelf gets the others too: they are gone with their layer. Another shelf stays as it is.
+TEST(what_goes_away_with_the_first_thing_taken_comes_along) {
+    for (const bool goes : {true, false}) {
+        Trip t;
+        const auto layered = [](std::string e) { return e.insert(e.find('{') + 1, " layers { \"lay/shelf\" }"); };
+        const auto thing = [&](const char* name, float x, float y, const std::string& what) { return layered(entity(name, "idProp_Moveable", at(x, y, 20) + "inventoryDecl = \"" + what + "\"; ")); };
+        t.more = entity("shelf", "idVolume_ItemGroup", at(600, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + (goes ? target("off_with_it") : "")) + thing("a", 560, 0, "ammo/a") + thing("b", 640, 40, "ammo/b") +
+                 entity("off_with_it", "idTarget_LayerChange", "layerChanges = { num = 1; item[0] = { layerDecl = \"lay/shelf\"; action = \"TARGETLAYERCHANGE_DEACTIVATE\"; } }");
+        CHECK(t.enter());
+        t.game().world().changeLayers({}, {"lay/shelf"});
+        t.rig.run(0.1);
+        const auto there = [&](const char* name) { const Entity* const e = t.game().world().find(name); return e && e->present(); };
+        CHECK(there("a") && there("b"));
+        const int a = t.game().inventory().count("ammo/a"), b = t.game().inventory().count("ammo/b");
+        t.game().placePlayer({530, 0, 0}, 0);
+        t.rig.run(0.2);
+        CHECK(!there("a") && there("b") != goes);
+        CHECK(t.game().inventory().count("ammo/a") == a + 1 && t.game().inventory().count("ammo/b") == b + (goes ? 1 : 0));
     }
 }
 
@@ -1864,6 +1952,47 @@ TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
     CHECK(saved > 5);
 }
 
+// The app can be put away at any moment, in the middle of a jump too, and with something in the air.
+TEST(who_leaves_in_the_middle_of_a_jump_goes_on_where_he_jumped_off) {
+    int saved = 0;
+    for (int moment = 0; moment < 90; moment += 3) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-1000, -600, -50}, {0, 600, 0}}, {{-1000, -600, -1000}, {3000, 600, -900}}}));
+        CHECK(t.enter());
+        t.game().placePlayer({-120, 0, 1}, 0);
+        t.rig.run(0.5);
+        GameInput jump = forward();
+        jump.jump = true;
+        t.rig.run(moment / 60.0, forward());
+        t.rig.run(4 / 60.0, jump);
+        const Vec3 at = t.game().playerFeet();
+        const bool air = !t.game().playerGrounded();
+        if (!t.game().canLeave()) {
+            CHECK(air);  // too far down by now
+            continue;
+        }
+        CHECK(!air || !t.game().calm());
+        saved += air;
+        CHECK(t.reload());
+        t.rig.run(2);
+        CHECK(t.game().playerGrounded() && t.game().playerFeet().z > -15 && length(t.game().playerFeet() - at) < 240);  // the edge is round for him
+    }
+    CHECK(saved > 3);
+}
+
+TEST(saving_in_the_air_leaves_the_jump_alone) {
+    Trip t;
+    CHECK(t.enter());
+    t.rig.run(0.5);
+    GameInput jump;
+    jump.jump = true;
+    t.rig.run(0.15, jump);
+    CHECK(!t.game().playerGrounded() && t.game().canLeave());
+    const Vec3 at = t.game().playerFeet(), was = t.game().world().get(t.game().world().player())->origin;
+    t.campaign.pack(t.game());
+    CHECK(length(t.game().playerFeet() - at) == 0 && length(t.game().world().get(t.game().world().player())->origin - was) == 0);
+}
+
 // Its nose stands against a wall, and the way leads back.
 TEST(who_comes_out_finds_the_vehicle_ready_to_leave) {
     for (const bool there : {true, false}) {
@@ -2513,4 +2642,67 @@ TEST(a_bomb_that_comes_is_still_there_after_loading) {
     CHECK(e && e->present() && length(e->origin - at) < 40);
     t.rig.run(10);
     CHECK(t.rig.logged("bomb goes off") == 1);
+}
+
+TEST(a_level_loaded_for_the_opening_is_only_for_that) {
+    Trip t;
+    t.campaign.newGame(Campaign::Beginning::Ark);
+    GameAssets& a = t.rig.assets;
+    a.map = t.campaign.map(), a.wishes = t.campaign.carWishes();
+    CHECK(t.campaign.opening() && !t.campaign.fits(a));
+    a.opening = true;
+    CHECK(t.campaign.fits(a));
+    t.campaign.newGame(), a.wishes = t.campaign.carWishes();
+    CHECK(!t.campaign.opening() && !t.campaign.fits(a));
+    a.opening = false;
+    CHECK(t.campaign.fits(a));
+    // A trip has layers of its own, and the level without them is another one.
+    a.tripLayers = {"lay/trip"};
+    CHECK(!t.campaign.fits(a));
+    a.tripLayers.clear(), a.map = "game/cave";
+    CHECK(!t.campaign.fits(a));
+}
+
+// What a save would hold after a few seconds, but for the time of day.
+std::vector<uint8_t> after(Trip& t, double seconds) {
+    t.rig.run(seconds);
+    t.game().store();
+    t.campaign.story().extras().erase("entrances");
+    return t.campaign.story().save(t.game().world(), 0);
+}
+
+TEST(nothing_of_one_game_is_left_in_the_next) {
+    Trip fresh, used;
+    const std::string other = fresh.file + ".other";
+    CHECK(fresh.enter());
+    fresh.rig.run(1);
+    fresh.press(&GameInput::use);
+    CHECK(fresh.campaign.write(fresh.campaign.pack(fresh.game()), fresh.error, other));
+    const std::vector<std::string> beside = entranceSaves(other, fresh.campaign.story().entrances());
+    const std::vector<uint8_t> begun = [] {
+        Trip t;
+        return t.enter() ? after(t, 3) : std::vector<uint8_t>();
+    }();
+    CHECK(!begun.empty());
+
+    // A long game with things of all kinds in it, through another level.
+    CHECK(used.enter());
+    used.campaign.story().give(kKey, 1), used.campaign.story().give(kLaterKey, 1), used.campaign.story().give("inventory/currency/currency_unit", 77);
+    used.campaign.story().setGameState("somewhere", 3);
+    used.rig.run(5);
+    used.campaign.story().goTo("game/cave", "mouth");
+    used.campaign.leave(used.game());
+    used.campaign.pack();
+    CHECK(used.enter());
+    used.rig.run(2);
+    // Then a new one, in the same program.
+    used.rig.game.reset();
+    used.campaign.newGame();
+    CHECK(used.enter() && after(used, 3) == begun);
+    // And one from another file, while that is played.
+    CHECK(used.campaign.resume(used.error, other) && used.enter());
+    CHECK(fresh.campaign.resume(fresh.error, other) && fresh.enter());
+    CHECK(after(used, 3) == after(fresh, 3));
+    std::remove(other.c_str());
+    for (const std::string& f : beside) std::remove(f.c_str());
 }

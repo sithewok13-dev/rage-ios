@@ -37,6 +37,7 @@ struct PageFeedback {
     id<MTLBuffer> result;
     NSUInteger width = 0, height = 0;
     std::atomic<int> state{0};  // 0 idle, 1 being drawn, 2 ready to read
+    size_t wanted = 0;          // pages that the last one asked for
 };
 
 // A scene living on the GPU. Independent of the rage::Scene it was made from.
@@ -133,7 +134,8 @@ public:
     std::shared_ptr<GpuScene> upload(const rage::Scene& scene, std::string& error);
     // The same, but frees vertices, indices and texture data piece by piece as they are copied, so that
     // a level is never in memory twice. All else in the scene stays, including names and submeshes.
-    std::shared_ptr<GpuScene> uploadAndRelease(rage::Scene& scene, std::string& error);
+    // `progress`: told on this thread how far it is, 0 to 1.
+    std::shared_ptr<GpuScene> uploadAndRelease(rage::Scene& scene, std::string& error, const std::function<void(float)>& progress = {});
 
     // Main thread. `scene` may be null, which just clears the view. `dynamic` is what moves; it is only read
     // during the call. Pages of virtual textures are loaded in the background as the camera moves.
@@ -162,6 +164,8 @@ public:
 
     const FrameStats& stats() const { return stats_; }
     std::string lastGpuError();
+    // Only the simulator knows: what its GPU reads out of a page and out of an ETC2 texture, for its test. Waits for it.
+    std::string lookAtPages(const std::shared_ptr<GpuScene>& scene);
     bool nativeBC() const { return nativeBC_; }
     // For LoadOptions::blockFormats. Other formats still work: they are expanded to RGBA8.
     rage::BlockFormats blockFormats() const {
@@ -175,7 +179,7 @@ private:
     };
     struct Pass;  // state of the render encoder
 
-    std::shared_ptr<GpuScene> upload(const rage::Scene& scene, rage::Scene* release, std::string& error);
+    std::shared_ptr<GpuScene> upload(const rage::Scene& scene, rage::Scene* release, std::string& error, const std::function<void(float)>& progress);
     // Runs what `encode` puts into an encoder on the upload queue, and waits for it. It may be called again if the
     // app went to the background meanwhile. Returns the error, or nil.
     NSError* runUpload(const std::function<void(id<MTLBlitCommandEncoder>)>& encode);
@@ -183,7 +187,7 @@ private:
     id<MTLTexture> makeShinePool(const rage::PagePool& pool);
     void uploadAround(GpuScene& scene);
     bool fillPools(GpuScene& scene);
-    bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error);
+    bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error, const std::function<void(float)>& progress);
     // Call in this order, all with the same slot.
     void showPictures(GpuScene& scene, const rage::DynamicFrame* dynamic);
     void prepare(GpuScene& scene, const FrameCamera& camera, const rage::DynamicFrame* dynamic, NSUInteger width,
@@ -191,6 +195,9 @@ private:
     void streamPages(id<MTLCommandBuffer> cmd, GpuScene& scene, const rage::DynamicFrame* dynamic, NSUInteger height,
                      float fovY, FrameSlot& slot);
     void encodeFeedback(id<MTLCommandBuffer> cmd, GpuScene& scene, NSUInteger width, NSUInteger height, FrameSlot& slot);
+    // Has a compute function read out of two textures into two colours. False if that does not work.
+    bool readBack(NSString* function, id<MTLTexture> first, id<MTLTexture> second, simd_uint4 at, simd_float4 out[2]);
+    void tryETC2();  // in the simulator: without it pages are not compressed
     std::string tryOnePass(id<MTLLibrary> lib);  // what is wrong with it, if anything
     void checkFirstFrame();
     // Everything that is to be seen, in one pass or in two.
@@ -253,6 +260,7 @@ private:
     FrameSlot slots_[kFramesInFlight];
     int slot_ = 0;
     bool nativeBC_ = false, nativeETC_ = false;
+    std::string triedETC2_;
     // Filled by prepare().
     rage::VisibleSet visible_;
     std::vector<rage::BlendedDraw> blended_;

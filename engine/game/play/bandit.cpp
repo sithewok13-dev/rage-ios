@@ -215,6 +215,14 @@ std::shared_ptr<const AnimClip> Bandit::clip(const Game& game, const std::string
     return model_ && game.assets().anims ? game.assets().anims(model_->model.def, alias, variation) : nullptr;
 }
 
+std::string Bandit::facts() const {
+    char s[512];
+    std::snprintf(s, sizeof s, "%s%s%s%s%s%s%s%s%s%s grenades %d armour %d named %zu home %.0f %.0f %.0f", stateName(state_), friendly_ ? " friendly" : "", quarry_ ? " quarry" : "",
+                  blind_ ? " blind" : "", sent_ ? " sent" : "", limps_ ? " limps" : "", stowed_ ? " stowed" : "", unarmed_ ? " unarmed" : "", told_.on ? " told" : "", returns_ ? " returns" : "", grenades_,
+                  armour_.pieces(), named_.size(), double(home_.x), double(home_.y), double(home_.z));
+    return s;
+}
+
 void Bandit::play(Game& game, const std::string& alias, bool loop, float fade) {
     if (alias_ == alias && loop) return;
     std::shared_ptr<const AnimClip> c = clip(game, alias, loop ? 0 : size_t(game.rng()() % 7));
@@ -241,6 +249,7 @@ void Bandit::enter(Game& game, State s) {
     if (state_ == State::Dead || (told_.on && !heeds(game, s))) return;
     if (state_ == State::Enter && s != State::Enter) game.silence(uint64_t(entity_));  // the zipline's hum
     const bool fought = fighting();
+    huntsOn_ = false;
     state_ = s;
     inState_ = 0;
     path_.points.clear();
@@ -1068,6 +1077,11 @@ void Bandit::think(Game& game, float dt) {
         if (sent_ && inState_ > kSetOutAgain && game.playerAlive()) {
             lastKnown_ = game.playerFeet(), sinceSeen_ = 0;
             return enter(game, State::Chase);
+        }
+        if (huntsOn_) {
+            turnTo(yawTo(motion_.feet, lastKnown_), dt * 0.4f);
+            if (inState_ > kSetOutAgain && game.playerAlive()) sinceSeen_ = kGivesUpSaving, enter(game, State::Chase);
+            break;
         }
         if (patrol_.empty()) {
             if (wander(game, dt)) break;

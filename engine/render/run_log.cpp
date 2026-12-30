@@ -245,7 +245,7 @@ void add(const std::string& text) {
     if (fd_.load() < 0) return;
     char at[32];
     std::snprintf(at, sizeof(at), "%8.2f  ", double(milliseconds() - start_) / 1000);
-    put(at + hidden(text) + "\n");
+    put(at + readable(hidden(text)) + "\n");
     trim();
 }
 
@@ -340,6 +340,29 @@ std::string withoutPlaces(std::string s) {
     return s;
 }
 
+std::string readable(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool bad = false;  // the one before was
+    for (size_t i = 0; i < s.size();) {
+        const auto at = [&](size_t k) { return i + k < s.size() ? uint8_t(s[i + k]) : uint8_t(0); };
+        const uint8_t a = at(0), b = at(1);
+        size_t n = 0;
+        if (a > 0 && a < 0x80) n = 1;
+        else if (a >= 0xc2 && a < 0xe0) n = 2;
+        else if (a >= 0xe0 && a < 0xf0) n = (a == 0xe0 && b < 0xa0) || (a == 0xed && b >= 0xa0) ? 0 : 3;
+        else if (a >= 0xf0 && a < 0xf5) n = (a == 0xf0 && b < 0x90) || (a == 0xf4 && b >= 0x90) ? 0 : 4;
+        for (size_t k = 1; k < n; ++k)
+            if ((at(k) & 0xc0) != 0x80) n = 0;
+        if (n) out.append(s, i, n), i += n, bad = false;
+        else {
+            if (!bad) out += '?';
+            bad = true, ++i;
+        }
+    }
+    return out;
+}
+
 bool open(const Options& o, Previous& previous) {
     previous = Previous();
     std::lock_guard<std::mutex> lock(lock_);
@@ -348,6 +371,7 @@ bool open(const Options& o, Previous& previous) {
     start_ = lastSample_ = milliseconds();
     stuck_ = 0;
 
+    bool kept = false;
     const int file = ::open(o.stateFile.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (file >= 0) {
         State old{};
@@ -356,11 +380,16 @@ bool open(const Options& o, Previous& previous) {
             previous = judge(old);
             if (previous.end != End::FirstRun && pread(file, &trail, sizeof(trail), kTrailAt) == ssize_t(sizeof(trail))) previous.doings = told(trail, old.now, 30);
         }
-        void* m = ftruncate(file, kFile) == 0 ? mmap(nullptr, kFile, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0) : MAP_FAILED;
+        // Written, not only made that long: on a full device touching what has no place there yet would end the program. Then it
+        // sits in memory only, and what is asked for while the program runs is there all the same.
+        const std::vector<char> nothing(kFile, 0);
+        const bool room = ftruncate(file, kFile) == 0 && pwrite(file, nothing.data(), kFile, 0) == ssize_t(kFile);
+        void* m = room ? mmap(nullptr, kFile, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0) : MAP_FAILED;
         ::close(file);
+        kept = m != MAP_FAILED;
+        if (!kept) m = mmap(nullptr, kFile, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
         if (m != MAP_FAILED) {
             state_ = static_cast<State*>(m);
-            std::memset(m, 0, kFile);
             trail_ = reinterpret_cast<Trail*>(static_cast<char*>(m) + kTrailAt);
             trail_->magic = Trail::kMagic;
             state_->lastWarning = -1;
@@ -392,7 +421,7 @@ bool open(const Options& o, Previous& previous) {
         for (size_t i = 0; i < kSignalCount; ++i) sigaction(kSignals[i], &a, &before_[i]);
         terminateBefore_ = std::set_terminate(onTerminate);
     }
-    return state_ && fd_ >= 0;
+    return kept && fd_ >= 0;
 }
 
 void line(const char* format, ...) {

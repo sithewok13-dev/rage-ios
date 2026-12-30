@@ -1103,6 +1103,28 @@ void World::applyJob(std::string_view job, JobState state) {
         }
 }
 
+std::vector<EntityId> World::itemsWith(EntityId id) {
+    std::vector<EntityId> out;
+    const Entity* const item = get(id);
+    if (!item || !item->present()) return out;
+    for (EntityId t : touchable_) {
+        const Entity& e = *get(t);
+        const auto holds = [&](const Entity& i) { return e.clip->touches(e.origin, e.axis, {i.origin, i.origin}); };
+        if (!e.present() || !e.clip || e.className != "idVolume_ItemGroup" || !holds(*item)) continue;
+        std::vector<std::string> gone;
+        for (const std::string& name : e.targets)
+            if (const Entity* const change = find(name); change && change->className == "idTarget_LayerChange")
+                for (const Field* l : change->fields.list("layerChanges"))
+                    if (l->text("action") == "TARGETLAYERCHANGE_DEACTIVATE") gone.push_back(lowerName(l->text("layerDecl")));
+        const auto goes = [&](const Entity& i) {
+            return !i.layers.empty() && std::all_of(i.layers.begin(), i.layers.end(), [&](const std::string& l) { return std::find(gone.begin(), gone.end(), lowerName(l)) != gone.end(); });
+        };
+        for (const Entity& i : entities_)
+            if (goes(i) && i.id != id && i.present() && (i.className == "idProp_Loot" || !i.fields.text("inventoryDecl").empty()) && holds(i) && std::find(out.begin(), out.end(), i.id) == out.end()) out.push_back(i.id);
+    }
+    return out;
+}
+
 void World::itemTaken(EntityId id) {
     const Entity* item = get(id);
     if (!item || !item->active) return;

@@ -389,6 +389,8 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
     _scroll.frame = rect(page.list);
     _scroll.contentSize = CGSizeMake(page.list.w, page.listHeight);
     NSMutableSet<NSString*>* gone = [NSMutableSet setWithArray:_items.allKeys];
+    // For VoiceOver in the order of the page. By where they are, what stands beside the list would come in between its rows.
+    NSMutableArray* const spoken = [NSMutableArray array];
     for (const Widget& w : page.widgets) {
         NSString* key = str(w.id);
         [gone removeObject:key];
@@ -407,7 +409,9 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
             [item place:w image:image];
         }
         [item showFocus:_usingPad && page.focus == w.id pad:_usingPad kind:_padKind];
+        if (w.scrolls ? ![spoken containsObject:_scroll] : item.isAccessibilityElement) [spoken addObject:w.scrolls ? _scroll : item];
     }
+    if (![self.accessibilityElements isEqualToArray:spoken]) self.accessibilityElements = spoken;
     for (NSString* key in gone) {
         [_items[key] removeFromSuperview];
         [_items removeObjectForKey:key];

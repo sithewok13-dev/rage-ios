@@ -15,7 +15,7 @@
 + (BOOL)endedBadly;
 + (std::vector<std::string>)doingsThen;  // of the last half minute before a bad end
 + (NSString*)about;                // version, device model, iOS, memory
-+ (NSString*)log;                  // what is in the file; nil if it cannot be read
++ (std::string)log;                // what is in the file, whether it is text or not; empty if it cannot be read
 // Lets the player choose where a file with this text goes.
 + (void)share:(NSString*)text from:(UIViewController*)controller source:(UIView*)source;
 

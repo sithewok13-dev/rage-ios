@@ -48,6 +48,7 @@ constexpr float kInTheThing = 60;         // what the goal is in may reach that 
 constexpr float kLookAbout = 3;           // seconds that somebody has who goes on with a saved game
 constexpr float kSaveEvery = 60;          // seconds
 constexpr float kFitToGoOn = 0.4f;         // of the health
+constexpr float kJumpBack = 200, kDropBack = 120;  // of whoever is saved in the air
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kThrownOff = 480;          // so much speed lost at once is a crash that throws one off, 27 mph. Guess
@@ -87,6 +88,7 @@ constexpr float kSaysNoWay = 20, kSaysNoWayAgain = 160;  // seconds without an a
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
 constexpr float kWallAhead = 600, kWallSame = 60, kWallHigh = 120, kWaist = 50;
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
+constexpr float kRoundHouse = 2500;      // on foot, in open country
 constexpr float kCarAgain = 400, kCarGoal = 2500;  // a way for the bomb car is looked for again after so far, so near its goal
 constexpr float kRoundAll = 12000;       // so long a one is not even shown before a shorter one has been looked for
 constexpr int kStandRounds = 10;           // guess
@@ -372,17 +374,32 @@ void Game::store() {
     }
 }
 
-bool Game::settled() const {
+bool Game::settled(bool leaves) const {
     // Then nothing of this level goes into the save.
     if (world_ && options_.story && options_.story->settled()) return !options_.story->leaving();
-    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0) return false;
+    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty()) return false;
+    if (!leaves && (!switchTo_.empty() || throwFor_ > 0)) return false;
     // A bolt in a wall does nothing any more, and it stays there for a long time.
-    if (std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return false;
+    if (!leaves && std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return false;
     if (options_.story && options_.story->leaving()) return false;
     if (std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failing(); })) return false;
     for (const auto& p : parts_)
         if (p->busy()) return false;
-    return driving() ? car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() : motion_.grounded;
+    return driving() ? car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() : motion_.grounded || (leaves && stoodLast());
+}
+
+std::optional<Vec3> Game::stoodLast() const {
+    if (!world_ || !stoodKnown_ || motion_.grounded || driving() || seat_ || !ride_.empty()) return {};
+    Vec3 at = stood_;
+    if (stoodOn_ != kNoEntity) {
+        const Entity* on = world_->get(stoodOn_);
+        if (!on || !on->present()) return {};
+        at = on->origin + on->axis.toWorld(stoodLocal_);
+    }
+    // Further on something may have shut behind him.
+    const Vec3 d = motion_.feet - at;
+    if (std::hypot(d.x, d.y) > kJumpBack || std::fabs(d.z) > kDropBack) return {};
+    return at;
 }
 
 bool Game::calm() const {
@@ -396,7 +413,7 @@ bool Game::calm() const {
 }
 
 bool Game::canLeave() const {
-    if (!settled()) return false;
+    if (!settled(true)) return false;
     const Actor& self = *world_->get(world_->player())->actor;
     return calm() || self.health >= kFitToGoOn * self.maxHealth;
 }
@@ -1023,6 +1040,20 @@ void Game::findWay() {
                         if (FloorWay::crosses(through[i - 1], through[i], box)) wayDoor_ = id, wayDoorBox_ = box, wayDoorFor_ = o.entity;
                 }
         }
+    }
+    // In open country only the floor of the characters is known, and it may lead into a house by nothing but a door that
+    // never opens, while the player walks round to the other one.
+    else if (!driving() && guide_.known() && lengthSq(wayTo_ - motion_.feet) < kRoundHouse * kRoundHouse && locks.on(guide_.line(), true)) {
+        std::vector<FloorWay::Shut> all = locks.shut;
+        for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
+        for (const EntityId id : blockers_)
+            if (!solids_->stays(id)) all.push_back({solids_->boxOf(id), true, solids_->askew(id)});
+        const NavHit beside = assets_.nav.nearest(wayTo_, 200);
+        const Entity* const goal = world_->get(o.entity);
+        floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, world_->passages(), all, goal && isFriendly(*goal) ? FloorWay::To::Near : FloorWay::To::There, solids_.get());
+        std::vector<Vec3> line = floorWay_.way(motion_.feet);
+        if (line.empty()) line = floorWay_.meanwhile(motion_.feet);
+        if (line.size() > 1 && !locks.on(line, true)) guide_.follow(line, ground);
     }
     // What opens it is no use on the other side of it: then whoever sets that off.
     if (std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) != locks.doors.end() && wayOpener_ != kNoEntity && guide_.known() && (!floorWay_.seeking() || floorWay_.way(motion_.feet).size() > 1) && !Openers::isShot(*world_, *world_->get(wayOpener_))) {
@@ -2751,7 +2782,7 @@ void Game::tellNarrow(float pedal) {
     if (!barsCars(assets_.roads.route(v.position(), wayTo_), 0, kAhead, ++slowTimes_ >= kLong)) return;
     slowTimes_ = 0;
     narrowAt_ = v.position();
-    message({}, "No vehicle gets through here. Get off and go on on foot", 5);
+    message({}, "Vehicles cannot get through here. Get off and walk", 5);
     log("too narrow for a vehicle: on foot from here");
 }
 

@@ -181,6 +181,70 @@ void fixedTables(Huffman& literals, Huffman& distances) {
     distances.build(lengths, 30);
 }
 
+// The same as the careful loop in inflateRaw as long as input and output are far from their ends and nothing is unusual;
+// at whatever is, it stops in front of it. Most of the time is spent here.
+size_t quick(BitReader& in, const Huffman& literals, const Huffman& distances, uint8_t* const out, size_t pos, size_t outSize) {
+    constexpr size_t kIn = 16, kOut = 258 + 16;  // read and written ahead
+    constexpr uint32_t kFast = (1u << kFastBits) - 1;
+    if (outSize < kOut || in.end - in.p < std::ptrdiff_t(kIn)) return pos;
+    const uint8_t* p = in.p;
+    const uint8_t* const lastIn = in.end - kIn;
+    uint8_t *to = out + pos, *const lastOut = out + (outSize - kOut);
+    uint64_t bits = in.bits;
+    int count = in.count;
+    if (count > 56) return pos;
+    while (p <= lastIn && to <= lastOut) {
+        // At least 56 bits from here on. Those above `count` are the same ones that come again with the next bytes.
+        uint64_t next;
+        std::memcpy(&next, p, 8);
+        bits |= next << count;
+        p += (63 - count) >> 3;
+        count |= 56;
+        uint16_t entry = literals.fast[bits & kFast];
+        // Three short ones, and there is still enough for a whole reference: 30 + 10 + 5.
+        for (int i = 0; i < 3 && entry && entry < 256 << 4; ++i) {
+            *to++ = uint8_t(entry >> 4);
+            bits >>= entry & 15, count -= entry & 15;
+            entry = literals.fast[bits & kFast];
+        }
+        if (!entry) break;
+        if (entry < 256 << 4) continue;
+        const uint32_t symbol = uint32_t(entry >> 4) - 257;
+        if (symbol > 28) break;  // the end of the block, or bad data
+        // From here on nothing is used up before all of it is known to be good.
+        uint64_t b = bits >> (entry & 15);
+        int used = entry & 15;
+        const size_t length = kLengthBase[symbol] + size_t(b & ((1u << kLengthExtra[symbol]) - 1));
+        b >>= kLengthExtra[symbol], used += kLengthExtra[symbol];
+        if (count - used < kFastBits + 13) {
+            // Too few for a distance: once more from the top with what is there.
+            if (count <= 48) continue;
+            break;
+        }
+        const uint16_t far = distances.fast[b & kFast];
+        if (!far || far >> 4 > 29) break;
+        b >>= far & 15, used += (far & 15) + kDistExtra[far >> 4];
+        const size_t distance = kDistBase[far >> 4] + size_t(b & ((1u << kDistExtra[far >> 4]) - 1));
+        if (distance > size_t(to - out)) break;
+        bits >>= used, count -= used;
+        const uint8_t* from = to - distance;
+        uint8_t* const end = to + length;
+        if (distance >= 16) {
+            do std::memcpy(to, from, 16), to += 16, from += 16;
+            while (to < end);
+        } else if (distance == 1) {
+            std::memset(to, *from, length);
+        } else {
+            do *to++ = *from++;
+            while (to < end);
+        }
+        to = end;
+    }
+    // Whole bytes that were not used go back, and nothing is left above `count`.
+    in.p = p, in.count = count, in.bits = count < 64 ? bits & ((uint64_t(1) << count) - 1) : bits;
+    return size_t(to - out);
+}
+
 }  // namespace
 
 const char* inflateResultName(InflateResult result) {
@@ -234,6 +298,7 @@ InflateResult inflateRaw(const uint8_t* input, size_t inSize, uint8_t* out, size
                 if (r != InflateResult::Ok) return r;
             }
             for (;;) {
+                pos = quick(in, literals, distances, out, pos, outSize);
                 const int symbol = literals.decode(in);
                 if (symbol < 0) return symbol == -1 ? InflateResult::TruncatedInput : InflateResult::BadData;
                 if (symbol < 256) {

@@ -83,6 +83,7 @@ struct GameAssets {
         Vec4 tint{1, 1, 1, 1};
         bool blinks = false;  // only marks where something can be put
         bool scenery = false;  // DynamicInstance::scenery
+        double flared = -1;   // when, in seconds of the game: gets brighter and goes out
     };
     std::set<std::string> switched;             // surfaces that the level hides and shows, in lower case
     std::map<ClothShape, uint32_t> cloths;      // their meshes
@@ -125,6 +126,8 @@ struct GameAssets {
     std::map<std::string, std::shared_ptr<Car>> rideCars;
     RoadNetwork roads;
     CarWishes wishes;   // that it was loaded with
+    bool opening = false;              // the same, see Campaign::opening
+    std::set<std::string> tripLayers;  // and Campaign::tripLayers
     bool race = false;  // the level is there for a race: `car` is what the player races with, `foes` are his rivals
 
     std::shared_ptr<const GameData> game;     // kept open for sounds and animations read later

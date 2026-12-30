@@ -22,6 +22,8 @@ private:
     float told_ = 0;       // the health that was told last
     Vec3 at_;              // the place that was
     float sincePlace_ = 0;
+    std::string goal_;     // that was told last
+    float sinceGoal_ = 0;
 };
 
 }  // namespace rage::app

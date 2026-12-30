@@ -496,7 +496,7 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-picture-walls"];
     [self pressAway:_app.buttons[@"Back"]];
     [self press:_app.buttons[@"Game"] for:_app.buttons[@"Achievements"]];
-    XCUIElement* help = _app.buttons[@"Help and log"];
+    XCUIElement* help = _app.buttons[@"Help"];
     for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [self pressAway:help];
     XCUIElement* version = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Version '"]].firstMatch;
@@ -513,7 +513,7 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-guide"];
     [self dragFrom:CGVectorMake(0.45, 0.85) to:CGVectorMake(0.45, 0.25) hold:0.2];
     [self screenshot:@"look-guide-2"];
-    XCUIElement* const feedback = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch;
+    XCUIElement* const feedback = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send a report'"]].firstMatch;
     [self press:_app.buttons[@"Back"] for:feedback];
     XCUIElement* where = _app.alerts.buttons[@"Next"];
     [self press:feedback for:where];
@@ -598,10 +598,10 @@ static const NSTimeInterval kPatience = 90;
     // The dialog is opened by hand, and answered by the controller.
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKeys", @"dialog,accept,sheet,back" ]];
     [self openMenu];
-    XCUIElement* help = _app.buttons[@"Help and log"];
+    XCUIElement* help = _app.buttons[@"Help"];
     for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [self pressAway:help];
-    XCUIElement* const feedback = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch;
+    XCUIElement* const feedback = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send a report'"]].firstMatch;
     [self press:feedback for:_app.alerts.firstMatch];
     XCTAssertTrue([self within:kPatience comes:^BOOL { return !self->_app.alerts.firstMatch.exists && feedback.isHittable; }]);
     [self screenshot:@"look-pad-help"];
@@ -642,7 +642,7 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-answers"];
     [self pressAway:[self rowOf:@"Delete my answers"]];
     [self press:_app.buttons[@"Delete"] for:_app.buttons[@"Start"]];
-    [self press:_app.buttons[@"Back"] for:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch];
+    [self press:_app.buttons[@"Back"] for:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send a report'"]].firstMatch];
 }
 
 // "sound" of the status: whether it runs, how much the device has asked for, how often it was taken away, and how much it
@@ -833,6 +833,7 @@ static const NSTimeInterval kPatience = 90;
     double mean = 0, spread = 0;
     for (const double v : first) mean += v / double(first.size());
     for (const double v : first) spread += (v - mean) * (v - mean) / double(first.size());
+    [self note:[NSString stringWithFormat:@"pages: the middle of the picture is %.3f bright, spread %.3f, %@ draws, %@ pages waiting", mean, std::sqrt(spread), [self status][@"drawCalls"], [self status][@"pagesWaiting"]]];
     XCTAssertGreaterThan(std::sqrt(spread), 0.03, @"there is nothing to be seen that could change");
     const auto same = [&](NSString* when) {
         __block double changed = 1;
@@ -845,6 +846,7 @@ static const NSTimeInterval kPatience = 90;
 
     next(@"memory");
     const double fewer = pages();
+    [self note:[NSString stringWithFormat:@"pages: %@. Not cut: %@", [self status][@"pagesSeen"], [self status][@"pagesKept"]]];
     XCTAssertLessThan(fewer, all * 0.7);
     XCTAssertGreaterThan(fewer, 0);
     told(@"Room for pages cut");
@@ -914,7 +916,8 @@ static const NSTimeInterval kPatience = 90;
         [NSThread sleepForTimeInterval:3];
         [self checkStanding:@"after a turn"];
         NSArray* const before = [self status][@"feet"];
-        [self dragFrom:CGVectorMake(0.25, 0.7) to:CGVectorMake(0.25, 0.5) hold:1.5];
+        const BOOL back = way == ways[1];  // so that he does not come to the edge of the floor
+        [self dragFrom:CGVectorMake(0.25, back ? 0.5 : 0.7) to:CGVectorMake(0.25, back ? 0.7 : 0.5) hold:1.5];
         NSArray* const now = [self status][@"feet"];
         XCTAssertGreaterThan(fabs([now[0] doubleValue] - [before[0] doubleValue]) + fabs([now[1] doubleValue] - [before[1] doubleValue]), 5, @"the stick after a turn");
     }
@@ -1093,7 +1096,7 @@ static const NSTimeInterval kPatience = 90;
     [self waitFor:@"playing" toBe:@YES];
     [NSThread sleepForTimeInterval:2];
     [self openMenu];
-    [self pressAway:[self rowOf:@"Help and log"]];
+    [self pressAway:[self rowOf:@"Help"]];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-report-3-help"];
     text = copied();
@@ -1217,7 +1220,7 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([files copyItemAtPath:playable toPath:drive error:nil]);
     [self press:button(again) for:all()];
     [self pressAway:all()];
-    [self rowOf:@"Help and log"];
+    [self rowOf:@"Help"];
     whole();
 
     // The computer does not answer. It is stopped, and asked about.
@@ -1252,7 +1255,7 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([[NSData dataWithContentsOfFile:zip] isEqual:bad] && [good writeToFile:zip atomically:YES]);
     [self press:button(again) for:button(unpack)];
     [self pressAway:button(unpack)];
-    [self rowOf:@"Help and log"];
+    [self rowOf:@"Help"];
     whole();
     [files removeItemAtPath:here error:nil];
 }
@@ -1392,7 +1395,7 @@ static const NSTimeInterval kPatience = 90;
     put(playable, deep);
     if ([_app.staticTexts[@"Files are arriving"] waitForExistenceWithTimeout:20]) [self screenshot:@"look-first-13-arriving"];
     else [self note:@"the files arrived too fast to be told about"];
-    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([_app.buttons[@"Help"] waitForExistenceWithTimeout:kPatience]);
 
     // What the panel tells about is mended meanwhile, or there is room when the player comes back. Nothing has to be pressed
     // either.
@@ -1429,9 +1432,9 @@ static const NSTimeInterval kPatience = 90;
     [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", own ]];
     XCTAssertTrue([_app.staticTexts[@"Delete the zip file?"] waitForExistenceWithTimeout:kPatience]);
     [self pressAway:_app.buttons[@"Keep it"]];
-    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience] && [files fileExistsAtPath:zip]);
+    XCTAssertTrue([_app.buttons[@"Help"] waitForExistenceWithTimeout:kPatience] && [files fileExistsAtPath:zip]);
     [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", own ]];
-    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([_app.buttons[@"Help"] waitForExistenceWithTimeout:kPatience]);
     // The game is gone: the zip brings it back. Then somebody damages a file, and the zip stays; then it may go.
     NSString* const file = [own stringByAppendingPathComponent:@"Rage/virtualtextures/wellspring.pages"];
     NSData* const good = [NSData dataWithContentsOfFile:file];
@@ -1448,7 +1451,7 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([files removeItemAtPath:[own stringByAppendingPathComponent:@"Rage"] error:nil]);
     [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", own ]];
     [self pressAway:remove];
-    XCTAssertTrue([_app.buttons[@"Help and log"] waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([_app.buttons[@"Help"] waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(![files fileExistsAtPath:zip] && [[NSData dataWithContentsOfFile:file] isEqual:good]);
 
     // And on what stands for a drive. The app is closed in the middle of it.
@@ -1463,7 +1466,7 @@ static const NSTimeInterval kPatience = 90;
     press(@"Continue", @"Unpack your game?");
     told(@"Unpack your game?", @"14-zip");
     [self pressAway:_app.buttons[@"Unpack it"]];
-    [self pressAway:[self rowOf:@"Help and log"]];
+    [self pressAway:[self rowOf:@"Help"]];
     [self pressAway:[self rowOf:@"What works so far"]];
     XCTAssertTrue([_app.staticTexts[@"The story"] waitForExistenceWithTimeout:kPatience]);
     [NSThread sleepForTimeInterval:1];

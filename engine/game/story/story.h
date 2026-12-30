@@ -195,6 +195,8 @@ private:
     void endTrip(const World& world);
     void dropLost();
     void keepTrip();
+    void keepNotices();
+    void readNotices();
     void readTrip();
     // Kept among the extras, as "visit".
     struct Visit {
