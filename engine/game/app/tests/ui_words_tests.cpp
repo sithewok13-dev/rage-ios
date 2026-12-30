@@ -2,7 +2,6 @@
 // here which of them still look for the old one. It cannot see a word that is still there but no longer at that place.
 #include <filesystem>
 #include <fstream>
-#include <regex>
 #include <set>
 #include <sstream>
 
@@ -35,11 +34,25 @@ TEST(what_the_ui_tests_look_for_is_in_the_app) {
     for (const char* dir : {"apple/Sources", "engine/game/app", "engine/game/play", "engine/game/town", "engine/game/race", "engine/game/cards", "engine/game/cinematic", "engine/game/opening"}) app += everything(root / dir);
     const std::string tests = everything(root / "apple/UITests");
     std::set<std::string> names;
-    const std::regex one("(?:buttons|staticTexts|sliders|otherElements|switches|alerts|textFields)\\[@\"((?:[^\"\\\\]|\\\\.)*)\"\\]"), list("for \\(NSString\\* \\w+ in @\\[([^\\]]*)\\]"), word("@\"([A-Z][^\",/]*)\"");
-    for (std::sregex_iterator i(tests.begin(), tests.end(), one), end; i != end; ++i) names.insert((*i)[1]);
-    for (std::sregex_iterator i(tests.begin(), tests.end(), list), end; i != end; ++i) {
-        const std::string in = (*i)[1];
-        for (std::sregex_iterator k(in.begin(), in.end(), word); k != end; ++k) names.insert((*k)[1]);
+    // What stands between the quotes from `at` on.
+    const auto quoted = [&](size_t at) {
+        std::string word;
+        for (; at < tests.size() && tests[at] != '"'; ++at) {
+            word += tests[at];
+            if (tests[at] == '\\' && at + 1 < tests.size()) word += tests[++at];
+        }
+        return word;
+    };
+    for (const std::string kind : {"buttons", "staticTexts", "sliders", "otherElements", "switches", "alerts", "textFields"}) {
+        const std::string before = kind + "[@\"";
+        for (size_t at = 0; (at = tests.find(before, at)) != std::string::npos; at += before.size()) names.insert(quoted(at + before.size()));
+    }
+    // Lists that a loop goes through, without what is a path or the beginning of a line.
+    for (size_t at = 0; (at = tests.find("for (NSString* ", at)) != std::string::npos; ++at) {
+        const size_t list = tests.find(" in @[", at), end = tests.find(']', list);
+        if (list == std::string::npos || list - at > 40 || end == std::string::npos) continue;
+        for (size_t word = list; (word = tests.find("@\"", word)) < end; word += 2)
+            if (const std::string w = quoted(word + 2); !w.empty() && w[0] >= 'A' && w[0] <= 'Z' && w.find_first_of(",/") == std::string::npos) names.insert(w);
     }
     CHECK(names.size() > 80);
     for (const std::string& n : names) {

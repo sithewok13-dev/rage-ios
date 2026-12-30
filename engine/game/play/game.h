@@ -337,6 +337,7 @@ public:
     const char* whereIs(const Bandit& man) const;  // in words, for the arrow
     const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
     const WayGuide& guide() const { return guide_; }
+    void restSearch() { floorWay_.rest(), lastStretch_.rest(); }  // before the process is copied
     bool wayLow() const;  // it goes on where one has to crouch
     std::vector<Vec3> carWay() const { return floorWay_->beyond(motion_.feet); }  // on from here, where only the bomb car gets through
     bool plunges(const std::vector<Vec3>& line) const;  // whether it falls deeper than anybody survives, with no ladder or lift there

@@ -20,6 +20,11 @@ TEST(what_is_done_aside_is_done_before_anybody_looks) {
     for (int i = 0; i < 3000; ++i) inOrder &= (*list.operator->())[size_t(i)] == i;
     CHECK(inOrder);
     list.go([](std::vector<int>& v) { v.push_back(1); });
+    list.rest();
+    CHECK(list->back() == 1);
+    list.rest();
+    list.go([](std::vector<int>& v) { v.push_back(2); });
+    CHECK(list->back() == 2);
     list.reset();
     CHECK(list->empty());
 }

@@ -36,6 +36,18 @@ public:
     T* operator->() { return finish(), &thing_; }
     const T* operator->() const { return finish(), &thing_; }
     void reset() { finish(), thing_ = T(); }
+    // Without a thread until the next go(): for whoever copies the process, since a copy has only the thread that made it.
+    void rest() {
+        finish();
+        if (!thread_.joinable()) return;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stop_ = true;
+        }
+        wake_.notify_all();
+        thread_.join();
+        stop_ = false;
+    }
 
     void go(std::function<void(T&)> work) {
         finish();
