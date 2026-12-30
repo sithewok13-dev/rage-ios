@@ -271,7 +271,7 @@ void Menu::build() {
             add(opens("Try something", MenuPage::TryOut));
             rows_.back().detail = "A race, a TV show or a card game. Your saved games stay as they are";
         }
-        if (!facts_.levels.empty()) add(opens("Choose a place", MenuPage::Levels)), rows_.back().detail = "Only to look around, outside the story. Your saved games stay as they are";
+        if (!facts_.levels.empty()) add(opens("Choose a place", MenuPage::Levels)), rows_.back().detail = "Only to look around, outside the story. In the Ghost hideout you can also fight. Your saved games stay as they are";
         if (!facts_.notHere.empty()) {
             const auto wanted = std::find_if(facts_.notHere.begin(), facts_.notHere.end(), [](const MenuFacts::Place& p) { return p.wanted; });
             const auto places = std::count_if(facts_.notHere.begin(), facts_.notHere.end(), [](const MenuFacts::Place& p) { return !p.map.empty(); });
