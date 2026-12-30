@@ -25,6 +25,9 @@ constexpr float kHurt = 0.5f;      // of the full health: time to speak of banda
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
 // One of ours: nearly all the rounds in the Authority's prison are for a gun that nobody has to have by then.
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
+// And who comes back to a town with hundreds of them and still without it: once, and once more when he has the money.
+constexpr const char *kIdleHint = "own/idle_rounds", *kIdleCanBuy = "own/idle_rounds_money";
+constexpr int kIdleRounds = 300;  // guess
 // Who has fallen a few times in the prison: what stops its turrets is made from a plan that lies there.
 constexpr const char *kStunHint = "own/prison_emp", *kPrison = "game/wasteland1/prison", *kStun = "throwable/grenade/emp";
 // Another: how to get at who has a shield on his arm. Once when the player keeps shooting at it, once when he falls again and again.
@@ -452,6 +455,23 @@ private:
     }
 
     // What no level speaks of.
+    void tellOfIdleRounds(Game& g) {
+        if (!g.story() || std::none_of(std::begin(kLongFights), std::end(kLongFights), [&](const auto& l) { return sameName(l.town, g.assets().map); })) return;
+        const std::vector<Inventory::Weapon> all = g.inventory().weapons();
+        WeaponDef gun;
+        Goods what;
+        DeclLibrary* decls = g.assets().decls.get();
+        if (std::any_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); }) || !decls || !readWeapon(*decls, kPrisonGun, gun) || !readGoods(*decls, kPrisonGun, what) || what.price <= 0) return;
+        const int rounds = roundsFor(gun, [&](const std::string& a) { return g.inventory().count(a); });
+        if (rounds < kIdleRounds) return;
+        const bool can = g.inventory().count(kDollars) >= what.price;
+        Hint h;
+        h.name = can ? kIdleCanBuy : kIdleHint, h.walking = true, h.seconds = 12;
+        h.touch = "You carry " + std::to_string(rounds) + " rounds for the Authority machine gun. A shop here sells one for " + std::to_string(what.price) + " dollars" + (can ? "." : ", and buys what you do not need.");
+        h.pad = h.touch;
+        want(g, std::move(h));
+    }
+
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
         if (!self || !self->actor || !g.playerAlive() || g.phase() != Game::Phase::Playing) return;
@@ -480,6 +500,7 @@ private:
             h.pad = h.touch;
             if (!h.touch.empty()) want(g, std::move(h));
         }
+        tellOfIdleRounds(g);
         for (const auto& l : kLongFights)
             if (sameName(g.assets().map, l.town) && g.world().jobs().state(l.job) == JobState::Accepted) want(g, supplies(g, l.job, true));
         if (sameName(g.assets().map, kShowHall) && std::any_of(std::begin(kShowJobs), std::end(kShowJobs), [&](const char* j) { return g.world().jobs().state(j) == JobState::Failed; })) {

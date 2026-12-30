@@ -313,6 +313,26 @@ TEST(little_ammo_for_all_guns_counts_as_few_supplies) {
     }
 }
 
+TEST(who_carries_hundreds_of_rounds_for_a_gun_he_has_not_hears_where_it_is_sold) {
+    for (const int kind : {0, 1, 2, 3}) {  // no money, and then he has it; too few; he owns it; not in a town
+        Outfitter r(kind == 3 ? "game/land/land" : "game/wasteland1/wellspring", "jobs/dig");
+        const std::string gun = "weapon/regimemachinegun";
+        r.files["weapon/" + gun] = "{ edit = { price = 500; initialAmmoDecl = \"ammo/r\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/r\"; clipSize = 40; } } } }";
+        r.files["ammo/ammo/r"] = "{ edit = { projectileDecl = \"r\"; maxCount = 900; } }";
+        if (kind == 2) r.game->give(gun, 1);
+        r.game->give("ammo/r", kind == 1 ? 200 : 450, true);
+        r.run(1);
+        CHECK(r.shown() == (kind == 0 ? "You carry 450 rounds for the Authority machine gun. A shop here sells one for 500 dollars, and buys what you do not need." : ""));
+        r.run(20);
+        CHECK(r.shown().empty());
+        r.game->give("inventory/currency/currency_unit", 500, true);
+        r.run(1);
+        CHECK(r.shown() == (kind == 0 ? "You carry 450 rounds for the Authority machine gun. A shop here sells one for 500 dollars." : ""));
+        r.run(20);
+        CHECK(r.logged("hint own/idle_rounds") == (kind == 0 ? 2 : 0));  // once each
+    }
+}
+
 TEST(health_comes_back_sooner_below_hard) {
     for (const int skill : {0, 1, 2, 3}) {
         School r;
