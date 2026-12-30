@@ -584,11 +584,21 @@ static const NSTimeInterval kPatience = 90;
     // To the brightness and up and down again: the menu steps aside meanwhile, and comes back with the focus where it was.
     [self launch:[pad arrayByAddingObjectsFromArray:@[ @"-RagePadKeys", @"previous,down,down,accept,right,right,right,left,left,left" ]]];
     [self openMenu];
-    // Away with all else is the status too, so what is seen counts.
+    // Away with all else is the status too, so what is seen counts. Nothing is asked whether it can be hit meanwhile: that asks the
+    // menu as a finger does, and for a finger it comes back at once.
     XCUIElement* const slider = _app.sliders[@"Brightness"];
     XCTAssertTrue([slider waitForExistenceWithTimeout:kPatience]);
-    XCTAssertTrue([self within:20 comes:^BOOL { return !self->_app.buttons[@"Back"].exists || !self->_app.buttons[@"Back"].isHittable; }]);
-    [self screenshot:@"look-pad-brightness"];
+    std::vector<std::vector<double>> seen;
+    for (NSDate* till = [NSDate dateWithTimeIntervalSinceNow:9]; till.timeIntervalSinceNow > 0;) {
+        seen.push_back([self middleOfTheScreen]);
+        if (seen.size() == 3) [self screenshot:@"look-pad-brightness"];
+        [NSThread sleepForTimeInterval:0.2];
+    }
+    // At the end it is back.
+    double most = 0;
+    for (const std::vector<double>& then : seen) most = std::max(most, [self changedSince:then]);
+    NSLog(@"the menu for the slider: %zu looks, at most %.2f of the middle was different", seen.size(), most);
+    XCTAssertGreaterThan(most, 0.3);
     XCTAssertTrue(slider.exists);
     XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"settings"] containsString:@"brightness 100\n"]; }]);
     XCTAssertTrue([self within:kPatience comes:^BOOL { return self->_app.buttons[@"Back"].exists && self->_app.buttons[@"Back"].isHittable; }]);
