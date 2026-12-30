@@ -253,6 +253,13 @@ TEST(nothing_narrow_is_longer_than_it_may_be) {
     CHECK_NEAR(double(shown(4)), 10.0, 0.1);
 }
 
+TEST(shots_in_quick_succession_flash_less) {
+    CHECK_NEAR(double(ownFlashSize(false, 100)), 1.6, 1e-5);
+    CHECK_NEAR(double(ownFlashSize(false, 0.33f)), 1.0, 1e-5);
+    CHECK_NEAR(double(ownFlashSize(false, 0.7f)), 1.3, 1e-4);
+    CHECK(ownFlashSize(true, 0.1f) < 1 && ownFlashSize(true, 100) < 1);
+}
+
 TEST(a_trail_is_no_longer_than_the_way_it_has_come) {
     ParticleDef d;
     std::string error;

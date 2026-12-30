@@ -51,6 +51,12 @@ void readEntrances(SaveSlot& slot, const std::vector<game::Entrance>& of) {
     for (const std::string& f : game::entranceSaves(slot.file, of)) slot.entrances.push_back(f.empty() ? SaveSlot() : readOne(f));
 }
 
+SaveSlot suddenOf(const SaveSlot& slot) {
+    SaveSlot s = readOne(game::suddenSave(slot.file));
+    if (s.good && slot.good && s.info.playSeconds <= slot.info.playSeconds) s.good = false;
+    return s;
+}
+
 WayOn wayOn(const SaveSlot& slot) {
     WayOn on;
     if (!slot.good || !slot.over) return on;
@@ -86,6 +92,7 @@ bool deleteSlot(const std::string& folder, int slot, std::string& error) {
         if (readOne(f).good) std::filesystem::remove(f, none);
     for (int n = 1; n <= game::kEarlierSaves; ++n) std::filesystem::remove(game::earlierSave(file, n), none);
     game::deleteEntrances(file);
+    game::deleteSudden(file);
     std::filesystem::remove(file, ec);
     if (ec) error = "The saved game cannot be deleted: " + ec.message();
     return !ec;

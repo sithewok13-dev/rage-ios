@@ -37,25 +37,52 @@ inline void writeGame(const std::filesystem::path& root) {
     put("dlc/more/virtualtextures/hills.pages", "hills");
 }
 
-// Hands of one joint, with nothing to be seen on them.
-inline Bytes bareHands() {
+// A body of some joints in a row below the first, with nothing to be seen on it: those with a name are where they are said to be.
+struct Joint {
+    std::string name;
+    float x = 0, y = 0, z = 0;
+};
+inline Bytes bareBody(std::vector<Joint> all) {
+    all.insert(all.begin(), Joint{"origin"});
+    const uint32_t named = uint32_t(all.size());
+    all.resize(8);
     const uint32_t joints = 8, pose = 48, parents = pose + joints * 40, size = parents + joints * 2;
     Bytes m;
     m.be32(0x19364d4d).be32(0).zeros(24).zeros(11);
-    m.be16(size).be16(size).be16(1).be16(0).be16(0).be16(pose).be16(parents).zeros(pose - 12);
+    m.be16(size).be16(size).be16(named).be16(0).be16(0).be16(pose).be16(parents).zeros(pose - 12);
     for (uint32_t i = 0; i < joints; ++i) m.zeros(12).f32(1);
     for (uint32_t i = 0; i < joints * 3; ++i) m.f32(1);
-    m.zeros(joints * 12);
+    for (const Joint& j : all) m.f32(j.x).f32(j.y).f32(j.z);
     for (uint32_t i = 0; i < joints; ++i) m.be16(0xffff);
-    m.string("origin");
-    for (uint32_t i = 1; i < joints; ++i) m.string("");
+    for (const Joint& j : all) m.string(j.name);
     m.zeros(joints);
     for (uint32_t i = 0; i < joints * 12; ++i) m.f32(i % 12 == 0 || i % 12 == 5 || i % 12 == 10 ? 1 : 0);
     return m.zeros(24).be32(0).be32(0).be32(0x19364d4d);
 }
 
+// Two places to start from and a way from there straight on, with a point to reach near its end and the next one back at its beginning.
+inline std::string straightCourse() {
+    const auto entity = [](const std::string& name, const std::string& cls, const std::string& edit) {
+        return "entity {\nentityDef " + name + " {\nclass = \"" + cls + "\";\nedit = {\n" + edit + "\n}\n}\n}\n";
+    };
+    const auto point = [](int x, int y) { return "{ x = " + std::to_string(x) + "; y = " + std::to_string(y) + "; z = 1; }"; };
+    std::string points, widths;
+    for (int i = 0; i < 13; ++i) {
+        const std::string item = "item[" + std::to_string(i) + "] = ";
+        points += item + point(1200 + i * 500, 4000) + "; ", widths += item + "600; ";
+    }
+    return entity("way", "idAISplinePath", "controlPoints = { num = 13; " + points + "}\npathWidth = { num = 13; " + widths + "}") +
+           entity("spot0", "idInfo", "spawnPosition = " + point(1500, 3900) + ";") + entity("spot1", "idInfo", "spawnPosition = " + point(1300, 4150) + ";") +
+           entity("goal", "idSplineWaypoint", "spawnPosition = " + point(5600, 4000) + ";") + entity("turn", "idSplineWaypoint", "spawnPosition = " + point(1300, 4000) + ";") +
+           entity("race", "idVehicleRaceEncounter",
+                  "navpoints = { num = 2; item[0] = \"goal\"; item[1] = \"turn\"; }\nracerInfo = { num = 2; item[0] = { startInfo = \"spot0\"; } item[1] = { startInfo = \"spot1\"; } }\n"
+                  "raceDecl = \"races/dusty8/forward/sponsored\";");
+}
+
 // Another one that can be played: the first place of the story and those of "Try something", each no more than a square floor.
-// There is nobody and nothing in them. A race finds no start there, so it is over at once and leads out again.
+// There is nobody and nothing in them. The race
+// against the clock finds no start there, so it is over at once and leads out again. The other one is won by who drives
+// straight on for a few seconds before the only rival does, who is as fast.
 constexpr uint32_t kLevelsOfPages = 7;  // 5461 pages, some 57 MB on the device
 inline void writePlayableGame(const std::filesystem::path& root) {
     const auto text = [](const Bytes& b) { return std::string(b.b.begin(), b.b.end()); };
@@ -74,7 +101,7 @@ inline void writePlayableGame(const std::filesystem::path& root) {
         all.push_back({"material", at + "mega.decl", at + "mega.decl", "{\nstageProgram landUniqueBump\nlandDimensions 1\nlandPageFile \"" + name + "\"\n}"});
         all.push_back({"cm", at + "_combo/world", at + "_combo/world.bcm", text(floorCollision(size, 0x1))});
         file(std::string("maps/") + map + ".entities",
-             "Version 3\nentity {\nentityDef start {\nclass = \"idPlayerStart\";\nedit = {\nspawnPosition = { x = 4000; y = 4000; z = 1; }\n}\n}\n}\n");
+             "Version 3\nentity {\nentityDef start {\nclass = \"idPlayerStart\";\nedit = {\nspawnPosition = { x = 4000; y = 4000; z = 1; }\n}\n}\n}\n" + (name == "dusty8" ? straightCourse() : std::string()));
         // The first place has so many that their pools can be made smaller and larger again: testPagesComeBack.
         put("virtualtextures/" + name + ".pages", text(name == "wasteland1" ? manyPagesFile(kLevelsOfPages) : pagesFile()));
         file(std::string("generated/buildgame/") + map + ".mapresources", name == "dusty8" ? levelList({name, "dirttrack_terrain"}) : levelList({name}));  // a track has its ground in a file of its own
@@ -82,11 +109,23 @@ inline void writePlayableGame(const std::filesystem::path& root) {
     for (const char* const more : {"_vmtr", "dirttrack_terrain"}) put(std::string("virtualtextures/") + more + ".pages", text(pagesFile()));
     put("base/streamed.resources", "sounds");
     put("base/english.streamed", "voices");
-    for (const char* const race : {"timetrial", "sponsored"})
-        decl(std::string("race/races/dusty8/forward/") + race, "{ edit = { raceDescription = \"made_up\"; usePlayerKey = false; raceDebugVars = { fallbackPlayerVehicle = \"vehicle/made_up\"; } } }");
+    decl("race/races/dusty8/forward/timetrial", "{ edit = { raceDescription = \"made_up\"; usePlayerKey = false; raceDebugVars = { fallbackPlayerVehicle = \"vehicle/nowhere\"; } } }");
+    decl("race/races/dusty8/forward/sponsored",
+         "{ edit = { raceDescription = \"made_up_course\"; usePlayerKey = false; rallyWinCount = 5; numOpponents = 1; raceDebugVars = { fallbackPlayerVehicle = \"vehicle/made_up\"; }"
+         " raceContestants = { num = 1; item[0] = { racerName = \"#str_rival\"; contestantVehicle = \"vehicle/made_up\"; } } } }");
+    decl("racedescription/made_up_course", "{ edit = { raceType = \"RACETYPE_RALLY\"; mapName = \"game/tracks/dusty8\"; raceLayers = { num = 1; item[0] = \"made_up_course\"; } } }");
+    // A vehicle of four wheels.
+    const std::vector<Joint> hubs = {{"wheel_fl", 40, 35, 19}, {"wheel_fr", 40, -35, 19}, {"wheel_rl", -33, 35, 19}, {"wheel_rr", -33, -35, 19}};
+    std::string wheels = "wheels = { num = 4; ";
+    for (size_t i = 0; i < hubs.size(); ++i)
+        wheels += "item[" + std::to_string(i) + "] = { wheelJoint = \"" + hubs[i].name + "\"; wheelRadius = 19; steering = " + (hubs[i].x > 0 ? "1" : "0") + "; } ";
+    decl("entitydef/vehicle/made_up", "{ edit = { vehicleProps = \"made_up\"; health = 500; renderModelInfo = { model = \"vehicle/made_up.md6\"; } } }");
+    decl("vehicle/made_up", "{ edit = { " + wheels + "} } }");
+    all.push_back({"md6Def", "vehicle/made_up.md6", "vehicle/made_up.md6", "{\ninit {\nmesh \"made_up.md6mesh\"\n}\n}\n"});
+    all.push_back({"baseModel", "made_up.md6mesh", "made_up.bmd6model", text(bareBody(hubs))});
     decl("racedescription/made_up", "{ edit = { raceType = \"RACETYPE_TIMETRIAL\"; mapName = \"game/tracks/dusty8\"; raceLayers = { num = 1; item[0] = \"made_up\"; } } }");
     all.push_back({"md6Def", "player/fp_hands.md6", "player/fp_hands.md6", "{\ninit {\nmesh \"hands.md6mesh\"\n}\n}\n"});
-    all.push_back({"baseModel", "hands.md6mesh", "hands.bmd6model", text(bareHands())});
+    all.push_back({"baseModel", "hands.md6mesh", "hands.bmd6model", text(bareBody({}))});
     file("strings/english.lang", "{\n\"#str_difficulty_desc0\" \"Gentle\"\n\"#str_difficulty_desc1\" \"Middling\"\n\"#str_difficulty_desc2\" \"Rough\"\n\"#str_difficulty_desc3\" \"Roughest\"\n}\n");
     decl("job/jobs/support/support_game_start", "{ edit = { } }");
     put("base/gameresources.resources", text(archive(all)));

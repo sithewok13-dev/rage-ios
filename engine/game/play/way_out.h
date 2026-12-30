@@ -157,6 +157,7 @@ public:
     State state() const { return state_; }
     const Aabb& reached() const { return reached_; }  // what there is of it
     bool has(Vec3 p) const;                           // whether that is a place in there, or right beside one
+    bool below(const Aabb& box) const;                // whether a place in there is
 
 private:
     using Key = std::array<int, 3>;

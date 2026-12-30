@@ -273,6 +273,19 @@ TEST(somebody_with_orders_may_be_the_one_who_opens) {
     CHECK(Openers().find(r.world, *r.world.find("door"), {}) == r.world.find("step")->id);
 }
 
+TEST(a_gate_that_one_of_the_enemies_opens_waits_for_those_who_bring_him) {
+    // He comes once the guard is dead, and has orders to go to where only his kind sets anything off.
+    test::Rig r;
+    const std::string go = "actionScript = { num = 1; item[0] = { eventName = \"action_MoveToEntity\"; parms = { num = 1; item[0] = { type = 3; strVal = \"spot\"; } } } }";
+    for (const bool there : {true, false}) {
+        CHECK(r.load(entity("gate", "idMover", at(1000, 0, 0)) + entity("plate", "idTrigger", at(1000, 100, 0) + kBox + "playerCanActivate = false; aiCanActivate = true;" + targets({"gate"})) +
+                     entity("spot", "idInfo", at(1000, there ? 100 : 900, 0)) + entity("orders", "idTarget_ActionScript", at(0, 0, 0) + go + targets({"maker"})) + entity("maker", "idTarget_Spawn", at(1000, 400, 0)) +
+                     entity("fallen", "idTarget_Count", at(0, 0, 0) + targets({"maker"})) + entity("guard", "idAI2", at(300, 0, 0) + "aiEditable = { death = { trigger = \"fallen\"; } }")));
+        r.steps(2);
+        CHECK(Openers().find(r.world, *r.world.find("gate"), {}) == (there ? r.world.find("guard")->id : kNoEntity));
+    }
+}
+
 TEST(what_puts_a_barrier_there_does_not_take_it_away) {
     test::Rig r;
     CHECK(r.load(entity("bar", "idDynamicEntity", at(1000, 0, 0)) + entity("puts", "idTarget_Show", at(0, 0, 0) + targets({"bar"})) + entity("takes", "idTarget_Hide", at(0, 0, 0) + targets({"bar"})) +

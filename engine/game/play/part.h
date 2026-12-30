@@ -19,6 +19,7 @@ public:
     // Every 1/60 s before the level's own step, whatever the player does: also while he is dead and during cinematics,
     // which may run faster than time.
     virtual void step(Game&, const GameInput&) {}
+    virtual void settle() {}  // waits until nothing of it is worked on by another thread; see Game::restThreads
     // Before the player does what the buttons say. True: he is held where he is and can use nothing; `in` may be changed.
     virtual bool steer(Game&, GameInput&) { return false; }
     // Where the arrow is to lead instead. True: `to` has been set.
@@ -90,7 +91,7 @@ public:
     // Something would hurt the player in his vehicle. True: the vehicle has taken it.
     virtual bool shield(Game&, float /*amount*/, Vec3 /*from*/, EntityId /*by*/) { return false; }
     virtual bool busy() { return false; }      // not a moment for saving
-    virtual bool startsOver() { return false; }  // but whoever has to leave may, and does it anew when he comes back
+    virtual bool mayLeave() { return false; }  // busy, but whoever has to leave may
     virtual bool fighting() { return false; }  // the same, unless the player has to leave
     virtual bool wakes() { return false; }  // the player is dead, and this part will bring him back
     virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's

@@ -584,11 +584,21 @@ static const NSTimeInterval kPatience = 90;
     // To the brightness and up and down again: the menu steps aside meanwhile, and comes back with the focus where it was.
     [self launch:[pad arrayByAddingObjectsFromArray:@[ @"-RagePadKeys", @"previous,down,down,accept,right,right,right,left,left,left" ]]];
     [self openMenu];
-    // Away with all else is the status too, so what is seen counts.
+    // Away with all else is the status too, so what is seen counts. Nothing is asked whether it can be hit meanwhile: that asks the
+    // menu as a finger does, and for a finger it comes back at once.
     XCUIElement* const slider = _app.sliders[@"Brightness"];
     XCTAssertTrue([slider waitForExistenceWithTimeout:kPatience]);
-    XCTAssertTrue([self within:20 comes:^BOOL { return !self->_app.buttons[@"Back"].exists || !self->_app.buttons[@"Back"].isHittable; }]);
-    [self screenshot:@"look-pad-brightness"];
+    std::vector<std::vector<double>> seen;
+    for (NSDate* till = [NSDate dateWithTimeIntervalSinceNow:9]; till.timeIntervalSinceNow > 0;) {
+        seen.push_back([self middleOfTheScreen]);
+        if (seen.size() == 3) [self screenshot:@"look-pad-brightness"];
+        [NSThread sleepForTimeInterval:0.2];
+    }
+    // At the end it is back.
+    double most = 0;
+    for (const std::vector<double>& then : seen) most = std::max(most, [self changedSince:then]);
+    NSLog(@"the menu for the slider: %zu looks, at most %.2f of the middle was different", seen.size(), most);
+    XCTAssertGreaterThan(most, 0.3);
     XCTAssertTrue(slider.exists);
     XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"settings"] containsString:@"brightness 100\n"]; }]);
     XCTAssertTrue([self within:kPatience comes:^BOOL { return self->_app.buttons[@"Back"].exists && self->_app.buttons[@"Back"].isHittable; }]);
@@ -789,6 +799,65 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-stuck-saves"];
 }
 
+// Race after race in the made-up game, as whoever likes them drives: to the end, once more, over again from the menu, with the
+// app put away in between, left in the middle, and home. The levels, the vehicles and the board all come and go with it.
+- (void)testRaceAfterRace {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game) return;
+    [self launch:@[ @"-RageTestGame", game ]];
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    NSString* const own = [self status][@"level"];
+    XCUIElement* const once = _app.buttons[@"Race again"];
+    XCUIElement* const over = _app.buttons[@"Go back"];
+    XCUIElement* const again = _app.buttons[@"Play again"];
+    // Who only holds the stick forward wins, and who is too late for that has lost after 20 seconds: the board comes either way.
+    void (^const drive)(void) = ^{
+        [self dragFrom:CGVectorMake(0.2, 0.7) to:CGVectorMake(0.2, 0.4) hold:9];
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return once.exists && over.isHittable; }], @"no result; the app %@", [self stateOfTheApp]);
+    };
+
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Try something"]];
+    [self pressAway:[self rowOf:@"A race"]];
+    [self waitFor:@"tried" toBe:@"race"];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertNotEqualObjects([self status][@"level"], own);
+    [self screenshot:@"look-race"];
+    drive();
+    [self screenshot:@"look-race-over"];
+    [self pressAway:once];
+
+    // Away before it has begun, and over again.
+    [self goHome];
+    [NSThread sleepForTimeInterval:1];
+    [_app activate];
+    [self pressAway:[self rowOf:@"Resume"]];
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Start the race over"]];
+    drive();
+    [self press:over for:again];
+    XCTAssertFalse(once.exists);  // the board went with the race
+    [self screenshot:@"look-race-left"];
+
+    // A third one, in the level that is still there or loaded anew, is left in the middle.
+    [self pressAway:again];
+    [self waitFor:@"tried" toBe:@"race"];
+    [self waitFor:@"playing" toBe:@YES];
+    [self dragFrom:CGVectorMake(0.2, 0.7) to:CGVectorMake(0.2, 0.4) hold:2];
+    [self openMenu];
+    [self press:[self rowOf:@"Leave the race"] for:_app.buttons[@"Leave"]];
+    [self press:_app.buttons[@"Leave"] for:again];
+    [self pressAway:_app.buttons[@"Back to my game"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertEqualObjects([self status][@"level"], own);
+}
+
 // Where somebody stands in the made-up game, and that he does not go on walking: no thumb may stay held.
 - (void)checkStanding:(NSString*)when {
     NSDictionary* const first = [self status];
@@ -945,6 +1014,10 @@ static const NSTimeInterval kPatience = 90;
     [self launch:@[ @"-RageTestGame", game, @"-RageTestRings", @"YES", @"-RageTestHappens", @"controller" ]];
     [self pressAway:[self rowOf:@"Continue"]];
     XCUIElement* const resume = _app.buttons[@"Resume"];
+    // The app was ended in the middle of the game just now. If that was long enough after its last save, it asks.
+    XCUIElement* const last = _app.buttons[@"Last save"];
+    [self within:kPatience comes:^BOOL { return resume.exists || last.exists; }];
+    if (last.exists) [self pressAway:last];
     XCTAssertTrue([resume waitForExistenceWithTimeout:kPatience], @"a call while loading");
     [NSThread sleepForTimeInterval:1.5];  // it takes no press at once
     if (resume.exists) [self pressAway:resume];
@@ -1103,6 +1176,64 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([text containsString:@"story)"] && [text containsString:@" s ago: at 4"], @"%@", [text substringToIndex:MIN(text.length, 2500u)]);
     XCTAssertFalse([text containsString:@"Place: no level"]);
     [self screenshot:@"look-report-4-help-copied"];
+    [files removeItemAtPath:own error:nil];
+}
+
+// The app ends in the middle of the game, long after its last save: the next time it asks how to go on, once.
+- (void)testGoingOnAfterASuddenEnd {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game) return;
+    NSFileManager* const files = NSFileManager.defaultManager;
+    NSString* const own = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    XCTAssertTrue([files createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil]);
+    NSArray* const start = @[ @"-RageTestGame", game, @"-RageTestDocuments", own ];
+    NSString* const sudden = [own stringByAppendingPathComponent:@"Rage saved game (sudden end).dat"];
+    NSString* const earlier = [own stringByAppendingPathComponent:@"Rage saved game (earlier 1).dat"];
+    XCUIElement* (^const goOn)(void) = ^{ return [self->_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Go on from '"]].firstMatch; };
+    // It is written after half a minute of play, and gone with the save after a whole one.
+    const auto asked = [&](NSString* when) {
+        [self launch:start];
+        [self press:[self rowOf:@"Continue"] until:^BOOL { return goOn().exists; }];
+        XCTAssertTrue(self->_app.staticTexts[@"The app ended before it could save"].exists && self->_app.buttons[@"Last save"].isHittable && goOn().isHittable, @"%@", when);
+    };
+    const auto breakOff = [&](NSString* when) {
+        [self waitFor:@"ownGame" toBe:@YES];
+        [self waitFor:@"playing" toBe:@YES];
+        XCTAssertTrue([self within:4 * kPatience comes:^BOOL { return [files fileExistsAtPath:sudden]; }], @"%@: %@", when, [files contentsOfDirectoryAtPath:own error:nil]);
+        [self->_app terminate];
+        XCTAssertTrue([files fileExistsAtPath:sudden], @"%@: the app saved in the moment that it was ended", when);
+        asked(when);
+    };
+    [self launch:start];
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+
+    breakOff(@"first");
+    [self screenshot:@"look-sudden-end"];
+    XCTAssertFalse([files fileExistsAtPath:earlier]);
+    [self pressAway:goOn()];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertTrue([files fileExistsAtPath:earlier]);  // the last save from before is kept
+
+    breakOff(@"second");
+    // Put away without an answer: it asks again.
+    [self goHome];
+    [_app terminate];
+    asked(@"once more");
+    [self pressAway:_app.buttons[@"Last save"]];
+    [self waitFor:@"playing" toBe:@YES];
+
+    // Put away, it saves, and there is nothing to ask.
+    [self goHome];
+    [NSThread sleepForTimeInterval:1];
+    [_app terminate];
+    XCTAssertFalse([files fileExistsAtPath:sudden]);
+    [self launch:start];
+    [self pressAway:[self rowOf:@"Continue"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    XCTAssertFalse(goOn().exists || _app.buttons[@"Last save"].exists);
     [files removeItemAtPath:own error:nil];
 }
 

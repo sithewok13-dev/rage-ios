@@ -16,8 +16,11 @@ wall is counted as a flash, though no light flashes. `--calm` is the switch
 "Reduce flashing". It is a measurement by a rule in the software preview, not on a phone, and no medical guarantee.
 
 **What was counted.** Every level, about two minutes of each: walking, fighting where a story step starts there,
-and firing where one may. Of light alone there were never more than two flashes in a second, and with any of the player's guns
-held down or tapped in a dark room two at most. With what moves there were up to seven for a few seconds in six levels: attackers who
+and firing where one may, once each. What happens differs from run to run, so the levels with the most flashes (hospital, dam and the
+streets of the Dead City) were counted with five seeds each, the opening with four and Bash TV with six. That is how the last three
+causes were found that a single run had not shown: three to four flashes in a second from long trails, the red edge and quick
+pistol shots. With them put right there are at most two of light alone in all of these runs. Other seeds may still show more: it is a
+sample, not a proof. With what moves there were up to seven for a few seconds in six levels: attackers who
 swing their arms right before the eye. Nothing of that is light, and it is left as it is.
 
 **What is limited for everybody**
@@ -27,6 +30,11 @@ swing their arms right before the eye. Nothing of that is light, and it is left 
   already), in `Game::drawOwnFlash`
 - streaks of light where a shot hits are no longer than 1.8 metres, `kLongestAtHit` in `engine/game/play/game_effects.cpp`. Those
   of the pulse cannon were ten metres long and made up to four flashes in a second, more or fewer by chance: count with several seeds
+- trails of sparks are no longer than the way they have come, in `engine/render/particles.cpp`. Some were nine metres long at once
+- the red edge after a hit flares up at most every 0.45 seconds however many strike, `kEdgeEvery` in `engine/game/play/senses.cpp`.
+  The arc that shows where a hit came from is there for each
+- the flash at the muzzle is smaller when a shot follows within 0.9 seconds of the one before, `ownFlashSize()` in `game_effects.cpp`. The
+  pistol's strong rounds made four flashes in a second when tapped in the dark, and make two at most now
 - films on screens fade very shortly instead of cutting, `calmFilm()` in `engine/formats/screen_video.h`
 - large flames burn more slowly near by, and one sees through them quite close, in `engine/game/play/level_effects.cpp`
 - which fires are left out when there are too many changes slowly, in the same file

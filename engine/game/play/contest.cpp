@@ -67,6 +67,19 @@ std::string Contest::line(const ContestText& text) const {
     return out;
 }
 
+void Contest::io(StateIo& io) {
+    io.io(planned_);
+    const size_t n = io.count(rounds_.size(), 34);
+    if (io.reading()) rounds_.assign(n, {});
+    for (Round& r : rounds_) {
+        io.io(r.name), io.io(r.onwards), io.io(r.seconds), io.io(r.par), io.io(r.score), io.io(r.perScore), io.io(r.prizes), io.io(r.over), io.io(r.paid), io.io(r.handed);
+        // Of no use for what is counted with it.
+        if (io.reading())
+            for (int* v : {&r.score, &r.perScore, &r.prizes, &r.handed}) *v = std::clamp(*v, 0, 100000);
+    }
+    if (io.reading()) planned_ = std::clamp(planned_, 0, 99);
+}
+
 const Vec3* ContestWay::next(Vec3 feet, int roundsOver) {
     constexpr float kThere = 90, kLevel = 150, kHalf = 16, kStrides = 300;
     // It is asked only now and then, and some triggers are as thin as a curtain.

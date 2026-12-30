@@ -16,8 +16,13 @@ knowledge.
 ## What is known of ETC2, and what is not
 
 No test of ours has shown it on a real device yet. So every device that would use it tries it at each start: it copies tiles into
-a texture of three layers, just as a level does, and has the GPU read them. If they come out wrong, pages are not compressed: less
-sharp, as the same memory holds an eighth or a quarter of them, but not black. The log says "ETC2 tried: ... right". Measured on Linux:
+a texture of three layers, just as a level does, and has the GPU read them. If they come out wrong, and the
+same without compression right, pages are not compressed: less sharp, as the same memory holds an eighth or a quarter of them, but
+not black. The log says "ETC2 tried: ... right".
+
+In the simulator of the build machine they do come out wrong: the texture holds exactly the bytes that were given, and a shader reads
+0 0 0 0 out of it, even for alpha in a format that has none. That is taken for a fault of the simulator's GPU, which has to
+imitate ETC2. It says nothing about a phone, where the hardware reads it. Measured on Linux:
 
 - The bytes are the same on a processor like that of a phone (arm64, under an emulator): 120 pages of six levels, in BC and
   in ETC2, and the test level of the app.

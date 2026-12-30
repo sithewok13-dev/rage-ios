@@ -47,6 +47,7 @@ constexpr float kInSight = 400;          // so near the goal nobody has to be le
 constexpr float kInTheThing = 60;         // what the goal is in may reach that far
 constexpr float kLookAbout = 3;           // seconds that somebody has who goes on with a saved game
 constexpr float kSaveEvery = 60;          // seconds
+constexpr float kSpareEvery = 30;  // of play between two for an end without warning
 constexpr float kFitToGoOn = 0.4f;         // of the health: with less nobody goes on in the middle of a fight
 constexpr float kJumpBack = 200, kDropBack = 120;  // of whoever is saved in the air
 constexpr float kCarBack = 4000;           // the same of a vehicle
@@ -396,7 +397,7 @@ const char* Game::unsettled(bool leaves) const {
     if (!leaves && std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return "something flies";
     if (options_.story && options_.story->leaving()) return "leaving";
     for (const auto& p : parts_)
-        if (p->failing() || (p->busy() && !(leaves && p->startsOver()))) return p->name();
+        if (p->failing() || (p->busy() && !(leaves && p->mayLeave()))) return p->name();
     if (driving()) return carStands() || (leaves && stoodLast()) ? nullptr : "the vehicle is off the ground";
     return (motion_.grounded && ride_.empty()) || (leaves && stoodLast()) ? nullptr : "in the air";
 }
@@ -438,7 +439,13 @@ bool Game::calm() const {
 bool Game::takeSaveWish() {
     if ((!saveWish_ && sinceSave_ < kSaveEvery) || !calm()) return false;
     saveWish_ = false;
-    sinceSave_ = 0;
+    sinceSave_ = sinceSpare_ = 0;
+    return true;
+}
+
+bool Game::takeSpareWish() {
+    if (sinceSpare_ < kSpareEvery || !canLeave()) return false;
+    sinceSpare_ = 0;
     return true;
 }
 
@@ -504,7 +511,7 @@ void Game::stepStand() {
 }
 
 void Game::stepStory(const GameInput& in) {
-    sinceSave_ += kStep;
+    sinceSave_ += kStep, sinceSpare_ += kStep;
     Listener who;
     who.feet = motion_.feet, who.eye = playerEye(), who.yaw = yaw_;
     // Some stand in what only keeps the enemies from seeing them; that is no wall.
@@ -942,6 +949,17 @@ void Game::findWay() {
         if (boards) wayBlocked_ = kNoEntity;
         else if (dead || car || round || detour || plunge || walled || framed || locks.on(guide_.line(), false)) {
             std::vector<FloorWay::Shut> all = locks.shut;
+            // Where all who open it stand behind it, nobody waits for them: he may get there with a jump, and else it is as before.
+            for (size_t k = 0; k < locks.doors.size(); ++k) {
+                const EntityId id = locks.doors[k];
+                const auto by = behindIt_.find(id);
+                if (all[k].forGood || by == behindIt_.end() || by->second.empty() || openerOf(*world_->get(id)) != kNoEntity) continue;
+                all[k].forGood = true;
+                // Whom the way through there led to for another door, that now has to be found out anew.
+                if (allBehind_.insert(id).second)
+                    for (auto& [other, those] : behindIt_)
+                        if (!allBehind_.count(other)) those.clear();
+            }
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
             if (key)
                 for (const auto& k : locks.keys) all.push_back({k.first, false});
@@ -2141,8 +2159,12 @@ Game::Locks Game::locksOnTheWay() {
         if (pieces.empty()) continue;
         if (d->state() == DoorLogic::State::Open) out.open.insert(out.open.end(), pieces.begin(), pieces.end());
         if (d->state() != DoorLogic::State::Closed || opensByHand(*world_, e, *d)) continue;
-        const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
-        const bool never = key == kNoEntity && forGood(e, *d) && lockOn(e, true) == kNoEntity;
+        EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
+        bool never = key == kNoEntity && forGood(e, *d) && lockOn(e, true) == kNoEntity;
+        // What grinds the lock off may lie about as well. If not, whoever stands before it for a while finds a last one.
+        if (never)
+            if (const Entity* const lock = world_->get(Openers::lockOn(*world_, e, [](const std::string&) { return true; })))
+                key = lying(lock->fields.text("requiredInvDecl", "inventory/lockgrinder")), never = false;
         for (const Aabb& box : pieces)
             if (key != kNoEntity) out.keys.push_back({box, key});
             else out.shut.push_back({box, never}), out.doors.push_back(e.id);

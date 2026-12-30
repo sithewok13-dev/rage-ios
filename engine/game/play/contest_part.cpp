@@ -41,7 +41,15 @@ public:
             for (const Field* c : d->list("edit.completion"))
                 if (goal_.empty()) goal_ = text_(c->text("triggerMessage"));
         lead(g, kWay);
-        if (!job_.empty()) brought_ = usedUp(g.inventory().state(), -1);
+        // Only in the very level that was saved, and not when he comes here for another try.
+        if (!job_.empty() && g.world().resumed() && was_ && was_->job == job_) {
+            contest_ = std::move(was_->contest), brought_ = std::move(was_->brought), earned_ = was_->earned;
+            if ((home_ = was_->home)) lead(g, kHome);
+            way_.goOnAfter(was_->passed);
+        } else if (!job_.empty()) {
+            brought_ = usedUp(g.inventory().state(), -1);
+        }
+        was_.reset();
     }
 
     bool contest() const override { return !job_.empty(); }
@@ -147,8 +155,21 @@ public:
         if (h.way && left_ != kNoEntity) h.wayName = leftIs_;
         h.objective = line.empty() ? goal_ : line, h.way = h.way && shows_;
     }
-    // Nothing is saved on the way there, nor in the middle of it: one starts over from the entrance.
+    // Nothing is saved on the way there, nor in the middle of it: whoever falls starts over from the entrance. But the app may
+    // be put away between the rounds. A card holds what is still to be paid, and what goes on after it.
     bool busy() override { return lost_ > 0 || screen_ || !job_.empty(); }
+    bool mayLeave() override { return lost_ <= 0 && !screen_ && owed_.first == kNoEntity && !contest_.running(); }
+
+    void state(StateIo& io) override {
+        if (!io.reading() && job_.empty() && !was_) return;
+        Was w;
+        if (!io.reading()) w = was_ ? *was_ : Was{job_, contest_, brought_, earned_, home_, uint32_t(way_.passed())};
+        uint8_t layout = 1;
+        io.io(layout);
+        if (layout != 1) return io.fail();
+        io.io(w.job), w.contest.io(io), io.map(w.brought, [&](int& n) { io.io(n); }), io.io(w.earned), io.io(w.home), io.io(w.passed);
+        if (io.reading() && !io.failed()) w.earned = std::clamp(w.earned, 0, 10000000), was_ = std::move(w);
+    }
 
     bool wakes() override { return lost_ > 0; }
 
@@ -237,6 +258,15 @@ private:
     }
     void shut() { screen_.reset(), then_ = nullptr; }
 
+    struct Was {
+        std::string job;
+        Contest contest;
+        std::map<std::string, int> brought;
+        int earned = 0;
+        bool home = false;
+        uint32_t passed = 0;  // places on the way
+    };
+    std::optional<Was> was_;  // read, until it is known whether he goes on with it
     std::map<std::string, int> brought_;
     ContestText text_;
     Contest contest_;
