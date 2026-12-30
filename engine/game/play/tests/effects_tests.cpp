@@ -253,6 +253,27 @@ TEST(nothing_narrow_is_longer_than_it_may_be) {
     CHECK_NEAR(double(shown(4)), 10.0, 0.1);
 }
 
+TEST(a_trail_is_no_longer_than_the_way_it_has_come) {
+    ParticleDef d;
+    std::string error;
+    CHECK(parseParticle("{\n \"stage\" {\n count 1\n material m\n time constant \"2.0\"\n sizeX constant \"1.0\"\n speedX constant \"100.0\"\n speedY constant \"100.0\"\n speedZ constant \"100.0\"\n orientation trail 1 1.500\n gravity world constant \"50.0\"\n }\n}", {}, d, error) && d.stages.size() == 1);
+    CHECK(d.stages[0].facing == ParticleStage::Facing::Trail && d.stages[0].trail == 1.5f);
+    d.stages[0].sceneMaterial = 0;
+    ParticlePlay p;
+    const auto at = [&](double age) {
+        DynamicFrame frame;
+        p.age = age;
+        CHECK(drawParticles(d, p, frame) == 1);
+        return frame.sprites.at(0);
+    };
+    const auto end = [](const Sprite& s) { return s.position + s.stretch * 0.5f; };
+    const auto begin = [](const Sprite& s) { return s.position - s.stretch * 0.5f; };
+    const Vec3 from = begin(at(0));
+    for (double age : {0.1, 0.5, 1.4}) CHECK(length(begin(at(age)) - from) < 0.2f && length(at(age).stretch) > float(age) * 40);
+    // An older one begins where it was one and a half seconds ago.
+    CHECK(length(begin(at(1.9)) - end(at(0.4))) < 0.2f);
+}
+
 // What burns from the start of a level still goes evenly after a week.
 TEST(smoke_that_has_burned_for_days_rises_as_evenly_as_ever) {
     ParticleDef d;

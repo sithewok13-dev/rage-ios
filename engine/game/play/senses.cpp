@@ -17,6 +17,9 @@ constexpr float kHeartFrom = 0.6f, kBreathFrom = 0.6f, kDroneFrom = 0.72f, kPant
 constexpr float kSlowBeat = 1.0f, kFastBeat = 0.55f, kDubAfter = 0.27f;                        // seconds
 constexpr float kReddest = 0.55f;      // the middle of a small screen has to stay clear
 constexpr float kMarkTime = 1.1f;      // that a mark of a hit stays
+// The red at the edges covers a quarter of the picture, and is a flash each time it comes. Hits that follow sooner than this show
+// by their arcs alone, however many strike at once. Measured with rage_play --flashes.
+constexpr float kEdgeEvery = 0.45f;
 constexpr float kRadius = 0.31f;       // of the ring around the middle, in heights of the screen
 constexpr float kPainSmall = 0.08f;    // of his health: a small pain, up to here
 constexpr float kPainMedium = 0.25f;
@@ -100,7 +103,7 @@ void Senses::begin(DeclLibrary& decls, const SenseAssets& assets, const std::str
 void Senses::clear() {
     marks_.clear(), drops_.clear(), shakes_.clear(), streaks_.clear(), wet_.clear(), tint_ = Tint(), joltAge_ = 1e9f;
     wound_ = blur_ = blurRate_ = twice_ = twiceRate_ = flush_ = beat_ = dubIn_ = pulse_ = drained_ = worldDb_ = 0;
-    sincePain_ = 1e9f, wanted_ = -1, shown_ = alive_ = true;
+    sincePain_ = sinceEdge_ = 1e9f, wanted_ = -1, shown_ = alive_ = true;
 }
 
 Senses::Feel Senses::feelOf(const std::string& decl) {
@@ -127,15 +130,17 @@ void Senses::struck(float share, float yaw, const std::string& decl) {
     if (f.blur > 0 && f.blurTime > 0) blur_ = std::max(blur_, f.blur), blurRate_ = blur_ / f.blurTime;
     if (f.twice > 0 && f.twiceTime > 0) twice_ = std::max(twice_, f.twice), twiceRate_ = twice_ / f.twiceTime;
     if (f.kick > 0) jolt(f.kick, std::fabs(yaw) <= 2 * kPi ? std::sin(yaw) : 0);
-    flush_ = std::max(flush_, std::min(0.25f, 0.1f + 0.6f * share));
+    const bool edges = sinceEdge_ >= kEdgeEvery;
+    if (edges) sinceEdge_ = 0, flush_ = std::max(flush_, std::min(0.25f, 0.1f + 0.6f * share));
     if (std::fabs(yaw) <= 2 * kPi && force != Force::None) {
         // A burst from one place is one mark.
         const auto same = std::find_if(marks_.begin(), marks_.end(), [&](const Mark& m) { return std::fabs(std::remainder(m.yaw - yaw, 2 * kPi)) < 0.35f; });
         if (same != marks_.end()) {
             same->yaw = yaw, same->age = std::min(same->age, 0.08f), same->force = std::max(same->force, force);
+            if (edges) same->edgeAge = std::min(same->edgeAge, 0.08f);
         } else {
             if (marks_.size() >= kMostMarks) marks_.erase(marks_.begin());
-            marks_.push_back({yaw, 0, clampf(0.6f + 2 * share, 0, 1), force});
+            marks_.push_back({yaw, 0, clampf(0.6f + 2 * share, 0, 1), force, edges ? 0 : kMarkTime});
         }
     }
     if (sincePain_ > kPainEvery) wanted_ = share > kPainMedium ? 2 : share > kPainSmall ? 1 : 0;
@@ -183,13 +188,13 @@ void Senses::splash(const std::string& decl, Splash size, float distance) {
 
 void Senses::step(float dt, const State& state, const Out& out) {
     shown_ = state.shown, alive_ = state.alive;
-    time_ = std::fmod(time_ + dt, 3600.0f), sincePain_ += dt;
+    time_ = std::fmod(time_ + dt, 3600.0f), sincePain_ += dt, sinceEdge_ += dt;
     const float wound = state.alive ? clampf(1 - state.health, 0, 1) : 1;
     wound_ += (wound - wound_) * std::min(1.0f, dt * (wound > wound_ ? 12.0f : 3.0f));
     blur_ = std::max(0.0f, blur_ - blurRate_ * dt), twice_ = std::max(0.0f, twice_ - twiceRate_ * dt);
     flush_ = std::max(0.0f, flush_ - dt * 0.7f), pulse_ = std::max(0.0f, pulse_ - dt * 3);
     drained_ += ((state.alive ? 0.0f : 0.75f) - drained_) * std::min(1.0f, dt * 4);
-    for (Mark& m : marks_) m.age += dt;
+    for (Mark& m : marks_) m.age += dt, m.edgeAge = std::min(m.edgeAge + dt, kMarkTime);
     marks_.erase(std::remove_if(marks_.begin(), marks_.end(), [](const Mark& m) { return m.age > kMarkTime; }), marks_.end());
     for (Drop& d : drops_) d.wait > 0 ? d.wait -= dt : d.age += dt;
     drops_.erase(std::remove_if(drops_.begin(), drops_.end(), [](const Drop& d) { return d.age > d.life + d.fade; }), drops_.end());
@@ -354,8 +359,9 @@ void Senses::draw(ScreenEffects& out, Vec3 eye, float yaw, float pitch, float fo
                 const float high = m.force == Force::Heavy ? 0.13f : 0.09f;
                 spike.half = {high * 0.7f, high}, spike.shift = {0, -r - high * 0.9f}, spike.turn = -m.yaw;
             }
-            if (border_ == kNone) continue;
-            ScreenPicture& edge = add(Kind::Edge, ring_, border_, left * 0.75f);
+            if (border_ == kNone || m.edgeAge >= kMarkTime) continue;
+            const float e = 1 - m.edgeAge / kMarkTime;
+            ScreenPicture& edge = add(Kind::Edge, ring_, border_, e * e * m.strength * std::max(0.6f, amount_) * 0.75f);
             edge.at = {0.5f - 0.5f * std::sin(m.yaw), 0.5f - 0.5f * std::cos(m.yaw)}, edge.half = {0.5f, 0.32f}, edge.turn = -m.yaw, edge.color = {1.2f, 1.2f, 1.2f};
         }
     out.blur = std::max(out.blur, blur_ * amount_);

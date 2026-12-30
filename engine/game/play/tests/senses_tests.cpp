@@ -107,6 +107,26 @@ TEST(a_burst_is_one_mark_and_one_cry) {
     CHECK(Felt::count(f.picture(), Kind::Ring) <= 4);
 }
 
+// Red over a quarter of the picture is a flash: three in a second are the most, whoever strikes and however often.
+TEST(many_who_strike_at_once_do_not_make_the_edges_flash) {
+    Felt f;
+    std::vector<double> came;
+    float before = 0;
+    for (int i = 0; i < 300; ++i) {
+        if (i % 5 == 0) f.senses.struck(0.05f, std::remainder(float(i) * 0.7f, 2 * kPi), "");
+        f.run(1 / 60.0, 1);
+        const ScreenEffects e = f.picture();
+        float red = 0;
+        for (const ScreenPicture& p : e.pictures)
+            if (p.kind == Kind::Edge || p.kind == Kind::Border) red += p.strength;
+        if (red > before + 0.05f) came.push_back(i / 60.0);
+        before = red;
+        CHECK(Felt::count(e, Kind::Ring) >= 1);
+    }
+    CHECK(came.size() >= 8);
+    for (size_t i = 3; i < came.size(); ++i) CHECK(came[i] - came[i - 3] >= 1);
+}
+
 TEST(blood_of_somebody_close_lands_on_the_screen) {
     Felt f;
     f.senses.splash("shot", Senses::Splash::Small, 101);
