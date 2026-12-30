@@ -39,3 +39,11 @@ sharp, as the same memory holds an eighth or a quarter of them, but not black. T
   2.7. A page that is read while playing takes 1.3 instead of 0.8 ms of one thread that does nothing else.
 - Bytes per row, sizes of mips and places in the pools are worked out as for BC, which a real phone has shown. Neither has an sRGB
   variant here: the shaders want colours as they are stored.
+
+## Ideas for later, if somebody with such a phone complains
+
+- **Uncompressed pages with 2 bytes instead of 4.** The app keeps up to 4096 uncompressed pages with less than 1500 MB free, up to 8192
+  above. At 2048 large walls close by were smeared, at 4096 they are soft, at 8192 hardly different from compressed. With 2 bytes an
+  iPhone 8 would have about 7700. Against it: dark walls may show bands, and pages with holes need a format with alpha.
+- **Letting go of the pages in the background.** About 180 MB less on small phones, so iOS may keep the app longer. The picture
+  would be blurred for some seconds on the way back.
