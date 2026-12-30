@@ -24,7 +24,9 @@
 #include "engine/core/memory.h"
 #include "engine/game/app/doings.h"
 #include "engine/game/app/feedback.h"
+#include "engine/game/app/journal.h"
 #include "engine/game/app/menu.h"
+#include "engine/game/app/menu_facts.h"
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/town/shop.h"
@@ -125,6 +127,7 @@ const char* kUsage =
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
     "                 dead, and looks for a view of whom it cannot get to\n"
     "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
+    "  --emp          the bot makes EMP grenades as soon as it has the plan and the parts, for turrets and those of the Authority\n"
     "  --gadgets      the bot puts out sentry bots and turrets in a fight, and makes more of them from the parts it finds\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
     "  --knows-shields  the bot goes round who has a shield, or throws what bursts, before it has learnt that by falling\n"
@@ -273,6 +276,8 @@ const char* kUsage =
     "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
     "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
     "                              with --memory the system wants some back at the worst moments\n"
+    "  racewild RACE [RATE]        that race by somebody who does anything at any moment: drives badly or backwards, is blown up around\n"
+    "                              the finish, begins again, gives up, puts the app away. Says what it does not pay, or pays twice\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -719,7 +724,7 @@ public:
         }
         if (Race* race = first.empty() ? nullptr : Race::of(*game)) first == "again" ? race->restart(*game) : race->leave(*game), askAll();
         bot = std::make_unique<Bot>(*game);
-        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects;
+        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects, bot->savesEmps = emps;
         if (person) bot->beLike(has("clumsy") ? clumsyPlayer() : wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
         bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties")};
         if (!sound && (sums || !wav.empty() || !table.empty())) {
@@ -760,6 +765,8 @@ public:
         if (Screen* s = game->screen()) s->page({874, 402});
         game->hud(), game->picture(), game->choices(), game->rising(), game->calm(), game->failed(), game->finished();
         for (const Game::Thing& t : game->things()) game->usable(t.item);
+        app::MenuFacts menu;
+        app::tellOfGame(menu, *game), app::readMarks(*game), app::quickChoices(*game);
         std::vector<Game::Hum> hums = game->hums();
         for (Game::Car* c : game->otherCars()) c->vehicle.middle();
         game->tune(options.damageToPlayer, options.aimAssist, options.skill, options.help);
@@ -1158,6 +1165,13 @@ public:
         return true;
     }
 
+    // What stops a turret and what the Authority wears, once he has the plan for it and nobody is near.
+    bool emps = false;
+    void makesEmps() {
+        constexpr const char *kEmp = "throwable/grenade/emp", *kPlan = "inventory/recipes/emp_grenade";
+        if (!campaign || !game->playerAlive() || game->driving() || game->screen() || game->phase() != Game::Phase::Playing || own(kPlan) < 1 || own(kEmp) > 0 || bot->nearest(true)) return;
+        if (makes(kEmp, kPlan)) std::printf("%8.2f  makes EMP grenades\n", time());
+    }
     // Puts out a sentry bot or turret where somebody fights him, and makes the next out of the parts in the bag once it is
     // quiet. Two of what a lock grinder needs are kept.
     void puts() {
@@ -1223,6 +1237,7 @@ public:
         if (eachStep) eachStep();
         if (losses && campaign) risk();
         getUp(in);
+        if (emps && !within && steps % 60 == 0) within = true, makesEmps(), within = false;
         if (gadgets && !within && steps % 15 == 0) within = true, puts(), within = false;
         bot->lookAround();
         if (trail > 0 && std::fabs(time() - trailed) >= trail) {
@@ -1889,6 +1904,7 @@ int main(int argc, char** argv) {
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
         else if (o == "--gadgets") s.gadgets = true;
+        else if (o == "--emp") s.emps = true;
         else if (o == "--collects") s.collects = 4000;
         else if (o == "--faults") s.watcher = std::make_unique<Watcher>();
         else if (o == "--one-thumb") s.oneThumb = true;
@@ -1945,7 +1961,7 @@ int main(int argc, char** argv) {
     }
 #endif
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || (c == "racelife" && s.memory > 0);
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
     // Without the materials no fire is drawn.
     s.pictures |= std::count(todo.begin(), todo.end(), "surroundings") > 0;
 #ifdef __linux__
@@ -4783,7 +4799,7 @@ int main(int argc, char** argv) {
             printBagTable(*s.game);
         } else if (c == "carguntable") {
             printCarGunTable(*s.assets.decls);
-        } else if (c == "racelife") {
+        } else if (c == "racelife" || c == "racewild") {
             const std::string name = word();
             RaceLife life;
             life.rate = clampf(number(60), 20, 240), life.seed = s.options.seed * 7919u + uint32_t(at);
@@ -4813,7 +4829,7 @@ int main(int argc, char** argv) {
                 if (!s.begin(error, !travels && !anew && c.map() == was && c.fits(s.assets))) wrong("cannot begin " + c.map() + ": " + error), std::exit(4);
                 return true;
             };
-            life.play(host, name);
+            c == "racewild" ? life.wild(host, name) : life.play(host, name);
             failures += std::exchange(s.broken, 0);
             s.printMemory("after " + name);
         } else if (c == "fiddle") {

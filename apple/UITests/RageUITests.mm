@@ -789,6 +789,65 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-stuck-saves"];
 }
 
+// Race after race in the made-up game, as whoever likes them drives: to the end, once more, over again from the menu, with the
+// app put away in between, left in the middle, and home. The levels, the vehicles and the board all come and go with it.
+- (void)testRaceAfterRace {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game) return;
+    [self launch:@[ @"-RageTestGame", game ]];
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    NSString* const own = [self status][@"level"];
+    XCUIElement* const once = _app.buttons[@"Race again"];
+    XCUIElement* const over = _app.buttons[@"Go back"];
+    XCUIElement* const again = _app.buttons[@"Play again"];
+    // Who only holds the stick forward wins, and who is too late for that has lost after 20 seconds: the board comes either way.
+    void (^const drive)(void) = ^{
+        [self dragFrom:CGVectorMake(0.2, 0.7) to:CGVectorMake(0.2, 0.4) hold:9];
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return once.exists && over.isHittable; }], @"no result; the app %@", [self stateOfTheApp]);
+    };
+
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Try something"]];
+    [self pressAway:[self rowOf:@"A race"]];
+    [self waitFor:@"tried" toBe:@"race"];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertNotEqualObjects([self status][@"level"], own);
+    [self screenshot:@"look-race"];
+    drive();
+    [self screenshot:@"look-race-over"];
+    [self pressAway:once];
+
+    // Away before it has begun, and over again.
+    [self goHome];
+    [NSThread sleepForTimeInterval:1];
+    [_app activate];
+    [self pressAway:[self rowOf:@"Resume"]];
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Start the race over"]];
+    drive();
+    [self press:over for:again];
+    XCTAssertFalse(once.exists);  // the board went with the race
+    [self screenshot:@"look-race-left"];
+
+    // A third one, in the level that is still there or loaded anew, is left in the middle.
+    [self pressAway:again];
+    [self waitFor:@"tried" toBe:@"race"];
+    [self waitFor:@"playing" toBe:@YES];
+    [self dragFrom:CGVectorMake(0.2, 0.7) to:CGVectorMake(0.2, 0.4) hold:2];
+    [self openMenu];
+    [self press:[self rowOf:@"Leave the race"] for:_app.buttons[@"Leave"]];
+    [self press:_app.buttons[@"Leave"] for:again];
+    [self pressAway:_app.buttons[@"Back to my game"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertEqualObjects([self status][@"level"], own);
+}
+
 // Where somebody stands in the made-up game, and that he does not go on walking: no thumb may stay held.
 - (void)checkStanding:(NSString*)when {
     NSDictionary* const first = [self status];

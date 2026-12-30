@@ -19,8 +19,7 @@ bool PlaySession::bind(Scene& scene, std::string& error) {
 PlaySession::~PlaySession() {
     saveAppDeeds();
     // The output reads from the mixer until it has stopped.
-    output_.onChange = nil, output_.onLost = nil;
-    [output_ stop];
+    [output_ close];
     output_ = nil;
 }
 

@@ -312,6 +312,7 @@ jobs:
               -only-testing:RageUITests/RageUITests/testFilm \
               -only-testing:RageUITests/RageUITests/testInterruptions \
               -only-testing:RageUITests/RageUITests/testNameOnTheHomeScreen \
+              -only-testing:RageUITests/RageUITests/testRaceAfterRace \
               -only-testing:RageUITests/RageUITests/testTellingUsWhatWentWrong \
               -only-testing:RageUITests/RageUITests/testTryingInTheMadeUpGame \
               -only-testing:RageUITests/RageUITests/testWelcomeToAStranger > "$device.log" 2>&1 ||

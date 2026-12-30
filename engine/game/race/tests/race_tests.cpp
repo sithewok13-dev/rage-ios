@@ -457,6 +457,19 @@ TEST(races_are_listed_as_the_player_gets_to_them) {
     CHECK(raceList(*t.assets.decls, *t.story, {"shared"}).size() == 1);
 }
 
+TEST(a_race_promises_only_what_it_pays) {
+    Track t;
+    RaceDef race;
+    CHECK(readRace(*t.assets.decls, "races/ring/trial", race) && race.certificates[0] == 15 && race.certificates[2] == 5);
+    // A number, but not of what.
+    Track no;
+    std::string& f = no.files["race/races/ring/trial"];
+    const std::string of = "certificateType = \"" + std::string(kMoney) + "\"; tokenType = \"inventory/token\"; ";
+    CHECK(f.find(of) != std::string::npos);
+    f.erase(f.find(of), of.size());
+    CHECK(readRace(*no.assets.decls, "races/ring/trial", race) && race.certificates[0] == 0 && race.certificates[2] == 0);
+}
+
 TEST(a_time_trial_from_the_lights_to_the_prize) {
     Track t;
     CHECK(t.go("races/ring/trial"));
