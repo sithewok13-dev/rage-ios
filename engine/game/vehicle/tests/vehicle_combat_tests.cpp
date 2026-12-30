@@ -101,7 +101,7 @@ struct Car {
     VehicleSpec spec = buggy();
     VehicleGround ground;
     Vehicle v;
-    Car(const Yard& y, Vec3 at, float yaw) : ground(y.model), v(spec, ground) { CHECK(v.place(at, yaw)); }
+    Car(const Yard& y, Vec3 at, float yaw, const Aabb* box = nullptr) : ground(y.model), v(box ? (spec.box = *box, spec) : spec, ground) { CHECK(v.place(at, yaw)); }
 };
 
 VehicleAttack attackOf(VehicleAttack::Kind k, float least = -20, float most = 500) {
@@ -493,4 +493,56 @@ TEST(how_often_and_when_a_vehicle_comes_back) {
     CHECK(orders("respawnType = \"NO_RESPAWN\";").respawns == 0 && orders("").respawns == 0);
     const VehicleOrders o = orders(back + "maxRespawnTime = 10; minBackgroundDistance = 1000;");
     CHECK(o.respawnMin <= 10 && o.respawnMax == 10 && o.backFrom == 1000);
+}
+
+// A wide one has much room between the balls that its body is made of. Nobody drives into it, and whoever is put there gets out.
+TEST(vehicles_do_not_stand_in_each_other) {
+    const Aabb large{{-110, -96, 0}, {183, 96, 91}};
+    // How far a box reaches into another, on the ground: along the side on which it is the least.
+    const auto within = [](const Vehicle& a, const Vehicle& b) {
+        float least = 1e9f;
+        const Vehicle* const both[] = {&a, &b};
+        for (const Vehicle* v : both)
+            for (int side = 0; side < 2; ++side) {
+                const float yaw = v->yaw() + float(side) * kPi / 2;
+                const Vec3 axis{std::cos(yaw), std::sin(yaw), 0};
+                float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f};
+                for (int k = 0; k < 2; ++k)
+                    for (int i = 0; i < 4; ++i) {
+                        const Aabb& box = both[k]->spec().box;
+                        const RigidTransform at = both[k]->pose();
+                        const float d = dot(at.translation + rotate(at.rotation, {i & 1 ? box.min.x : box.max.x, i & 2 ? box.min.y : box.max.y, 0}), axis);
+                        lo[k] = std::min(lo[k], d), hi[k] = std::max(hi[k], d);
+                    }
+                least = std::min(least, std::min(hi[0] - lo[1], hi[1] - lo[0]));
+            }
+        return std::max(0.0f, least);
+    };
+    Yard yard;
+    float deepest = 0, left = 0;
+    Collision c;
+    // From all sides, at full speed.
+    for (int from = 0; from < 48; ++from) {
+        Car wide(yard, {0, 0, 5}, 0, &large);
+        const float yaw = float(from) * kPi / 24;
+        Car small(yard, Vec3{-std::cos(yaw), -std::sin(yaw), 0} * 1500 + Vec3{float(from % 5 - 2) * 40, float(from % 7 - 3) * 25, 5}, yaw);
+        DriveInput d;
+        d.engine = true, d.throttle = 1;
+        for (int i = 0; i < 240; ++i) {
+            small.v.step(d), wide.v.step({});
+            collide(small.v, wide.v, 1, 1, c);
+            deepest = std::max(deepest, within(small.v, wide.v));
+        }
+    }
+    // Put into it.
+    for (int at = 0; at < 60; ++at) {
+        Car wide(yard, {0, 0, 5}, 0, &large);
+        Car small(yard, {float(at % 6) * 45 - 75, float(at / 6 % 5) * 35 - 70, 5}, at < 30 ? 0 : 1.2f);
+        for (int i = 0; i < 180; ++i) {
+            small.v.step({}), wide.v.step({});
+            collide(small.v, wide.v, 1, 1, c);
+        }
+        left = std::max(left, within(small.v, wide.v));
+    }
+    CHECK(deepest < 50 && left < 25);
 }
