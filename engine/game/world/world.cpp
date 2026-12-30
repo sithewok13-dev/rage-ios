@@ -540,9 +540,10 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     }
     if (saved && options_.resume) {
         layers_ = saved->layers;
+        jobs_.mendNotes(map_);
     } else {
         for (const std::string& l : options_.layers ? *options_.layers : file.initialLayers) layers_.insert(lowerName(l));
-        jobs_.enterMap(map_);
+        jobs_.enterMap(map_, renewed_);
     }
     nextLayers_ = layers_;
 

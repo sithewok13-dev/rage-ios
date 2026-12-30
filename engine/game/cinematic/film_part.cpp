@@ -52,6 +52,7 @@ public:
             for (const AnimEvent* event : a.events(world))
                 if (e.active) act(g, *event, &a);
         }
+        carry(world);
         for (size_t i = 0; i < music_.size();) {
             if (world.seconds() < music_[i].first) {
                 ++i;
@@ -109,6 +110,20 @@ public:
         holdFor_ = 0;
         released_ = false;
         return true;
+    }
+
+    void state(StateIo& io) override {
+        uint8_t layout = 1, n = uint8_t(std::min<size_t>(grips_.size(), kMostGrips));
+        io.io(layout);
+        if (layout != 1) return io.fail();
+        io.io(n);
+        if (n > kMostGrips) return io.fail();
+        grips_.resize(n);
+        for (Grip& p : grips_) {
+            io.io(p.thing), io.io(p.holder), io.io(p.hand), io.io(p.at), io.io(p.axis.x), io.io(p.axis.y), io.io(p.axis.z);
+            const float turned = lengthSq(p.axis.x) + lengthSq(p.axis.y) + lengthSq(p.axis.z);
+            if (io.reading() && !(lengthSq(p.at) < 1e8f && turned > 2.9f && turned < 3.1f)) return grips_.clear(), io.fail();
+        }
     }
 
     bool hurry() override { return film_.running && film_.fast; }
@@ -177,6 +192,63 @@ private:
         float life = 1, size = 10;
         Vec4 tint;
     };
+
+    // Something of the level in the hand of a figure, as it was when the hand closed around it.
+    struct Grip {
+        std::string thing, holder, hand;
+        Vec3 at;
+        Axis axis;
+        uint32_t since = ~0u;  // PosedLogic::version then; not saved
+    };
+    static constexpr size_t kMostGrips = 16;
+
+    static bool handOf(World& world, CastMember& a, const std::string& name, Vec3& at, Axis& axis) {
+        const Entity* e = world.get(a.entity());
+        Mat4 m;
+        a.pose(world, 0);
+        if (!e || !a.tag(*e, name, m)) return false;
+        const auto row = [&m](int i) { return Vec3{m.m[i * 4], m.m[i * 4 + 1], m.m[i * 4 + 2]}; };
+        at = row(3), axis = {normalize(row(0)), normalize(row(1)), normalize(row(2))};
+        return true;
+    }
+
+    void take(World& world, CastMember& holder, const std::string& thing, const std::string& hand) {
+        const Entity* e = world.find(thing);
+        Grip p;
+        Vec3 at;
+        Axis axis;
+        if (!e || e->id == holder.entity() || !handOf(world, holder, hand, at, axis)) return;
+        letGo(thing);
+        if (const PosedLogic* l = posedOf(world.get(holder.entity()))) p.since = l->version;
+        if (grips_.size() >= kMostGrips) return;
+        p.thing = thing, p.holder = world.get(holder.entity())->name, p.hand = hand;
+        p.at = axis.toLocal(e->origin - at), p.axis = {axis.toLocal(e->axis.x), axis.toLocal(e->axis.y), axis.toLocal(e->axis.z)};
+        grips_.push_back(std::move(p));
+    }
+    void letGo(const std::string& thing) {
+        grips_.erase(std::remove_if(grips_.begin(), grips_.end(), [&](const Grip& p) { return sameName(p.thing, thing); }), grips_.end());
+    }
+    void carry(World& world) {
+        for (size_t i = 0; i < grips_.size();) {
+            Grip& p = grips_[i];
+            const Entity *e = world.find(p.thing), *by = world.find(p.holder);
+            const PosedLogic* l = by ? posedOf(world.get(by->id)) : nullptr;
+            if (p.since == ~0u && l) p.since = l->version;
+            // Called to do something else, it comes with empty hands: it has put away what it was not told to let go of.
+            if (e && l && l->version != p.since) {
+                world.setHidden(e->id, true);
+                grips_.erase(grips_.begin() + std::ptrdiff_t(i));
+                continue;
+            }
+            ++i;
+            if (!e || !by || !e->active) continue;
+            for (CastMember& a : actors_) {
+                Vec3 at;
+                Axis axis;
+                if (a.entity() == by->id && handOf(world, a, p.hand, at, axis)) world.setTransform(e->id, at + axis.toWorld(p.at), axis * p.axis);
+            }
+        }
+    }
 
     static float fov(float degrees) { return fovFromDegrees(std::fabs(degrees - kGameFov) < 0.01f ? Game::kHipFov : degrees); }
 
@@ -269,6 +341,8 @@ private:
         const std::string& type = e.type;
         const Entity* self = actor ? world.get(actor->entity()) : nullptr;
         if (type == "ae_trigger") return world.activateByName(parameter(e, 0), world.player());
+        if (actor && type == "ae_attachEntity") return take(world, *actor, parameter(e, 0), parameter(e, 1));
+        if (actor && type == "ae_detachEntity") return letGo(parameter(e, 0));
         if (!actor) {
             if (type == "ae_cameraFade") return fade_.go(clampf(numberOf(e, 1, 0), 0, 1), now, clampf(numberOf(e, 2, 0), 0, 20));
             if (type == "ae_cameraLerpToFOV") return fov_.go(fov(numberOf(e, 0, kGameFov)), now, clampf(numberOf(e, 1, 0) / 1000, 0, 20));
@@ -343,6 +417,7 @@ private:
     Pose pose_;
     std::vector<JointMatrix> joints_;
     std::vector<Puff> puffs_;
+    std::vector<Grip> grips_;
 
     std::function<bool(const std::string&, uint32_t, VoiceLine&)> line_;
     std::vector<std::string> shapes_;

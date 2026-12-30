@@ -276,6 +276,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _loader = dispatch_queue_create("level loader", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_USER_INITIATED, 0));
     _watcher = dispatch_queue_create("folder of the game", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_UTILITY, 0));
     _saver = dispatch_queue_create("saved games", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_UTILITY, 0));
+    game::Story::setBuild([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] intValue]);
     _registry = std::make_unique<LevelRegistry>();
 
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();

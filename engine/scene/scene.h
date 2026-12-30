@@ -110,6 +110,7 @@ struct DynamicInstance {
     Vec4 tint{1, 1, 1, 1};    // linear, multiplies the colour; alpha fades only Blend materials
     uint32_t firstJoint = 0, jointCount = 0;  // in DynamicFrame::joints; 0 joints: bind pose
     bool portrait = false;    // has lamps of its own in the level, if any are near: LightField::portrait
+    bool ownLamps = false;    // a thing for which the level's other lamps never count, though they would reach it through a wall
     bool scenery = false;     // nothing that one has to make out in the dark: kLeastLightOfScenery
     float foe = 0;            // somebody one has to see before they shoot. 1: with kLeastLightOfFoe, 0: with kLeastLight
     uint64_t hidden = 0;      // bit n: submeshes of part n are not drawn, armour that came off
@@ -139,6 +140,7 @@ struct Sprite {
     bool onLens = false;      // right before the eyes: never too large or too near to be drawn
     // For a large one with a normal: a square of points, row by row from its top left, where it lies on uneven ground.
     std::shared_ptr<const std::vector<Vec3>> over;
+    uint32_t gaps = 0;        // bit n: the square between those points with number n, in the same order, is not there
 };
 
 // ---- The finished picture ----------------------------------------------------------------------

@@ -34,7 +34,7 @@ void encodeAlpha(const uint8_t* px, uint8_t* b) {
 }
 
 // Compresses pixels. Sides may be any size.
-void compressBlocks(const uint8_t* px, uint32_t w, uint32_t h, TextureFormat format, uint8_t* dst) {
+void compressBlocks(const uint8_t* px, uint32_t w, uint32_t h, TextureFormat format, uint8_t* dst, bool shine = false) {
     const bool etc = format == TextureFormat::ETC2 || format == TextureFormat::ETC2A;
     const bool alpha = format == TextureFormat::BC3 || format == TextureFormat::ETC2A;
     for (uint32_t y = 0; y < h; y += 4)
@@ -45,7 +45,11 @@ void compressBlocks(const uint8_t* px, uint32_t w, uint32_t h, TextureFormat for
                     std::memcpy(block + (j * 4 + i) * 4,
                                 px + (size_t(std::min(y + j, h - 1)) * w + std::min(x + i, w - 1)) * 4, 4);
             if (alpha) (etc ? encodeEacAlpha : encodeAlpha)(block, dst), dst += 8;
-            (etc ? encodeEtc2Rgb : encodeBC1)(block, dst), dst += 8;
+            // Where a groove or an edge is in the block, an encoder for colours would tilt what is flat around it.
+            bool leans = false;
+            for (int i = 3; shine && !etc && i < 64; i += 4) leans |= block[i] >= 8;
+            (etc ? encodeEtc2Rgb : leans ? encodeBC1Leaning : encodeBC1)(block, dst);
+            dst += 8;
         }
 }
 
@@ -221,7 +225,7 @@ bool PageFileSource::read(uint32_t level, uint32_t x, uint32_t y, Texture& out, 
         idle_.push_back(std::move(h));
     }
     if (!ok) return false;
-    const auto pack = [&half](Texture& to, TextureFormat format, uint32_t size, const uint8_t* texels) {
+    const auto pack = [&half](Texture& to, TextureFormat format, uint32_t size, const uint8_t* texels, bool shines) {
         to = Texture();
         to.format = format, to.width = to.height = size;
         to.data.resize(layoutMips(to, 2));
@@ -230,15 +234,15 @@ bool PageFileSource::read(uint32_t level, uint32_t x, uint32_t y, Texture& out, 
             const uint8_t* from = l ? half.data() : texels;
             uint8_t* at = to.data.data() + to.mips[l].offset;
             if (format == TextureFormat::RGBA8) std::memcpy(at, from, to.mips[l].size);
-            else compressBlocks(from, to.mips[l].width, to.mips[l].height, format, at);
+            else compressBlocks(from, to.mips[l].width, to.mips[l].height, format, at, shines);
         }
     };
     const VirtualTextureInfo v = info();
-    pack(out, v.format, uint32_t(kVtPageSize), px.data());
+    pack(out, v.format, uint32_t(kVtPageSize), px.data(), false);
     if (!shine) return true;
     static_assert(uint32_t(kVtShineSize) == uint32_t(kVtPageSize) / kShinePart);
     decodeVtShine(page, px.data());  // without it nothing reflects there
-    pack(*shine, v.shineFormat, uint32_t(kVtShineSize), px.data());
+    pack(*shine, v.shineFormat, uint32_t(kVtShineSize), px.data(), true);
     return true;
 }
 

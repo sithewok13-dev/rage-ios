@@ -179,7 +179,11 @@ public:
     // Where this game came in, the newest first. A save tells it too, so that one can say which files belong to it.
     std::vector<Entrance> entrances() const;
     void forgetEntrances();
-    static std::vector<Entrance> readEntrances(const std::vector<uint8_t>& bytes, bool* over = nullptr);
+    static std::vector<Entrance> readEntrances(const std::vector<uint8_t>& bytes, bool* over = nullptr, int* build = nullptr);
+    // The number of this version of the app, which goes into every save, 0 if it is not known. `build` above is that of the
+    // version that wrote the save, 0 for those from before build 1700. Whoever has put an older version back on is told.
+    static void setBuild(int build);
+    static int build();
     // Replaces everything, or nothing if the bytes are no good. Then load map() and call entered(): the level
     // goes on where it was, the player in the same place.
     bool load(const std::vector<uint8_t>& bytes, std::string& error);

@@ -272,6 +272,31 @@ TEST(jobs_move_forward_with_notes_layers_and_rewards) {
     CHECK((s.jobs.notes() == std::vector<std::string>{"n/go"}));
     CHECK(s.load(""));
     CHECK((s.jobs.notes() == std::vector<std::string>{"n/fight"}));
+
+    // Whoever comes back is not told again what is done, however long ago; a save may still have both.
+    s.files["jobnotes/n/further"] = "{ edit = { jobDeclReference = \"j/one\"; removeNote = \"n/leave\"; } }";
+    CHECK(s.jobs.giveNote("n/leave") && s.jobs.giveNote("n/further"));
+    s.jobs.enterMap("game/test");
+    CHECK((s.jobs.notes() == std::vector<std::string>{"n/further"}));
+    s.jobs.restore(s.jobs.states(), {"n/further", "n/fight"});
+    s.jobs.enterMap("game/elsewhere");
+    CHECK(s.jobs.notes().size() == 2);
+    s.jobs.enterMap("game/test");
+    CHECK((s.jobs.notes() == std::vector<std::string>{"n/further"}));
+    // Or goes on from a save in there.
+    s.jobs.restore(s.jobs.states(), {"n/further", "n/fight"});
+    s.jobs.mendNotes("game/elsewhere");
+    CHECK(s.jobs.notes().size() == 2);
+    s.jobs.mendNotes("game/test");
+    CHECK((s.jobs.notes() == std::vector<std::string>{"n/further"}));
+    // Unless it is all to be done again.
+    s.jobs.enterMap("game/test", true);
+    CHECK((s.jobs.notes() == std::vector<std::string>{"n/fight"}));
+    // Notes that take each other's place in turn.
+    s.files["jobnotes/n/fight"] = "{ edit = { jobDeclReference = \"j/one\"; removeNote = \"n/x\"; } }";
+    s.files["jobnotes/n/x"] = "{ edit = { removeNote = \"n/fight\"; } }";
+    s.jobs.enterMap("game/test");
+    CHECK((s.jobs.notes() == std::vector<std::string>{"n/fight"}));
 }
 
 TEST(a_whole_mission) {
