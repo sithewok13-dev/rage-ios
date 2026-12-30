@@ -29,6 +29,9 @@ constexpr float kLift = 5;         // of the marks over the ground
 constexpr float kLookStep = 100, kCutsCorner = 220;  // how finely a driver looks ahead, and how far off the road he may be led
 constexpr float kWarnBefore = 1600, kWarnSize = 1.9f;  // of the marks before a leap: from how far, and how much larger
 constexpr int kAgain = 3;             // times that a way found is taken again before it is looked for anew
+constexpr float kAgainEach = 1000;    // and once more for so much of its length: only a shorter one could have come up, and that matters less then
+constexpr int kMostAgain = 10;
+constexpr float kStoodStill = 10;
 constexpr size_t kOthers = 5;         // ways to other goals that are kept
 constexpr int kNoneAgain = 9;         // and that there is none, which takes longest to find out
 constexpr size_t kReaches = 300;      // places from where it is remembered what one gets to
@@ -369,7 +372,7 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
             })) keep(before, from);
     }
     if (!driving && known_ && roads.empty() && !ladder) offEdges(floor);
-    found_ = {line_, inTheWay, parked, walls, locked_, std::move(places), &nav, firm_, from, to, roadEnd_, known_, driving, ladder ? 0 : known_ || nav.empty() ? kAgain : kNoneAgain};
+    found_ = {line_, inTheWay, parked, walls, locked_, std::move(places), &nav, firm_, from, to, roadEnd_, known_, driving, ladder ? 0 : known_ || nav.empty() ? std::min(kAgain + int(length() / kAgainEach), kMostAgain) : kNoneAgain};
     // Those that are asked for together are not to be looked for anew together.
     const auto taken = [&](const Found& f) { return f.again == found_.again; };
     while (found_.again > 0 && std::any_of(others_.begin(), others_.end(), taken)) ++found_.again;
@@ -399,7 +402,10 @@ bool WayGuide::stillOnIt(const NavMesh& nav, Vec3 from, Vec3 to, bool driving, c
     if (found_.again <= 0 || found_.driving != driving || found_.line.size() < 2 || lengthSq(found_.to - to) > 1 || found_.forGood != firm_) return false;
     if (!sameBoxes(found_.locked, locked_) || !sameBoxes(found_.inTheWay, inTheWay) || !sameBoxes(found_.parked, parked) || !sameBoxes(found_.walls, walls)) return false;
     std::vector<Vec3> line = found_.line;
-    if (!found_.known) {
+    if (lengthSq(from - found_.from) < kStoodStill * kStoodStill) {
+        // Its first corner may well lie off, where the floor ends that the characters know.
+        line.front() = from;
+    } else if (!found_.known) {
         if (lengthSq(from - found_.from) > 100 * 100) return false;
         line.front() = from;
     } else {
@@ -420,13 +426,15 @@ bool WayGuide::stillOnIt(const NavMesh& nav, Vec3 from, Vec3 to, bool driving, c
         }
     }
     --found_.again;
+    if (found_.known) found_.from = from;  // the line begins there now
     line_ = found_.line = std::move(line), known_ = found_.known, roadEnd_ = found_.roadEnd;
     return true;
 }
 
 // Whoever walks cuts the corners. If he only has to walk straight on to be on the way again, it still holds.
 bool WayGuide::backOnto(const NavMesh& nav, Vec3 from, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, std::vector<Vec3>& line) {
-    constexpr float kAhead = 700, kBeside = 250, kApart = 60;  // Guess
+    constexpr float kAhead = 700, kBeside = 250, kApart = 60, kRound = 1.5f;  // Guess
+    constexpr uint64_t kMostWork = 4000;  // links; the whole way takes up to 60000
     if (nav.empty()) return false;
     std::vector<Aabb> boxes = inTheWay;
     boxes.insert(boxes.end(), parked.begin(), parked.end());
@@ -449,7 +457,24 @@ bool WayGuide::backOnto(const NavMesh& nav, Vec3 from, const std::vector<Aabb>& 
             line.insert(line.begin(), {from, p->second});
             return true;
         }
-    return false;
+    // Or round a corner. That is a short search, or none.
+    if (places.empty()) return false;
+    options.snapDistance = kSnap, options.mostWork = kMostWork;
+    options.moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+    const auto [next, to] = places[places.size() / 2];
+    NavPath path;
+    if (!nav.findPath(from, to, options, scratch_, path) || path.points.empty() || flat(path.points.back().position - to) > 5) return false;
+    float far = flat(path.points.front().position - from);
+    for (size_t i = 1; i < path.points.size(); ++i) far += rage::length(path.points[i].position - path.points[i - 1].position);
+    if (far > kRound * flat(to - from) + kBeside) return false;
+    line.erase(line.begin(), line.begin() + long(next));
+    std::vector<Vec3> back{from};
+    for (const NavPoint& p : path.points)
+        if (flat(p.position - back.back()) > 1) back.push_back(p.position);
+    if (flat(back.back() - line.front()) < 1) back.pop_back();
+    if (back.empty()) back.push_back(from);
+    line.insert(line.begin(), back.begin(), back.end());
+    return true;
 }
 
 void WayGuide::byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders) {

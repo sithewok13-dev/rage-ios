@@ -130,7 +130,7 @@ private:
     bool known_ = false;
     // The way last found, as long as all is as it was then and one is still on it: to look for it anew takes long.
     void offEdges(const Floor& floor);
-    static bool backOnto(const NavMesh& nav, Vec3 from, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, std::vector<Vec3>& line);
+    bool backOnto(const NavMesh& nav, Vec3 from, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, std::vector<Vec3>& line);
     bool stillOnIt(const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, const std::vector<Aabb>& walls, const std::vector<Vec3>& places);
     struct Found {
         std::vector<Vec3> line;

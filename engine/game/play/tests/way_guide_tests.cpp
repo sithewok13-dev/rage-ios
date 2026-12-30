@@ -392,6 +392,18 @@ TEST(a_way_found_is_not_looked_for_anew_by_who_cuts_a_corner) {
     CHECK(walled.work() > before);
 }
 
+TEST(who_stands_beside_the_floor_does_not_have_the_way_looked_for_anew) {
+    AasReach gap;
+    gap.type = AasReach::kWalk, gap.from = 1, gap.to = 2, gap.start = {-30, 400, 0}, gap.end = {30, 400, 0};
+    const NavMesh nav = twoRooms({gap});
+    WayGuide g;
+    const Vec3 off{-500, -600, 0};  // 100 beside it
+    g.plan(RoadNetwork(), nav, off, {600, -300, 0}, false, flat);
+    const uint64_t once = g.work();
+    CHECK(g.known() && once > 0);
+    for (int i = 0; i < 3; ++i) g.plan(RoadNetwork(), nav, off, {600, -300, 0}, false, flat), CHECK(g.known() && g.work() == once && length(g.line().front() - off) < 1);
+}
+
 TEST(ways_to_several_goals_are_kept_while_nothing_is_shown) {
     AasReach gap;
     gap.type = AasReach::kWalk, gap.from = 1, gap.to = 2, gap.start = {-30, 400, 0}, gap.end = {30, 400, 0};
