@@ -2,6 +2,8 @@
 // is the ground.
 #pragma once
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 #include "engine/core/math.h"
 #include "engine/formats/bcm.h"
@@ -38,6 +40,15 @@ struct TraceHit {
 // count. The model must hold its chunks (see BcmModel::external); chunks that are missing let
 // everything through. Safe to call from several threads.
 bool traceSegment(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit);
+
+// The polygons of some contents that reach into a box, for many segments within it. Those get the very same answers as from
+// the whole model, which must stay where it is.
+struct NearPolygons {
+    std::vector<std::pair<const BcmChunk*, const BcmPolygon*>> list;
+    uint32_t contents = 0;  // of all of them together
+};
+void gather(const BcmModel& world, const Aabb& box, uint32_t contents, NearPolygons& out);
+bool traceSegment(const NearPolygons& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit);
 
 // True when nothing opaque is between two points, usually eyes and a target's head or chest.
 bool lineOfSight(const BcmModel& world, Vec3 eye, Vec3 target, uint32_t contents = kSightContents);

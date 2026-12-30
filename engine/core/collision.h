@@ -20,6 +20,7 @@ float closestSegmentTriangle(Vec3 p, Vec3 q, Vec3 a, Vec3 b, Vec3 c, Vec3& onSeg
 
 // `feet` is the lowest point of the capsule. Finds the deepest contact deeper than `tolerance`.
 bool deepestContact(const TriangleBvh& world, const Capsule& c, Vec3 feet, float tolerance, Contact& out);
+bool deepestContact(const NearTriangles& world, const Capsule& c, Vec3 feet, float tolerance, Contact& out);
 
 // True if some triangle within `reach` of the capsule can be stood on (face normal z >= minZ,
 // touching the lower part of the capsule).
