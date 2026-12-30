@@ -3,6 +3,7 @@
 #pragma once
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "engine/formats/fx_decl.h"
@@ -39,6 +40,8 @@ public:
     const Look* look(const std::string& name) const;                 // of an "env" declaration, or null
     ParticleTable table(const std::string& name) const;              // or null
     const FlareDef* flare(const std::string& name) const { const auto it = flares_.find(name); return it != flares_.end() ? &it->second : nullptr; }
+    // Models of theirs that are wanted, by lower case name.
+    std::set<std::string> models;
     void addFlare(const std::string& name, FlareDef def) { flares_[name] = std::move(def); }
 
 private:

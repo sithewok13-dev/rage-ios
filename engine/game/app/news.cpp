@@ -10,6 +10,7 @@ const std::vector<News>& news() {
              "Boost and fire at the same time: slide from the boost button to the fire button.",
              "If aiming is set to \"hold\", you can now fire while aiming, in the same way.",
              "Long job messages end with a whole sentence and wait until people have finished talking.",
+             "Holograms are there, such as the turning Earth over the table in Subway Town.",
              "The RC bomb car has its boost and handbrake, and you can hear it.",
          }},
         {1956,

@@ -57,3 +57,26 @@ TEST(a_lamp_in_sight_flares) {
     r.run(1.0 / 60, in), r.run(1);
     CHECK(count() == 2);
 }
+
+TEST(nobody_is_shone_through) {
+    for (const bool aside : {false, true}) {
+        Rig r;
+        r.files["flare/lamp"] = "{ edit = { subflares = { num = 1; item[0] = { width = 0.3; height = 0.2; color = { x = 1; } mtr = \"glare\"; } } } }";
+        FlareDef def;
+        readFlare(*r.assets.decls->find("flare", "lamp"), def);
+        r.assets.effectDecls.addFlare("lamp", def);
+        Scene scene;
+        scene.materials.resize(1);
+        scene.materials[0].albedoTexture = 0, scene.materials[0].alphaMode = AlphaMode::Blend;
+        Mesh m;
+        m.name = std::string(kSpriteMeshes) + "glare";
+        m.submeshes.emplace_back();
+        scene.meshes.push_back(m);
+        r.assets.particles.addMark("glare"), r.assets.particles.bind(scene);
+        CHECK(r.start(entity("on", "idLensFlare", at(600, 0, 60) + "declFlare = \"lamp\";\n") + entity("guy", "idAI2", at(300, aside ? 60 : 0, 0) + facing(1, 0) + "health = 40;")));
+        r.run(0.5);
+        DynamicFrame frame;
+        r.game->draw(frame);
+        CHECK(std::count_if(frame.sprites.begin(), frame.sprites.end(), [](const Sprite& s) { return s.onLens; }) == (aside ? 1 : 0));
+    }
+}

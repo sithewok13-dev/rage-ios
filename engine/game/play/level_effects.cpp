@@ -45,6 +45,9 @@ void valuesOf(const std::string& text, const std::string& key, std::set<std::str
     }
 }
 
+// The one at a joint belongs to somebody, see drone.cpp.
+bool showsModel(const FxPart& p) { return p.model.size() > 4 && p.model.compare(p.model.size() - 4, 4, ".lwo") == 0 && p.tags.empty(); }
+
 void axesOf(const Axis& a, Vec3 (&out)[3]) { out[0] = a.x, out[1] = a.y, out[2] = a.z; }
 
 struct Emitter {
@@ -180,7 +183,7 @@ class EffectsPart : public GamePart {
             r.at = e.origin, r.axis = e.axis, r.large = large;
             if (!p.particle.empty()) r.particle = g.assets().particles.find(p.particle);
             r.until = p.looping ? 1e9f : p.duration;
-            r.gone = r.until + (r.particle ? longest(*r.particle) : 0.0f);
+            r.gone = r.until + lingers(r);
             if (p.allTags || p.tags.size() < 2) r.tags = p.tags;
             else r.tags = {p.tags[std::min(p.tags.size() - 1, size_t(g.looks(0, float(p.tags.size()))))]};
             finish(g, e.id, name, i);  // the same again
@@ -198,7 +201,7 @@ class EffectsPart : public GamePart {
     }
     static void end(Game& g, Running& r) {
         if (r.until <= r.age) return;
-        r.until = r.age, r.gone = r.age + (r.particle ? longest(*r.particle) : 0.0f);
+        r.until = r.age, r.gone = r.age + lingers(r);
         if (!r.what().sound.empty() && r.what().looping) g.silence(uint64_t(r.id));
         if (!r.begun) r.gone = -1;
     }
@@ -209,6 +212,8 @@ class EffectsPart : public GamePart {
             if (s.sceneMaterial != kNone && s.cycles > 1) over = std::max(over, std::max(0.0, double(s.delay)) + double(s.cycles) * double(std::max({0.02f, s.life.at(0, 0), s.life.at(0, 1)}) + std::max(0.0f, s.dead)));
         return std::min(over, 600.0);
     }
+    // How long what was made is still seen once nothing new is.
+    static float lingers(const Running& r) { return r.particle ? longest(*r.particle) : showsModel(r.what()) ? r.what().fadeOut : 0; }
     static float longest(const ParticleDef& d) {
         float most = 0;
         for (const ParticleStage& s : d.stages) most = std::max({most, s.life.at(0, 0), s.life.at(0, 1)});
@@ -323,6 +328,7 @@ class EffectsPart : public GamePart {
         ParticlePlay p;
         p.goesOn = true, p.largest = kLargest, p.sun = g.sun();
         for (const Running& r : running_) {
+            if (r.begun && showsModel(r.what())) figure(g, r, late, frame);
             if (!r.particle || !r.begun || r.what().onScreen) continue;
             p.age = double(r.age + late), p.ended = double(r.until), p.seed = r.seed, p.color = r.what().color, p.spread = {1, 1, 1}, p.scale = r.large;
             Vec3 at = r.at;
@@ -365,6 +371,28 @@ class EffectsPart : public GamePart {
             covered += thin(frame, from, !m.flames ? 1 : g.lessFlashing() ? kThinCalm : kThin, v.eye, forward, v.fovY);
             made += frame.sprites.size() - from;
         }
+    }
+
+    // A model that is part of an effect, such as the globe over a projector.
+    void figure(Game& g, const Running& r, float late, DynamicFrame& frame) {
+        const FxPart& p = r.what();
+        const auto mesh = g.assets().props.find(p.model);
+        const Entity* e = g.world().get(r.id);
+        if (mesh == g.assets().props.end() || mesh->second == kNone || (e && !e->present())) return;
+        const bool follows = e && p.follows;
+        const Vec3 at = follows ? e->origin : r.at;
+        const Axis axis = follows ? e->axis : r.axis;
+        if (lengthSq(at - g.view().eye) > kNearest * kNearest * 4) return;
+        const float age = r.age + late, in = p.fadeIn > 0 ? clampf(age / p.fadeIn, 0, 1) : 1, out = age <= r.until ? 1 : p.fadeOut > 0 ? clampf(1 - (age - r.until) / p.fadeOut, 0, 1) : 0;
+        if (!(in * out > 0)) return;
+        const Axis turn = Axis::fromAngles(p.turn.x, p.turn.y, p.turn.z);
+        const float size = (p.size > 0 ? p.size : 1) * r.large;
+        const Vec3 rows[4] = {axis.toWorld(turn.x) * size, axis.toWorld(turn.y) * size, axis.toWorld(turn.z) * size, at + axis.toWorld(p.offset)};
+        Mat4 m;
+        for (int i = 0; i < 4; ++i) m.m[i * 4] = rows[i].x, m.m[i * 4 + 1] = rows[i].y, m.m[i * 4 + 2] = rows[i].z;
+        Vec4 tint = p.color;
+        tint.w *= in * out;
+        frame.add(mesh->second, m).tint = tint;
     }
 
     void state(StateIo& io) override {
@@ -464,6 +492,7 @@ void findLevelEffects(const GameData& game, DeclLibrary& decls, const std::strin
             if (p.onScreen) loadLensEffect(game, p.particle, senses);
             else if (!p.particle.empty()) kinds.insert(p.particle);
             if (!p.mark.empty()) particles.addMark(p.mark);
+            if (showsModel(p)) effects.models.insert(p.model);
         }
     };
     for (const std::string& name : own) add(name, true);

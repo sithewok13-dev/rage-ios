@@ -2771,6 +2771,21 @@ TEST(a_story_that_waits_for_its_files_keeps_saying_so) {
     }
 }
 
+// Every arrival, by a door or out of a saved game, is seen out of the black.
+TEST(one_comes_to_a_level_out_of_the_black) {
+    Trip t;
+    CHECK(t.enter());
+    for (int i = 0; i < 2; ++i) {
+        t.rig.run(0.1);
+        CHECK(t.game().hud().fade == 1);
+        t.rig.run(0.5);
+        CHECK_NEAR(t.game().hud().fade, 0.5, 0.1);
+        t.rig.run(0.35);
+        CHECK(t.game().hud().fade == 0);
+        CHECK(t.reload());
+    }
+}
+
 // One that is nothing but a journey and may be made again and again.
 TEST(a_journey_for_its_own_sake_can_be_asked_for_again) {
     Trip t;
