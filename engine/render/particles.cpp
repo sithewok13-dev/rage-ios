@@ -191,7 +191,12 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
             if (s.facing == ParticleStage::Facing::Flat) {
                 o.normal = axis[2];
             } else if (s.facing == ParticleStage::Facing::Trail) {
-                o.stretch = velocity * s.trail, o.position -= o.stretch * 0.5f;
+                // The way it has come lately, and no more than it has come at all: the data give sparks that live for half a second
+                // trails of one and a half. Bent ways are drawn straight, from where it was then to where it is.
+                const float old = std::max(t, 0.001f), back = std::min(s.trail, old);
+                const Vec3 all = (world(moved) + pushed + down * (g * t * t * 0.5f)) * r.scale;
+                o.stretch = velocity * back - (velocity * t - all) * (back * back / (old * old));
+                o.position -= o.stretch * 0.5f;
             } else if (s.facing == ParticleStage::Facing::Along) {
                 const Vec3 along = normalize(velocity, axis[2]);
                 o.stretch = along * (o.size * 0.001f), o.position += along * (s.pivot * o.size * 0.5f * o.aspect);
