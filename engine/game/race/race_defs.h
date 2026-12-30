@@ -38,6 +38,7 @@ struct RaceDef {
     std::string certificate, token;  // what those are; the token counts all there ever were
     std::vector<std::string> needs;  // jobs that must be completed
     std::vector<std::string> during;  // jobs that must be going on: these begin it, no list has it
+    std::vector<std::string> atStake;  // jobs that are lost with it, and may then be offered again
     int laps = 3;                      // the data only names other numbers
     std::string key;                   // only with the vehicle of this one, if not empty
     std::string homeMap, homeSpot;     // where one comes back to, if they say so

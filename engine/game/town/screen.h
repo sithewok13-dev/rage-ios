@@ -41,6 +41,7 @@ struct Widget {
     int lines = 1;
     bool enabled = true, chosen = false;
     bool quick = false;  // counts as soon as the finger comes down
+    bool edged = false;  // a text on a picture: with a dark line around its letters
     float value = 0;
     std::string hint;    // the controller's button for it: "A"
 };
@@ -70,6 +71,7 @@ public:
     virtual bool pauses() const { return false; }   // the game stands still behind it
     virtual bool moving() const { return false; }   // the page changes by itself
     virtual bool closable() const { return true; }  // not while a bet is on the table
+    virtual int64_t onTable() const { return 0; }   // dollars of the player's that are neither his now nor lost
     void close() { closed_ |= closable(); }
     bool closed() const { return closed_; }
     // What was done in it that counts for the achievements; see play/deeds.h.

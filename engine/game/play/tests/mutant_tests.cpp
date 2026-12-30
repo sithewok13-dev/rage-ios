@@ -29,13 +29,13 @@ struct Bytes {
     void put16(size_t at, uint32_t v) { b[at] = uint8_t(v >> 8), b[at + 1] = uint8_t(v); }
 };
 
-// A clip of up to 60 frames whose root is at `path(0..1)`; everything else stays as it is bound.
-std::shared_ptr<const AnimClip> clipOf(const std::string& name, int frames, const std::function<Vec3(float)>& path) {
+// A clip of up to 60 frames whose root, or another of the first joints, is at `path(0..1)`; everything else stays as it is bound.
+std::shared_ptr<const AnimClip> clipOf(const std::string& name, int frames, const std::function<Vec3(float)>& path, int joint = 0) {
     Bytes d;
     d.b.resize(144);
     d.put16(8, uint32_t(frames)), d.put16(10, 30), d.put16(12, 1);
     const size_t masks = d.b.size();
-    for (uint32_t m : {0u, 0u, 0u, 0u, 0u, 1u}) d.u8(m);  // constant and animated rotation, scale and translation
+    for (uint32_t m : {0u, 0u, 0u, 0u, 0u, 1u << joint}) d.u8(m);  // constant and animated rotation, scale and translation
     for (size_t i = 0; i < 3; ++i) d.put16(18 + 2 * i, uint32_t(masks + i)), d.put16(34 + 2 * i, uint32_t(masks + 3 + i));
     d.put16(24, uint32_t(masks + 3)), d.put16(40, uint32_t(masks + 6));
     d.align();
@@ -227,6 +227,39 @@ TEST(who_squats_in_a_scene_is_aimed_at_where_he_is) {
     CHECK(other.z - r.bandit("stands").feet().z > 50);
     BodyHit hit;
     CHECK(r.bandit("digs").hitBy(r.game->playerEye(), at + (at - r.game->playerEye()), hit));
+}
+
+// A shot meets the same whether every step is drawn, as in the app, or none, or somebody asks in the middle of one.
+TEST(where_a_body_is_does_not_depend_on_who_looks) {
+    std::vector<Vec3> places[3];
+    for (int way = 0; way < 3; ++way) {
+        MutantRig r;
+        HitBox head;
+        head.joint = 7, head.box = {{-8, -8, -8}, {8, 8, 8}}, head.damageGroup = "head";
+        r.body->hitBoxes.push_back(head);
+        r.body->mesh = 1;
+        // Each clip has the head elsewhere, so that much of the time it is on its way from one to the other.
+        CHECK(r.body->model.skeleton.size() > 7);
+        float side = -30;
+        for (const char* name : {"club/combat/idle", "club/relaxed/idle", "club/combat/meleeforward", "club/combat/pain/twitch/front/a"})
+            side += 20, r.clips[name] = clipOf(std::string("test/") + name, 30, [side](float t) { return Vec3{0, side, 5 * t}; }, head.joint);
+        CHECK(r.start(r.mutant("m", {900, 300, 0}, "")));
+        Bandit& b = r.bandit("m");
+        DynamicFrame frame;
+        for (int i = 0; i < 600; ++i) {
+            if (way == 2) b.head();
+            r.run(1 / 60.0);
+            if (way > 0) r.game->draw(frame);
+            if (i % 13 == 12) places[way].push_back(b.head());
+            if (i % 120 == 60) r.game->strikeBody(b, nullptr, 1, b.chest(), {1, 0, 0}, r.game->world().player(), kHarmHealth);
+        }
+    }
+    float moved = 0;
+    for (size_t i = 0; i < places[0].size(); ++i) {
+        CHECK(length(places[0][i] - places[1][i]) == 0 && length(places[0][i] - places[2][i]) == 0);
+        moved = std::max(moved, length(places[0][i] - places[0][0]));
+    }
+    CHECK(moved > 50);
 }
 
 TEST(moves_come_from_the_web_and_belong_to_a_weapon) {

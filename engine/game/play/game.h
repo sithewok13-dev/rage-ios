@@ -259,6 +259,9 @@ public:
     // For what is only seen. How much of that there is depends on what could be loaded for pictures, and it must not
     // change how the game goes on.
     float looks(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(looksRng_); }
+    // For what comes with something seen and still counts, such as the kick of a gun. Not from rng(): what the enemies do
+    // would be shifted by every shot.
+    float luck(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(luckRng_); }
     double seconds() const { return double(ticks_) / kTicksPerSecond; }
     // For what sways, turns or glows without end: a float has only 1/60 s left after a day or two. Starts again
     // every 7100 s, which is 113 times 20 pi: every wave of so many tenths of a radian per second is where it began, and
@@ -739,8 +742,13 @@ private:
     EntityId lastBombCar(const Entity& store);  // the same for the car that blows that up
     float noBombCar_ = 0;
     void lastGrinder();                 // and for the lock before him
+    std::function<void()> askAside_;    // between two looks for the way
+    WayGuide asideGuide_;
     std::optional<Vec3> aside_;         // a few steps from here, from where the paths know a way round what is shut
     Vec3 asideTo_;
+    Vec3 asideFrom_;                    // where he stood when these were asked about, a bit for each
+    uint32_t asideTried_ = 0;
+    uint64_t asideSince_ = 0;
     int asideNext_ = 0;
     std::optional<Vec3> stepsAside();   // the next place to ask about
     EntityId grindsAt_ = kNoEntity;     // the one that the arrow led to
@@ -808,7 +816,7 @@ private:
     } lens_;
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
-    std::mt19937 rng_, looksRng_;
+    std::mt19937 rng_, looksRng_, luckRng_;
     Phase phase_ = Phase::Playing;
     uint64_t ticks_ = 0, roomAgain_ = 0;
     float rest_ = 0;    // time not simulated yet
@@ -921,6 +929,8 @@ private:
         PitSearch pit;
     } hall_;
     void stepHall(float wish);
+    void outOfHall(const Aabb& all, const char* what);
+    bool underTheLevel() const;
     bool caught() const;
     struct Lid {
         Vec3 at, lowAt, stood;
@@ -950,6 +960,7 @@ private:
     void stepWedged(float wish);
     bool standsAt(const SolidQuery& solid, Vec3 at) const;
     void stepNiche(float wish);
+    bool leadsOnFrom(Vec3 at);
     float filledFor_ = 0;  // seconds of wanting to get away from where something has come to rest on him
     Vec3 filledAt_;
     void stepFilled(float wish);

@@ -773,6 +773,68 @@ TEST(town_table_opens_a_game) {
     CHECK(t.game->screen() && t.game->screen()->page(kPhone).find("title")->text == "Strum");
 }
 
+// The app may be gone in the middle of a game.
+TEST(town_a_bet_comes_back_when_the_game_is_gone) {
+    const std::vector<std::string> kinds = {"idMiniGameVolume_Dice", "idMiniGameVolume_TripleF", "idMiniGameVolume_Twitch"};
+    for (const std::string& kind : kinds) {
+        const std::string table = rig::entity("table", kind, rig::at(90, 0, 60) + "tableLimit = 20; betIncrement = 10; notes = { item[0] = \"a\"; item[1] = \"b\"; }");
+        Town t;
+        CHECK(t.begin(table));
+        const auto money = [](Town& at) { return at.game->inventory().count(kDollars); };
+        t.game->give(kDollars, 100 - money(t));
+        t.run(0.2);
+        t.use();
+        CHECK(t.game->screen());
+        if (!t.game->screen()) return;
+        t.game->screen()->page(kPhone);
+        t.game->screen()->press("begin");
+        CHECK(money(t) == 90 && t.game->screen()->onTable() == 10);
+        t.game->store();
+        std::vector<uint8_t> bytes = t.game->story()->save(t.game->world());
+        std::string error;
+        for (int i = 0; i < 3; ++i) {  // once, however often he comes back
+            Town back;
+            CHECK(back.story->load(bytes, error) && back.begin(table));
+            CHECK(money(back) == 100);
+            back.run(0.2);
+            CHECK(back.logged("the bet comes back") == (i == 0));
+            back.game->store();
+            bytes = back.game->story()->save(back.game->world());
+        }
+        // Whoever falls while he plays has lost it.
+        t.game->world().damage(t.game->world().player(), 100000, kNoEntity);
+        t.run(0.1);
+        CHECK(!t.game->screen());
+        t.game->store();
+        bytes = t.game->story()->save(t.game->world());
+        Town after;
+        CHECK(after.story->load(bytes, error) && after.begin(table) && money(after) == 90);
+    }
+}
+
+// What was won or lost is told of the game that was played, and not of the next bet.
+TEST(town_dice_tell_of_the_bet_that_was_played) {
+    bool won = false, lost = false;
+    for (unsigned seed = 1; seed < 60 && !(won && lost); ++seed) {
+        Bag bag;
+        bag.things[kDollars] = 100;
+        const auto s = makeDiceScreen(bag.purse(), {50, 5}, seed);
+        s->page(kPhone), s->press("begin");
+        CHECK(s->onTable() == 5);
+        while (!s->closable()) {
+            s->page(kPhone), s->press("roll");
+            for (int i = 0; i < 90; ++i) s->step(1 / 60.0f);
+        }
+        const int has = bag.things[kDollars];
+        const std::string said = s->page(kPhone).find("say")->text;
+        CHECK(s->onTable() == 0 && said.find("$" + std::to_string(has > 95 ? has - 95 : 5)) != std::string::npos);
+        (has > 95 ? won : lost) = true;
+        s->press("more");
+        CHECK(s->page(kPhone).find("bet")->text == "$10" && s->page(kPhone).find("say")->text == said && bag.things[kDollars] == has);
+    }
+    CHECK(won && lost);
+}
+
 // A lock that hangs beside the middle of its door, as they do: whoever faces the door still gets to it.
 TEST(town_lock_before_its_door) {
     Town t;
