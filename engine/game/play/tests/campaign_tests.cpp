@@ -1,4 +1,5 @@
 // The campaign around the levels: things, the vehicle, ways out and saves, in made-up levels.
+#include <thread>
 #include <unistd.h>
 
 #include "engine/game/play/campaign.h"
@@ -698,6 +699,25 @@ TEST(who_has_no_tool_for_the_lock_on_the_only_way_finds_a_last_one) {
         CHECK(tools() == (how != Beside) && t.rig.logged("a last one") == (how == Needed));
         t.rig.run(60);
         CHECK(tools() == (how != Beside));
+    }
+}
+
+// One that lies about comes before the lock, and then nobody finds another in his bag.
+TEST(the_arrow_leads_to_the_tool_for_a_lock_that_lies_about) {
+    for (const bool lies : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav, true, true);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, 445, 0}, {20, 2000, 300}}, {{-20, -2000, 0}, {20, 355, 300}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, 400, 0)) + entity("door", "idDoor_Parametric", at(0, 400, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }") +
+                 entity("lock", "idProp_LockGrinder", at(-40, 400, 50)) + (lies ? entity("tool", "idProp_Moveable", at(-600, 300, 20) + "inventoryDecl = \"inventory/lockgrinder\";") : "");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-150, 400, 1}, 0);
+        t.rig.run(30);
+        const HudState h = t.game().hud();
+        CHECK(h.way && (std::fabs(h.wayYaw) > 1.5f) == lies);  // it is behind him
     }
 }
 
@@ -2511,6 +2531,27 @@ TEST(dying_in_the_vehicle_leads_back_along_the_road) {
     CHECK(t.game().playerAlive() && t.game().driving() && t.game().playerFeet().x < at.x - 200);
     t.rig.run(1, forward());
     CHECK(t.game().hud().speed > 5);
+}
+
+// The app writes on a thread of its own while the game goes on, and waits for it only before the file is read. For the build
+// that looks for data that two threads use.
+TEST(what_is_written_beside_the_game_does_not_mind_how_that_goes_on) {
+    Trip t;
+    CHECK(t.enter());
+    for (int round = 0; round < 3; ++round) {
+        const std::vector<uint8_t> packed = t.campaign.pack(t.game());
+        std::string why;
+        bool good = false;
+        std::thread saver([&] { good = t.campaign.write(packed, why); });
+        t.campaign.story().give(kKey, 1);
+        t.rig.run(0.5);
+        const std::vector<uint8_t> later = t.campaign.pack(t.game());
+        if (round == 2) t.campaign.story().goTo("game/cave", "mouth"), t.campaign.leave(t.game()), t.campaign.pack();
+        saver.join();
+        CHECK(good && why.empty() && !later.empty());
+    }
+    SaveInfo info;
+    CHECK(t.campaign.saved(info, t.error) && info.map != "game/cave");  // what was packed, and not what came after
 }
 
 TEST(a_trip_is_saved_before_the_next_level_loads) {

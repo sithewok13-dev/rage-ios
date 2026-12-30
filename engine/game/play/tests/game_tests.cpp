@@ -965,25 +965,57 @@ TEST(who_is_down_there_with_an_enemy_is_put_back_up_too) {
 // A lift came down over the hollow he had dropped into, and its lever is up there. He might crawl out by a low gap, but who would know. Not
 // where no lever moves it, nor where he can walk out.
 TEST(who_is_shut_in_under_a_lift_is_put_onto_it) {
-    enum { Lid, NoLever, WayOut, Crouches };
-    for (const int how : {Lid, NoLever, WayOut, Crouches}) {
+    enum { Lid, NoLever, WayOut, Crouches, Beside, Niches };  // the last: beside the lift, and now and then crawling into a niche that leads nowhere
+    for (const int how : {Lid, NoLever, WayOut, Crouches, Beside, Niches}) {
         Rig r;
         const float low = how == WayOut ? -40.f : -90.f;  // the ceiling of the way out
-        r.assets.solids.build(boxes({{{-2000, -2000, -20}, {500, 2000, 0}}, {{1300, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
+        std::vector<Box> all({{{-2000, -2000, -20}, {500, 2000, 0}}, {{1300, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
                                      {{400, -300, -160}, {2000, 300, -140}}, {{480, -170, -140}, {500, 170, -20}}, {{480, 150, -140}, {820, 170, -20}}, {{480, -170, -140}, {820, -150, -20}},
-                                     {{800, -170, low}, {820, 170, 0}}, {{820, -170, -140}, {1300, -150, 0}}, {{820, 150, -140}, {1300, 170, 0}}}));
+                                     {{800, -170, low}, {820, 170, 0}}, {{820, -170, -140}, {1300, -150, 0}}, {{820, 150, -140}, {1300, 170, 0}}});
+        // The hollow goes on to one side, below the floor up there.
+        if (how >= Beside)
+            all[4] = {{400, -300, -160}, {2000, 700, -140}}, all[6] = {{480, 640, -140}, {820, 660, 0}}, all.push_back({{480, 150, -140}, {500, 660, 0}}), all.push_back({{800, 150, -140}, {820, 660, 0}});
+        if (how == Niches) all.push_back({{500, 560, -85}, {800, 640, 0}});
+        r.assets.solids.build(boxes(all));
         const auto was = r.assets.shapes;
         r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/deck" ? makeShape(boxes({{{-145, -145, -10}, {145, 145, 0}}})) : was(name); };
         CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1)) + entity("lift", "idMover", at(650, 0, 0) + "clipModelInfo = { clipModelName = \"test/deck\"; }") +
                       (how == NoLever ? std::string() : entity("lever", "idMover", at(300, 0, 50) + "targets = { num = 1; item[0] = \"lift\"; }"))));
         r.run(3);
-        r.game->placePlayer({650, 0, -139}, 0);
+        r.game->placePlayer({650, how >= Beside ? 400.0f : 0.0f, -139}, how >= Beside ? kPi / 2 : 0);
         GameInput in = forward();
         in.crouch = how == Crouches;
         bool shut = false;
-        for (int i = 0; i < 90; ++i) r.run(0.5, in), shut |= r.logged("put onto it") > 0;
-        CHECK(shut == (how == Lid));
-        if (how == Lid) CHECK(r.logged("put onto it") == 1);
+        for (int i = 0; i < (how == Niches ? 220 : 90); ++i) {
+            if (how == Niches) in.crouch = i / 12 % 2, in.forward = in.crouch || i % 12 > 2 ? 1.0f : -0.5f;
+            r.run(0.5, in), shut |= r.logged("put onto it") > 0;
+        }
+        CHECK(shut == (how == Lid || how >= Beside));
+        if (how == Lid || how >= Beside) CHECK(r.logged("put onto it") == 1);
+    }
+}
+
+// A lift that only starts with somebody on it is up there, and he is down here: for good, without help. Not if it is here, nor by the way
+// or if it has a lever.
+TEST(who_waits_for_a_lift_that_nobody_can_call_is_put_onto_it) {
+    enum { Away, Here, Aside, Lever };
+    for (const int how : {Away, Here, Aside, Lever}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-2000, -2000, -20}, {2000, 2000, 0}}}));
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/deck" ? makeShape(boxes({{{-145, -145, -10}, {145, 145, 0}}})) : was(name); };
+        const std::string ends = "scriptObject = { down_pos = \"low\"; up_pos = \"high\"; lift_trigger = \"plate\"; }";
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1)) + entity("low", "idInfo", at(600, 0, 12)) + entity("high", "idInfo", at(600, 0, 500)) + entity("plate", "idTrigger", at(0, 0, 900)) +
+                      entity("lift", "idMover", at(600, 0, how == Here ? 12 : 500) + ends + "clipModelInfo = { clipModelName = \"test/deck\"; }") +
+                      (how == Lever ? entity("lever", "idMover", at(300, 0, 50) + "targets = { num = 1; item[0] = \"lift\"; }") : std::string()) + entity("post", "idMover", at(660, 0, 0) + "clipModelInfo = { clipModelName = \"test/crate\"; }")));
+        r.run(1);
+        r.game->placePlayer({how == Aside ? -1500.0f : 600.0f, 0, how == Here ? 14.0f : 1.0f}, 0);
+        GameInput in = forward();
+        for (int i = 0; i < 35; ++i) in.forward = i % 2 ? 0.6f : -0.6f, r.run(1, in);
+        CHECK(!r.logged("nobody there"));
+        for (int i = 0; i < 10; ++i) in.forward = i % 2 ? 0.6f : -0.6f, r.run(1, in);
+        CHECK(r.logged("nobody there") == (how == Away ? 1 : 0));
+        if (how == Away) CHECK(r.game->playerFeet().z > 400);
     }
 }
 

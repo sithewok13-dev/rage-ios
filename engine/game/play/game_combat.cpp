@@ -707,6 +707,7 @@ void Game::fireGun() {
     kickYawTo_ = w.kick.yaw * kicks * (w.kick.oneWay ? 1 : looks(-1, 1));
     kicking_ = true;
     muzzleFlash_ = 1, ++shots_;
+    flashSize_ = ownFlashSize(w.automatic, sinceFlash_), sinceFlash_ = 0;
     if (w.automatic) throwOwnCase();
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
     if (gun_.clip() < w.lowAmmo && !w.lowAmmoSound.empty()) sound(w.lowAmmoSound, eye, uint64_t(world_->player()));

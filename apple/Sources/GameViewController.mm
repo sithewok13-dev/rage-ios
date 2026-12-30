@@ -26,7 +26,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <tuple>
 
 #include "engine/core/camera.h"
@@ -62,7 +64,7 @@ namespace {
 
 constexpr size_t kMegabyte = 1 << 20;
 constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages are given up
-constexpr bool kPagesComeBack = false;             // off until it has once been seen to run: they stay few until the next level
+constexpr bool kPagesComeBack = true;              // off: they stay few until the next level
 constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
 constexpr double kLogEvery = 30;                   // seconds
 constexpr double kQuiet = 0.8;                     // seconds, see waitForPlayer
@@ -1913,6 +1915,8 @@ static uint64_t ownState(uint64_t* bytes) {
 - (BOOL)endCampaignLevel:(BOOL)keepScene {
     if (!_level || !_level->campaign) return NO;
     _level->play->setPaused(true);
+    [_townView show:nullptr pad:nil dt:0];  // it goes with the game, and a panel may come before the next level
+    _inTown = NO;
     if (keepScene) _level->play->stop();
     else _level.reset();
     return YES;
@@ -2160,6 +2164,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)travel {
     if (_loading || !_level || !_level->campaign) return;
     if (![self ownGame]) return [self tryOver];
+    if (!_level->play->game().leaving()) return;  // asked for by a frame before the game was begun anew
     _campaign = _level->campaign;
     _campaign->leave(_level->play->game());
     // Loading takes the most memory of all. Should the app end there, the way is not lost.
@@ -2232,13 +2237,14 @@ static uint64_t ownState(uint64_t* bytes) {
     runlog::level(title);
     runlog::did("on the way to \"" + title + "\"");
     runlog::phase("Loading \"" + title + "\"");
-    // A large level needs the memory of the one before it.
+    // A large level needs the memory of the one before it, and every one does where pages are not compressed.
     const size_t left = [Diagnostics bytesFree];
-    if (entry && left && left < kRoomForTwo && _level) {
+    if (entry && left && (left < kRoomForTwo || _renderer->blockFormats() == BlockFormats::None) && _level) {
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
     }
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
+    const int kept = before ? 1 : 0;
     const BOOL effects = _effects, onGlass = _onGlass, blasts = _blasts, air = _air;
     const bool haze = [NSUserDefaults.standardUserDefaults boolForKey:@"RageHaze"];  // hot air bends what is behind it; not for players yet
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
@@ -2272,6 +2278,10 @@ static uint64_t ownState(uint64_t* bytes) {
                 ok = validate(scene, &error);
             } else {
                 LoadOptions options;
+                // The frames under way hold on to the level that was let go of: what it has would count as taken.
+                const CFTimeInterval from = CACurrentMediaTime();
+                while (GpuScene::there() > kept && CACurrentMediaTime() - from < 2) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                if (const double waited = CACurrentMediaTime() - from; waited > 0.004) runlog::line("The level before was gone after %.0f ms", waited * 1000);
                 // What the level before still holds is free again soon.
                 options.memoryBudget = ([Diagnostics bytesFree] + before) / 2;
                 options.blockFormats = renderer->blockFormats();
@@ -2403,6 +2413,7 @@ static uint64_t ownState(uint64_t* bytes) {
 // Back to the last save, by itself. If that leads to the same death again and again, there is another way.
 - (void)died {
     if (_loading || !_level || !_level->play || ![self uncovered] || self.presentedViewController) return;
+    if (!_level->play->game().failed()) return;  // two frames asked for it, and the first was heard
     if (![self ownGame]) return [self restart];
     const game::Story& story = _level->campaign->story();
     if (!_deaths.died(story.map(), story.playSeconds())) return [self restart];

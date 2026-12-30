@@ -43,6 +43,15 @@ struct PageFeedback {
 
 // A scene living on the GPU. Independent of the rage::Scene it was made from.
 struct GpuScene {
+    // How many there are, with those that only frames under way hold. The first member, so it goes last.
+    static int there() { return Counted::all; }
+    struct Counted {
+        static inline std::atomic<int> all{0};
+        Counted() { ++all; }
+        ~Counted() { --all; }
+        Counted(const Counted&) = delete;
+        Counted& operator=(const Counted&) = delete;
+    } counted;
     struct Range {
         uint32_t buffer = 0;
         NSUInteger vertexOffset = 0, indexOffset = 0, skinOffset = 0;

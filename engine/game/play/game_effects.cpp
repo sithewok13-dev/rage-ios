@@ -268,6 +268,12 @@ void Game::findOwnFlash() {
         }
 }
 
+float ownFlashSize(bool automatic, float sinceLast) {
+    if (automatic) return 0.75f;
+    // A pistol is tapped as often as three times a second. The first shot is as large as ever.
+    return 1.0f + 0.6f * clampf((sinceLast - 0.5f) / 0.4f, 0, 1);
+}
+
 bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
     const std::string name = lowerName(gun_.def().name);
     std::shared_ptr<const ParticleDef> def;
@@ -292,7 +298,7 @@ bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
     // stand: a quarter of what one sees at a glance, three times a second (measured with rage_play --flashes).
     // Where a blast follows, that makes two at once.
     // For the same reason it is as large in the picture whatever the angle the hands are seen under.
-    one.start(def, at, axis, scale * std::tan(v.fovY * 0.5f) / std::tan(radians(kFlashLens * 0.5f)) * (calm_ || blastFollows_ ? 0.7f : gun_.def().automatic ? 0.75f : 1.6f));
+    one.start(def, at, axis, scale * std::tan(v.fovY * 0.5f) / std::tan(radians(kFlashLens * 0.5f)) * (calm_ || blastFollows_ ? 0.7f : flashSize_));
     one.update((1 - muzzleFlash_) * 0.05f);
     const size_t from = frame.sprites.size();
     one.draw(frame);

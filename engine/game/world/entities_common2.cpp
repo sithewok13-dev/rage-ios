@@ -155,7 +155,7 @@ World::Factory make(Args... args) {
 
 }  // namespace
 
-void blast(World& world, Vec3 at, const std::string& damage, EntityId by, float radius, EntityId except) {
+void blast(World& world, Vec3 at, const std::string& damage, EntityId by, float radius, EntityId except, bool sparesFriends) {
     const Field* d = damage.empty() ? nullptr : world.decls().find("damage", damage);
     if (!d) return;
     const float most = float(d->number("edit.maxDamage", d->number("edit.minDamage"))), onPlayer = float(d->number("edit.playerDamageScale", 1));
@@ -163,7 +163,7 @@ void blast(World& world, Vec3 at, const std::string& damage, EntityId by, float 
     if (!(most > 0) || !(radius > 0)) return;
     std::vector<std::pair<EntityId, float>> hit;
     for (const Entity& e : world.entities()) {
-        if (!e.present() || !e.actor || e.actor->dead || e.id == except) continue;
+        if (!e.present() || !e.actor || e.actor->dead || e.id == except || (sparesFriends && world.spared(e.id, by))) continue;
         const float far = length((e.actor->box.min + e.actor->box.max) * 0.5f + e.origin - at);
         if (far < radius) hit.emplace_back(e.id, most * (1 - far / radius) * (e.id == world.player() ? onPlayer : 1));
     }
@@ -266,7 +266,7 @@ void BreakableLogic::timer(World& world, Entity& self, int, EntityId by) {
     if (!sound.empty()) world.emit(Type::DoorSound, self.id, by, sound);
     world.emit(Type::Signal, self.id, by, "break", f.text("breakable", f.text("breakableDebris")));
     world.setHidden(self.id, true);
-    if (f.boolean("explodes")) blast(world, self.origin + Vec3{0, 0, 16}, f.text("explodeDamage"), by, 0, self.id);
+    if (f.boolean("explodes")) blast(world, self.origin + Vec3{0, 0, 16}, f.text("explodeDamage"), by, 0, self.id, true);
     if (const std::string left = f.text("entityToSpawnOnBreak"); !left.empty()) world.spawn(left, self.origin, self.axis);
     fire(world, self, by);
 }

@@ -422,6 +422,26 @@ TEST(streamer_gives_up_memory) {
     }
 }
 
+// The memory for the pages comes last as a level loads: the scene is gone by then, and there may be less than was thought.
+TEST(streamer_starts_without_its_scene_and_with_less_memory) {
+    for (const int halves : {0, 1, 3, 7}) {
+        auto scene = std::make_unique<Scene>(floorScene(128, 128));
+        Client c(*scene, size_t(64) << 20);
+        for (Mesh& m : scene->meshes) std::vector<Vertex>().swap(m.vertices), std::vector<uint32_t>().swap(m.indices);
+        scene.reset();
+        c.s.setView(above(60, 60, 3));
+        for (int i = 0; i < halves; ++i) {
+            const size_t bytes = c.s.pools()[0].bytes();
+            const bool least = c.s.pools()[0].layers == 1 && c.s.pools()[0].tilesPerSide <= 4;
+            CHECK(c.s.shrink(bytes / 2, false, true) == !least && c.s.stats().loaded == 0);
+            CHECK(least || c.s.pools()[0].bytes() <= bytes / 2);
+        }
+        c.settle();
+        c.checkTables();
+        CHECK((halves > 3 || c.levelAt(60, 60) == 0) && c.s.stats().loaded > 0 && c.s.stats().loaded <= c.s.stats().capacity);
+    }
+}
+
 TEST(streamer_takes_back_what_it_gave_up) {
     for (bool keep : {true, false}) {
         const Scene scene = floorScene(128, 128);
