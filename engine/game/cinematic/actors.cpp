@@ -172,6 +172,7 @@ ActorNeeds actorNeeds(const Field& fields, DeclLibrary& decls) {
 CastMember::CastMember(EntityId id, const Entity& e, DeclLibrary& decls, const Sources& sources) : id_(id) {
     model_ = sources.model ? sources.model(e.fields.text("renderModelInfo.model")) : nullptr;
     moves_ = e.fields.boolean("applyAnimDelta");
+    ownLamps_ = e.fields.boolean("renderModelInfo.privateLightOnly");
     // The figures on the board of a game are small, the airship of the beginning is large.
     if (const Field* s = e.fields.find("renderModelInfo.scale")) {
         const auto of = [s](const char* axis) { return clampf(float(s->number(axis, 1)), 0.01f, 20); };
@@ -372,11 +373,14 @@ Mat4 placeOf(const Entity& e, Vec3 scale) {
 void CastMember::draw(DynamicFrame& frame, const Entity& self) const {
     if (!model_ || model_->mesh == kNone || palette_.empty()) return;
     const Mat4 at = placeOf(self, scale_);
-    frame.pose(frame.add(model_->mesh, at), palette_.data(), palette_.size());
+    DynamicInstance& body = frame.add(model_->mesh, at);
+    body.ownLamps = ownLamps_;
+    frame.pose(body, palette_.data(), palette_.size());
     for (const Held& h : held_) {
         const uint32_t mesh = h.model ? h.model->mesh : h.mesh;
         if (mesh == kNone) continue;
         DynamicInstance& i = frame.add(mesh, at * toMat4(toMatrix(tagTransform(*h.tag, model_->model.skeleton, joints_))));
+        i.ownLamps = ownLamps_;
         if (!h.palette.empty()) frame.pose(i, h.palette.data(), h.palette.size());
     }
 }

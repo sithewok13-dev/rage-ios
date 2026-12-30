@@ -712,7 +712,7 @@ static const NSTimeInterval kPatience = 90;
 // to its end, which a race without a course comes to at once. Each of them leads back to the game of one's own.
 - (void)testTryingInTheMadeUpGame {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
-    if (!game) return;
+    XCTSkipIf(!game, @"without the made up game");
     NSArray* const start = @[ @"-RageTestGame", game ];
     [self launch:start];
     [self pressAway:[self rowOf:@"New game"]];
@@ -803,8 +803,11 @@ static const NSTimeInterval kPatience = 90;
 // app put away in between, left in the middle, and home. The levels, the vehicles and the board all come and go with it.
 - (void)testRaceAfterRace {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
-    if (!game) return;
-    [self launch:@[ @"-RageTestGame", game ]];
+    XCTSkipIf(!game, @"without the made up game");
+    // In a folder of its own: what it leaves in Slot 1 would have the next test asked whether it is sure.
+    NSString* const mine = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtPath:mine withIntermediateDirectories:YES attributes:nil error:nil]);
+    [self launch:@[ @"-RageTestGame", game, @"-RageTestDocuments", mine ]];
     [self pressAway:[self rowOf:@"New game"]];
     [self pressAway:[self rowOf:@"Slot 1"]];
     [[self rowOf:@"Play the opening"] tap];
@@ -856,6 +859,7 @@ static const NSTimeInterval kPatience = 90;
     [self waitFor:@"ownGame" toBe:@YES];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertEqualObjects([self status][@"level"], own);
+    [NSFileManager.defaultManager removeItemAtPath:mine error:nil];
 }
 
 // Where somebody stands in the made-up game, and that he does not go on walking: no thumb may stay held.
@@ -944,7 +948,7 @@ static const NSTimeInterval kPatience = 90;
 // watchForThumb. It waits where the player cannot go on, the sound comes back, and nothing stays held.
 - (void)testInterruptions {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
-    if (!game) return;
+    XCTSkipIf(!game, @"without the made up game");
     self.continueAfterFailure = YES;  // one of them says nothing about the next
     NSArray<NSString*>* const all = @[ @"plugged", @"call", @"alarm", @"unplugged" ];
     [self launch:@[ @"-RageTestGame", game, @"-RageTestHappens", [@"memory,plenty,scarce," stringByAppendingString:[all componentsJoinedByString:@","]] ]];
@@ -1124,7 +1128,7 @@ static const NSTimeInterval kPatience = 90;
 // Something is wrong, and we are to hear of it: after a bad end the app offers a report once, and the menu always does.
 - (void)testTellingUsWhatWentWrong {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
-    if (!game) return;
+    XCTSkipIf(!game, @"without the made up game");
     NSFileManager* const files = NSFileManager.defaultManager;
     NSString* const own = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     XCTAssertTrue([files createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil]);
@@ -1182,7 +1186,7 @@ static const NSTimeInterval kPatience = 90;
 // The app ends in the middle of the game, long after its last save: the next time it asks how to go on, once.
 - (void)testGoingOnAfterASuddenEnd {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
-    if (!game) return;
+    XCTSkipIf(!game, @"without the made up game");
     NSFileManager* const files = NSFileManager.defaultManager;
     NSString* const own = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     XCTAssertTrue([files createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil]);
@@ -1262,7 +1266,7 @@ static const NSTimeInterval kPatience = 90;
 // The same where all goes well, from a fresh install to the first steps: pictures for a guide. On the small phone only.
 - (void)testAStrangerSetsItUp {
     NSString* const playable = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
-    if (!playable) return;
+    XCTSkipIf(!playable, @"without the made up game");
     NSFileManager* const files = NSFileManager.defaultManager;
     NSString* const here = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSString *const drive = [here stringByAppendingPathComponent:@"RAGE"], *const own = [here stringByAppendingPathComponent:@"own"];
@@ -1306,7 +1310,7 @@ static const NSTimeInterval kPatience = 90;
 // small device: there the texts need the most room.
 - (void)testWhatBreaksTheCopyOff {
     NSString* const playable = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
-    if (!playable) return;
+    XCTSkipIf(!playable, @"without the made up game");
     NSFileManager* const files = NSFileManager.defaultManager;
     NSString* const here = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSString *const drive = [here stringByAppendingPathComponent:@"RAGE"], *const own = [here stringByAppendingPathComponent:@"own"], *const packed = [here stringByAppendingPathComponent:@"packed"];
@@ -1397,7 +1401,7 @@ static const NSTimeInterval kPatience = 90;
 - (void)testWelcomeToAStranger {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_STRANGER"];
     NSString* const playable = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
-    if (!game || !playable) return;
+    XCTSkipIf(!game || !playable, @"without the made up games");
     NSFileManager* const files = NSFileManager.defaultManager;
     NSString* const here = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSString* const chosen = [here stringByAppendingPathComponent:@"chosen"];    // what the player picks
@@ -1617,7 +1621,7 @@ static const NSTimeInterval kPatience = 90;
     [self press:cancel for:choose];
 
     NSString* game = NSProcessInfo.processInfo.environment[@"RAGE_STAND_IN"];
-    if (!game) return;
+    XCTSkipIf(!game, @"without the made up game");
     // Not a game.
     [self launch:@[ @"-RageTestFolder", [game stringByAppendingPathComponent:@"virtualtextures"] ]];
     XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);

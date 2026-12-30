@@ -974,6 +974,20 @@ TEST(dust_is_as_bright_as_its_place) {
     CHECK(far.x < near.x * 0.1f && far.x >= 0);
 }
 
+// A switch behind a wall is not lit by the lamp on the other side, only by one that is meant for it.
+TEST(a_thing_with_lamps_of_its_own) {
+    LightField field;
+    LightField::Lamp lamp;
+    lamp.center = lamp.source = {0, 0, 50}, lamp.radius = {200, 200, 200}, lamp.color = {1, 1, 1};
+    field.lamps.push_back(lamp);
+    const Environment env;
+    const auto up = [&](bool own) { return lightOnMoving(&field, env, {0, 0, 0}, false, 1e9f, false, 0, own).cube[4].x; };
+    CHECK(up(false) > 0.5f && up(true) == 0);
+    lamp.color = {0.2f, 0.2f, 0.2f};
+    field.portrait.push_back(lamp);
+    CHECK(up(true) > 0.05f && up(true) < up(false));
+}
+
 namespace {
 struct Silence : SoundSource {
     bool readDecl(std::string_view, std::string_view, std::string&) const override { return false; }

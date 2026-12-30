@@ -2,6 +2,7 @@
 #include "engine/game/story/action_script.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <sstream>
@@ -35,7 +36,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!", *const kNextOne = "next one";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!", *const kNextOne = "next one", *const kBuild = "build";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -1576,7 +1577,21 @@ void infoState(StateIo& io, SaveInfo& info, bool& newer) {
 
 }  // namespace
 
+namespace {
+std::atomic<int> thisBuild{0};
+}
+
+void Story::setBuild(int build) { thisBuild = build > 1 ? build : 0; }  // 1: without a history of its own, see apple/version.cmake
+int Story::build() { return thisBuild; }
+
 void Story::state(StateIo& io) {
+    if (!io.reading()) {
+        StateIo own;
+        int is = thisBuild;
+        own.io(is);
+        if (is > 0) extras_[kBuild] = std::move(own.bytes());
+        else extras_.erase(kBuild);
+    }
     io.io(spot_), io.io(playSeconds_);
     const auto number = [&](int& n) { io.io(n); };
     const auto bytes = [&](std::vector<uint8_t>& b) { io.io(b); };
@@ -1666,8 +1681,9 @@ std::vector<Entrance> Story::entrances() const {
 
 void Story::forgetEntrances() { extras_.erase(kEntered); }
 
-std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes, bool* over) {
+std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes, bool* over, int* build) {
     if (over) *over = false;
+    if (build) *build = 0;
     StateIo io(bytes);
     SaveInfo info;
     bool newer = false;
@@ -1678,6 +1694,12 @@ std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes, bo
     story.state(io);
     if (io.failed()) return {};
     if (over) *over = story.jobs_.state(kLastJob) == JobState::Completed;
+    if (const auto it = story.extras_.find(kBuild); build && it != story.extras_.end()) {
+        StateIo own(it->second);
+        int is = 0;
+        own.io(is);
+        if (!own.failed() && is > 0) *build = is;
+    }
     return story.entrances();
 }
 

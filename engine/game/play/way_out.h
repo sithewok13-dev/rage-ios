@@ -128,6 +128,7 @@ private:
     State state_ = State::Idle;
     float cell_ = 50;
     bool guided_ = false;  // first toward the line
+    int shift_ = 0;        // of the squares against where he stands, by half a one: 1 along x, 2 along y
     bool stood_ = false;   // where he has room
     bool leaps_ = false, dropped_ = false;  // the last: some were left out, or none leads on
     Vec3 goal_;
