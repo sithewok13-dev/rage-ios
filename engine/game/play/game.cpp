@@ -574,13 +574,17 @@ void Game::stepFall(float wish) {
 }
 
 void Game::stepHall(float wish) {
-    constexpr float kBesideIt = 60;  // about a square of the search
     Hall& h = hall_;
     if (!h.asks) return;
-    if (!assets_.roads.empty() || length(motion_.feet - h.at) > kHallWide || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
+    if (!assets_.roads.empty() || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
+    if (length(motion_.feet - h.at) > kHallWide) {
+        if (!underTheLevel()) return void(h.asks = false);
+        h.at = motion_.feet, h.pit.drop();
+    }
     if (h.pit.state() != PitSearch::State::Searching) {
         if (wish < 0.5f || !motion_.grounded || (h.tried += kStep) < (h.known ? kTriesInHall : kTriesInHallAtAll)) return;
         if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return void(h.asks = false);
+        if (underTheLevel()) return h.asks = false, outOfHall({{-1e6f, -1e6f, -1e6f}, {1e6f, 1e6f, 1e6f}}, "below everything there is: back up");
         // Where the level knows a way on, there is one.
         NavScratch scratch;
         NavPath path;
@@ -590,9 +594,14 @@ void Game::stepHall(float wish) {
     if (h.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
     h.asks = false;
     if (h.pit.state() != PitSearch::State::Pit || !nothingHelps(h.pit.reached(), 90)) return;
+    outOfHall(h.pit.reached(), "nothing leads out of that hall: back up");
+}
+
+void Game::outOfHall(const Aabb& all, const char* what) {
+    constexpr float kBesideIt = 60;  // about a square of the search
+    Hall& h = hall_;
     const Vec3 here = motion_.feet;
     // Where he does not get to from here he was before he fell, even if it lies hardly any higher.
-    const Aabb& all = h.pit.reached();
     const auto below = [&](Vec3 p) {
         return p.z < h.at.z + kDeepFall && p.x > all.min.x - kBesideIt && p.x < all.max.x + kBesideIt && p.y > all.min.y - kBesideIt && p.y < all.max.y + kBesideIt && p.z < all.max.z + kBesideIt;
     };
@@ -603,7 +612,23 @@ void Game::stepHall(float wish) {
     lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);
     fade_ = 1;
-    log("nothing leads out of that hall: back up");
+    log(what);
+}
+
+// Some levels stand on a floor that nobody is meant to see, wider than any hall. All that the characters walk on far and wide
+// lies above it. That holds for no place at which a player stood in twelve whole games.
+bool Game::underTheLevel() const {
+    constexpr float kFarAndWide = 3000, kAbove = 250;
+    const NavMesh& nav = assets_.nav;
+    bool near = false, any = false, lower = false;  // if he has run on till nothing is near, all of it counts
+    for (uint32_t a = 1; a < nav.areaCount(); ++a) {
+        if (!nav.cornerCount(a)) continue;
+        const Vec3 p = nav.corner(a, 0);
+        const bool low = p.z < motion_.feet.z + kAbove, here = std::hypot(p.x - motion_.feet.x, p.y - motion_.feet.y) < kFarAndWide;
+        if (low && here) return false;
+        any = true, near |= here, lower |= low;
+    }
+    return near || (any && !lower);
 }
 
 // Whoever has crawled in below something cannot stand. Taken to stand there he would be in it, and be pushed out through it.

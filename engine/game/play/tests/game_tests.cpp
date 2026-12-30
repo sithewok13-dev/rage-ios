@@ -1109,6 +1109,23 @@ TEST(who_does_not_think_of_crouching_is_put_outside_of_the_niche) {
     CHECK(r.logged("only crouching leads out") == 1 && r.logged("nothing leads out of that niche") == 0 && r.game->playerFeet().x > 420);
 }
 
+// Over a railing and down to a floor that goes on for ever, below everything that the characters walk on. Without their paths
+// nobody can tell: it may be a part of the level.
+TEST(who_gets_below_the_whole_level_is_put_back_up) {
+    for (const bool paths : {true, false}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-900, -900, -20}, {400, 900, 0}}, {{-9000, -9000, -660}, {9000, 9000, -640}}}));
+        if (paths) r.assets.nav = floorTo(380);
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1))));
+        r.run(3);
+        r.game->placePlayer({350, 0, 1}, 0);
+        r.run(3, forward());
+        CHECK(r.game->playerFeet().z < -630);
+        for (int i = 0; i < 300 && !r.logged("below everything there is"); ++i) r.run(0.1, forward());
+        CHECK(r.logged("below everything there is") == int(paths) && (r.game->playerFeet().z > -10) == paths);
+    }
+}
+
 // There is nothing below the opening for a long way.
 TEST(who_would_fall_on_crouching_out_of_a_niche_is_put_back) {
     Rig r;

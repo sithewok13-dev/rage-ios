@@ -923,6 +923,8 @@ private:
         PitSearch pit;
     } hall_;
     void stepHall(float wish);
+    void outOfHall(const Aabb& all, const char* what);
+    bool underTheLevel() const;
     bool caught() const;
     struct Lid {
         Vec3 at, lowAt, stood;
