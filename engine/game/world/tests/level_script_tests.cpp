@@ -152,8 +152,8 @@ TEST(a_lever_of_the_script_wants_its_key) {
             return true;
         }
         boolean lever::isCrosshairDisabled( entity actor, float usableState ) {
-            if ( actor.isDead() ) { return true; } if ( moving ) { return true; } if ( busy ) { return true; }
             if ( actor.numOfItemTypeInInventory( "inventory/jobitems/key" ) < 1 ) { return true; }
+            if ( busy ) { return true; } if ( actor.isDead() ) { return true; } if ( moving ) { return true; }
             return false;
         }
         void set( entity on, entity by ) { busy = true; }
