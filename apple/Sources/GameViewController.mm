@@ -2103,7 +2103,15 @@ static uint64_t ownState(uint64_t* bytes) {
 
 - (void)save {
     if (![self ownGame]) return;
-    [self write:_level->campaign->pack(_level->play->game()) of:_level->campaign];
+    [self write:[self packed] of:_level->campaign];
+}
+
+// The part of saving that the game has to wait for. The log tells how long, where it was long enough to be noticed.
+- (std::vector<uint8_t>)packed {
+    const CFTimeInterval begun = CACurrentMediaTime();
+    std::vector<uint8_t> packed = _level->campaign->pack(_level->play->game());
+    if (const double ms = (CACurrentMediaTime() - begun) * 1000; ms > 5) runlog::line("Packing a save took %.1f ms", ms);
+    return packed;
 }
 
 - (void)write:(std::vector<uint8_t>)packed of:(std::shared_ptr<game::Campaign>)campaign {
@@ -2124,7 +2132,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)saveForSuddenEnd {
     if (![self ownGame] || _savingTo) return;
     const std::shared_ptr<game::Campaign> campaign = _level->campaign;
-    std::vector<uint8_t> packed = campaign->pack(_level->play->game());
+    const std::vector<uint8_t> packed = [self packed];
     dispatch_async(_saver, ^{
         std::string error;
         if (!campaign->writeSudden(packed, error)) runlog::line("Could not save for a sudden end: %s", error.c_str());
