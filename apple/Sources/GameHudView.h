@@ -4,6 +4,7 @@
 #import <UIKit/UIKit.h>
 
 #include "engine/game/app/pad_names.h"
+#include "engine/game/app/touch_layout.h"
 #include "engine/game/play/game.h"
 
 @interface GameHudView : UIView
@@ -12,8 +13,8 @@
 @property(nonatomic) CGFloat textScale;  // of what is said, hinted and told: 1 and up
 @property(nonatomic) BOOL miles;  // for speeds and distances
 @property(nonatomic) BOOL leftHanded;  // the buttons are on the left
-// Where there is room for writing at the lower edge; 0 and 0: everywhere.
-- (void)keepBetween:(CGFloat)from and:(CGFloat)to;
+// Where the buttons are, so that nothing is written under them; null: there are none on the glass.
+- (void)keepClearOf:(const rage::app::TouchLayout*)buttons;
 // fovY is that of the picture, for the size of the crosshair.
 - (void)show:(const rage::game::HudState&)hud fovY:(float)fovY;
 @end

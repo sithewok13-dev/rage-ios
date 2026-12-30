@@ -44,6 +44,7 @@
 #include "engine/game/play/cli/one_thumb.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/heard.h"
+#include "engine/game/play/cli/stages.h"
 #include "engine/game/play/cli/leaps.h"
 #include "engine/game/play/cli/made_out.h"
 #include "engine/game/play/cli/things.h"
@@ -111,6 +112,7 @@ const char* kUsage =
     "  --walls HOW    what is hidden behind walls: on (left out, as in the app), off (drawn all the same), or check: both,\n"
     "                 and how many pixels differ\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
+    "  --stages       pictures of all that is staged: the first seconds in each level, the films (with --watch), and who speaks to the player\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
     "  --most-links N it is a failure if a step looks at more links of the paths for the arrow. That is what makes steps long in large\n"
@@ -158,7 +160,7 @@ const char* kUsage =
     "                 nothrow (nor gadgets), nobandage, nosearch (of the dead), runs (past everybody unless nothing leads on),\n"
     "                 stands (still while he shoots, and never hides), empties (each magazine at whoever he sees), nodefib,\n"
     "                 doors (his only save is that of the way in: whoever falls begins the level again; needs --save),\n"
-    "                 nofists (does not strike when nothing is left to fire)\n"
+    "                 nofists (does not strike when nothing is left to fire), newcomer (does not know that a great enemy has weak spots)\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
@@ -464,6 +466,9 @@ public:
     std::string gameDir, level, out = ".", wav, table;
     std::FILE* told = nullptr;
     std::unique_ptr<Heard> heard;  // outlives the sound
+    std::unique_ptr<Stages> stages;
+    bool fresh = false;  // a level that `stages` has not heard of
+    bool inFilm = false;
     std::string lastTold;
     uint32_t width = 960, height = 540;
     GameOptions options;
@@ -655,6 +660,7 @@ public:
         assets.settle();
         const auto t2 = now();
         if (!startGame(error)) return false;
+        fresh = true;
         std::printf("loaded: %s, game %.1f s, level %.1f s, start %.2f s; %zu models, %zu moving solids\n", level.c_str(), std::chrono::duration<double>(t1 - t0).count(),
                     std::chrono::duration<double>(t2 - t1).count(), std::chrono::duration<double>(now() - t2).count(), assets.models.size(), game->solids().movingCount());
         if (log) std::printf("  memory at most: %.0f MB before, %.0f for the game, %.0f for the level, %.0f after that\n", left, inGame, inLevel, mostMemory());
@@ -824,7 +830,7 @@ public:
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects, bot->savesEmps = emps;
         if (person) bot->beLike(has("clumsy") ? clumsyPlayer() : wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
-        bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties")};
+        bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties"), has("newcomer")};
         if (!sound && (sums || heard || !wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
             if (heard) heard->begin(*sound, assets.map);
@@ -912,8 +918,12 @@ public:
                     double(whole) / 1048576, most, open, game->world().entities().size(), there, game->bandits().size(), game->solids().movingCount());
         if (sound) std::printf(", %d sounds", sound->system().stats().active), std::printf(", %.1f MB of recordings", double(sound->system().library().bytesLoaded()) / 1048576);
         if (campaign) std::printf(", save %zu", campaign->pack(*game).size());
-        std::printf(", %.0f s in the level\n", time());
+        const size_t n = steps - toldSteps;
+        std::printf(", %.3f ms a step since the last time, %.0f s in the level\n", n ? (total - toldTotal) / double(n) : 0, time());
+        toldSteps = steps, toldTotal = total;
     }
+    size_t toldSteps = 0;  // by printMemory
+    double toldTotal = 0;
 
     // One picture of the app, with all that is asked for in it. 0 seconds: behind the menu, where nothing goes on.
     void appPicture(float dt, const GameInput& in) {
@@ -1447,6 +1457,21 @@ public:
         if (steps >= thingsFrom && steps <= thingsTo) tellThings();
         if (steps >= endAt) std::printf("ended after %zu steps\n", steps), std::fflush(stdout), std::_Exit(0);
         if (flashes) measureFlashes();
+        if (stages) {
+            if (std::exchange(fresh, false)) stages->begin(assets.map);
+            for (const Stages::Shot& s : stages->step(*game, 1.0 / kTicksPerSecond)) shot(s.name, s.from ? &*s.from : nullptr);
+            // No command runs out of time while a film goes on.
+            if (watch && !inFilm) {
+                inFilm = true;
+                for (int i = 0; i < 600 * kTicksPerSecond && game->phase() == Game::Phase::Cinematic; ++i) {
+                    GameInput press;  // some wait for that
+                    const std::string prompt = i % kTicksPerSecond == 0 ? game->hud().prompt : "";
+                    press.use = !prompt.empty() && prompt != "Skip";
+                    step(press);
+                }
+                inFilm = false;
+            }
+        }
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
             std::snprintf(name, sizeof name, "film_%04d", filmed++);
@@ -2091,6 +2116,7 @@ int main(int argc, char** argv) {
             s.hideBehindWalls = how != "off", s.checkWalls = how == "check";
         }
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
+        else if (o == "--stages") s.stages = std::make_unique<Stages>();
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--calm") s.calm = true;
@@ -2130,7 +2156,7 @@ int main(int argc, char** argv) {
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
-    s.pictures = s.filmEvery > 0 || s.flashes || loads;
+    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || loads;
 #ifdef __linux__
     for (int k = 3; k < i; ++k) {
         const std::string o = argv[k];
@@ -5347,7 +5373,7 @@ int main(int argc, char** argv) {
         } else if (c == "car") {
             if (const Game::Car* v = s.game->car()) {
                 const Vec3 p = v->vehicle.position(), up = v->vehicle.up();
-                std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s, %s%s\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach", v->vehicle.spec().entityDef.c_str(), v->vehicle.spec().throwsDriver ? ", throws one off" : "");
+                std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s, %s%s, stands %.0f of %.0f\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach", v->vehicle.spec().entityDef.c_str(), v->vehicle.spec().throwsDriver ? ", throws one off" : "", double(s.game->hud().vehicleHealth), double(s.game->hud().vehicleMaxHealth));
             } else std::printf("          no vehicle here\n");
         } else if (c == "rests") {
             // Into each thing of the level that moves at times, as if it had come down on him: does he get out of all of them?

@@ -66,6 +66,7 @@ constexpr size_t kMegabyte = 1 << 20;
 constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages are given up
 constexpr bool kPagesComeBack = true;              // off: they stay few until the next level
 constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
+constexpr float kRunsFrom = 0.96f;                  // of the stick's way ahead
 constexpr double kLogEvery = 30;                   // seconds
 constexpr double kQuiet = 0.8;                     // seconds, see waitForPlayer
 
@@ -131,6 +132,7 @@ struct SavingTo {
     GameButtonsView* _gameButtons;
     ArmsView* _arms;
     BOOL _scoped;  // the picture is seen through a scope
+    BOOL _seated, _remote;  // see HudState
     UILabel* _hud;
     UIStackView* _topButtons;
     UIStackView* _actionButtons;
@@ -243,6 +245,8 @@ struct SavingTo {
     NSString* _pagesSeen;              // what the simulator's GPU reads out of them
     CFTimeInterval _warned;            // when the system wanted memory back
     float _happensIn;
+    int _loadsLeft, _loadsWait;           // see loadAgain
+    NSMutableArray<NSNumber*>* _loads;    // MB in use after each
     GCVirtualController* _virtualPad;
     BOOL _unasked;               // the menu is open, and not because the player wanted it
     app::Pause _pausedBy;        // what the menu says of that
@@ -373,6 +377,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _autoWalk = [args doubleForKey:@"RageWalk"];
     for (NSString* what in [[args stringForKey:@"RageTestHappens"] componentsSeparatedByString:@","]) _happens.push_back(what.UTF8String);
     _happened = @"";
+    _loadsLeft = int([args integerForKey:@"RageTestLoads"]), _loads = [NSMutableArray array];
     for (NSString* key in [[args stringForKey:@"RagePadKeys"] componentsSeparatedByString:@","]) _script.push_back(key.UTF8String);
     _scriptWait = 2;
     if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
@@ -404,6 +409,11 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
             // The first of all, while somebody speaks.
             _preview.title.clear(), _preview.text.clear();
             _preview.hintTouch = "Your left thumb walks: put it down at the lower left and push. Your right thumb looks around.", _preview.hintPad = "The left stick walks. The right stick looks around.";
+            _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
+        } else if ([scene isEqualToString:@"long"]) {
+            // All at once, and each as long as they get.
+            _preview.text = "The game tells of a new job in as many words as this. It takes all of the lines there are.\n\nWhere to go first is said here, and whom to ask for there. Then comes what to look out for on the way, and what to bring back. Of all this only whole sentences are shown, as many as there is room for. The last one would tell who waits for it.";
+            _preview.prompt = "Take something that has quite a long name";
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
@@ -1670,6 +1680,13 @@ static uint64_t ownState(uint64_t* bytes) {
     }
 }
 
+// Several MB, also in the menu that showed it. Whoever looks at it again waits a moment.
+- (void)forgetMap {
+    if (_mapOf.empty()) return;
+    _mapOf.clear(), _areaMap = {}, _areaImage = nil;
+    [_menuView setMapImage:nil map:_areaMap marks:app::MapMarks()];
+}
+
 // The map is read when it is first looked at.
 - (void)menuTurned {
     if (_menuView.menu.page() != app::MenuPage::Map || ![self mission]) return;
@@ -2246,6 +2263,8 @@ static uint64_t ownState(uint64_t* bytes) {
     if (entry && left && (left < kRoomForTwo || _renderer->blockFormats() == BlockFormats::None) && _level) {
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
+        [_townView forgetPictures];
+        [self forgetMap];
     }
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
     const int kept = before ? 1 : 0;
@@ -2361,6 +2380,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)enterLevel:(std::shared_ptr<Level>)level {
     [_townView show:nullptr pad:nil dt:0];  // what it showed belongs to the level before
     _inTown = NO;
+    if (level != _level) [_townView forgetPictures];
     _level = level;
     _resolution.reset(), _extras.reset();
     [self updateResolution];
@@ -2371,7 +2391,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _endShown = _endFilmed = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset(), _doings.reset(), _doingsKept.clear();
     _healQueued = NO;
-    if (!level->play || level->play->map() != _mapOf) _mapOf.clear(), _areaMap = {}, _areaImage = nil;  // several MB; whoever looks at it again waits a moment
+    if (!level->play || level->play->map() != _mapOf) [self forgetMap];
     if (level->play) {
         __weak GameViewController* weak = self;
         level->play->onSoundLost(^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; });
@@ -2476,7 +2496,7 @@ static uint64_t ownState(uint64_t* bytes) {
     }
     TouchInput& touch = [_controls input];
     Vec2 move = touch.move(), look = touch.takeLook();
-    [_gameButtons addTo:in];
+    [_gameButtons addTo:in stickAtEnd:move.y > kRunsFrom];
     look = look * _settings.lookScale(false, _aimingNow);
     const game::HudState::Rise rise = _hudPreview ? _preview.rise : _level->play->game().rising() ? _level->play->game().hud().rise : game::HudState::Rise();
     if (_controls.stickHidden != (_usingPad || rise.on)) _controls.stickHidden = _usingPad || rise.on;  // it would lie under an arrow
@@ -2542,7 +2562,13 @@ static uint64_t ownState(uint64_t* bytes) {
             if (_settings.aimHolds(true)) in.aim |= aim;
             else if (aim && !_padAimWasDown) _gameButtons.aiming = !_gameButtons.aiming, in.aim = _gameButtons.aiming;
             _padAimWasDown = aim;
-            if (!_padHeld) {
+            if (_padHeld) {
+                // meant for something else
+            } else if (_remote) {
+                in.boost |= a, in.handbrake |= x || b, in.use |= y;
+            } else if (_seated) {
+                in.use |= y;
+            } else {
                 in.reload |= x, in.use |= y;
                 if (_settings.crouchHolds()) in.crouch |= b;
                 else if (b && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
@@ -2577,7 +2603,7 @@ static uint64_t ownState(uint64_t* bytes) {
     in.right = clampf(move.x, -1, 1);
     in.forward = clampf(move.y, -1, 1);
     // On the glass the stick pushed all the way forward runs.
-    in.sprint = _sprinting || (!_usingPad && in.forward > 0.96f);
+    in.sprint = _sprinting || (!_usingPad && in.forward > kRunsFrom);
     in.yaw = look.x;
     in.pitch = look.y * _settings.pitchSign();
     in.heal |= _healQueued;
@@ -2809,10 +2835,10 @@ static uint64_t ownState(uint64_t* bytes) {
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
         moving = &play.frame();
-        [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
+        [_gameHud keepClearOf:_gameButtons.hidden ? nullptr : &[_gameButtons layout]];
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
-        _scoped = hud.scope;
+        _scoped = hud.scope, _seated = hud.seated, _remote = hud.remote;
         if (!_arms.hidden && (hud.dead || hud.driving || hud.film || hud.offer)) [_arms close];
         if (_level->campaign && playing) {
             if (!_level->campaign->keeps()) {
@@ -2835,7 +2861,7 @@ static uint64_t ownState(uint64_t* bytes) {
         _camera.update(dt, in, &_level->collision);
         cam.nearPlane = _level->tuning.nearPlane;
         if (_hudPreview) {
-            [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
+            [_gameHud keepClearOf:_gameButtons.hidden ? nullptr : &[_gameButtons layout]];
             [_gameHud show:_preview fovY:cam.fovY];
             [_gameButtons show:_preview];
         }
@@ -2888,6 +2914,7 @@ static uint64_t ownState(uint64_t* bytes) {
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages:left];
         else if (kPagesComeBack) [self takePagesBack:left at:CACurrentMediaTime()];
         if (counts) [self watchRun];
+        if (_loadsLeft > 0) [self loadAgain];
         [self updateSleep];
         if (now - _watchTime > 4) _watchTime = now, [self watchFolder];
         if (playing) [self logFrames:now];
@@ -2896,6 +2923,19 @@ static uint64_t ownState(uint64_t* bytes) {
         _hudFrames = 0;
         [self updateHud];
     }
+}
+
+// For the check in the simulator: a new game again and again, each with its level loaded anew. What is in use after each must
+// not climb. Twice a second.
+- (void)loadAgain {
+    if (_loading || _checks > 0 || !_campaign) return;
+    if ([self ownGame]) {
+        if (++_loadsWait < 2) return;  // the first pages come
+        _loadsWait = 0;
+        [_loads addObject:@(std::round(double([Diagnostics bytesInUse]) / 1e6))];
+        if (--_loadsLeft == 0) return;
+    }
+    [self newCampaign:0];
 }
 
 - (void)startLogLine:(CFTimeInterval)now {
@@ -2963,11 +3003,11 @@ static uint64_t ownState(uint64_t* bytes) {
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
         @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"cancelledBy" : PressLog.shared.why ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting), @"pausedBy" : @(app::pauseText(_pausedBy)),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
-        @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
+        @"keysLeft" : @(_script.size()), @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
         // What was asked for, what the system says, and what may be in the way of going dark.
         @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
         @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_usingPad) ],
-        @"way" : [self wayUp],
+        @"way" : [self wayUp], @"loads" : _loads ?: @[],
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
         @"more" : @[

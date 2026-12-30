@@ -151,8 +151,8 @@ class PitSearch {
 public:
     enum class State : uint8_t { Idle, Searching, Pit, Free };
     // A hall: up to 3000 units each way, and looked at more coarsely. `voids`: in doubt he gets out, as where there is no floor
-    // at all; else he only jumps as high as he can, and stands on nothing steep.
-    void begin(Vec3 from, bool hall = false, bool voids = true);
+    // at all; else he only jumps as high as he can, and stands on nothing steep. `far`: who gets further is out.
+    void begin(Vec3 from, bool hall = false, bool voids = true, float far = 0);
     void drop() { state_ = State::Idle; }
     State step(const Traces& trace, int most = kTracesPerStep);
     State state() const { return state_; }
@@ -172,7 +172,7 @@ private:
     Aabb reached_;
     size_t next_ = 0;
     int way_ = 0, traces_ = 0;
-    float square_ = 0;
+    float square_ = 0, far_ = 0;
     bool hall_ = false, voids_ = true;
 };
 

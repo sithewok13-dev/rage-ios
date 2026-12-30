@@ -10,6 +10,8 @@
 @interface TownView : UIView
 // Where the pictures of things come from: the folder with the game's files.
 - (void)setGameFolder:(NSString*)folder;
+// They are read again when they are next shown. All of them together take 20 MB.
+- (void)forgetPictures;
 // Every frame, with null while there is no screen; the view comes and goes by itself. `pad` may be null.
 - (void)show:(rage::game::Screen*)screen pad:(GCExtendedGamepad*)pad dt:(float)dt;
 @property(nonatomic, readonly) BOOL showing;

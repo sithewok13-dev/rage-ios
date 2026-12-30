@@ -105,3 +105,25 @@ TEST(a_radio_comes_along_in_the_car) {
     c = cue(true);
     CHECK(c.positioned && c.task && c.position.x == -9000);
 }
+
+TEST(who_keeps_falling_on_it_hears_that_his_other_one_stands_more) {
+    for (const int kind : {0, 1, 2, 3}) {  // has another; has none; this one is no such vehicle; long between the falls
+        Rail r(0, kind != 2);
+        auto other = std::make_shared<GameAssets::Car>();
+        other->entity = "other", other->key = "inventory/keys/other", other->spec.entityDef = "vehicle/other";
+        r.assets.laterCars.push_back(other);
+        r.files["inventoryitem/inventory/keys/other"] = "{ edit = { maxCount = 1; } }";
+        if (kind != 1) r.game->give("inventory/keys/other", 1, true);
+        for (int fall = 1; fall <= 4; ++fall) {
+            r.game->seat(*r.assets.car, {-1500, 0, 10}, 0);
+            CHECK(r.game->driving());
+            r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+            r.run(0.1);
+            CHECK(!r.game->playerAlive());
+            for (int i = 0; i < 40 && !r.game->playerAlive(); ++i) r.run(0.5);
+            CHECK(r.game->playerAlive());
+            r.run(kind == 3 ? 320 : 8);
+            CHECK(r.logged("hint own/bare_vehicle") == (kind == 0 && fall >= 3 ? 1 : 0));  // once
+        }
+    }
+}

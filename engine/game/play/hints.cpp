@@ -25,6 +25,9 @@ constexpr float kHurt = 0.5f;      // of the full health: time to speak of banda
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
 // One of ours: nearly all the rounds in the Authority's prison are for a gun that nobody has to have by then.
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
+// And who comes back to a town with many of them and still without it: early, so that he can save up for it: once, and once more when he has the money.
+constexpr const char *kIdleHint = "own/idle_rounds", *kIdleCanBuy = "own/idle_rounds_money";
+constexpr int kIdleRounds = 100;  // guess
 // Who has fallen a few times in the prison: what stops its turrets is made from a plan that lies there.
 constexpr const char *kStunHint = "own/prison_emp", *kPrison = "game/wasteland1/prison", *kStun = "throwable/grenade/emp";
 // Another: how to get at who has a shield on his arm. Once when the player keeps shooting at it, once when he falls again and again.
@@ -79,6 +82,10 @@ constexpr const char* kForwardHint = "new/veh/intro/forward";  // the level says
 constexpr const char *kWalkHint = "own/walk", *kOutHint = "own/way_out", *kDriveHint = "own/drive";
 constexpr float kStands = 2.5f, kSearches = 40, kQuiet = 5;  // seconds; the last one: since somebody spoke, for who says more than one sentence
 constexpr float kWaitsNear = 1500;
+// A vehicle that one sits on takes little. For who falls on it again and again and has another one.
+constexpr const char* kBareHint = "own/bare_vehicle";
+constexpr size_t kBareFalls = 3;
+constexpr double kBareWithin = 600;  // seconds
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
 constexpr int kShieldShots = 20, kShieldFalls = 2, kPrisonFalls = 3, kManyFalls = 10;
 
@@ -161,6 +168,7 @@ public:
         if (e.type == Event::Type::Signal && e.text == "hint") want(g, e.text2);
         if (e.type == Event::Type::Signal && e.text == "held off" && ++heldOff_ == kShieldShots) tellOfShield(g, kShieldHint);
         if (e.type == Event::Type::Died && e.entity == g.world().player()) {
+            if (g.driving() && g.car()->kind->spec.throwsDriver) tellOfBare(g);
             if (sameName(g.assets().map, kPrison) && ++prisonFalls_ >= kPrisonFalls) tellOfStun(g);
             const Bandit* by = g.banditAt(e.other);
             if (by && by->bearsShield() && ++shieldFalls_ == kShieldFalls) tellOfShield(g, kShieldAgain);
@@ -451,7 +459,44 @@ private:
         want(g, std::move(h));
     }
 
+    // No job after the first one asks for that vehicle, and before it is done there is no other. Races lend one.
+    void tellOfBare(Game& g) {
+        const std::vector<std::shared_ptr<GameAssets::Car>>& later = g.assets().laterCars;
+        const auto other = [&](const std::shared_ptr<GameAssets::Car>& c) { return c && !c->spec.throwsDriver && g.inventory().count(c->key) > 0; };
+        if (Race::of(g) || (!other(g.assets().car) && std::none_of(later.begin(), later.end(), other))) return;
+        const double now = double(ticks_) * double(kDt);
+        bareFalls_.push_back(now);
+        while (now - bareFalls_.front() > kBareWithin) bareFalls_.pop_front();
+        if (bareFalls_.size() < kBareFalls) return;
+        Hint h;
+        h.name = kBareHint, h.seconds = 10;
+        h.touch = h.pad = "This vehicle has almost no armor. Your other one, in the garage in town, takes more hits.";
+        want(g, std::move(h));
+    }
+
     // What no level speaks of.
+    void tellOfIdleRounds(Game& g) {
+        if (!g.story() || std::none_of(std::begin(kLongFights), std::end(kLongFights), [&](const auto& l) { return sameName(l.town, g.assets().map); })) return;
+        const std::vector<Inventory::Weapon> all = g.inventory().weapons();
+        WeaponDef gun;
+        Goods what;
+        DeclLibrary* decls = g.assets().decls.get();
+        if (std::any_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); }) || !decls || !readWeapon(*decls, kPrisonGun, gun) || !readGoods(*decls, kPrisonGun, what) || what.price <= 0) return;
+        const int rounds = roundsFor(gun, [&](const std::string& a) { return g.inventory().count(a); });
+        if (rounds < kIdleRounds) return;
+        const bool can = g.inventory().count(kDollars) >= what.price;
+        const auto& items = g.inventory().state().items;
+        const bool sells = std::any_of(items.begin(), items.end(), [&](const auto& i) {
+            Goods junk;
+            return i.second > 0 && readGoods(*decls, i.first, junk) && junk.kind == Goods::Kind::Junk && junk.sellPrice > 0;
+        });
+        Hint h;
+        h.name = can ? kIdleCanBuy : kIdleHint, h.walking = true, h.seconds = 12;
+        h.touch = "You carry " + std::to_string(rounds) + " rounds for the Authority machine gun. A shop here sells one for " + std::to_string(what.price) + " dollars" + (can || !sells ? "." : ", and buys the junk you carry.");
+        h.pad = h.touch;
+        want(g, std::move(h));
+    }
+
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
         if (!self || !self->actor || !g.playerAlive() || g.phase() != Game::Phase::Playing) return;
@@ -480,6 +525,7 @@ private:
             h.pad = h.touch;
             if (!h.touch.empty()) want(g, std::move(h));
         }
+        tellOfIdleRounds(g);
         for (const auto& l : kLongFights)
             if (sameName(g.assets().map, l.town) && g.world().jobs().state(l.job) == JobState::Accepted) want(g, supplies(g, l.job, true));
         if (sameName(g.assets().map, kShowHall) && std::any_of(std::begin(kShowJobs), std::end(kShowJobs), [&](const char* j) { return g.world().jobs().state(j) == JobState::Failed; })) {
@@ -514,6 +560,7 @@ private:
 
     std::set<std::string> seen_;
     std::deque<Waiting> waiting_;
+    std::deque<double> bareFalls_;  // when, in this level
     Hint now_;
     bool shows_ = false, done_ = false;
     bool walked_ = false, drove_ = false, drives_ = false;  // in this level

@@ -140,6 +140,38 @@ TEST(nobody_is_out_of_earshot_behind_what_only_hides_him) {
     }
 }
 
+// What a new job is about comes once nobody says anything, also after a load, and once.
+TEST(a_new_job_is_told_of_after_the_words) {
+    for (const bool load : {false, true}) {
+        Rig r;
+        r.files["job/jobs/fetch"] = "{ edit = { jobName = \"fetch\"; jobSummary = \"about it\"; } }";
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        r.run(0.1);
+        story.jobs().setState("jobs/fetch", JobState::Accepted, "game/test");
+        Notice n{};
+        n.kind = Notice::Kind::JobAccepted, n.key = "fetch", n.decl = "jobs/fetch";
+        story.tellLater(n);
+        n.kind = Notice::Kind::JobReady;
+        story.tellLater(n);
+        r.run(0.3);
+        CHECK(r.game->hud().title.empty());  // he may be about to speak
+        if (load) {
+            r.game->store();
+            CHECK(r.start("", o));
+        }
+        r.run(1);
+        CHECK(r.logged("tells of jobs/fetch") == 1 && r.game->hud().title == "fetch");
+        r.run(7);
+        CHECK(r.game->hud().title == "Ready to hand in");
+        r.run(15);
+        CHECK(r.logged("tells of jobs/fetch") == 1 && r.game->hud().title.empty());
+    }
+}
+
 // Somebody stands before the player and has a job for him.
 TEST(announcements_wait_for_talks_and_go_quieter_for_them) {
     Rig r;

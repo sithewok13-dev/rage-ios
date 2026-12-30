@@ -240,7 +240,8 @@ jobs:
       - name: Run
         run: |
           python3 -m venv venv && venv/bin/pip install --quiet pillow
-          PATH="$PWD/venv/bin:$PATH" apple/scripts/simulator_check.sh \
+          xcrun clang++ -std=c++17 -I. tests/stand_in_game.cpp -o stand_in_game && ./stand_in_game "$PWD/playable" playable
+          PLAYABLE="$PWD/playable" PATH="$PWD/venv/bin:$PATH" apple/scripts/simulator_check.sh \
             build-sim/apple/Release-iphonesimulator/Rage.app references screenshots
       - name: Use the touch controls
         run: |
