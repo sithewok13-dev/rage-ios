@@ -224,6 +224,21 @@ TEST(a_car_on_a_trip_can_be_shot_to_pieces) {
     CHECK(r.logged("blows up") == 1 && std::fabs(r.where("car").x - 1500) < 200);
 }
 
+TEST(who_drives_keeps_clear_of_his_own_and_sets_off_what_waits_for_him) {
+    // None of them is an enemy of the player there.
+    Stand r;
+    for (const char* const f : {"faction/faction/bandits", "faction/faction/settlers"})
+        r.files[f] = "{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_LIKE\"; } } } } }";
+    CHECK(r.go(rides(kThere + " faction = { myFaction = \"faction/bandits\"; }") + guy("cal", 2600, 0, carries("weapon/pistol") + "faction = { myFaction = \"faction/bandits\"; }\n") + guy("dot", 3000, 0, carries("weapon/pistol") + "faction = { myFaction = \"faction/settlers\"; }\n") + relay("passed") +
+               posted("gate", "idTrigger", at(2300, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\nplayerCanActivate = false; entityCanActivate = \"driver\";" + target("passed"))));
+    r.run(0.5);
+    CHECK(r.bandit("cal").friendly() && r.bandit("dot").friendly() && r.logged("ScriptCall passed") == 0);
+    r.set("driver");
+    for (int i = 0; i < 20 && r.where("car").x < 3300; ++i) r.run(0.5);
+    CHECK(r.where("car").x >= 3300 && !r.bandit("cal").dead() && r.bandit("dot").dead());
+    CHECK(r.logged("ScriptCall passed") == 1);
+}
+
 TEST(one_with_a_way_goes_it_first_and_does_what_is_to_be_done_there) {
     const auto stop = [](const char* name, int x, const std::string& more) { return posted(name, "idInfoPath", at(x, 600, 0) + "abortForCombat = false; walkState = \"WALKSTATE_RUNNING\";" + more); };
     const std::string does = "actionScript = { num = 1; item[0] = { eventName = \"action_Trigger\"; parms = { num = 1; item[0] = { type = 1; strVal = \"bell\"; } } } }";

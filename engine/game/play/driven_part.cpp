@@ -155,6 +155,7 @@ public:
             world.setTransform(d.id_, at.translation, axisOf(at.rotation));
             if (d.orders != kNoEntity) world.setTransform(d.orders, at.translation, axisOf(at.rotation));
             moving_ = false;
+            if (const Vec3 p = d.car.vehicle.middle(); d.orders != kNoEntity && !d.wreck) world.passes(d.orders, {p - Vec3{40, 40, 40}, p + Vec3{40, 40, 40}});
         }
     }
 
@@ -235,14 +236,17 @@ private:
         if (!d.trigger.empty()) world.activateByName(d.trigger, world.player());
     }
 
-    // Nobody it meets stops it.
+    // Nobody it meets stops it, but he keeps clear of his own.
     void runDown(Game& g, const Driven& d) {
         if (std::fabs(d.car.vehicle.speed()) < kRunsDown) return;
+        const Entity* const driver = g.world().get(d.orders);
+        const Field* const setup = driver ? driver->fields.child("setup") : nullptr;
+        const Side side = setup ? Factions::sideOf(*setup) : Side{};
         const Vec3 p = d.car.vehicle.middle();
         for (const std::unique_ptr<Bandit>& b : g.bandits()) {
             const Entity* e = g.world().get(b->entity());
             if (!e || !e->present() || b->dead() || e->bindParent != kNoEntity || d.foe == !b->friendly()) continue;
-            if (length(b->chest() - p) < 70) g.world().damage(b->entity(), 1e4f, d.id_);
+            if (length(b->chest() - p) < 70 && !g.sides().factions().friends(side, g.sides().side(g.world(), e->id))) g.world().damage(b->entity(), 1e4f, d.id_);
         }
     }
 
