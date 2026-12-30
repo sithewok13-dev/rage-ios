@@ -920,6 +920,14 @@ private:
         PitSearch room;
     } lid_;
     void stepLid(float wish);
+    bool ontoIt(EntityId lift, float lowest, float highest, const PitSearch* notIn, Vec3& best, float& least);
+    void putOnto(const Entity& lift, Vec3 at, const char* why);
+    struct LiftAway {
+        EntityId lift = kNoEntity;
+        Vec3 from;
+        float tried = 0;
+    } liftAway_;
+    void stepLiftAway(float wish);
     bool onwards(Aabb pit);
     bool treadAt(Vec3 at, float& height) const;
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved

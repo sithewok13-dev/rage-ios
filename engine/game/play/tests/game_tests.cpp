@@ -995,6 +995,30 @@ TEST(who_is_shut_in_under_a_lift_is_put_onto_it) {
     }
 }
 
+// A lift that only starts with somebody on it is up there, and he is down here: for good, without help. Not if it is here, nor by the way
+// or if it has a lever.
+TEST(who_waits_for_a_lift_that_nobody_can_call_is_put_onto_it) {
+    enum { Away, Here, Aside, Lever };
+    for (const int how : {Away, Here, Aside, Lever}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-2000, -2000, -20}, {2000, 2000, 0}}}));
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/deck" ? makeShape(boxes({{{-145, -145, -10}, {145, 145, 0}}})) : was(name); };
+        const std::string ends = "scriptObject = { down_pos = \"low\"; up_pos = \"high\"; lift_trigger = \"plate\"; }";
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1)) + entity("low", "idInfo", at(600, 0, 12)) + entity("high", "idInfo", at(600, 0, 500)) + entity("plate", "idTrigger", at(0, 0, 900)) +
+                      entity("lift", "idMover", at(600, 0, how == Here ? 12 : 500) + ends + "clipModelInfo = { clipModelName = \"test/deck\"; }") +
+                      (how == Lever ? entity("lever", "idMover", at(300, 0, 50) + "targets = { num = 1; item[0] = \"lift\"; }") : std::string()) + entity("post", "idMover", at(660, 0, 0) + "clipModelInfo = { clipModelName = \"test/crate\"; }")));
+        r.run(1);
+        r.game->placePlayer({how == Aside ? -1500.0f : 600.0f, 0, how == Here ? 14.0f : 1.0f}, 0);
+        GameInput in = forward();
+        for (int i = 0; i < 35; ++i) in.forward = i % 2 ? 0.6f : -0.6f, r.run(1, in);
+        CHECK(!r.logged("nobody there"));
+        for (int i = 0; i < 10; ++i) in.forward = i % 2 ? 0.6f : -0.6f, r.run(1, in);
+        CHECK(r.logged("nobody there") == (how == Away ? 1 : 0));
+        if (how == Away) CHECK(r.game->playerFeet().z > 400);
+    }
+}
+
 // He may also have come down there without a fall, by a slope say: then it takes a minute until he is helped.
 TEST(who_got_down_without_a_fall_is_put_back_up_later) {
     for (const bool closed : {true, false}) {
