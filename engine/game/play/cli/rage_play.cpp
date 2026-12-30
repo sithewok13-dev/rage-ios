@@ -113,6 +113,8 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
+    "  --most-links N it is a failure if a step looks at more links of the paths for the arrow. That is what makes steps long in large\n"
+    "                 levels, and unlike the time it is the same on a busy machine. A line with HITCH for each\n"
     "  --paced        a step every 1/60 second as in the app, so that what works beside the game has its time; tells at the end how long steps took\n"
     "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
     "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
@@ -1383,8 +1385,12 @@ public:
         }
         const auto stepped = std::chrono::steady_clock::now();
         const bool onScreen = game->screen();
+        const uint64_t linksBefore = game->wayWork();
         if (frames.empty()) game->step(in);
         else inFrames(in);
+        const uint64_t links = game->wayWork() > linksBefore ? game->wayWork() - linksBefore : 0;
+        mostLinks = std::max(mostLinks, links);
+        if (linksAllowed && links > linksAllowed) ++tooMany, std::printf("%8.2f  HITCH: %zu links of the paths in one step\n", time(), size_t(links));
         if (heard && (in.use || in.accept || in.decline || (onScreen && !game->screen()))) heard->pressed();
         if (paced) stepTimes.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - stepped).count());
         if (doingsToo) {
@@ -1402,7 +1408,7 @@ public:
         if (wandered && double(steps - *wandered) / kTicksPerSecond > wanderedLimit) state(), std::printf("DOES NOT GET ON\n"), std::fflush(stdout), std::exit(5);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
-        if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), ms, atWork() - worked);
+        if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work, %zu links\n", time(), ms, atWork() - worked, size_t(links));
         flush();
         if (log) falls.after(*game);
         if (watcher) watcher->step(*game);
@@ -1717,6 +1723,9 @@ public:
     std::optional<size_t> wandered;  // the step it was over at, see "wander"
     double wanderedLimit = 0;
     double total = 0, worst = 0;
+    uint64_t mostLinks = 0;  // of the paths, looked at for the arrow in one step
+    uint64_t linksAllowed = 0;  // 0: any number
+    int tooMany = 0;            // steps that looked at more
     size_t steps = 0;
 
 private:
@@ -2107,6 +2116,7 @@ int main(int argc, char** argv) {
         }
         else if (o == "--asks") s.asks = true;
         else if (o == "--slow") s.slow = std::atof(next());
+        else if (o == "--most-links") s.linksAllowed = uint64_t(std::max(0.0, std::atof(next())));
         else if (o == "--paced") s.paced = true;
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
@@ -5962,10 +5972,12 @@ int main(int argc, char** argv) {
         const auto at = [&](double part) { return double(t[size_t(part * double(t.size() - 1))]); };
         std::printf("paced: half of the steps took up to %.2f ms, 9 of 10 up to %.2f, 99 of 100 up to %.2f, the longest %.1f\n", at(0.5), at(0.9), at(0.99), at(1));
     }
+    std::printf("most links of the paths looked at in one step: %zu\n", size_t(s.mostLinks));
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
 #ifdef __linux__
     // The threads of the one it was copied from are not there to be waited for.
     if (twins.copied() || revisit.copied()) std::fflush(nullptr), ::_exit(failures ? 1 : 0);
 #endif
-    return failures ? 1 : 0;
+    if (s.tooMany) std::printf("FAILED: %d steps looked at more than %zu links\n", s.tooMany, size_t(s.linksAllowed));
+    return failures || s.tooMany ? 1 : 0;
 }

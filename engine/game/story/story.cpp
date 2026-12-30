@@ -1094,7 +1094,9 @@ Objective Story::nextGoal(World& world) {
             o.job = name, o.personKey = job->text("edit.completeNPCName");
             if (o.personKey.empty())
                 for (const Field* c : job->list("edit.completion"))
-                    if (o.noteKey.empty() && c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY") o.noteKey = c->text("triggerMessage");
+                    if (o.noteKey.empty() && (c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY" || c->text("completion") == "JOBCOMPLETE_ITEM")) o.noteKey = c->text("triggerMessage");
+            // A mark above a way in means that one, as for one that was picked.
+            if (const Entity* mark = world.get(o.entity); mark && isOpenCountry(map_)) there(wayOutUnder(world, *mark, true));
             return true;
         }
         return false;
@@ -1130,6 +1132,13 @@ Objective Story::nextGoal(World& world) {
             return found;
         };
         if (onlyTalk && there(here())) return o;
+        // What it asks for may lie in here, put there for it, while its mark is out in the open.
+        for (const Field* c : ends) {
+            const std::string item = !ready && c->text("completion") == "JOBCOMPLETE_ITEM" ? c->text("inventoryDecl") : "";
+            if (item.empty() || query().itemCount(item) >= std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))) continue;
+            for (const Entity& e : world.entities())
+                if (sameName(e.fields.text("inventoryDecl"), item) && sameName(e.fields.text("requiredJobDecl"), o.job) && canTake(world, e.id) && there(&e)) return o;
+        }
         if (firstOf(*job, marks)) {
             if (const Entity* mark = world.get(o.entity)) there(wayOutUnder(world, *mark, true));
             return o;

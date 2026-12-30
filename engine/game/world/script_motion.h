@@ -13,6 +13,9 @@ Vec3 anglesOf(const Axis& a);
 // Part of a way covered after t of `total` seconds, for something that speeds up and slows down evenly.
 float easedPart(float t, float total, float accelerate, float decelerate);
 
+enum class MovePhase : uint8_t { Still, SpeedingUp, Steady, SlowingDown };
+MovePhase movePhase(uint64_t ticks, uint64_t total, float accelerate, float decelerate);  // of the same, before its end
+
 // Points along the path of an idSplinePath, close together; empty if it has none.
 std::vector<Vec3> splinePoints(const Entity& spline);
 
@@ -43,6 +46,7 @@ public:
     void tick(World& world, Entity& self);
     bool busy() const { return (way_ != Way::None && way_ != Way::Bob) || turn_ == Turn::Once; }  // with something that ends
     bool turning() const { return turn_ != Turn::None; }
+    MovePhase phase(const World& world) const;
     bool moving() const { return way_ != Way::None; }
     void state(StateIo& io);
 

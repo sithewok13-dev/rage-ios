@@ -594,6 +594,7 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
         if (const float wait = area == b.area ? held(at, b.position) : -1; wait >= 0)
             open(goal, node, cost + wait + length(b.position - at) / speed, b.position);
         const Area& in = areas_[area];
+        scratch.work += in.linkCount;
         for (uint32_t i = in.firstLink; i < in.firstLink + in.linkCount; ++i) {
             NavScratch::Node& n = scratch.nodes[i];
             const bool seen = n.stamp == scratch.stamp;
@@ -616,7 +617,8 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
     float closestDistance = length(b.position - a.position);
     if (on.empty()) expand(kNoNode, a.area, a.position, 0);
     for (const uint32_t i : on) open(i, kNoNode, length(links_[i].end - from) / speed, links_[i].end);
-    while (!heap.empty()) {
+    const uint64_t begun = scratch.work;
+    while (!heap.empty() && (!options.mostWork || scratch.work - begun < options.mostWork)) {
         const uint32_t node = heap.front().second;
         std::pop_heap(heap.begin(), heap.end(), later);
         heap.pop_back();
