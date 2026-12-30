@@ -567,6 +567,13 @@ TEST(a_save_can_go_to_another_slot_while_the_game_keeps_its_own) {
     CHECK(map(0) == "game/a" && map(1) == "game/b" && c.saveFile() == slotFile(folder.path, 0));
     // Where it cannot be written, there is a reason, and the other one is as it was.
     CHECK(!c.write(c.pack(), error, folder.path + "/no folder/x.dat") && !error.empty() && map(0) == "game/a" && map(1) == "game/b");
+    // What another game left there for a sudden end is not offered with this one. That of its own slot is the menu's to delete.
+    const auto sudden = [&](int slot) { return std::filesystem::exists(game::suddenSave(slotFile(folder.path, slot))); };
+    game::Campaign other;
+    other.open(rig.assets.decls, slotFile(folder.path, 1));
+    CHECK(other.writeSudden(other.pack(), error) && c.writeSudden(c.pack(), error) && sudden(0) && sudden(1));
+    CHECK(!c.write(c.pack(), error, folder.path + "/no folder/x.dat") && sudden(0) && sudden(1));
+    CHECK(c.write(c.pack(), error, slotFile(folder.path, 1)) && sudden(0) && !sudden(1));
 }
 
 TEST(the_menu_leads_out_of_where_one_is_stuck) {

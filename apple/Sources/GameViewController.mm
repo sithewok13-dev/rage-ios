@@ -1883,7 +1883,10 @@ static uint64_t ownState(uint64_t* bytes) {
     [self refreshMenu];
     dispatch_async(_saver, ^{
         saving->ok = saving->campaign->write(*packed, saving->error, saving->file);
-        if (saving->ok && saving->file != before) game::copyEntrances(before, saving->file, entrances);
+        if (saving->ok && saving->file != before) {
+            game::copyEntrances(before, saving->file, entrances);
+            game::deleteSudden(before);  // the game goes on in the other slot, and nothing of it was lost
+        }
         dispatch_async(dispatch_get_main_queue(), ^{ [self savedTo:saving]; });
     });
 }
