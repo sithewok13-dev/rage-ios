@@ -756,6 +756,16 @@ void World::touchTriggers() {
     }
 }
 
+void World::passes(EntityId who, const Aabb& box) {
+    for (EntityId t : touchable_) {
+        const Entity* const by = get(who);
+        Entity& e = *get(t);
+        if (!by || !by->present()) return;
+        if (!e.clipBounds.overlaps(box) || !e.present() || !e.activatable || !e.touchable || !e.clip || !e.logic || !sameName(e.fields.text("entityCanActivate"), by->name)) continue;
+        if (e.clip->touches(e.origin, e.axis, box)) e.logic->touch(*this, e, who);
+    }
+}
+
 // ---- Activation.
 
 void World::activate(EntityId target, EntityId activator) {

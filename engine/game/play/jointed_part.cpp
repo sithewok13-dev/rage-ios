@@ -15,7 +15,10 @@ bool standsJointed(std::string_view className, std::string_view model) {
     return model.size() > 4 && lowerName(std::string(model.substr(model.size() - 4))) == ".md6" && std::find(std::begin(kKinds), std::end(kKinds), className) != std::end(kKinds);
 }
 
-bool hasOwnLamps(const Entity& e) { return e.fields.boolean("renderModelInfo.privateLightOnly"); }
+bool hasOwnLamps(const Entity& e) {
+    // Not what one is to find and take: a crossbow and its bolts were all but gone on a dark floor.
+    return e.fields.boolean("renderModelInfo.privateLightOnly") && e.fields.text("inventoryDecl").empty() && e.fields.text("scriptObject.s_InventoryItem").empty();
+}
 
 bool isScenery(World& world, const Entity& e) {
     constexpr std::string_view kKinds[] = {"idStaticEntity", "idDynamicEntity", "idProp_Static", "idRegimeTile", "idFuncRotate", "idFuncSwing"};

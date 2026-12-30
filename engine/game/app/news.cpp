@@ -7,9 +7,11 @@ const std::vector<News>& news() {
         {0,
          "December 30, 2026",
          {
-             "The arrow finds the way off the platform in the feltrite crater.",
+             "The side job Caravan Cover can be won: the bandits no longer drive right through the guards.",
+             "The arrow leads on when you go back to the first wasteland, and off the platform in the feltrite crater.",
              "Shadows no longer hang in the air at edges, and lamps no longer light what is behind a wall.",
              "Dust and reflections look cleaner, and what people hold stays in their hands.",
+             "The menus follow the text size of your phone.",
          }},
         {1780,
          "December 30, 2026",

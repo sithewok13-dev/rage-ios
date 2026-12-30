@@ -11,10 +11,28 @@ constexpr float kBrake = 260;        // how hard he brakes for a stop
 constexpr float kSideways = 330;     // and how fast he takes corners
 constexpr float kFastStep = 150;     // of the way in one step when it is passed over
 constexpr float kLost = 420;         // that far off the way he is put back
+constexpr float kBeside = 400;       // a stop is that near to the road that leads to it
 constexpr size_t kMostStops = 200;
 
 float flat(Vec3 v) { return std::hypot(v.x, v.y); }
 float turnTo(Vec3 d, float yaw) { return std::remainder(std::atan2(d.y, d.x) - yaw, 2 * kPi); }
+
+// The points of that road from beside one place to beside another further on; none if it does not lead there.
+std::vector<Vec3> along(const RoadNetwork& roads, const std::string& path, Vec3 from, Vec3 to) {
+    const auto it = std::find_if(roads.roads().begin(), roads.roads().end(), [&](const RoadNetwork::Road& r) { return sameName(r.name, path); });
+    if (path.empty() || it == roads.roads().end()) return {};
+    const std::vector<RoadPoint>& p = it->points;
+    const auto beside = [&](Vec3 at, size_t first) {
+        size_t best = p.size();
+        for (size_t i = first; i < p.size(); ++i)
+            if (const float d = flat(p[i].position - at); d < kBeside && (best == p.size() || d < flat(p[best].position - at))) best = i;
+        return best;
+    };
+    const size_t a = beside(from, 0), b = a < p.size() ? beside(to, a + 1) : p.size();
+    std::vector<Vec3> out;
+    for (size_t i = a + 1; i < b && b < p.size(); ++i) out.push_back(p[i].position);
+    return out;
+}
 
 }  // namespace
 
@@ -22,6 +40,7 @@ bool readRideOrders(const Field& f, RideOrders& out) {
     using Kind = RideOrder::Kind;
     out = {};
     out.vehicle = f.text("setup.controlVehicle.vehicleEnt");
+    out.path = f.text("setup.initialPath");
     out.fromHere = f.boolean("setup.controlVehicle.useAiOriginAxis");
     out.startActive = f.boolean("startActive");
     const auto seconds = [](const Field& c, const char* path, float otherwise = 0) { return clampf(float(c.number(path, otherwise)), 0, 600); };
@@ -79,7 +98,7 @@ std::vector<RideStop> rideStops(const World& world, const std::string& first) {
 
 // ---- The way.
 
-RideWay::RideWay(Vec3 from, const std::vector<RideStop>& stops, const RoadNetwork& roads) {
+RideWay::RideWay(Vec3 from, const std::vector<RideStop>& stops, const RoadNetwork& roads, const std::string& path) {
     points_.push_back(from), sums_.push_back(0);
     const auto add = [&](Vec3 p) {
         const float d = flat(p - points_.back());
@@ -97,6 +116,8 @@ RideWay::RideWay(Vec3 from, const std::vector<RideStop>& stops, const RoadNetwor
             if (l < straight * 1.6f + 200)
                 for (const RoadPoint& p : r)
                     if (flat(p.position - a) > 200 && flat(p.position - s.at) > 200 && dot(p.position - points_.back(), s.at - points_.back()) > 0) add(p.position);
+            if (l >= straight * 1.6f + 200)
+                for (const Vec3 p : along(roads, path, a, s.at)) add(p);
         }
         add(s.at);
         marks_.push_back(sums_.back());
@@ -138,7 +159,7 @@ void Ride::state(StateIo& io) {
     at_ = at, stop_ = 0, stops_.clear(), way_ = {}, stalled_ = 0, stalledAt_ = along_;
     if (!begun_ || !is(RideOrder::Kind::Drive)) return;
     stops_ = rideStops(*world_, orders_.orders[at_].name);
-    way_ = RideWay(from_, stops_, *roads_);
+    way_ = RideWay(from_, stops_, *roads_, orders_.path);
     stop_ = std::min<size_t>(stop, stops_.size());
     along_ = stalledAt_ = clampf(along_, 0, way_.length());
 }
@@ -180,7 +201,7 @@ void Ride::step(Vehicle& v, const RideHooks& hooks, bool fast) {
         case Kind::Drive:
             if (first) {
                 stops_ = rideStops(*world_, o.name);
-                way_ = RideWay(from_ = v.position(), stops_, *roads_);
+                way_ = RideWay(from_ = v.position(), stops_, *roads_, orders_.path);
                 stop_ = 0, along_ = wait_ = stalled_ = stalledAt_ = 0;
             }
             if (!drive(o, v, hooks, fast)) return void(time_ += Vehicle::kStep);  // which has moved it

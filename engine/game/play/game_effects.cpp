@@ -103,7 +103,7 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark, const std::string&
 void Game::leaveMark(const std::string& material, Vec3 at, float size) {
     TraceHit ground;
     if (!solids_ || !(size > 0) || !solids_->trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 120}, kSeen, ground)) return;
-    if (Sprite* s = show_.mark(assets_.particles.mark(material), ground.position, ground.normal, size, 60, looks(0, 6.28f)); s && size > 80) layOnGround(*s);
+    if (Sprite* s = show_.mark(assets_.particles.mark(material), ground.position, ground.normal, size, 60, looks(0, 6.28f)); s && size > 80) layOnGround(*s, true);
 }
 
 void Game::throwCase(const WeaponDef& w, Vec3 at, Vec3 way, Vec3 along) {
@@ -205,7 +205,7 @@ bool Game::burst(const std::string& effect, Vec3 at) {
     return def != nullptr;
 }
 
-void Game::layOnGround(Sprite& s) const {
+void Game::layOnGround(Sprite& s, bool level) const {
     constexpr int kRow = 6;
     Vec3 x, y;
     sidesOnSurface(s, x, y);
@@ -220,6 +220,24 @@ void Game::layOnGround(Sprite& s) const {
             if (solids_->trace(p + Vec3{0, 0, reach}, p - Vec3{0, 0, reach}, kSeen, hit) && hit.normal.z > 0.4f) p = hit.position, n = hit.normal;
             over->push_back(p);
         }
+    constexpr float kStep = 5, kLevel = 0.998f;
+    const Vec3 up = s.normal;
+    for (size_t n = 0; level && up.z > kLevel && n < normals.size(); ++n) {
+        Vec3 &p = (*over)[n], &normal = normals[n];
+        const bool there = lengthSq(normal) > 0;
+        if (there && dot(p - s.position, up) < kStep) continue;
+        // Something has to be in the way, and the ground has to reach up to it: else this would hang in the air.
+        const Vec3 flat = p - up * dot(p - s.position, up), from = s.position + up * kStep;
+        TraceHit wall, ground;
+        bool reaches = solids_->trace(from, flat + up * kStep, kSeen, wall);
+        const Vec3 foot = wall.position - normalize(flat - s.position) * 2;
+        for (const float part : {1.0f, 0.5f}) {
+            const Vec3 q = from + (foot - from) * part;
+            reaches = reaches && solids_->trace(q, q - up * (kStep * 2), kSeen, ground) && dot(ground.normal, up) > kLevel;
+        }
+        if (reaches) p = flat, normal = up;
+        else if (dot(normal, up) > kLevel) normal = {};  // a slope keeps it
+    }
     // Not up a wall, where one corner is on top of it, and not past the edge of a roof: it would hang in the air.
     const auto apart = [&](int a, int b) {
         const Vec3 d = (*over)[size_t(b)] - (*over)[size_t(a)], &n = normals[size_t(a)], &m = normals[size_t(b)];
@@ -248,7 +266,7 @@ bool Game::burst(const ProjectileDef& def, Vec3 at) {
         if (p.onScreen || !explodesWith(*fx, p, surface)) continue;
         if (const auto particle = p.particle.empty() ? nullptr : assets_.particles.find(p.particle)) show_.start(particle, from + up * std::max(p.offset.z, 0.0f), up, large), shown = true;
         if (stands && !p.mark.empty())
-            if (Sprite* s = show_.mark(assets_.particles.mark(p.mark), ground.position, ground.normal, clampf(p.size > 0 ? p.size : p.markSize * 2, 20, 340), 60, looks(0, 6.28f))) layOnGround(*s);
+            if (Sprite* s = show_.mark(assets_.particles.mark(p.mark), ground.position, ground.normal, clampf(p.size > 0 ? p.size : p.markSize * 2, 20, 340), 60, looks(0, 6.28f))) layOnGround(*s, true);
     }
     return shown;
 }
@@ -262,7 +280,7 @@ bool Game::burst(Vec3 at, bool big) {
     show_.start(def, stands ? ground.position + ground.normal : at, stands ? ground.normal : Vec3{0, 0, 1}, (big ? 1.5f : 1.0f) * large);
     if (const auto light = assets_.particles.find(kBlastLight)) show_.start(light, at, Vec3{0, 0, 1}, large);
     if (stands)
-        if (Sprite* s = show_.mark(assets_.particles.mark(kScorch), ground.position, ground.normal, big ? 340.0f : 230.0f, 60, looks(0, 6.28f))) layOnGround(*s);
+        if (Sprite* s = show_.mark(assets_.particles.mark(kScorch), ground.position, ground.normal, big ? 340.0f : 230.0f, 60, looks(0, 6.28f))) layOnGround(*s, true);
     return true;
 }
 
