@@ -86,6 +86,7 @@ constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
 constexpr float kUnreached = 20;                        // seconds below such a one until a last magazine turns up. A guess
 constexpr float kBeforeLock = 200, kSaysLocked = 70;    // units; seconds before a door that stays locked, which may only wait for something. Guesses
+constexpr float kShutBehind = 20;                      // seconds before a part of a machine, until something else comes first. A guess
 constexpr float kSaysNoWay = 20, kSaysNoWayAgain = 160;  // seconds without an arrow, though there is something to go to. Guesses
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
 constexpr float kWallAhead = 600, kWallSame = 60, kWallHigh = 120, kWaist = 50;
@@ -1061,7 +1062,7 @@ void Game::findWay() {
             }
             // Whoever follows the long one meanwhile only has to come back.
             if (long_ && lengthSq(wayCheckedTo_ - wayTo_) > 1) wayCheckedTo_ = wayTo_, wayChecks_ = ticks_ + kChecks;
-            if (known > kRoundAll && long_ && line.empty() && floorWay_->seeking() && ticks_ < wayChecks_) return wayKnown_ = false, guide_.clear();
+            if (known > kRoundAll && long_ && line.empty() && floorWay_->seeking() && ticks_ < wayChecks_) return wayKnown_ = false, guide_.hide();
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
             if (dead || (line.size() > 1 && (car || round || plunge || !locks.on(line, false)))) guide_.follow(line, ground);
@@ -1079,7 +1080,7 @@ void Game::findWay() {
                 const bool other = lengthSq(asideTo_ - wayTo_) > 1, leadsPast = past(guide_);
                 if (leadsPast || other || (aside_ && length(*aside_ - motion_.feet) < kBody * 2)) aside_.reset(), asideTo_ = wayTo_;
                 if (other || length(asideFrom_ - motion_.feet) > kBody * 2 || ticks_ - asideSince_ > kForgets) asideTried_ = 0, asideFrom_ = motion_.feet, asideSince_ = ticks_;
-                if (other) asideGuide_ = guide_;  // what it knows of the level
+                if (other) asideGuide_ = guide_, asideGuide_.rested();  // what it knows of the level
                 if (!leadsPast) {
                     if (aside_) guide_.follow(asideGuide_.line(), ground), guide_.begin(motion_.feet, {*aside_}, ground);
                     // Each takes a whole search, so it is one each time, in a step of its own, and none again that led nowhere.
@@ -1268,7 +1269,7 @@ void Game::findWay() {
     // Indoors a straight line through the walls would only mislead.
     // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) {
-        guide_.clear(), wayLever_ = kNoEntity, wayOnto_.reset();
+        guide_.hide(), wayLever_ = kNoEntity, wayOnto_.reset();
         // The way out behind him is no use to whoever has jumped down from there: then another one.
         if (const Entity* const out = world_->get(o.entity); out && wayNone_ && wayStill_ && playerGrounded() && wayDoor_ == kNoEntity && wayOpener_ == kNoEntity && !driving() && out->className == "idVolume_ShowGui_Leveltransition")
             options_.story->exitIsBarred(out->id, kNoEntity);
@@ -2326,6 +2327,13 @@ void Game::missWay() {
     // Somebody has to fall first, and stands where no way leads to him: up on a gallery, say. Fists do nothing there.
     if (!wayMan() || guide_.known()) unreached_ = 0;
     else if (playerAlive() && (unreached_ += 0.5f) >= kUnreached) unreached_ = 0, lastMagazine();
+    // Or he is before some part of a machine that has shut behind him, which nothing is known to open again: that way out is none for now.
+    const Entity* const part = wayKnown_ && wayDoorFor_ == wayFor_ && wayOpener_ == kNoEntity && wayKey_ == kNoEntity && !wayMan() ? world_->get(wayDoor_) : nullptr;
+    const Entity* const exit = part && part->present() && (part->className == "idMover" || part->className == "idDynamicEntity") ? world_->get(wayFor_) : nullptr;
+    const Aabb& shut = wayDoorBox_;
+    const Vec3 at = motion_.feet, beside = shut.valid() ? Vec3{std::clamp(at.x, shut.min.x, shut.max.x), std::clamp(at.y, shut.min.y, shut.max.y), std::clamp(at.z, shut.min.z, shut.max.z)} : at;
+    if (!exit || exit->className != "idVolume_ShowGui_Leveltransition" || driving() || foughtHere() || length(beside - at) > kBeforeLock) beforePart_ = 0;
+    else if ((beforePart_ += 0.5f) >= kShutBehind) beforePart_ = 0, options_.story->exitIsBarred(exit->id, part->id, part->origin);
     // Or he stands before a door that has locked for good, and the arrow only leads up to it.
     const Entity* const door = wayKnown_ && wayOpener_ == kNoEntity && wayKey_ == kNoEntity && !wayMan() ? world_->get(wayDoor_) : nullptr;
     const DoorLogic* const lock = door && door->present() ? doorOf(world_->get(wayDoor_)) : nullptr;

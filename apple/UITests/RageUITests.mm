@@ -13,9 +13,19 @@
 
 @implementation RageUITests {
     XCUIApplication* _app;
+    NSDate* _begun;
+    int _launches;
+    NSTimeInterval _launching, _waiting;  // in all, for the note at the end
+}
+
+// Where the time went. What is left is the test's own: touches, questions, pictures, and rests of a fixed length.
+- (void)tearDown {
+    [self note:[NSString stringWithFormat:@"time: %.0f s, of these %.0f s for %d starts of the app, %.0f s of waiting for something to come", -_begun.timeIntervalSinceNow, _launching, _launches, _waiting]];
+    [super tearDown];
 }
 
 - (void)setUp {
+    _begun = [NSDate date];
     self.continueAfterFailure = NO;
     XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
 }
@@ -23,7 +33,9 @@
 - (void)launch:(NSArray<NSString*>*)arguments {
     _app = [XCUIApplication new];
     _app.launchArguments = [@[ @"-RageStatus", @"YES" ] arrayByAddingObjectsFromArray:arguments];
+    NSDate* const asked = [NSDate date];
     [_app launch];
+    ++_launches, _launching -= asked.timeIntervalSinceNow;
     // It happens that the simulator goes on to say where things are as if the device stood upright, while the app and the
     // picture lie on their side: then all that is measured or dragged is turned by a quarter. The app has no upright view.
     const auto lies = [&]() -> BOOL {
@@ -94,11 +106,13 @@ static const NSTimeInterval kPatience = 90;
 
 - (BOOL)within:(NSTimeInterval)seconds comes:(BOOL (^)(void))what {
     NSDate* const begun = [NSDate date];
-    while (!what()) {
-        if (_app.state == XCUIApplicationStateNotRunning) return NO;
-        if (-begun.timeIntervalSinceNow > seconds) return NO;
+    BOOL came = what();
+    while (!came && _app.state != XCUIApplicationStateNotRunning && -begun.timeIntervalSinceNow <= seconds) {
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];  // news of the app's state come this way
+        came = what();
     }
+    _waiting -= begun.timeIntervalSinceNow;
+    if (!came) return NO;
     if (-begun.timeIntervalSinceNow > 15) [self note:[NSString stringWithFormat:@"slow: waited %.0f s", -begun.timeIntervalSinceNow]];
     return YES;
 }
@@ -1004,7 +1018,7 @@ static const NSTimeInterval kPatience = 90;
     // Away for a while.
     NSArray* const before = [self status][@"feet"];
     [self goHome];
-    [NSThread sleepForTimeInterval:90];
+    [NSThread sleepForTimeInterval:40];  // longer than the half minute after which iOS puts to sleep whatever is still busy
     [_app activate];
     [self waitFor:@"panel" toBe:@YES];
     [self screenshot:@"look-interrupted"];
@@ -1333,19 +1347,20 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue(large && [large truncateAtOffset:900000000 error:nil] && [large closeAndReturnError:nil]);
     // An app without any file, and what was chosen on a drive.
     NSArray* const start = @[ @"-RageTestDocuments", own, @"-RageTestFolder", drive, @"-RageTestSlow", @"0.03" ];
-    XCUIElement* const choose = _app.buttons[@"Choose the game's folder"];
-    XCUIElement* const how = _app.buttons[@"How do I get the files?"];
+    // Each start has an app of its own, and before the first there is none to ask.
+    XCUIElement *choose = nil, *how = nil;
     // The first page and the guide behind it, on every device, with the largest text and with the usual one.
     for (NSArray<NSString*>* text in @[ @[ @"UICTContentSizeCategoryAccessibilityXXXL", @"-large" ], @[ @"UICTContentSizeCategoryL", @"" ] ]) {
         [self launch:[start arrayByAddingObjectsFromArray:@[ @"-UIPreferredContentSizeCategoryName", text[0] ]]];
-        // Not in the same moment as the page: it may still be turning.
-        XCTAssertTrue([self within:kPatience comes:^BOOL { return choose.exists && how.exists && how.isHittable; }]);
+        choose = _app.buttons[@"Choose the game's folder"], how = _app.buttons[@"How do I get the files?"];
+        XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience] && [how waitForExistenceWithTimeout:kPatience] && how.isHittable);
         [self screenshot:[@"look-setup-1-add" stringByAppendingString:text[1]]];
         [self press:how for:[_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label == 'Getting started'"]].firstMatch];
         [NSThread sleepForTimeInterval:1];
         [self screenshot:[@"look-setup-1-guide" stringByAppendingString:text[1]]];
     }
     [self launch:start];
+    choose = _app.buttons[@"Choose the game's folder"];
     XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
     const CGSize size = _app.windows.firstMatch.frame.size;
     if (MIN(size.width, size.height) > 380) return;

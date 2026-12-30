@@ -1,7 +1,7 @@
 # The loop around the missions: settlers and what they say, jobs across levels, saving. See story.h and people.h.
 file(GLOB RAGE_STORY_SOURCES CONFIGURE_DEPENDS *.cpp *.h)
 add_library(rage_story STATIC ${RAGE_STORY_SOURCES})
-target_link_libraries(rage_story PUBLIC rage_world rage_anim)
+target_link_libraries(rage_story PUBLIC rage_world rage_anim rage_audio)
 rage_warnings(rage_story)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")

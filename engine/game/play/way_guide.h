@@ -52,19 +52,23 @@ public:
     void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
     // What is shut on the roads, also for a vehicle: only if no other road gets there it goes through that.
     void barred(const std::vector<Aabb>& boxes) {
-        if (boxes.size() != barred_.size() || (!boxes.empty() && lengthSq(boxes[0].min - barred_[0].min) > 1)) barred_ = boxes, found_ = {}, other_ = {};
+        if (boxes.size() != barred_.size() || (!boxes.empty() && lengthSq(boxes[0].min - barred_[0].min) > 1)) barred_ = boxes, found_ = {}, others_.clear();
     }
     // How long that takes, about, as the distance one could walk meanwhile. If only a road through `closed` gets there it
     // takes ever so much longer.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed = {}, bool leaps = false, bool fetches = false);
     // Whether a driver also leaps over an edge where that is shorter.
     void hurry(bool on) { hurries_ = on; }
-    void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}, other_ = {}; }
+    void clear() { hide(), found_ = {}, others_.clear(); }
+    // Shows nothing, but the ways found so far are good for the next plan.
+    void hide() { line_.clear(), marks_.clear(), known_ = false; }
 
     // Whether the line follows roads or floor all the way; otherwise its ends are straight.
     bool known() const { return known_; }
     // What was `inTheWay` and the line still leads through, as the floor knows no way round it.
     std::vector<Aabb> closed() const;
+    uint64_t work() const { return scratch_.work; }          // links looked at so far
+    void rested() { scratch_.work = 0; }                      // counts anew
     const std::vector<Vec3>& line() const { return line_; }  // from the player to the goal
     float length() const;
     // Where a driver gets off, since only a path goes on from there; else the goal itself.
@@ -126,7 +130,8 @@ private:
     bool known_ = false;
     // The way last found, as long as all is as it was then and one is still on it: to look for it anew takes long.
     void offEdges(const Floor& floor);
-    bool stillOnIt(Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, const std::vector<Aabb>& walls, const std::vector<Vec3>& places);
+    bool backOnto(const NavMesh& nav, Vec3 from, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, std::vector<Vec3>& line);
+    bool stillOnIt(const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, const std::vector<Aabb>& walls, const std::vector<Vec3>& places);
     struct Found {
         std::vector<Vec3> line;
         std::vector<Aabb> inTheWay, parked, walls, locked;
@@ -136,7 +141,8 @@ private:
         Vec3 from, to, roadEnd;
         bool known = false, driving = false;
         int again = 0;  // so often it may still be taken
-    } found_, other_;  // the latter to the goal before that: what is to be opened first and what lies behind take turns
+    } found_;
+    std::vector<Found> others_;  // to other goals, the oldest first: what lies behind a gate, what opens that, and what opens this take turns
     bool goRound(const NavMesh& nav, const Aabb& box);
     bool wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector<Vec3>& out) const;  // by any places that are free
     Leg leg_;

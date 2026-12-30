@@ -43,6 +43,7 @@
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/one_thumb.h"
 #include "engine/game/play/cli/watcher.h"
+#include "engine/game/play/cli/heard.h"
 #include "engine/game/play/cli/leaps.h"
 #include "engine/game/play/cli/made_out.h"
 #include "engine/game/play/cli/things.h"
@@ -112,17 +113,26 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
+    "  --most-links N it is a failure if a step looks at more links of the paths for the arrow. That is what makes steps long in large\n"
+    "                 levels, and unlike the time it is the same on a busy machine. A line with HITCH for each\n"
     "  --paced        a step every 1/60 second as in the app, so that what works beside the game has its time; tells at the end how long steps took\n"
     "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
     "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
     "                 With RAGE_KEPT=PATH what would be saved is written to PATH0, PATH1 and so on, to find what differs\n"
     "  --draws        after every step all is asked for that a picture would show, as in the app, but no picture is made\n"
     "  --sums-from SECONDS  the same at every step from then on\n"
+    "  --things-from N, --things-to N  between these steps: what has changed, by name, each with a sum; see same.sh\n"
+    "  --pictures     loads all that pictures need, as the app does, though none may be asked for\n"
+    "  --end-at N     the end, whatever is still to be done, after so many steps\n"
+    "  --frames HOW   the game gets its time as from a phone: 60, 120, 30 or 15 pictures a second, or uneven, all of these in turn.\n"
+    "                 The bot thinks 15 times a second then, and presses the same at any of them\n"
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
     "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were;\n"
     "                 tells of what goes on and on although whoever it belongs to is dead or gone (STILL HEARD)\n"
+    "  --heard FILE   what became of each sound that was asked for, how well words could be understood and what the picture showed\n"
+    "                 of them, a line each, for heard.py; not together with --asks\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
@@ -213,6 +223,7 @@ const char* kUsage =
     "  break ENTITY [SECONDS]      the bot looks for a place from where it can shoot a gas bottle, and does\n"
     "  foe [SECONDS]               the bot fights the great enemy whose health is shown\n"
     "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
+    "  hears                       the names of the sounds that go on and on now, with --asks or --sums; for --twins-do\n"
     "  listen                      with --sounds: puts the ear, and nothing else, at everything that sounds on and on, and names\n"
     "                 what is not to be heard even there\n"
     "  shot NAME                   save NAME.png\n"
@@ -452,6 +463,7 @@ class Session {
 public:
     std::string gameDir, level, out = ".", wav, table;
     std::FILE* told = nullptr;
+    std::unique_ptr<Heard> heard;  // outlives the sound
     std::string lastTold;
     uint32_t width = 960, height = 540;
     GameOptions options;
@@ -736,6 +748,60 @@ public:
         std::printf("%8.2f  sums: kept %08x, seen %08x, heard %08x, pressed %08x\n", time(), unsigned(kept ^ kept >> 32), unsigned(seen ^ seen >> 32), unsigned(heard ^ heard >> 32), unsigned(pressed ^ pressed >> 32));
     }
 
+    // What a picture is late by, or early: the same time and the same thumbs in other pieces.
+    void inFrames(const GameInput& in) {
+        constexpr float kTick = 1.0f / kTicksPerSecond;
+        // A tap is over with the picture it came in, however long that is. Pressed again is only what was let go in between.
+        constexpr bool GameInput::*kTaps[] = {&GameInput::jump, &GameInput::reload, &GameInput::heal, &GameInput::nextWeapon, &GameInput::previousWeapon, &GameInput::nextAmmo, &GameInput::throwItem,
+                                              &GameInput::nextThrowable, &GameInput::nextScope, &GameInput::gadget, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover};
+        GameInput now = in;
+        for (const auto tap : kTaps) now.*tap = in.*tap && !(tapped.*tap);
+        tapped = in;
+        const auto picture = [&](float ticks) {
+            game->update(ticks * kTick, now);
+            if (draws) game->draw(frame);
+            now.yaw = now.pitch = 0;
+            for (const auto tap : kTaps) now.*tap = false;
+            now.weapon = -1, now.riseLeft = now.riseRight = 0;
+        };
+        const int pace = frames == "uneven" ? int(unevenly() % 5) : frames == "120" ? 0 : frames == "60" ? 1 : frames == "30" ? 2 : 3;
+        if (pace == 4) picture(0.7f), picture(1.6f), picture(0.4f), picture(1.3f);
+        else for (int k = 0; k < 8 >> pace; ++k) picture(0.5f * float(1 << pace));
+    }
+
+    // Each thing that is another one than a step ago, by name.
+    void tellThings() {
+        std::map<std::string, uint64_t> now;
+        const auto put = [&](const std::string& name, const std::vector<uint8_t>& bytes) { now[name] = hashBytes(bytes.data(), bytes.size()); };
+        if (campaign) {
+            game->store();
+            for (const auto& [name, bytes] : campaign->story().extras())
+                if (name != "entrances" && name.compare(0, 14, "part consoles ") != 0) put(name, bytes);
+        }
+        for (const Entity& e : game->world().entities()) {
+            if (!e.active) continue;
+            StateIo io;
+            Entity& own = const_cast<Entity&>(e);  // writing changes nothing
+            io.io(own.hidden), io.io(own.removed), io.io(own.origin), io.io(own.axis.x), io.io(own.axis.y), io.io(own.axis.z);
+            if (own.actor) io.io(own.actor->health), io.io(own.actor->dead), io.io(own.actor->inCombat);
+            if (own.logic) own.logic->state(io);
+            if (own.script) own.script->state(io);
+            put("entity " + std::to_string(e.id) + " " + e.name + " (" + e.className + ")", io.bytes());
+        }
+        StateIo io;
+        Vec3 feet = game->playerFeet();
+        float yaw = game->yaw(), pitch = game->pitch();
+        io.io(feet), io.io(yaw), io.io(pitch), io.io(pressed);
+        put("where the player is, and what he presses", io.bytes());
+        const std::vector<uint8_t> all = game->world().saveState();
+        put("the rest of the level: random numbers, clocks, who comes next", all);
+        for (const auto& [name, sum] : now)
+            if (const auto was = things.find(name); was == things.end() || was->second != sum) std::printf("thing\t%zu\t%.2f\t%s\t%08x\n", steps, time(), name.c_str(), unsigned(sum ^ sum >> 32));
+        for (const auto& [name, sum] : things)
+            if (!now.count(name)) std::printf("thing\t%zu\t%.2f\t%s\tgone\n", steps, time(), name.c_str());
+        things = std::move(now);
+    }
+
     bool startGame(std::string& error) {
         bot.reset();
         // The app keeps its sound where the level stays.
@@ -759,8 +825,9 @@ public:
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects, bot->savesEmps = emps;
         if (person) bot->beLike(has("clumsy") ? clumsyPlayer() : wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
         bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties"), has("newcomer")};
-        if (!sound && (sums || !wav.empty() || !table.empty())) {
+        if (!sound && (sums || heard || !wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
+            if (heard) heard->begin(*sound, assets.map);
             if (!table.empty()) sound->system().setReport(&fates[assets.map]);
             sound->system().setEcho(echo), apply(), sound->begin(*game), room = kNoEntity;
         }
@@ -910,6 +977,17 @@ public:
     int still = 0;  // steps since its clock last went on
     bool credits = false;
     double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
+    void restSound() {
+        if (sound) sound->system().library().rest();
+    }
+    // Only what does not end by itself, so that it can be compared with who has loaded.
+    void hears() {
+        std::map<std::string, int> all;
+        if (sound)
+            for (const auto& [name, where] : sound->system().loops(true)) ++all[name];
+        for (const auto& [name, n] : all) std::printf("hears %s x%d\n", name.c_str(), n);
+        std::printf("hears %zu sounds that go on and on\n", all.size());
+    }
     void listen() {
         if (!sound) return;
         SoundSystem& system = sound->system();
@@ -1306,7 +1384,14 @@ public:
             std::this_thread::sleep_until(stepAt);
         }
         const auto stepped = std::chrono::steady_clock::now();
-        game->step(in);
+        const bool onScreen = game->screen();
+        const uint64_t linksBefore = game->wayWork();
+        if (frames.empty()) game->step(in);
+        else inFrames(in);
+        const uint64_t links = game->wayWork() > linksBefore ? game->wayWork() - linksBefore : 0;
+        mostLinks = std::max(mostLinks, links);
+        if (linksAllowed && links > linksAllowed) ++tooMany, std::printf("%8.2f  HITCH: %zu links of the paths in one step\n", time(), size_t(links));
+        if (heard && (in.use || in.accept || in.decline || (onScreen && !game->screen()))) heard->pressed();
         if (paced) stepTimes.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - stepped).count());
         if (doingsToo) {
             if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
@@ -1323,7 +1408,7 @@ public:
         if (wandered && double(steps - *wandered) / kTicksPerSecond > wanderedLimit) state(), std::printf("DOES NOT GET ON\n"), std::fflush(stdout), std::exit(5);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
-        if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), ms, atWork() - worked);
+        if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work, %zu links\n", time(), ms, atWork() - worked, size_t(links));
         flush();
         if (log) falls.after(*game);
         if (watcher) watcher->step(*game);
@@ -1350,14 +1435,17 @@ public:
             sound->system().library().waitForLoads();  // it runs faster than a player's game: they would come late
             float left[800], right[800];
             sound->mixer().render(left, right, 800);
-            if (!table.empty() && ++listened_ % 60 == 0) leftOver();
+            if (heard) heard->step(*sound, *game, 1.0 / kTicksPerSecond);
+            if ((heard || !table.empty()) && ++listened_ % 60 == 0) leftOver();
             for (int k = 0; k < 800 && !wav.empty(); ++k) samples.push_back(left[k]), samples.push_back(right[k]);
         } else {
             const std::vector<SoundCue> cues = game->takeSounds();
             if (told) tell(cues);
         }
         if (draws) game->draw(frame);
-        if (sums && (steps % size_t(kTicksPerSecond) == 0 || time() >= sumsFrom)) addUp();
+        if (sums && (steps % size_t(frames.empty() ? kTicksPerSecond : kTicksPerSecond / kThought) == 0 || time() >= sumsFrom)) addUp();
+        if (steps >= thingsFrom && steps <= thingsTo) tellThings();
+        if (steps >= endAt) std::printf("ended after %zu steps\n", steps), std::fflush(stdout), std::_Exit(0);
         if (flashes) measureFlashes();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
@@ -1610,6 +1698,12 @@ public:
     bool sums = false, draws = false;  // see addUp
     size_t summed = 0;
     double sumsFrom = 1e9;
+    size_t thingsFrom = SIZE_MAX, thingsTo = SIZE_MAX, endAt = SIZE_MAX;
+    std::map<std::string, uint64_t> things;
+    static constexpr int kThought = 4;  // steps, with --frames
+    std::string frames;
+    GameInput tapped;
+    std::mt19937 unevenly{7};
     uint64_t pressed = 0;
     bool asks = false;  // see askAll
     size_t asked = 0;
@@ -1629,6 +1723,9 @@ public:
     std::optional<size_t> wandered;  // the step it was over at, see "wander"
     double wanderedLimit = 0;
     double total = 0, worst = 0;
+    uint64_t mostLinks = 0;  // of the paths, looked at for the arrow in one step
+    uint64_t linksAllowed = 0;  // 0: any number
+    int tooMany = 0;            // steps that looked at more
     size_t steps = 0;
 
 private:
@@ -1658,6 +1755,7 @@ private:
             if (e && e->active && !(e->actor && e->actor->dead)) continue;
             const auto it = left_.find(l.handle);
             const int seconds = now[l.handle] = it == left_.end() ? 1 : it->second + 1;
+            if (seconds == 4 && heard) heard->leftOver(l.name, e ? e->name : "somebody", e && e->active ? "dead" : "gone");
             if (seconds == 4) std::printf("%8.2f  STILL HEARD %s of %s, who is %s\n", time(), l.name.c_str(), e ? e->name.c_str() : "somebody", e && e->active ? "dead" : "gone");
         }
         left_ = std::move(now);
@@ -1918,7 +2016,7 @@ int main(int argc, char** argv) {
     Twins twins;
     Revisit revisit;
 #endif
-    bool stop = false;
+    bool stop = false, loads = false;
     int i = 3;
     for (; i < argc && !std::strncmp(argv[i], "--", 2); ++i) {
         const std::string o = argv[i];
@@ -2007,17 +2105,32 @@ int main(int argc, char** argv) {
         else if (o == "--draws") s.draws = true;
         else if (o == "--sums") s.sums = true;
         else if (o == "--sums-from") s.sums = true, s.sumsFrom = std::atof(next());
+        else if (o == "--things-from") s.thingsFrom = size_t(std::max(0, std::atoi(next())));
+        else if (o == "--things-to") s.thingsTo = size_t(std::max(0, std::atoi(next())));
+        else if (o == "--end-at") s.endAt = size_t(std::max(1, std::atoi(next())));
+        else if (o == "--pictures") loads = true;
+        else if (o == "--frames") {
+            s.frames = next();
+            const char* const ways[] = {"15", "30", "60", "120", "uneven"};
+            if (std::find(std::begin(ways), std::end(ways), s.frames) == std::end(ways)) return std::fputs(kUsage, stderr), 2;
+        }
         else if (o == "--asks") s.asks = true;
         else if (o == "--slow") s.slow = std::atof(next());
+        else if (o == "--most-links") s.linksAllowed = uint64_t(std::max(0.0, std::atof(next())));
         else if (o == "--paced") s.paced = true;
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
         else if (o == "--sounds") s.table = next();
+        else if (o == "--heard") {
+            const char* const path = next();
+            s.heard = std::make_unique<Heard>(path);
+            if (!s.heard->open()) return std::fprintf(stderr, "could not write %s\n", path), 1;
+        }
         else if (o == "--subtitles") s.told = std::fopen(next(), "w");
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
-    s.pictures = s.filmEvery > 0 || s.flashes;
+    s.pictures = s.filmEvery > 0 || s.flashes || loads;
 #ifdef __linux__
     for (int k = 3; k < i; ++k) {
         const std::string o = argv[k];
@@ -2560,7 +2673,7 @@ int main(int argc, char** argv) {
         const std::string own = twins.dir + "/now.sav";
         if (std::string why; !writeSaveFile(own, s.campaign->pack(*s.game), why)) return void(std::fprintf(stderr, "%s\n", why.c_str()));
         s.assets.settle();
-        s.game->restThreads();
+        s.game->restThreads(), s.restSound();
         if (twins.part(s.gameDir, own, s.campaign->map(), s.deeds.text(), saveFile)) throw Parted();
     };
     if (revisit.on() && s.campaign) {
@@ -3350,6 +3463,8 @@ int main(int argc, char** argv) {
                 s.step(b ? s.bot->toward(b->feet()) : s.bot->stay());
             }
             if (!s.game->screen()) fail("round: not over");
+        } else if (c == "hears") {
+            s.hears();
         } else if (c == "listen") {
             s.listen();
         } else if (c == "foe") {
@@ -4866,7 +4981,7 @@ int main(int argc, char** argv) {
             if (twins.on() && twins.every <= 0 && !saveFile.empty()) {
                 if (!s.campaign->write(s.campaign->pack(), error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 s.assets.settle();
-                s.game->restThreads();
+                s.game->restThreads(), s.restSound();
                 if (twins.part(s.gameDir, saveFile, s.campaign->map(), s.deeds.text(), saveFile)) {
                     // Nothing that the test player remembers from before.
                     s.campaign->setSaveFile(saveFile), todo = twins.plan, at = 0, s.steps = 0, stop = false, trying = false;
@@ -5857,10 +5972,12 @@ int main(int argc, char** argv) {
         const auto at = [&](double part) { return double(t[size_t(part * double(t.size() - 1))]); };
         std::printf("paced: half of the steps took up to %.2f ms, 9 of 10 up to %.2f, 99 of 100 up to %.2f, the longest %.1f\n", at(0.5), at(0.9), at(0.99), at(1));
     }
+    std::printf("most links of the paths looked at in one step: %zu\n", size_t(s.mostLinks));
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
 #ifdef __linux__
     // The threads of the one it was copied from are not there to be waited for.
     if (twins.copied() || revisit.copied()) std::fflush(nullptr), ::_exit(failures ? 1 : 0);
 #endif
-    return failures ? 1 : 0;
+    if (s.tooMany) std::printf("FAILED: %d steps looked at more than %zu links\n", s.tooMany, size_t(s.linksAllowed));
+    return failures || s.tooMany ? 1 : 0;
 }

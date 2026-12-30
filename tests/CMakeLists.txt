@@ -17,6 +17,7 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME read_run_log COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../apple/scripts/read_run_log.py --self-test)
   add_test(NAME made_out COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../engine/game/play/cli/made_out.py)
+  add_test(NAME heard COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../engine/game/play/cli/heard.py)
 endif()
 add_test(NAME version COMMAND ${CMAKE_COMMAND} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/version -P ${CMAKE_CURRENT_SOURCE_DIR}/version_test.cmake)
 

@@ -42,6 +42,8 @@ float secondsOf(double ms) { return ms < 0 ? -1.0f : float(std::min(ms, 3.6e6) /
 
 void toPoint(const Arguments& a, SceneStep& s) {
     s.kind = Kind::MoveTo, s.spot = true, s.at = a.point(0), s.distance = a.real(2);
+    // The last one of "NoFail" is a line, not used: it seems to be for when somebody is in the way ("heads up", and the same
+    // one for every stretch), but nothing shows that.
     // A direction, or angles.
     const Vec3 v = a.point(4);
     const float n = lengthSq(v);
@@ -76,7 +78,9 @@ const Known kKnown[] = {
     {"MoveToPathPoint", [](const Arguments& a, SceneStep& s) { s.kind = Kind::MoveTo, s.entity = a.text(0), s.number = 1; }},
     {"MoveToPathPointNoFail", [](const Arguments& a, SceneStep& s) { s.kind = Kind::MoveTo, s.entity = a.text(0), s.number = 3; }},
     {"WaitForEntity", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Near, s.entity = a.text(0), s.distance = a.real(1); }},
-    {"Idle", [](const Arguments&, SceneStep& s) { s.kind = Kind::Idle; }},
+    // Milliseconds, as for "Wait": it comes after a line that is not waited for, and is as long as that. Below 0 it always is
+    // the last step.
+    {"Idle", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Idle, s.seconds = std::max(0.0f, secondsOf(a.number(0))); }},
     {"SetStandState", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Stand, s.number = int(clampf(float(a.number(0)), 0, 999)); }},
     {"SetSitState", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Sit, s.number = int(clampf(float(a.number(0)), 0, 999)); }},
     {"SetActionNodeGroup", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Place, s.text = a.text(0); }},
@@ -298,6 +302,7 @@ bool playScene(World& world, const std::vector<SceneStep>& steps, uint32_t& step
             if (on) done = on->act(world, actor.id, s, t);
             else if (s.kind == Kind::Say || s.kind == Kind::SayNear) done = !s.flag || t >= kLineAlone;
             else if (s.kind == Kind::Near) done = t >= kNearAlone;
+            if (s.kind == Kind::Idle) done = t >= s.seconds - 1e-4f;
         }
         if (!done) return ++ticks, false;
         ++step, ticks = 0;
@@ -335,7 +340,7 @@ void SceneLogic::state(StateIo& io) {
 void SceneLogic::resumed(World&, Entity&) {
     for (Run& r : runs_)
         // Nobody is on his way any more, and no line is being said: that step begins anew.
-        if (const std::vector<SceneStep>& steps = stepsOf(r); r.step < steps.size() && steps[r.step].kind != Kind::Wait) r.ticks = 0;
+        if (const std::vector<SceneStep>& steps = stepsOf(r); r.step < steps.size() && steps[r.step].kind != Kind::Wait && steps[r.step].kind != Kind::Idle) r.ticks = 0;
 }
 
 bool isManner(const SceneStep& step) {

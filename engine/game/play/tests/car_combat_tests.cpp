@@ -414,9 +414,12 @@ TEST(vehicles_that_hit_each_other_are_the_worse_for_it) {
 TEST(the_man_on_the_tower_shoots_and_can_be_shot) {
     Road r;
     r.files["weapon/weapon/tower"] = "{ edit = { initialAmmoDecl = \"ammo/r\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/r\"; clipSize = 100; } } firingInterval = 75; } }";
-    CHECK(r.start(entity("tower", "idTowerTurret", at(1800, 0, 0) + facing(-1, 0) + "health = 500; maxFireRange = 5000; turretFOV = 90; weapon = { decl = \"weapon/tower\"; } towerGunner = \"man\";" + target("news")) +
+    CHECK(r.start(entity("tower", "idTowerTurret", at(1800, 0, 0) + facing(-1, 0) + "health = 500; maxFireRange = 5000; turretFOV = 90; weapon = { decl = \"weapon/tower\"; } soundTurnstart = \"creak\"; towerGunner = \"man\";" + target("news")) +
                   entity("news", "idTarget_Relay", "") + entity("man", "idAFEntity_Dummy", at(1800, 0, 400) + "isEnemyOfPlayer = true;")));
-    r.run(6);
+    const auto creaks = [&] { return r.game->hums().size() == 1 && *r.game->hums()[0].sound == "creak"; };
+    bool turned = false;
+    for (int i = 0; i < 60; ++i) r.run(0.1), turned |= creaks();
+    CHECK(turned && !creaks());  // it points at him by now
     CHECK(r.logged("tower has seen the player") == 1);
     CHECK(r.game->hud().health < 100);
     for (int i = 0; i < 16 && r.logged("the gunner of tower is dead") == 0; ++i) r.shoot({1800, 0, 440});

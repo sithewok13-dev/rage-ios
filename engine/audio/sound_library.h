@@ -82,6 +82,7 @@ public:
     void resolve(SoundParms& parms);
 
     void waitForLoads();
+    void rest();  // the same, and then there is no thread until something is asked for again: before a copy of this process
     size_t bytesLoaded() const;
     // Why the last recording that failed did so, for example a missing stream file. Empty if none has.
     std::string lastError() const;

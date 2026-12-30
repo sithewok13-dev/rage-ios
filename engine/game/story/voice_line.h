@@ -11,7 +11,8 @@ namespace rage::game {
 struct VoiceLine {
     std::string textKey;  // "#str_vo_...", for the string table
     std::string sample;   // "sound/vo/english/....wav", the recording
-    float seconds = 0;    // a little longer than the recording
+    float seconds = 0;    // mostly a little longer than the recording
+    float shown = 0;      // its text goes then, if above 0 and sooner than that
     std::string gesture;  // clip alias for the line as a whole; mostly empty
 
     struct Viseme {
@@ -36,6 +37,11 @@ struct VoiceLine {
 
 // `language` as in "english". False on damaged data or a missing language.
 bool parseVoiceTrack(const std::vector<uint8_t>& file, std::string_view language, VoiceLine& out, std::string& error);
+
+// Some 20 of the game's lines take seconds more than their recordings, one of them nine: either there is a pause at the
+// end, or the recording was cut after the rest had been made of it. Then the line is over with the recording. The text
+// does not outstay the voice in either case. `recording` in seconds; not above 0 if there is none.
+void fitToRecording(VoiceLine& line, float recording);
 
 // What of the line's text to show `in` seconds after it began: all of it if it is short, else a piece of a sentence or
 // two that goes with what is being said. A piece fits three rows of a small phone.

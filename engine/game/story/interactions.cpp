@@ -66,6 +66,7 @@ Interactions readInteractions(const Field& decl) {
         i.trigger = f->text("messageTriggerEnt");
         i.gameState = lowerName(f->text("interactionGameStateIntDecl"));
         i.noShop = f->boolean("forceNoMerchant");
+        i.finishes = f->boolean("forceDoNotStopOnPlayerDepature");  // spelled like that
         for (const Field* o : f->list("oneOffClothesInteraction.clothingData"))
             if (const std::string item = lowerName(o->text("clothing")); !item.empty()) i.outfits.push_back({item, o->text("responseVO")});
         for (const std::string& c : f->names("raceCircuits")) i.circuits.push_back(lowerName(c));

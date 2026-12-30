@@ -18,6 +18,7 @@
 # After a mission that failed it goes on from the last save, as the app does.
 # One line for each seed at the end: END with the falls and the missions lost, or STANDS STILL, STOPPED (a crash, or no more to do) with the
 # level and the save to go on from. Fails if any of them did not get to the end.
+# Fails, too, if a level's script went round without an end, other than where the game's own script is known to.
 # The same program, seed, options and save give the same run, step by step: a fault comes again, and one mended goes on from it.
 set -u
 if [ $# -lt 4 ]; then sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0"; exit 2; fi
@@ -65,4 +66,12 @@ mkdir -p "$3" && out=$(realpath "$3") || exit 2
 shift 3
 cd "$out" || exit 2
 printf '%s\n' "$@" | xargs -P "${JOBS:-2}" -I{} bash -c 'one "$@"' _ "$play" "$game" "$out" {}
-for seed in "$@"; do grep -q ': END ' "$out/$seed.result" || exit 1; done
+bad=0
+# There somebody who is taken away is asked to go on moving; the machine lets it try twice a second.
+known='power_surge: no end in searchLoop$'
+for seed in "$@"; do
+    grep -q ': END ' "$out/$seed.result" || bad=1
+    endless=$(grep "  the script of .*: no end in " "$out/$seed.txt" | grep -v "$known" | sed 's/^ *[0-9.]* *//' | sort -u)
+    if [ -n "$endless" ]; then echo "$seed: $endless"; bad=1; fi
+done
+exit $bad

@@ -15,6 +15,8 @@ constexpr float kOnVehicle = 0.35f, kOnFoot = 0.3f;  // factors on the damage of
 constexpr float kSpread = 1.7f * kPi / 180;
 constexpr float kFire = 2.2f, kRest = 1.6f, kNotice = 0.9f;  // seconds
 constexpr float kGunnerHealth = 90;
+constexpr float kTurnHeard = 0.05f, kTurnRings = 0.15f, kTurnWithin = 4096;  // from this fast on, radians per second; so long after it; units
+constexpr uint64_t kHumKey = 0x544f570000000000ull;
 constexpr Vec3 kManBox{26, 26, 84};
 constexpr const char* kShot = "weapon/useable_turret/mono_fire_01";
 
@@ -58,7 +60,12 @@ public:
             const float far = length(g.playerFeet() - t.at);
             if (far > t.range * 1.6f) continue;
             pose(g, t);
-            if (t.gunner > 0) command(g, t, far);
+            if (t.gunner <= 0) continue;
+            const float before = t.yaw;
+            command(g, t, far);
+            if (std::fabs(std::remainder(t.yaw - before, 2 * kPi)) > kTurnHeard * kDt) t.heard = kTurnRings;
+            else t.heard -= kDt;
+            if (t.heard > 0 && !t.turning.empty() && far < kTurnWithin) g.hum(kHumKey + uint64_t(t.entity), t.turning, t.seat, 0, 0);
         }
     }
 
@@ -160,7 +167,7 @@ private:
         std::string name;
         const CharacterModel* model = nullptr;
         const CharacterModel* man = nullptr;
-        std::string idle, death, seatJoint, yawJoint, pitchJoint, fall, notice;
+        std::string idle, death, seatJoint, yawJoint, pitchJoint, fall, notice, turning;
         WeaponDef weapon;
         Vec3 at;
         Mat4 place;
@@ -172,7 +179,7 @@ private:
         Vec3 seat, muzzle;
         float yaw = 0, pitch = 0, looked = 0;  // yaw in the world
         enum class Phase : uint8_t { Look, Notice, Fire, Rest } phase = Phase::Look;
-        float left = 0, shot = 0, woken = 0, since = 0;
+        float left = 0, shot = 0, woken = 0, since = 0, heard = 0;
         bool sees = false, fallen = false, there = false;
     };
 
@@ -200,7 +207,7 @@ private:
             t.range = number(f, "maxFireRange", number(f, "maxRange", 6000, 100, 50000), 100, 50000);
             t.view = radians(number(f, "turretFOV", 45, 5, 360)) * 0.5f, t.sweep = radians(number(f, "searchAngle", 180, 0, 360)) * 0.5f;
             t.yawJoint = f.text("nameRotation"), t.pitchJoint = f.text("namePitch");
-            t.fall = f.text("soundDying"), t.notice = f.text("soundTargetAquired");
+            t.fall = f.text("soundDying"), t.notice = f.text("soundTargetAquired"), t.turning = f.text("soundTurnstart");
             readWeapon(*g.assets().decls, f.text("weapon.decl"), t.weapon);
             t.weapon.interval = clampf(t.weapon.interval, 0.05f, 2);
             if (t.weapon.shotSound.empty()) t.weapon.shotSound = kShot;
