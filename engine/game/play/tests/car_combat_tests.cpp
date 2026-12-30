@@ -440,6 +440,72 @@ TEST(a_fight_on_the_road_goes_on_with_a_save) {
     CHECK(again.foeOf("near").mind == VehicleBrain::State::Attack);
 }
 
+// Drives on till the foe has left its place for good, falls there and is put back.
+static void fallsNear(Road& r, const std::string& foe, Vec3 home) {
+    GameInput in;
+    in.forward = 1;
+    r.run(3, in);
+    for (int i = 0; i < 80 && length(r.foeOf(foe).at - home) < 2000; ++i) r.run(0.25);
+    CHECK(length(r.foeOf(foe).at - home) >= 2000);
+    r.game->hurtPlayer(9000, {3000, 0, 40}, kNoEntity);
+    CHECK(!r.game->playerAlive());
+    for (int i = 0; i < 600 && !r.game->playerAlive(); ++i) r.run(1 / 60.0);
+    CHECK(r.game->playerAlive());
+    r.run(1 / 60.0);
+}
+
+TEST(vehicles_go_back_to_their_places_when_the_player_falls) {
+    Road r;
+    const Vec3 home{2000, 5500, 10};  // beside the road, not before him as he gets up
+    CHECK(r.begin(Road::enemy("foe", 2000, 5500)));
+    r.board();
+    const auto peace = [&] {
+        double t = 0;
+        r.game->car()->vehicle.put({axisAngle({0, 0, 1}, 0), {3000, 0, 12}});
+        for (; t < 20 && r.foeOf("foe").mind != VehicleBrain::State::Attack; t += 0.25) r.run(0.25);
+        return t;
+    };
+    fallsNear(r, "foe", home);
+    CHECK(length(r.foeOf("foe").at - home) < 100);
+    const double first = peace();
+    fallsNear(r, "foe", home);
+    CHECK(length(r.foeOf("foe").at - home) < 100);
+    const double again = peace();
+    CHECK(first > 3 && first < 6 && again > 7 && again < 10);
+}
+
+TEST(no_vehicle_appears_where_the_player_sees_it_as_he_gets_up) {
+    Road r;
+    const Vec3 home{6000, 0, 10};
+    CHECK(r.begin(Road::enemy("foe", 6000, 0)));
+    r.board();
+    fallsNear(r, "foe", home);
+    CHECK(length(r.foeOf("foe").at - home) > 1000 && r.logged("is back at its place") == 0);
+}
+
+TEST(vehicles_that_a_job_counts_stay_where_they_are_when_the_player_falls) {
+    Road r;
+    const Vec3 home{2000, 5500, 10};
+    r.files["job/jobs/road"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; count = 1; } } } }";
+    CHECK(r.begin(Road::enemy("foe", 2000, 5500) +
+                  entity("sender", "idTarget_DynamicVehicleAiController", "firstVehicles = { num = 1; item[0] = \"foe\"; } numNormalVehicles = 1; dynamicJob = \"jobs/road\";") +
+                  entity("alarm", "idTarget_VehicleAi", target("sender") + "state = \"DYNJOB_ENEMY_RETURN\";")));
+    r.board();
+    r.game->world().activate(r.game->world().find("alarm")->id, r.game->world().player());
+    r.run(1);
+    fallsNear(r, "foe", home);
+    CHECK(length(r.foeOf("foe").at - home) > 1000 && r.logged("is back at its place") == 0);
+}
+
+TEST(vehicles_of_the_last_drive_stay_where_they_are_when_the_player_falls) {
+    Road r;
+    const Vec3 home{2000, 5500, 10};
+    CHECK(r.begin(Road::enemy("foe", 2000, 5500, "death = { triggerAfterWave = \"next\"; }") + Road::enemy("next", 9000, 9000, "startActive = false;")));
+    r.board();
+    fallsNear(r, "foe", home);
+    CHECK(length(r.foeOf("foe").at - home) > 1000 && r.logged("is back at its place") == 0);
+}
+
 TEST(the_vehicle_has_music_that_grows_wild_in_a_fight) {
     Road r;
     r.assets.car->spec.sounds.music = "calm", r.assets.car->spec.sounds.fightMusic = "wild";
