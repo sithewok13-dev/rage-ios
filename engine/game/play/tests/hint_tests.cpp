@@ -183,9 +183,12 @@ TEST(the_way_out_is_not_spoken_of_before_all_has_been_said) {
 
 TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
     const std::string job = "jobs/wasteland1/wellspring/rescuetheresistanceleader", gun = "weapon/regimemachinegun";
-    for (const bool owns : {false, true}) {
+    for (const int has : {0, 1, 2, 3}) {
+        const bool owns = (has & 1) != 0, machine = (has & 2) != 0;
         School r;
         r.files["job/" + job] = "{ edit = { } }";
+        r.files["inventoryitem/inventory/monocular"] = "{ edit = { maxCount = 1; } }";
+        r.files["inventoryitem/deployable/turret"] = "{ edit = { maxCount = 9; } }";
         r.files[gun] = "{ edit = { clipSize = 40; } }";
         Story story(*r.assets.decls);
         story.newGame("game/test", "start");
@@ -194,13 +197,16 @@ TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
         CHECK(r.start("", o));
         r.walk();
         if (owns) r.game->give(gun, 1);
+        r.game->give("inventory/monocular", 1);  // that is no help
+        if (machine) CHECK(r.game->give("deployable/turret", 1) == 1);
         r.run(2);
         CHECK(r.shown().empty());
         r.game->world().applyJob(job, JobState::Accepted);
         r.run(1);
         CHECK((r.shown().find("Authority machine gun") != std::string::npos) == !owns);
+        CHECK((r.shown().find("sentry bots") != std::string::npos) == !machine);
         r.run(20);
-        CHECK(r.shown().empty() && r.logged("hint own/prison_rounds") == (owns ? 0 : 1));  // once
+        CHECK(r.shown().empty() && r.logged("hint own/prison_rounds") == (owns && machine ? 0 : 1));  // once
     }
 }
 

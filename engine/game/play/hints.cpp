@@ -416,10 +416,17 @@ private:
             const std::vector<Inventory::Weapon> all = g.inventory().weapons();
             Hint h;
             h.name = kPrisonHint, h.walking = true, h.seconds = 14;
-            h.touch = "Most of the ammo in the prison is for the Authority machine gun. The shop in Wellspring sells one";
-            if (Goods gun; g.assets().decls && readGoods(*g.assets().decls, kPrisonGun, gun) && gun.price > 0) h.touch += " for " + std::to_string(gun.price) + " dollars";
-            h.pad = h.touch += ".";
-            if (std::none_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); })) want(g, std::move(h));
+            if (std::none_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); })) {
+                h.touch = "Most of the ammo in the prison is for the Authority machine gun. The shop in Wellspring sells one";
+                if (Goods gun; g.assets().decls && readGoods(*g.assets().decls, kPrisonGun, gun) && gun.price > 0) h.touch += " for " + std::to_string(gun.price) + " dollars";
+                h.touch += ".";
+            }
+            // Who fights there with machines of his own hardly falls.
+            const auto& items = g.inventory().state().items;
+            if (std::none_of(items.begin(), items.end(), [](const auto& i) { return i.second > 0 && (i.first.rfind("deployable/", 0) == 0 || i.first.rfind("vehicle/rcbombcontroller", 0) == 0); }))
+                h.touch += h.touch.empty() ? "The prison is hard. Bring turrets or sentry bots if you can make them." : " Bring turrets or sentry bots too, if you can make them.";
+            h.pad = h.touch;
+            if (!h.touch.empty()) want(g, std::move(h));
         }
         for (const auto& l : kLongFights)
             if (sameName(g.assets().map, l.town) && g.world().jobs().state(l.job) == JobState::Accepted) want(g, supplies(g, l.job, true));
