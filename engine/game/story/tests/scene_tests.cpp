@@ -895,6 +895,31 @@ TEST(a_job_that_is_done_leads_to_whom_it_names_without_a_mark) {
     }
 }
 
+// A race that somebody dared him to: who has left it, or lost it, finds the way back to him.
+TEST(a_challenge_that_was_not_won_leads_back_to_who_gave_it) {
+    for (const std::string more : {"", "jobTimerEvent = \"show/one\"; "}) for (const bool here : {true, false}) {
+        Rig r((here ? settler("bob", 500) : std::string()) + entity("inn", "idVolume_ShowGui_Leveltransition", at(700, 0) + "targets = { num = 1; item[0] = \"to_inn\"; }") +
+              entity("to_inn", "idTarget_LevelTransition", "mapName = \"game/wild/inn\"; spawnSpot = \"s\";"));
+        const std::string job = "jobs/wild/inn/dare";
+        r.files["job/" + job] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#bob\"; " + more + "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#win\"; } } } }";
+        CHECK(r.enter());
+        CHECK(!r.story.canFollow(job));
+        r.world->applyJob(job, JobState::Accepted);
+        CHECK(r.story.canFollow(job) == more.empty());
+        if (!more.empty()) continue;
+        r.story.follow(job);
+        const Objective o = r.story.objective(*r.world);
+        const Entity* const e = r.world->get(o.entity);
+        CHECK(o.job == job && o.noteKey == "#win" && e && e->name == (here ? "bob" : "inn") && o.personKey == (here ? "#bob" : ""));
+        // Or to where it is played.
+        Rig stand(settler("bob", 500) + entity("stand", "idInfo", at(-300, 0) + "completionJob = \"" + job + "\";"));
+        stand.files["job/" + job] = r.files["job/" + job];
+        CHECK(stand.enter());
+        stand.world->applyJob(job, JobState::Accepted), stand.story.follow(job);
+        CHECK(stand.story.objective(*stand.world).entity == stand.world->find("stand")->id);
+    }
+}
+
 // The main story goes on with somebody in another level, and only has a mark there.
 TEST(who_is_done_in_a_side_level_is_led_out) {
     for (const std::string type : {"JOBTYPE_OPTIONAL", "JOBTYPE_OPTIONAL_POSTED", "JOBTYPE_REQUIRED"}) {
