@@ -1007,6 +1007,30 @@ void Game::findWay() {
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
             if (dead || (line.size() > 1 && (car || round || plunge || !locks.on(line, false)))) guide_.follow(line, ground);
+            // Right before what is shut the paths may know no way round it, though they do from some steps away. Until the search is through.
+            if (!round || dead || car || key || line.size() > 1 || !floorWay_.seeking()) aside_.reset();
+            else {
+                const auto past = [&] {
+                    const std::vector<Vec3>& way = guide_.line();
+                    if (!guide_.known() || locks.on(way, true) || throughWall(way)) return false;
+                    for (size_t i = 1; i < way.size(); ++i)
+                        if (std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return FloorWay::crosses(way[i - 1], way[i], b); })) return false;
+                    return true;
+                };
+                constexpr int kAsked = 4;  // each half second
+                if (past() || lengthSq(asideTo_ - wayTo_) > 1 || (aside_ && length(*aside_ - motion_.feet) < kBody * 2)) aside_.reset(), asideTo_ = wayTo_;
+                if (!past()) {
+                    bool leads = false;
+                    for (int n = 0; n < kAsked && !leads; ++n) {
+                        const std::optional<Vec3> at = aside_ ? aside_ : stepsAside();
+                        aside_.reset();
+                        if (!at) continue;
+                        planPast({}, &*at);
+                        if (leads = past(); leads) aside_ = at, guide_.begin(motion_.feet, {*at}, ground);
+                    }
+                    if (!leads) plan();
+                }
+            }
             if (car) shutForCar(line);
             if ((dead || round || plunge) && line.size() > 1) wayBlocked_ = blockedBy(line);
             wayNone_ |= dead && !key && !car && !floorWay_.seeking() && line.empty();
@@ -1580,6 +1604,21 @@ EntityId Game::blockedBy(const std::vector<Vec3>& line) {
         return id;
     }
     return kNoEntity;
+}
+
+std::optional<Vec3> Game::stepsAside() {
+    constexpr int kWays = 8;
+    constexpr float kFar[] = {150, 300, 450};
+    const int n = asideNext_++ % (kWays * int(std::size(kFar)));
+    const float a = float(n % kWays) * 2 * kPi / kWays;
+    Vec3 at = motion_.feet + Vec3{std::cos(a), std::sin(a), 0} * kFar[n / kWays];
+    TraceHit hit;
+    float z = at.z;
+    for (const float up : {30.0f, 60.0f})
+        if (solids_->trace(motion_.feet + Vec3{0, 0, up}, at + Vec3{0, 0, up}, kContentsSolid | kContentsPlayerClip, hit)) return std::nullopt;
+    if (!treadAt(at, z) || std::fabs(z - at.z) > 40) return std::nullopt;
+    at.z = z;
+    return at;
 }
 
 // What carries the player on: ziplines, one way, and the lift that hangs on a chain.

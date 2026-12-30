@@ -726,6 +726,10 @@ private:
     EntityId lastBombCar(const Entity& store);  // the same for the car that blows that up
     float noBombCar_ = 0;
     void lastGrinder();                 // and for the lock before him
+    std::optional<Vec3> aside_;         // a few steps from here, from where the paths know a way round what is shut
+    Vec3 asideTo_;
+    int asideNext_ = 0;
+    std::optional<Vec3> stepsAside();   // the next place to ask about
     EntityId grindsAt_ = kNoEntity;     // the one that the arrow led to
     float noGrinder_ = 0;               // seconds beside it without the tool
     EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp
