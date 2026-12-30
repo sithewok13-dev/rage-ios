@@ -264,6 +264,16 @@ TEST(walking_through_a_door) {
     }
 }
 
+TEST(to_idle_takes_its_time) {
+    Rig r(counter("half") + counter("end") + scene("play", "ann", {{"PlayVoiceOver", {line("vo/a"), ""}}, {"Idle", {number(2000)}}, {"Trigger", {text("half")}}, {"Idle", {}}, {"Idle", {number(-1)}}, {"Trigger", {text("end")}}}));
+    CHECK(r.enter());
+    r.start("play");
+    r.seconds(1.8);
+    CHECK(!r.set("half"));
+    r.seconds(0.4);
+    CHECK(r.set("half") && r.set("end"));
+}
+
 TEST(a_loudspeaker_has_a_subtitle) {
     Rig r(entity("horn", "idSound", at(50, 0) + "waitForTrigger = true; voiceOver = \"vo/horn\"; voiceOverTalkerName = \"#horn\";"));
     CHECK(r.enter());
