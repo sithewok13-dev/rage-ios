@@ -150,18 +150,24 @@ std::shared_ptr<const AnimClip> ClipLibrary::find(const Md6Def& def, std::string
 }
 
 void ClipPlayer::play(std::shared_ptr<const AnimClip> clip, bool loop, float fadeSeconds) {
+    if (lasted_) {
+        if (fade_ >= fadeLength_) from_.clear(), past_.clear();  // nothing of those is left
+        if (past_.size() >= kMostPast) past_.erase(past_.begin());
+        past_.push_back({std::move(clip_), frame_, fade_, fadeLength_});
+    }
     clip_ = std::move(clip);
-    loop_ = loop;
+    loop_ = loop, lasted_ = false;
     frame_ = previous_ = 0;
     fade_ = 0;
-    from_ = shown_;
-    fadeLength_ = from_.empty() ? 0 : std::max(0.0f, fadeSeconds);
+    fadeLength_ = from_.empty() && past_.empty() ? 0 : std::max(0.0f, fadeSeconds);
+    ++changes_;
 }
 
 RigidTransform ClipPlayer::update(float seconds) {
     previous_ = frame_;
     if (!(seconds > 0) || !std::isfinite(seconds)) return {};
     fade_ += seconds;
+    lasted_ = true, ++changes_;
     if (!clip_ || !(speed > 0) || clip_->lastFrame() <= 0) return {};
     const float last = clip_->lastFrame();
     const float next = frame_ + std::min(seconds * speed * float(clip_->framesPerSecond()), last * 100);
@@ -178,20 +184,25 @@ RigidTransform ClipPlayer::update(float seconds) {
     return motion * rootMotion(*clip_, 0, frame_);
 }
 
-void ClipPlayer::pose(const Skeleton& skeleton, Pose& out) {
-    if (clip_) {
-        clip_->sample(frame_, skeleton, out);
-        removeRootMotion(*clip_, out);
+void ClipPlayer::show(const Moment& m, const Skeleton& skeleton, const Pose& from, Pose& out) {
+    if (m.clip) {
+        m.clip->sample(m.frame, skeleton, out);
+        removeRootMotion(*m.clip, out);
     } else {
         out = skeleton.bind;
     }
-    if (fade_ < fadeLength_ && from_.size() == out.size()) {
-        const float t = fade_ / fadeLength_;
-        Pose mixed = from_;
+    if (m.fade < m.fadeLength && from.size() == out.size()) {
+        const float t = m.fade / m.fadeLength;
+        Pose mixed = from;
         blendPose(mixed, out, t * t * (3 - 2 * t));
         out = std::move(mixed);
     }
-    shown_ = out;
+}
+
+void ClipPlayer::pose(const Skeleton& skeleton, Pose& out) {
+    for (const Moment& m : past_) show(m, skeleton, from_, out), std::swap(from_, out);
+    past_.clear();
+    show({clip_, frame_, fade_, fadeLength_}, skeleton, from_, out);
 }
 
 }  // namespace rage

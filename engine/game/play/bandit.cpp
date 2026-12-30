@@ -1543,8 +1543,13 @@ Mat4 Bandit::placement(float ahead) const {
 }
 
 void Bandit::pose() {
-    if (posed_ || !model_) return;
-    posed_ = true;
+    if (!model_) return;
+    Posed now;
+    now.doll = doll_.active(), now.dead = state_ == State::Dead;
+    if (now.doll) now.yaw = yaw_, now.feet = motion_.feet;
+    else now.moves = player_.changes(), now.pain = pain_.get(), now.painFrame = pain_ ? painFrame_ : 0, now.up = aimPitch_ + 0.12f * kick_;
+    if (posed_ && now == posedOf_) return;
+    posed_ = true, posedOf_ = now;
     const Skeleton& skeleton = model_->model.skeleton;
     if (doll_.active()) {
         doll_.pose(joints_);
@@ -1559,8 +1564,8 @@ void Bandit::pose() {
         pain_->sample(painFrame_, skeleton, twitch);
         addPose(pose_, twitch, 1);
     }
-    const float up = aimPitch_ + 0.12f * kick_;
-    if (state_ != State::Dead && std::fabs(up) > 0.01f && !model_->aim.empty())
+    const float up = now.up;
+    if (!now.dead && std::fabs(up) > 0.01f && !model_->aim.empty())
         turnJoints(skeleton, pose_, model_->aim, axisAngle({0, 1, 0}, -up));
     modelMatrices(skeleton, pose_, joints_);
     skinningPalette(skeleton, joints_, palette_);
