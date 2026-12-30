@@ -500,7 +500,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 348: Normal
 - 348: Large
 - 348: Largest
-- 349: Subtitles, hints and messages while you play. Automatic: as in the settings of your
+- 349: Subtitles, hints, messages, and these menus. Automatic: as in the settings of your
 - 350: Speed and distance
 - 350: Automatic
 - 351: Automatic:

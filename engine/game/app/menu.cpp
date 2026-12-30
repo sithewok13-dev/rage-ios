@@ -371,7 +371,7 @@ void Menu::build() {
         add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Tells you which button to press when you first need it"));
         static constexpr TextSize kSizes[] = {TextSize::Automatic, TextSize::Normal, TextSize::Large, TextSize::Largest};
         add(choice("Text size", {"Automatic", "Normal", "Large", "Largest"}, int(std::find(std::begin(kSizes), std::end(kSizes), settings_.textSize) - std::begin(kSizes)),
-                   [](Settings& s, int i) { s.textSize = kSizes[std::clamp(i, 0, 3)]; }, "Subtitles, hints and messages while you play. Automatic: as in the settings of your " + facts_.device));
+                   [](Settings& s, int i) { s.textSize = kSizes[std::clamp(i, 0, 3)]; }, "Subtitles, hints, messages, and these menus. Automatic: as in the settings of your " + facts_.device));
         add(choice("Speed and distance", {"Automatic", "mph", "km/h"}, int(settings_.units), [](Settings& s, int i) { s.units = Units(i); },
                    std::string("Automatic: ") + (facts_.miles ? "miles" : "kilometers") + ", as in your region"));
         break;
