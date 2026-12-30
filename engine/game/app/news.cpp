@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 29, 2026",
          {
+             "Places where one could get stuck for good are mended, in the dam, the power plant and the Authority base.",
+             "Your turrets and bots no longer shoot at friends.",
+             "Road fights, and leaving the app on a zipline or in a jump, no longer cost you your progress.",
+             "After the credits you can go on playing, and two hints come before things are gone for good.",
+             "Sparks look right, and nothing flashes as fast as before.",
+         }},
+        {1622,
+         "December 29, 2026",
+         {
              "Leaving the app in a fight now saves nearly every time, and enemies still know you after loading.",
              "The wingstick flies farther, hits more often and comes back.",
              "Levels load faster, and the arrow finds its way to Sally and around Dan's house.",
