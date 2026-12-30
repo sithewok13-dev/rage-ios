@@ -1233,6 +1233,7 @@ private:
 
     std::vector<SoundCue> sounds_;
     std::vector<std::string> log_;
+    std::set<std::string> endless_;  // loops of the script already told of
     friend class Means;
     std::string means_;                       // see deeds.h
     std::map<std::string, int> killsWith_;    // of one turret, bomb car or such

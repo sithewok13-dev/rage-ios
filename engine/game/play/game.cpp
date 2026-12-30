@@ -1193,6 +1193,10 @@ void Game::step(const GameInput& input) {
     for (const auto& p : parts_)
         if (p->holds(*this)) return;
     ++ticks_;
+    // Once for each: a loop of the level's script that found no end, which costs time for nothing and may be waited for.
+    if (options_.trace && ticks_ % kTicksPerSecond == 0)
+        for (const std::string& what : scriptComplaints(*world_))
+            if (what.rfind("no end in ", 0) == 0 && endless_.insert(what).second) log("the script of " + (options_.story ? options_.story->map() : "this level") + ": " + what);
     sparedFor_ = std::max(0.0f, sparedFor_ - kStep), sinceBack_ += kStep;
     stirred_ |= input.forward != 0 || input.right != 0 || input.jump;
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f), sinceFlash_ += kStep;
