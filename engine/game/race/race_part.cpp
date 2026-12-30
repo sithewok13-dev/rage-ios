@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cmath>
 #include <set>
+#include <utility>
 
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/car_combat.h"
@@ -118,6 +119,9 @@ public:
         screen_.reset();
         state_ = State::Waiting, ready_ = true;
         g.story()->settleVisit(false);
+        // Once more for the same job: it would stay lost, whoever wins now.
+        for (const std::string& job : std::exchange(forfeit_, {}))
+            if (g.world().jobs().state(job) == JobState::Failed) g.world().applyJob(job, JobState::Accepted);
         active_ = 0;
         since_ = clock_ = wrong_ = reset_ = lost_ = 0, shown_ = -1, over_ = false;
         const RaceCourse::Start& first = course_.starts[0];
@@ -574,6 +578,9 @@ private:
         won_.clear();
         for (const RaceDef::Prize& p : race_.prizes)
             if (me.place == 1 && g.story()->count(p.item) == 0) won_.push_back(p.item);
+        forfeit_.clear();
+        for (const std::string& job : race_.atStake)
+            if (g.world().jobs().state(job) == JobState::Accepted) forfeit_.push_back(job);
         g.story()->raceOver(race_.name, me.place, &g.world());
         g.deed("met/race");
         if (me.place == 1) g.deed("won/" + race_.name);
@@ -608,6 +615,7 @@ private:
     }
 
     State state_ = State::None;
+    std::vector<std::string> forfeit_;  // the jobs that were under way when it was over
     bool problem_ = false, ready_ = false, self_ = false, over_ = false, cleared_ = false;
     std::set<EntityId> runners_;  // see ofTrack
     RaceDef race_;
