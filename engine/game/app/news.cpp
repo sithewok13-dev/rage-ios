@@ -10,6 +10,7 @@ const std::vector<News>& news() {
              "The first pages are short now, and Getting started begins with five steps.",
              "Each difficulty says in a sentence what it is like.",
              "Finished jobs and a full bag are folded, so the lists are short.",
+             "The arrow no longer leads to a door that only opens later, and swings to and fro less.",
          }},
         {1823,
          "December 30, 2026",
