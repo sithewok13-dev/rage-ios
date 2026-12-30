@@ -116,19 +116,17 @@ private:
     // How long that takes; 0 when nobody knows, and less when there is no speaker.
     float say(Game& game, const Manager& m, const Entity& self, const std::string& what) {
         std::vector<const Entity*> speakers;
-        const Entity* nearest = nullptr;
-        const Vec3 ear = game.playerFeet();
+        std::vector<Loudspeaker> from;
         for (const std::string& t : self.targets)
             if (const Entity* s = game.world().find(t); s && s->present()) {
                 speakers.push_back(s);
-                if (!nearest || lengthSq(s->origin - ear) < lengthSq(nearest->origin - ear)) nearest = s;
+                from.push_back({s->origin, float(s->fields.number("parms.maxDistance", 1024))});
             }
-        if (!nearest) return -1;
+        if (speakers.empty()) return -1;
         std::string sound = what;
         float length = 0;
         if (VoiceLine line; m.spoken && game.people()) {
-            const bool near = lengthSq(nearest->origin - ear) < square(float(nearest->fields.number("parms.maxDistance", 1024)));
-            if (game.people()->caption(self.id, what, m.speaker, uint32_t(game.looks(0, 65536)), near ? &nearest->origin : nullptr, line)) {
+            if (game.people()->caption(self.id, what, m.speaker, uint32_t(game.looks(0, 65536)), from, line)) {
                 if (!line.sample.empty()) sound = line.sample;
                 length = clampf(line.seconds, 0, 600);
             }

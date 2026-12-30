@@ -181,6 +181,24 @@ TEST(voice_tracks) {
         }
 }
 
+TEST(lines_that_take_longer_than_their_recordings) {
+    VoiceLine usual;
+    usual.seconds = 3, usual.words = {{0, 1, "one"}, {2, 0.9f, "two"}};
+    usual.visemes = {{0, 1, 0, 1, 1}, {2.5f, 0.4f, 0, 1, 1}};
+    VoiceLine l = usual;
+    fitToRecording(l, 2.9f), CHECK(l.seconds == 3 && l.shown == 0 && l.words.size() == 2);
+    fitToRecording(l, 0), CHECK(l.seconds == 3 && l.shown == 0);  // there is none
+    // A pause at the end: whoever speaks still takes his time, only the text goes.
+    l.seconds = 7;
+    fitToRecording(l, 3);
+    CHECK(l.seconds == 7 && l.shown == 3.5f && l.words.size() == 2);
+    CHECK(subtitlePart("Hello.", l, 3.4f) == "Hello." && subtitlePart("Hello.", l, 3.6f).empty());
+    // The recording was cut later on.
+    l = usual;
+    fitToRecording(l, 1);
+    CHECK(l.seconds == 1.5f && l.words.empty() && l.visemes.size() == 1);
+}
+
 TEST(ways_through_an_animation_web) {
     const auto node = [](const std::string& name, const char* wrap, const std::string& edges) {
         return "node \"" + name + "\" { blendTrees { tree { anims { alias {\nname \"clip_" + name + "\"\nwrap " + wrap + "\n} } } } edges { " + edges + " } }\n";
@@ -521,6 +539,28 @@ TEST(whoever_can_be_talked_to_is_not_out_of_earshot) {
     CHECK(!r.subtitles.empty() && r.subtitles.back() == "#vo/offer");
     r.steps(125);
     CHECK(r.people->offer() != nullptr);
+}
+
+TEST(some_say_it_to_the_end_when_he_goes_away) {
+    for (const bool finishes : {false, true}) {
+        Rig r;
+        std::string& ann = r.files["aiplayerinteraction/talk/ann"];
+        const std::string name = "interactName = \"Fetch\";";
+        if (finishes) ann.insert(ann.find(name), "forceDoNotStopOnPlayerDepature = true; ");
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        const Vec3 her = r.world->get(r.ann().entity())->origin;
+        r.look(her - Vec3{100, 0, 0}, 0);
+        r.steps(2);
+        r.people->use(*r.world);
+        r.steps(10);
+        CHECK(r.ann().talking());
+        r.look(her - Vec3{500, 0, 0}, 0);
+        r.steps(10);
+        CHECK(r.ann().talking() == finishes);
+        r.steps(200);
+        CHECK(!r.ann().talking() && !r.people->offer());  // nothing to answer from there
+    }
 }
 
 TEST(jobs_that_follow_jobs_and_keep_what_they_asked_for) {

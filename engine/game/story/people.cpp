@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/game/world/entities_common2.h"
+#include "engine/audio/sound_library.h"
 #include "engine/formats/resources.h"
 #include "engine/game/world/job_board.h"
 
@@ -62,7 +63,8 @@ PeopleSources peopleFromGame(std::shared_ptr<const GameData> game, std::shared_p
     PeopleSources s;
     s.text = std::move(text);
     s.clip = [clips](const Md6Def& def, const std::string& name) { return clips->find(def, name); };
-    s.line = [game, &decls](const std::string& voiceOver, uint32_t pick, VoiceLine& out) {
+    const auto sounds = std::make_shared<SoundLibrary>(makeGameSoundSource(*game), SoundLibrary::Options{false, 0});
+    s.line = [game, sounds, &decls](const std::string& voiceOver, uint32_t pick, VoiceLine& out) {
         const Field* d = decls.find("voiceover", voiceOver);
         const std::vector<std::string> tracks = d ? d->names("edit.tracks") : std::vector<std::string>();
         if (tracks.empty()) return false;
@@ -70,7 +72,9 @@ PeopleSources peopleFromGame(std::shared_ptr<const GameData> game, std::shared_p
         std::string error;
         const GameData::Hit hit = game->find("voicetrack", lowerName(tracks[pick % tracks.size()]));
         // A few lines were not recorded in every language: then there is only the text, for as long as it takes in English.
-        return hit && game->read(hit, bytes, error) && (parseVoiceTrack(bytes, game->language(), out, error) || parseVoiceTrack(bytes, "english", out, error));
+        if (!hit || !game->read(hit, bytes, error) || !(parseVoiceTrack(bytes, game->language(), out, error) || parseVoiceTrack(bytes, "english", out, error))) return false;
+        if (!out.sample.empty()) fitToRecording(out, float(sounds->seconds(out.sample, false)));
+        return true;
     };
     return s;
 }
@@ -420,7 +424,9 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     if (away > interactions_.departureRadius && (length(d) > kTalkReach + 16 || std::fabs(who.feet.z - feet_.z) > 116)) {
         near_ = false;
         // Some let go of a listener sooner than one can speak to them.
-        if (away > kTalkReach + 40 && ((speaking_ && why_ != Reason::Scene) || waiting_)) {
+        const auto finishes = [&](const Interaction& i) { return i.finishes && i.name == item_; };
+        const bool cut = speaking_ && why_ != Reason::Scene && std::none_of(interactions_.list.begin(), interactions_.list.end(), finishes);
+        if (away > kTalkReach + 40 && (cut || waiting_)) {
             silence(all);
             waiting_ = false;
             why_ = Reason::None;
@@ -771,22 +777,35 @@ void People::nextOnBoard(World& world, const std::string& after) {
     offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), text(b->fields.text("displayName")), {}};
 }
 
+Vec3 People::nearest(const Voice& v) const {
+    Vec3 best = v.at;
+    for (const Loudspeaker& l : v.others)
+        if (lengthSq(l.at - who_.feet) < lengthSq(best - who_.feet)) best = l.at;
+    return best;
+}
+
+bool People::heard(const Voice& v) const {
+    const auto reaches = [&](Vec3 at, float reach) { return !(reach > 0) || lengthSq(at - who_.feet) < reach * reach; };
+    return reaches(v.at, v.reach) || std::any_of(v.others.begin(), v.others.end(), [&](const Loudspeaker& l) { return reaches(l.at, l.reach); });
+}
+
 Subtitle People::subtitle() const {
     // Of several the nearest. One that is as good as over gives way to the next, and of a loudspeaker the last one counts.
     const auto rank = [&](Vec3 at, const VoiceLine& line, float in) { return length(at - who_.feet) + (line.seconds - in < std::min(1.0f, 0.3f * line.seconds) ? 1e6f : 0.0f); };
+    const auto gone = [](const VoiceLine& line, float in) { return line.shown > 0 && in > line.shown; };
     const Person* near = nullptr;
     const Voice* voice = nullptr;
     float best = 0;
     for (const Person& p : people_)
-        if (const float r = rank(p.feet_, p.line_, p.inLine_); p.present_ && p.speaking_ && !p.line_.textKey.empty() && (!near || r < best)) near = &p, best = r;
+        if (const float r = rank(p.feet_, p.line_, p.inLine_); p.present_ && p.speaking_ && !p.line_.textKey.empty() && !gone(p.line_, p.inLine_) && (!near || r < best)) near = &p, best = r;
     for (const Voice& v : voices_)
-        if (const float r = rank(v.at, v.line, v.in); !v.line.textKey.empty() && ((!near && !voice) || r < best || (voice && r <= best))) voice = &v, best = r;
+        if (const float r = rank(nearest(v), v.line, v.in); v.held <= 0 && heard(v) && !v.line.textKey.empty() && !gone(v.line, v.in) && ((!near && !voice) || r < best || (voice && r <= best))) voice = &v, best = r;
     if (voice) {
         const Voice& v = *voice;
-        return {v.name, subtitlePart(sources_.text ? sources_.text(v.line.textKey) : v.line.textKey, v.line, v.in)};
+        return {v.name, subtitlePart(sources_.text ? sources_.text(v.line.textKey) : v.line.textKey, v.line, v.in), v.line.sample};
     }
     if (!near) return {};
-    return {near->name_, subtitlePart(sources_.text ? sources_.text(near->line_.textKey) : near->line_.textKey, near->line_, near->inLine_)};
+    return {near->name_, subtitlePart(sources_.text ? sources_.text(near->line_.textKey) : near->line_.textKey, near->line_, near->inLine_), near->line_.sample};
 }
 
 void People::draw(DynamicFrame& frame, const std::function<uint32_t(const std::string& def)>& meshOf) {

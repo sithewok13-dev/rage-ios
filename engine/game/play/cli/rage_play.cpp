@@ -43,6 +43,7 @@
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/one_thumb.h"
 #include "engine/game/play/cli/watcher.h"
+#include "engine/game/play/cli/heard.h"
 #include "engine/game/play/cli/leaps.h"
 #include "engine/game/play/cli/made_out.h"
 #include "engine/game/play/cli/things.h"
@@ -128,6 +129,8 @@ const char* kUsage =
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
     "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were;\n"
     "                 tells of what goes on and on although whoever it belongs to is dead or gone (STILL HEARD)\n"
+    "  --heard FILE   what became of each sound that was asked for, how well words could be understood and what the picture showed\n"
+    "                 of them, a line each, for heard.py; not together with --asks\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
@@ -458,6 +461,7 @@ class Session {
 public:
     std::string gameDir, level, out = ".", wav, table;
     std::FILE* told = nullptr;
+    std::unique_ptr<Heard> heard;  // outlives the sound
     std::string lastTold;
     uint32_t width = 960, height = 540;
     GameOptions options;
@@ -819,8 +823,9 @@ public:
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects, bot->savesEmps = emps;
         if (person) bot->beLike(has("clumsy") ? clumsyPlayer() : wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
         bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties")};
-        if (!sound && (sums || !wav.empty() || !table.empty())) {
+        if (!sound && (sums || heard || !wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
+            if (heard) heard->begin(*sound, assets.map);
             if (!table.empty()) sound->system().setReport(&fates[assets.map]);
             sound->system().setEcho(echo), apply(), sound->begin(*game), room = kNoEntity;
         }
@@ -1377,8 +1382,10 @@ public:
             std::this_thread::sleep_until(stepAt);
         }
         const auto stepped = std::chrono::steady_clock::now();
+        const bool onScreen = game->screen();
         if (frames.empty()) game->step(in);
         else inFrames(in);
+        if (heard && (in.use || in.accept || in.decline || (onScreen && !game->screen()))) heard->pressed();
         if (paced) stepTimes.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - stepped).count());
         if (doingsToo) {
             if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
@@ -1422,7 +1429,8 @@ public:
             sound->system().library().waitForLoads();  // it runs faster than a player's game: they would come late
             float left[800], right[800];
             sound->mixer().render(left, right, 800);
-            if (!table.empty() && ++listened_ % 60 == 0) leftOver();
+            if (heard) heard->step(*sound, *game, 1.0 / kTicksPerSecond);
+            if ((heard || !table.empty()) && ++listened_ % 60 == 0) leftOver();
             for (int k = 0; k < 800 && !wav.empty(); ++k) samples.push_back(left[k]), samples.push_back(right[k]);
         } else {
             const std::vector<SoundCue> cues = game->takeSounds();
@@ -1738,6 +1746,7 @@ private:
             if (e && e->active && !(e->actor && e->actor->dead)) continue;
             const auto it = left_.find(l.handle);
             const int seconds = now[l.handle] = it == left_.end() ? 1 : it->second + 1;
+            if (seconds == 4 && heard) heard->leftOver(l.name, e ? e->name : "somebody", e && e->active ? "dead" : "gone");
             if (seconds == 4) std::printf("%8.2f  STILL HEARD %s of %s, who is %s\n", time(), l.name.c_str(), e ? e->name.c_str() : "somebody", e && e->active ? "dead" : "gone");
         }
         left_ = std::move(now);
@@ -2102,6 +2111,11 @@ int main(int argc, char** argv) {
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
         else if (o == "--sounds") s.table = next();
+        else if (o == "--heard") {
+            const char* const path = next();
+            s.heard = std::make_unique<Heard>(path);
+            if (!s.heard->open()) return std::fprintf(stderr, "could not write %s\n", path), 1;
+        }
         else if (o == "--subtitles") s.told = std::fopen(next(), "w");
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;

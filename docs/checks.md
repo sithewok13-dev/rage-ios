@@ -24,3 +24,10 @@ what they write is made from it: keep it out of the repository.
    saves from all over the game; a minute and a half on four cores. It names the first step and the things that are not the
    same. With `B="--draws --pictures"` also the materials are loaded. With `A="--frames 60" B="--frames uneven"` (or 30, 15,
    120) it shows whether the game depends on how many pictures a phone makes. Whatever could not be compared counts as a fault.
+7. **What an ear makes of it:** `--heard FILE` with any of these (with `whole_game.sh` in `OPTIONS`, the path in full) writes down
+   what became of every sound: when, where, how loud after everything, and for spoken lines how long they were above all the
+   rest. `engine/game/play/cli/heard.py FILE...` lists what somebody would notice: lines that never sound, are cut, talked over
+   or drowned, loops left on, sounds that are lacking, moments that are too loud, subtitles that do not go with the voice.
+   `heard.py --against OLD NEW` compares two versions. Much of what it lists is the game's own doing or the player's: look at
+   the script before anything is mended. A line counts as heard when it is above the rest where a phone still sounds; that
+   threshold is chosen, not measured.

@@ -74,7 +74,7 @@ public:
     // Loads all recordings of a sound ahead of time.
     void preload(std::string_view name);
 
-    void stop(SoundHandle sound, float fade = 0.05f);
+    void stop(SoundHandle sound, float fade = 0.05f, const char* why = "stopped");  // why: for Life
     void stopOwner(uint64_t owner, std::string_view channel = {}, float fade = 0.05f);  // no channel: all
     // Of all it plays. `db` is added to the volume that each has by itself.
     void fadeOwner(uint64_t owner, std::string_view channel, float db, float seconds);
@@ -122,6 +122,36 @@ public:
     };
     void setReport(std::map<std::string, Fate>* report) { report_ = report; }
 
+    // For the tools: one sound from when it was asked for to its end.
+    struct Life {
+        SoundHandle handle = 0;  // 0: it never was
+        std::string name, sample, channel;
+        SoundGroup group = SoundGroup::Effects;
+        uint64_t owner = 0;
+        bool looping = false, positioned = false, shout = false, task = false, loudspeaker = false;
+        Vec3 at;                 // where it was in the end
+        double asked = 0, began = -1, ended = 0;  // on the clock of all that update() was given; began: with a voice
+        double length = 0;       // of its recording, as fast as it is played; of a loop once round
+        double done = 0;         // how much of that was over in the end, heard or not
+        double lost = 0;         // of what is said: seconds with a voice in them after that
+        double heard = 0, crowded = 0, away = 0;  // seconds with a voice; without, for others are louder; too far or turned down
+        float level = -100;      // the most, as Fate::loudest
+        float away1 = 0;         // how far from the ear when it was asked for, as Fate::nearest
+        // Of what is said, from what the mixer measured, above 400 Hz. Seconds in which there are words; in which they are not
+        // below all else; and in which somebody else speaks nearly as loud.
+        double words = 0, clear = 0, beside = 0;
+        double power = 0;        // at the ears, over `words`
+        std::map<std::string, double> under;  // what was the loudest of all else when they were not clear, seconds
+        std::map<std::string, double> with;   // who else spoke
+        std::string end;         // "over"; why it ended before that; or why it never began
+    };
+    void setWitness(std::function<void(const Life&)> witness) { witness_ = std::move(witness); }
+    // After each render(): what it measured, for the lives of what is said.
+    void measured(const Mixer::Meter& meter, double seconds);
+    double clock() const { return clock_; }
+    // Something was to be heard that is no sound at all.
+    void nothingFor(std::string_view name, uint64_t owner, const char* why);
+
     // What goes on and on now and belongs to somebody, for finding what nobody ends.
     struct Loop {
         SoundHandle handle = 0;
@@ -163,6 +193,8 @@ private:
         int voice = -1;
         SoundHandle waitFor = 0;
         std::string after;
+        std::unique_ptr<Life> life;
+        float loudestWord = 0;
     };
 
     Instance* get(SoundHandle sound);
@@ -196,6 +228,9 @@ private:
     bool paused_ = false, suspended_ = false;
     Stats stats_;
     std::map<std::string, Fate>* report_ = nullptr;
+    std::function<void(const Life&)> witness_;
+    double clock_ = 0;
+    void endLife(Instance& s);
     std::unordered_map<const AudioClip*, float> power_;  // of recordings, for it: the mean, dB
     float powerOf(const AudioClip& clip);
 };
