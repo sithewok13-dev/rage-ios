@@ -7,10 +7,9 @@ namespace rage::app {
 namespace {
 
 constexpr float kTabWidth = 148, kNarrowTab = 60, kTabHeight = 46, kHead = 48, kPad = 16, kGap = 6;
+constexpr float kAround = 18, kLittle = 12;  // above and below the words of a row, together; the second where that spares the scrolling
 
-}  // namespace
-
-MenuLayout layMenu(const Menu& menu, const TouchArea& a, const TextHeight& height, float text) {
+MenuLayout lay(const Menu& menu, const TouchArea& a, const TextHeight& height, float text, float around) {
     MenuLayout l;
     l.text = text;
     // A large screen keeps the card at a size that is easy to read.
@@ -69,7 +68,7 @@ MenuLayout layMenu(const Menu& menu, const TouchArea& a, const TextHeight& heigh
         const float between = titleHeight > 0 && detailHeight > 0 ? 3 : 0;
         const float content = titleHeight + between + detailHeight;
         // Easy to hit, if there is something to hit.
-        const float box = std::max(r.kind == MenuRow::Kind::Text ? 34.0f : 48.0f, content + 18);
+        const float box = std::max(r.kind == MenuRow::Kind::Text ? 34.0f : 48.0f, content + around);
         row.box = {0, y, l.list.w, box};
         const float top = y + (box - content) / 2;
         row.title = {kPad, top, words, titleHeight};
@@ -81,6 +80,15 @@ MenuLayout layMenu(const Menu& menu, const TouchArea& a, const TextHeight& heigh
     }
     l.listHeight = std::max(0.0f, y - (l.rows.empty() || menu.rows().back().kind == MenuRow::Kind::Map ? 0 : kGap));
     return l;
+}
+
+}  // namespace
+
+MenuLayout layMenu(const Menu& menu, const TouchArea& a, const TextHeight& height, float text) {
+    MenuLayout l = lay(menu, a, height, text, kAround);
+    if (l.listHeight <= l.list.h) return l;
+    MenuLayout closer = lay(menu, a, height, text, kLittle);
+    return closer.listHeight <= closer.list.h ? closer : l;
 }
 
 float MenuLayout::scrollTo(int row, float now) const {
