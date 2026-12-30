@@ -142,10 +142,19 @@ MenuRow Menu::entranceRow(int slot, size_t which) const {
     return r;
 }
 
+namespace {
+const char* const kFromNewer = "This game was saved by a newer version of the app. This one may not know everything in it, so update the app first if you can.";
+}
+
 // `row` goes on with the game of `slot`. If its story is over there is nothing to do in its last save: then it leads to before
 // the last mission, and another row to the end. What was the last save is kept among the earlier ones.
 std::vector<MenuRow> Menu::goOn(MenuRow row, int slot) const {
     row.command.slot = slot;
+    // Only until it has been saved here.
+    if (facts_.slots[size_t(slot)].good && facts_.slots[size_t(slot)].newer) {
+        row.ask += std::string(row.ask.empty() ? "" : "\n") + kFromNewer;
+        if (row.answer.empty()) row.answer = "Play it";
+    }
     const WayOn on = wayOn(facts_.slots[size_t(slot)]);
     if (!on.there()) return {row};
     MenuRow end = action("See the end again", MenuCommand::Kind::Continue, slotName(slot) + ": the last room, and the names");
@@ -435,6 +444,7 @@ void Menu::build() {
         const bool playing = facts_.campaign && place.number == facts_.slot;
         title_ = slotName(place.number);
         if (s.good) add(text(facts_.slotTitle[size_t(place.number)], facts_.slotDetail[size_t(place.number)]));
+        if (s.good && s.newer) add(text("From a newer version of the app", "This one may not know everything in it."));
         if (s.fromEarlier()) add(text("The last save cannot be used: " + s.problem, "This is the one before."));
         else if (!s.there) add(text("Empty"));
         else if (!s.good) add(text("It cannot be read", s.problem));

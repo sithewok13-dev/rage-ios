@@ -651,6 +651,38 @@ TEST(after_the_end_continue_leads_to_before_the_last_mission) {
     CHECK(std::none_of(m.rows().begin(), m.rows().end(), [](const MenuRow& r) { return r.title == "See the end again"; }) && press(m, "Continue").entrance == -1);
 }
 
+TEST(an_older_version_says_that_a_save_is_from_a_newer_one) {
+    Folder folder;
+    rig::Rig rig;
+    rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    std::string error;
+    game::Campaign c;
+    c.open(rig.assets.decls, slotFile(folder.path, 0));
+    const auto slot = [&] { return readSlots(folder.path)[0]; };
+    const auto saved = [&](int build) { return game::Story::setBuild(build), c.write(c.story().save(5000), error); };
+    c.story().goTo("game/open", "in");
+    CHECK(c.story().goThere() && saved(0));
+    game::Story::setBuild(1800);
+    CHECK(slot().good && !slot().newer);  // as before there was a number in it
+    CHECK(saved(1801) && !slot().newer);
+    game::Story::setBuild(1800);
+    CHECK(slot().good && slot().newer);
+
+    MenuFacts f;
+    f.story = true, f.slots = readSlots(folder.path), f.slotTitle[0] = "The open country";
+    Menu m;
+    m.open(f, {});
+    const MenuRow& on = m.rows()[size_t(find(m, "Continue"))];
+    CHECK(on.ask.find("newer version") != std::string::npos && !on.answer.empty() && on.enabled);
+
+    CHECK(c.resume(error) && c.map() == "game/open" && saved(1800) && !slot().newer);  // once it has been saved here
+    f.slots = readSlots(folder.path);
+    m.open(f, {});
+    CHECK(m.rows()[size_t(find(m, "Continue"))].ask.empty());
+    game::Story::setBuild(0);
+    CHECK(!slot().newer);
+}
+
 TEST(who_keeps_dying_is_offered_a_way_out) {
     Deaths d;
     CHECK(!d.died("game/a", 100) && !d.died("game/a", 80) && d.died("game/a", 95));
