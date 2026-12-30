@@ -16,8 +16,8 @@ constexpr float kPerSecond = 34;  // puffs of each
 class FirePart : public GamePart {
     const char* name() const override { return "fires"; }
 
-    void event(Game& g, const Event& e) override {
-        if (e.type != Event::Type::Signal || lowerName(e.text2).rfind("fire/", 0) != 0 || g.assets().particles.find(lowerName(e.text2))) return;
+    void event(Game&, const Event& e) override {
+        if (e.type != Event::Type::Signal || lowerName(e.text2).rfind("fire/", 0) != 0) return;
         if (e.text == "effect on") burn_.insert(e.entity);
         else if (e.text == "effect off") burn_.erase(e.entity);
     }
@@ -26,9 +26,10 @@ class FirePart : public GamePart {
         if (burn_.empty()) return;
         const Vec3 eye = game.view().eye;
         std::vector<std::pair<float, const Entity*>> near;
+        // Which ones burn is known either way: it is in what is saved, and that must not depend on what could be loaded.
         for (EntityId id : burn_)
             if (const Entity* e = game.world().get(id); e && e->present())
-                if (const float d = lengthSq(e->origin - eye); d < kFar * kFar) near.push_back({d, e});
+                if (const float d = lengthSq(e->origin - eye); d < kFar * kFar && !game.assets().particles.find(lowerName(e->fields.text("particleSystem")))) near.push_back({d, e});
         if (near.size() > kMostBurn) std::nth_element(near.begin(), near.begin() + kMostBurn, near.end()), near.resize(kMostBurn);
         for (const auto& [d, e] : near) {
             if (random(0, 1) > kPerSecond / kTicksPerSecond) continue;
