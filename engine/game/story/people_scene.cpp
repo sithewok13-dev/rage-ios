@@ -351,6 +351,16 @@ void People::playScenes(World& world) {
         if (p.inScene_ && !in) p.sceneOver();
         p.inScene_ = in, p.acting_ = busy;
     }
+    // While somebody talks to the player, and for a moment after each of his lines, what a loudspeaker had begun to say
+    // before stays out of the way: bits of it would flash up between them.
+    constexpr float kBetweenLines = 3;
+    for (Voice& v : voices_) {
+        const float far = lengthSq(nearest(v) - who_.feet);
+        const bool talk = std::any_of(people_.begin(), people_.end(), [&](const Person& p) {
+            return p.present_ && p.speaking_ && !p.line_.textKey.empty() && p.inLine_ < v.in && lengthSq(p.feet_ - who_.feet) < std::min(far, 200.0f * 200);
+        });
+        v.held = talk ? kBetweenLines : v.held - kStep;
+    }
     for (size_t i = 0; i < voices_.size();)
         if ((voices_[i].in += kStep) >= voices_[i].line.seconds) voices_.erase(voices_.begin() + std::ptrdiff_t(i));
         else ++i;
@@ -400,7 +410,7 @@ void People::announce(World& world, EntityId speaker, EntityId person) {
     const Vec3 mouth = who->origin + Vec3{0, 0, who->actor ? 64.0f : 40.0f};  // guesses; the latter for one who sits
     if (cues_.size() > cues) cues_.back().mouth = mouth, cues_.back().follows = who->id;
     if (voices_.size() == voices) return;
-    voices_.back().at = mouth;
+    voices_.back().at = mouth, voices_.back().reach = 0;
     const std::string key = who->fields.text("npcName", who->fields.text("subtitleName"));
     if (voices_.back().name.empty() && !key.empty()) voices_.back().name = sources_.text ? sources_.text(key) : key;
 }
@@ -410,6 +420,7 @@ void People::announce(World& world, EntityId speaker, const std::string& voiceOv
     if (!e || voices_.size() >= kMostVoices || !sources_.line) return;
     Voice v;
     v.entity = speaker, v.at = e->origin;
+    if (e->className == "idSound" && e->fields.text("parms.soundShaderFlags").find("SSF_GLOBAL") == std::string::npos) v.reach = std::max(0.0f, float(e->fields.number("parms.maxDistance")));
     v.name = sources_.text && !key.empty() ? sources_.text(key) : key;
     if (!sources_.line(voiceOver, uint32_t(rng_()), v.line)) return;
     if (!v.line.sample.empty()) cues_.push_back({speaker, v.line.sample, v.at, true, kNoEntity});
@@ -419,6 +430,13 @@ void People::announce(World& world, EntityId speaker, const std::string& voiceOv
 bool People::caption(EntityId speaker, const std::string& voiceOver, const std::string& key, uint32_t pick, const Vec3* at, VoiceLine& line) {
     if (!sources_.line || !sources_.line(voiceOver, pick, line)) return false;
     if (at && voices_.size() + 1 < kMostVoices) voices_.push_back({speaker, sources_.text && !key.empty() ? sources_.text(key) : key, line, *at});
+    return true;
+}
+
+bool People::caption(EntityId speaker, const std::string& voiceOver, const std::string& key, uint32_t pick, const std::vector<Loudspeaker>& from, VoiceLine& line) {
+    const size_t before = voices_.size();
+    if (!caption(speaker, voiceOver, key, pick, from.empty() ? nullptr : &from[0].at, line)) return false;
+    if (voices_.size() > before) voices_.back().reach = from[0].reach, voices_.back().others.assign(from.begin() + 1, from.end());
     return true;
 }
 

@@ -71,7 +71,7 @@ struct Rig {
         if (!world->load(files["map"], "game/town", box, story.worldOptions(), error)) return std::printf("%s\n", error.c_str()), false;
         const bool ok = story.entered(*world);
         PeopleSources s;
-        s.line = [](const std::string& vo, uint32_t, VoiceLine& out) { return out.textKey = "#" + vo, out.sample = vo, out.seconds = 1, true; };
+        s.line = [](const std::string& vo, uint32_t, VoiceLine& out) { return out.textKey = "#" + vo, out.sample = vo, out.seconds = vo == "vo/long" ? 9 : 1, true; };
         if (bodies) s.model = [](const std::string&) -> const AnimatedModel* { static const AnimatedModel none; return &none; };
         if (body) s.model = [this](const std::string& def) { return def == "guys/ann.md6" ? body : nullptr; };
         if (bodies || body) s.clip = [](const auto&, const std::string&) { return std::make_shared<const AnimClip>(); };
@@ -276,6 +276,37 @@ TEST(a_loudspeaker_has_a_subtitle) {
     CHECK(r.people->subtitle().text == "#vo/horn" && r.people->subtitle().speaker == "#horn");
     r.seconds(1.1);
     CHECK(r.people->subtitle().text.empty());
+}
+
+TEST(the_text_of_a_loudspeaker_goes_where_it_is_not_heard) {
+    Rig r(entity("horn", "idSound", at(1000, 0) + "waitForTrigger = true; voiceOver = \"vo/horn\"; parms = { maxDistance = 600; }"));
+    CHECK(r.enter());
+    r.seconds(0.1);
+    r.people->announce(*r.world, r.world->find("horn")->id);
+    CHECK(r.people->subtitle().text.empty());
+    // Out of several one is enough.
+    VoiceLine line;
+    const EntityId id = r.world->find("horn")->id;
+    CHECK(r.people->caption(id, "vo/horn", "", 0, {{{1000, 0, 0}, 600}, {{0, 1000, 0}, 600}}, line) && r.people->subtitle().text.empty());
+    CHECK(r.people->caption(id, "vo/horn", "", 0, {{{1000, 0, 0}, 600}, {{0, 500, 0}, 600}}, line) && r.people->subtitle().text == "#vo/horn");
+    CHECK(r.people->caption(id, "vo/horn", "", 0, std::vector<Loudspeaker>(), line));
+}
+
+TEST(a_loudspeaker_does_not_talk_into_the_pauses_of_somebody) {
+    Rig r(entity("horn", "idSound", at(400, 0) + "waitForTrigger = true; voiceOver = \"vo/long\";") + entity("line", "idTarget_PlayVoiceOver", "voiceOver = \"vo/his\";"));
+    r.bodies = true;
+    CHECK(r.enter());
+    r.seconds(0.1);
+    r.people->announce(*r.world, r.world->find("horn")->id);
+    r.seconds(0.5);
+    CHECK(r.people->subtitle().text == "#vo/long");
+    r.people->announce(*r.world, r.world->find("line")->id, r.world->find("ann")->id);
+    r.seconds(0.1);
+    CHECK(r.people->subtitle().text == "#vo/his");
+    r.seconds(1.5);  // he is through, and might go on
+    CHECK(!r.ann().talking() && r.people->subtitle().text.empty());
+    r.seconds(3);
+    CHECK(r.people->subtitle().text == "#vo/long");
 }
 
 TEST(a_line_that_the_level_gives_to_somebody_is_his) {

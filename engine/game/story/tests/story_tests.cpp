@@ -181,6 +181,24 @@ TEST(voice_tracks) {
         }
 }
 
+TEST(lines_that_take_longer_than_their_recordings) {
+    VoiceLine usual;
+    usual.seconds = 3, usual.words = {{0, 1, "one"}, {2, 0.9f, "two"}};
+    usual.visemes = {{0, 1, 0, 1, 1}, {2.5f, 0.4f, 0, 1, 1}};
+    VoiceLine l = usual;
+    fitToRecording(l, 2.9f), CHECK(l.seconds == 3 && l.shown == 0 && l.words.size() == 2);
+    fitToRecording(l, 0), CHECK(l.seconds == 3 && l.shown == 0);  // there is none
+    // A pause at the end: whoever speaks still takes his time, only the text goes.
+    l.seconds = 7;
+    fitToRecording(l, 3);
+    CHECK(l.seconds == 7 && l.shown == 3.5f && l.words.size() == 2);
+    CHECK(subtitlePart("Hello.", l, 3.4f) == "Hello." && subtitlePart("Hello.", l, 3.6f).empty());
+    // The recording was cut later on.
+    l = usual;
+    fitToRecording(l, 1);
+    CHECK(l.seconds == 1.5f && l.words.empty() && l.visemes.size() == 1);
+}
+
 TEST(ways_through_an_animation_web) {
     const auto node = [](const std::string& name, const char* wrap, const std::string& edges) {
         return "node \"" + name + "\" { blendTrees { tree { anims { alias {\nname \"clip_" + name + "\"\nwrap " + wrap + "\n} } } } edges { " + edges + " } }\n";
