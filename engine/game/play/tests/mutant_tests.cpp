@@ -1,6 +1,7 @@
 // Tests of mutants: how they get over things, into a level and at the player, and of bodies that fall. All made up:
 // a skeleton with the names of the game's own, clips that only move its root, and decls with the fields that count.
 #include <cstring>
+#include <random>
 
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/ragdoll.h"
@@ -752,6 +753,46 @@ TEST(bodies_come_to_rest_on_the_floor) {
     CHECK(height(drop(r, {-500, 0, 300}, {50, 0, 0})) < 26);
     const Ragdoll over = drop(r, {-1505, 650, 151}, {250, 0, 0});
     CHECK(over.lowest() < 3);
+}
+
+// What a ball knows of its surroundings answers just as the whole level does.
+TEST(near_a_body_the_level_is_the_same) {
+    std::mt19937 rng(7);
+    const auto any = [&](float a, float b) { return a + (b - a) * float(rng() % 10000) * 1e-4f; };
+    std::vector<Box> blocks;
+    for (int i = 0; i < 60; ++i) {
+        const Vec3 p{any(-200, 200), any(-200, 200), any(-20, 60)};
+        blocks.push_back({p, p + Vec3{any(4, 60), any(4, 60), any(2, 40)}, i % 3 ? uint32_t(kContentsSolid) : uint32_t(kContentsMonsterClip)});
+    }
+    Rig r(blocks);
+    CHECK(r.start(""));
+    const LevelSolids& all = r.game->solids();
+    const LevelSolids::Query solid(all, Mover::Character, kNoEntity, false, false);
+    int hits = 0, touches = 0;
+    for (int i = 0; i < 300; ++i) {
+        const Vec3 at{any(-200, 200), any(-200, 200), any(-10, 90)};
+        LevelSolids::Around near;
+        std::vector<uint32_t> things;
+        const Aabb box{at - Vec3{20, 20, 20}, at + Vec3{20, 20, 20}};
+        all.around(box, near), all.things(box, things);
+        for (int k = 0; k < 20; ++k) {
+            const Vec3 a = at + Vec3{any(-20, 20), any(-20, 20), any(-20, 20)}, b = at + Vec3{any(-20, 20), any(-20, 20), any(-20, 20)};
+            for (const uint32_t what : {uint32_t(kContentsSolid), uint32_t(kContentsMonsterClip)}) {
+                TraceHit h, n;
+                const bool found = all.trace(a, b, what, h);
+                CHECK(all.trace(near, things, a, b, what, n) == found);
+                CHECK(!found || (h.fraction == n.fraction && lengthSq(h.position - n.position) == 0 && lengthSq(h.normal - n.normal) == 0));
+                hits += found;
+            }
+            const Vec3 feet = at + Vec3{any(-14, 14), any(-14, 14), any(-19, 7)};
+            Contact c, d;
+            const bool in = solid.deepest({6, 12}, feet, 0.01f, c);
+            CHECK(all.deepest(near, things, {6, 12}, feet, 0.01f, d) == in);
+            CHECK(!in || (c.depth == d.depth && lengthSq(c.normal - d.normal) == 0));
+            touches += in;
+        }
+    }
+    CHECK(hits > 500 && touches > 500);
 }
 
 TEST(bodies_do_not_stick_in_walls) {

@@ -43,8 +43,8 @@ float closestSegmentSegment(Vec3 p1, Vec3 q1, Vec3 p2, Vec3 q2, Vec3& c1, Vec3& 
     return lengthSq(c1 - c2);
 }
 
-template <class Fn>
-void forEachNear(const TriangleBvh& world, const Capsule& c, Vec3 feet, float reach, Fn&& fn) {
+template <class World, class Fn>
+void forEachNear(const World& world, const Capsule& c, Vec3 feet, float reach, Fn&& fn) {
     float r = c.radius + reach;
     Vec3 p = feet + Vec3{0, 0, c.radius}, q = feet + Vec3{0, 0, std::max(c.radius, c.height - c.radius)};
     Aabb box;
@@ -67,6 +67,15 @@ void forEachNear(const TriangleBvh& world, const Capsule& c, Vec3 feet, float re
         k.depth = c.radius - d;
         fn(k);
     });
+}
+
+template <class World>
+bool deepest(const World& world, const Capsule& c, Vec3 feet, float tolerance, Contact& out) {
+    bool found = false;
+    forEachNear(world, c, feet, 0, [&](const Contact& k) {
+        if (k.depth > tolerance && (!found || k.depth > out.depth)) out = k, found = true;
+    });
+    return found;
 }
 
 }  // namespace
@@ -100,13 +109,8 @@ float closestSegmentTriangle(Vec3 p, Vec3 q, Vec3 a, Vec3 b, Vec3 c, Vec3& onSeg
     return best;
 }
 
-bool deepestContact(const TriangleBvh& world, const Capsule& c, Vec3 feet, float tolerance, Contact& out) {
-    bool found = false;
-    forEachNear(world, c, feet, 0, [&](const Contact& k) {
-        if (k.depth > tolerance && (!found || k.depth > out.depth)) out = k, found = true;
-    });
-    return found;
-}
+bool deepestContact(const TriangleBvh& world, const Capsule& c, Vec3 feet, float tolerance, Contact& out) { return deepest(world, c, feet, tolerance, out); }
+bool deepestContact(const NearTriangles& world, const Capsule& c, Vec3 feet, float tolerance, Contact& out) { return deepest(world, c, feet, tolerance, out); }
 
 bool hasWalkableSupport(const TriangleBvh& world, const Capsule& c, Vec3 feet, float reach, float minZ) {
     bool found = false;

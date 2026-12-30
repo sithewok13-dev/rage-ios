@@ -29,7 +29,7 @@ public:
     bool resting() const { return resting_; }
     // What a resting body lies on can go away.
     bool supported(const LevelSolids& solids) const;
-    void wake() { resting_ = false, quiet_ = age_ = 0; }
+    void wake() { resting_ = false, quiet_ = age_ = 0, around_.clear(); }
 
     void pose(std::vector<JointMatrix>& joints) const;
     Vec3 middle() const { return active() ? balls_[0].at : Vec3{}; }
@@ -53,7 +53,7 @@ private:
         Vec3 origin, way, side;  // at the start
         Quat turn;
     };
-    void collide(Ball& b, const LevelSolids& solids, bool rub) const;
+    void collide(size_t ball, const LevelSolids& solids, bool rub);
     void turnBones();
 
     std::vector<Ball> balls_;
@@ -61,6 +61,11 @@ private:
     std::vector<Bone> bones_;
     std::vector<int> owner_;            // bone by joint
     std::vector<JointMatrix> started_;  // the joints at the start
+    // What is round each ball, kept as long as it stays near there; none while it rests.
+    std::vector<LevelSolids::Around> around_;
+    const LevelSolids* of_ = nullptr;
+    std::vector<uint32_t> things_;  // of this step, in this box
+    Aabb thingsIn_;
     float quiet_ = 0, age_ = 0;
     bool resting_ = false;
 };

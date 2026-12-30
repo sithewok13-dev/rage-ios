@@ -112,6 +112,20 @@ public:
         bool clips_, bodies_;
     };
 
+    // For who asks again and again about the same place: what of the level itself is in a box, which stays as it is, and
+    // which of the other things reach into one, which holds until the next follow(). Within these boxes the answers are
+    // the very same as for all that is there.
+    struct Around {
+        Aabb box;
+        NearTriangles solid;
+        NearPolygons polygons;  // what is solid, or stops characters
+    };
+    void around(const Aabb& box, Around& out) const;
+    void things(const Aabb& box, std::vector<uint32_t>& out) const;
+    // As Query::deepest for what is really there, and as trace() for those two contents.
+    bool deepest(const Around& level, const std::vector<uint32_t>& things, const Capsule& c, Vec3 feet, float tolerance, Contact& out) const;
+    bool trace(const Around& level, const std::vector<uint32_t>& things, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit) const;
+
     // Where somebody standing at `feet` is taken by what moved under it in the last follow(). False if nothing did.
     bool carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) const;
 
@@ -195,6 +209,8 @@ private:
     };
     void place(Item& i, const Entity& e);
     void lay(Item& i);  // what lies where in the world, from its origin and axis
+
+    static bool traceItem(const Item& i, Vec3 a, Vec3 b, const Aabb& box, uint32_t contents, bool found, TraceHit& hit);
 
     const SolidWorld& world_;
     bool besideOf(const Item& i, Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const;

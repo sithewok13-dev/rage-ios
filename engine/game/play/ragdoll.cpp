@@ -20,6 +20,7 @@ constexpr float kGravity = 1066, kFastest = 700;
 constexpr float kLongest = 7;              // seconds after which it stops whatever it is doing
 constexpr float kStill = 9, kStillFor = 0.35f;
 constexpr int kRounds = 10;
+constexpr float kRoom = 6;  // so far round a ball it is known what is there
 
 Vec3 at(const JointMatrix& m) { return {m.m[3], m.m[7], m.m[11]}; }
 bool finite(Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
@@ -127,27 +128,41 @@ void Ragdoll::push(Vec3 v) {
     for (Ball& b : balls_) b.before -= v * (1 / 60.0f);
 }
 
-void Ragdoll::collide(Ball& b, const LevelSolids& solids, bool rub) const {
+void Ragdoll::collide(size_t ball, const LevelSolids& solids, bool rub) {
+    Ball& b = balls_[ball];
+    const float skin = rub ? 0.6f : 0;  // what lies on something counts as touching it
+    const Capsule round{b.radius + skin, 2 * (b.radius + skin)};
+    // Knows what is round the ball, and between it and `also`.
+    const auto look = [&](Vec3 also) {
+        const float r = round.radius + 0.1f;  // the sums below are rounded otherwise
+        const Vec3 room{kRoom, kRoom, kRoom};
+        Aabb needs{b.at - Vec3{r, r, r}, b.at + Vec3{r, r, r}};
+        needs.add(also);
+        if (!around_[ball].box.holds(needs)) solids.around({needs.min - room, needs.max + room}, around_[ball]);
+        if (!thingsIn_.holds(needs)) thingsIn_.add({needs.min - room, needs.max + room}), solids.things(thingsIn_, things_);
+    };
     // Not through anything thin.
     TraceHit hit;
-    if (lengthSq(b.at - b.before) > 0.25f * b.radius * b.radius && solids.trace(b.before, b.at, kContentsSolid, hit)) {
-        b.at = hit.position + hit.normal * (dot(hit.normal, b.before - hit.position) >= 0 ? b.radius : -b.radius);
-        b.touches = true;
+    if (lengthSq(b.at - b.before) > 0.25f * b.radius * b.radius) {
+        look(b.before);
+        if (solids.trace(around_[ball], things_, b.before, b.at, kContentsSolid, hit)) {
+            b.at = hit.position + hit.normal * (dot(hit.normal, b.before - hit.position) >= 0 ? b.radius : -b.radius);
+            b.touches = true;
+        }
     }
     // Gratings and catwalks are only there for characters to walk on; a body lies on them all the same, but their
     // sides do not hold it up.
     const Vec3 top{b.at.x, b.at.y, std::max(b.at.z, b.before.z) + b.radius};
-    if (solids.trace(top, b.at - Vec3{0, 0, b.radius}, kContentsMonsterClip, hit) && std::fabs(hit.normal.z) > 0.6f) {
+    look(top);
+    if (solids.trace(around_[ball], things_, top, b.at - Vec3{0, 0, b.radius}, kContentsMonsterClip, hit) && std::fabs(hit.normal.z) > 0.6f) {
         b.at.z = hit.position.z + b.radius;
         b.touches = true;
         if (rub) b.before = {b.before.x + (b.at.x - b.before.x) * 0.45f, b.before.y + (b.at.y - b.before.y) * 0.45f, b.at.z};
     }
-    const LevelSolids::Query solid(solids, Mover::Character, kNoEntity, false, false);
-    const float skin = rub ? 0.6f : 0;  // what lies on something counts as touching it
-    const Capsule ball{b.radius + skin, 2 * (b.radius + skin)};
     for (int i = 0; i < 2; ++i) {
         Contact c;
-        if (!solid.deepest(ball, b.at - Vec3{0, 0, b.radius + skin}, 0.01f, c)) break;
+        look(b.at);
+        if (!solids.deepest(around_[ball], things_, round, b.at - Vec3{0, 0, b.radius + skin}, 0.01f, c)) break;
         b.at += c.normal * clampf(c.depth - skin, 0, 2 * b.radius);
         b.touches = true;
         if (!rub) continue;
@@ -160,6 +175,8 @@ void Ragdoll::collide(Ball& b, const LevelSolids& solids, bool rub) const {
 void Ragdoll::step(float dt, const LevelSolids& solids) {
     if (!active() || resting_ || dt <= 0) return;
     age_ += dt;
+    if (around_.size() != balls_.size() || of_ != &solids) around_.assign(balls_.size(), {}), of_ = &solids;
+    thingsIn_ = {};
     std::vector<Vec3> was(balls_.size());
     for (size_t i = 0; i < balls_.size(); ++i) {
         Ball& b = balls_[i];
@@ -191,7 +208,7 @@ void Ragdoll::step(float dt, const LevelSolids& solids) {
             knee.at += push, foot.at -= push, hip.at -= push * 0.5f;
         }
         if (round % 3 == 2 || round == kRounds - 1)
-            for (Ball& b : balls_) collide(b, solids, round == kRounds - 1);
+            for (size_t i = 0; i < balls_.size(); ++i) collide(i, solids, round == kRounds - 1);
     }
     float fastest = 0;
     for (size_t i = 0; i < balls_.size(); ++i) {
@@ -204,6 +221,7 @@ void Ragdoll::step(float dt, const LevelSolids& solids) {
     }
     quiet_ = fastest < kStill ? quiet_ + dt : 0;
     if (quiet_ > kStillFor || age_ > kLongest) resting_ = true;
+    if (resting_) around_ = {};
     turnBones();
 }
 

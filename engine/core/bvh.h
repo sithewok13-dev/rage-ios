@@ -65,4 +65,33 @@ private:
     std::vector<Node> nodes_;
 };
 
+// The triangles of one that reach into a box, for many questions about the same place. Within the box the answers are the
+// very same, and in the same order.
+class NearTriangles {
+public:
+    void gather(const TriangleBvh& world, const Aabb& box) {
+        list_.clear();
+        world.query(box, [&](uint32_t i) {
+            Triangle& t = list_.emplace_back();
+            world.triangle(i, t.v);
+            for (const Vec3& v : t.v) t.box.add(v);
+        });
+    }
+    void triangle(uint32_t i, Vec3 out[3]) const {
+        for (int k = 0; k < 3; ++k) out[k] = list_[i].v[k];
+    }
+    template <class Fn>
+    void query(const Aabb& box, Fn&& fn) const {
+        for (size_t i = 0; i < list_.size(); ++i)
+            if (list_[i].box.overlaps(box)) fn(uint32_t(i));
+    }
+
+private:
+    struct Triangle {
+        Vec3 v[3];
+        Aabb box;
+    };
+    std::vector<Triangle> list_;
+};
+
 }  // namespace rage

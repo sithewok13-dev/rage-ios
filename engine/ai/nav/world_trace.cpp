@@ -160,6 +160,62 @@ bool traceSegment(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, Trac
     return trace(world, a, b, contents, false, hit);
 }
 
+// Nodes and polygons are gone through in the order in which trace() does, as of two at the same distance the first counts.
+void gather(const BcmModel& world, const Aabb& box, uint32_t contents, NearPolygons& out) {
+    out.list.clear(), out.contents = 0;
+    const auto meets = [&](const auto& b) {
+        for (int i = 0; i < 3; ++i)
+            if (!(box.min[i] <= float(b.max[i]) + kPad && box.max[i] >= float(b.min[i]) - kPad)) return false;
+        return true;
+    };
+    const auto sides = [&](int axis, float dist, auto&& visit) {
+        if (box.max[axis] >= dist - kPad) visit(0);
+        if (box.min[axis] <= dist + kPad) visit(1);
+    };
+    const auto chunk = [&](size_t which) {
+        if (which >= world.chunks.size() || !meets(world.chunks[which].bounds)) return;
+        const BcmChunk& c = world.chunks[which];
+        if (c.nodes.empty()) return;
+        Pending<uint16_t> stack;
+        stack.push(0);
+        for (size_t visits = 0; !stack.empty() && visits < c.nodes.size(); ++visits) {
+            const BcmNode& n = c.nodes[stack.pop()];
+            for (unsigned i = 0; i < n.numPolygons; ++i) {
+                const BcmPolygon& p = c.polygons[c.refs[size_t(n.firstRef) + i]];
+                if (const uint32_t is = c.materials[p.material].contents; is & contents && meets(p)) out.list.push_back({&c, &p}), out.contents |= is;
+            }
+            if (n.axis >= 0) sides(n.axis, n.dist, [&](int side) { stack.push(n.child[side]); });
+        }
+    };
+    if (world.tree.empty()) {
+        for (size_t i = 0; i < world.chunks.size(); ++i) chunk(i);
+        return;
+    }
+    Pending<int32_t> nodes;
+    nodes.push(0);
+    for (size_t visits = 0; !nodes.empty() && visits <= 2 * world.tree.size(); ++visits) {
+        const int32_t n = nodes.pop();
+        if (n < 0) {
+            chunk(size_t(-1 - int64_t(n)));
+            continue;
+        }
+        const BcmTreeNode& node = world.tree[size_t(n)];
+        if (node.axis == BcmTreeNode::kBoth) nodes.push(node.child[0]), nodes.push(node.child[1]);
+        else sides(int(node.axis), node.dist, [&](int side) { nodes.push(node.child[side]); });
+    }
+}
+
+bool traceSegment(const NearPolygons& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit) {
+    hit = TraceHit{};
+    hit.position = b;
+    if (!(world.contents & contents) || !isFinite(a) || !isFinite(b)) return false;
+    Segment s(a, b - a, contents, false, &hit);
+    for (const auto& [c, p] : world.list)
+        if (c->materials[p->material].contents & contents) tracePolygon(*c, *p, s);
+    if (s.found) hit.position = a + s.d * hit.fraction;
+    return s.found;
+}
+
 bool lineOfSight(const BcmModel& world, Vec3 eye, Vec3 target, uint32_t contents) {
     TraceHit hit;
     return !trace(world, eye, target, contents, true, hit);
