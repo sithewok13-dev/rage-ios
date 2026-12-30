@@ -1329,7 +1329,7 @@ TEST(what_people_begin_with_is_read_beforehand) {
     static const AnimatedModel none;
     PeopleSources s;
     s.model = [](const std::string&) { return &none; };
-    s.clip = [&](const auto&, const std::string& name) { return clips.insert(name).second, std::make_shared<const AnimClip>(); };
+    s.clip = [&](const auto&, const std::string& name) { clips.insert(name); return std::make_shared<const AnimClip>(); };
     const std::vector<uint8_t> before = r.world->saveState();
     readPeople(*r.world, s, r.decls);
     CHECK(clips.count("idle"));
