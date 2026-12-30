@@ -945,6 +945,10 @@ static const NSTimeInterval kPatience = 90;
     [self launch:@[ @"-RageTestGame", game, @"-RageTestRings", @"YES", @"-RageTestHappens", @"controller" ]];
     [self pressAway:[self rowOf:@"Continue"]];
     XCUIElement* const resume = _app.buttons[@"Resume"];
+    // The app was ended in the middle of the game just now. If that was long enough after its last save, it asks.
+    XCUIElement* const last = _app.buttons[@"Last save"];
+    [self within:kPatience comes:^BOOL { return resume.exists || last.exists; }];
+    if (last.exists) [self pressAway:last];
     XCTAssertTrue([resume waitForExistenceWithTimeout:kPatience], @"a call while loading");
     [NSThread sleepForTimeInterval:1.5];  // it takes no press at once
     if (resume.exists) [self pressAway:resume];
@@ -1103,6 +1107,57 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([text containsString:@"story)"] && [text containsString:@" s ago: at 4"], @"%@", [text substringToIndex:MIN(text.length, 2500u)]);
     XCTAssertFalse([text containsString:@"Place: no level"]);
     [self screenshot:@"look-report-4-help-copied"];
+    [files removeItemAtPath:own error:nil];
+}
+
+// The app ends in the middle of the game, long after its last save: the next time it asks how to go on, once.
+- (void)testGoingOnAfterASuddenEnd {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game) return;
+    NSFileManager* const files = NSFileManager.defaultManager;
+    NSString* const own = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    XCTAssertTrue([files createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil]);
+    NSArray* const start = @[ @"-RageTestGame", game, @"-RageTestDocuments", own ];
+    NSString* const sudden = [own stringByAppendingPathComponent:@"Rage saved game (sudden end).dat"];
+    NSString* const earlier = [own stringByAppendingPathComponent:@"Rage saved game (earlier 1).dat"];
+    XCUIElement* (^const goOn)(void) = ^{ return [self->_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Go on from '"]].firstMatch; };
+    // It is written after half a minute of play, and gone with the save after a whole one.
+    const auto breakOff = [&](NSString* when) {
+        [self waitFor:@"ownGame" toBe:@YES];
+        [self waitFor:@"playing" toBe:@YES];
+        XCTAssertTrue([self within:4 * kPatience comes:^BOOL { return [files fileExistsAtPath:sudden]; }], @"%@: %@", when, [files contentsOfDirectoryAtPath:own error:nil]);
+        [self->_app terminate];
+        XCTAssertTrue([files fileExistsAtPath:sudden], @"%@: the app saved in the moment that it was ended", when);
+        [self launch:start];
+        [self press:[self rowOf:@"Continue"] until:^BOOL { return goOn().exists; }];
+        XCTAssertTrue(self->_app.staticTexts[@"The app ended before it could save"].exists && self->_app.buttons[@"Last save"].isHittable && goOn().isHittable, @"%@", when);
+    };
+    [self launch:start];
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+
+    breakOff(@"first");
+    [self screenshot:@"look-sudden-end"];
+    XCTAssertFalse([files fileExistsAtPath:earlier]);
+    [self pressAway:goOn()];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertTrue([files fileExistsAtPath:earlier]);  // the last save from before is kept
+
+    breakOff(@"second");
+    [self pressAway:_app.buttons[@"Last save"]];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertFalse([files fileExistsAtPath:sudden]);
+
+    // Put away, it saves, and there is nothing to ask.
+    [self goHome];
+    [NSThread sleepForTimeInterval:1];
+    [_app terminate];
+    [self launch:start];
+    [self pressAway:[self rowOf:@"Continue"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    XCTAssertFalse(goOn().exists || _app.buttons[@"Last save"].exists);
     [files removeItemAtPath:own error:nil];
 }
 
