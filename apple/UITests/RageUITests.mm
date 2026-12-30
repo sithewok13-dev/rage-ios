@@ -1397,7 +1397,7 @@ static const NSTimeInterval kPatience = 90;
 - (void)testWelcomeToAStranger {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_STRANGER"];
     NSString* const playable = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
-    if (!game || !playable) return;
+    XCTSkipIf(!game || !playable, @"without the made up games");
     NSFileManager* const files = NSFileManager.defaultManager;
     NSString* const here = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSString* const chosen = [here stringByAppendingPathComponent:@"chosen"];    // what the player picks
