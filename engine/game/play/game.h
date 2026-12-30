@@ -952,6 +952,7 @@ private:
     void stepWedged(float wish);
     bool standsAt(const SolidQuery& solid, Vec3 at) const;
     void stepNiche(float wish);
+    bool leadsOnFrom(Vec3 at);
     float filledFor_ = 0;  // seconds of wanting to get away from where something has come to rest on him
     Vec3 filledAt_;
     void stepFilled(float wish);

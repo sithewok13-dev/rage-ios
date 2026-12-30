@@ -677,22 +677,26 @@ void Game::stepNiche(float wish) {
     }
     const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_, false);
     w.search.step(solid, 40);
+    bool worse = false;
     if (w.search.state() == WedgeSearch::State::Free && w.search.crouched() && !crouching_) {
         // He could have crawled there himself, had he known.
         const Vec3 out = w.search.out();
         Contact c;
         w.search.drop();
-        if (solid.deepest({tuning_.capsule.radius, kStandHeight}, out, 1, c)) return;
-        placePlayer(out, yaw_);
-        fade_ = 1;
-        message({}, "Crouch to get out of there", 4);
-        return log("only crouching leads out of that niche: put outside");
+        if (worse = !leadsOnFrom(out); !worse) {
+            if (solid.deepest({tuning_.capsule.radius, kStandHeight}, out, 1, c)) return;
+            placePlayer(out, yaw_);
+            fade_ = 1;
+            message({}, "Crouch to get out of there", 4);
+            return log("only crouching leads out of that niche: put outside");
+        }
     }
-    if (w.search.state() != WedgeSearch::State::Pit) return;
+    if (!worse && w.search.state() != WedgeSearch::State::Pit) return;
     w.search.drop();
     const Aabb niche = w.search.reached();
-    if (!nothingHelps(niche, 20)) return;
-    if (!onwards(niche)) {
+    if (!worse && !nothingHelps(niche, 20)) return;
+    // The arrow may lead through bars there. Where he was before he got in he got to by himself.
+    if (worse || !onwards(niche)) {
         earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return niche.overlaps({p.at - Vec3{10, 10, 10}, p.at + Vec3{10, 10, 10}}); }), earlier_.end());
         safePlace_ = motion_.feet, leaveDeadlyPlace(true);
     }
@@ -700,7 +704,20 @@ void Game::stepNiche(float wish) {
     lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);
     fade_ = 1;
-    log("nothing leads out of that niche: put where the way goes on");
+    log(worse ? "crouching leads out of that niche to where nothing leads on: put back" : "nothing leads out of that niche: put where the way goes on");
+}
+
+// Whether that is a place to stand from which the level's paths lead on to where he wants to go, and nothing is in their way.
+bool Game::leadsOnFrom(Vec3 at) {
+    float z = at.z;
+    if (!treadAt(at, z) || std::fabs(z - at.z) > 40) return false;
+    if (!guide_.known() || assets_.nav.empty()) return true;
+    NavScratch scratch;
+    NavPath path;
+    if (!assets_.nav.findPath({at.x, at.y, z}, wayForPlace_, NavOptions(), scratch, path) || !path.complete) return false;
+    std::vector<Vec3> line;
+    for (const NavPoint& p : path.points) line.push_back(p.position);
+    return !throughWall(line) && blockedBy(line) == kNoEntity;
 }
 
 // A lift may have come down on him and stand still now. Crouching he might crawl out below it, but who would know.

@@ -1109,6 +1109,17 @@ TEST(who_does_not_think_of_crouching_is_put_outside_of_the_niche) {
     CHECK(r.logged("only crouching leads out") == 1 && r.logged("nothing leads out of that niche") == 0 && r.game->playerFeet().x > 420);
 }
 
+// There is nothing below the opening for a long way.
+TEST(who_would_fall_on_crouching_out_of_a_niche_is_put_back) {
+    Rig r;
+    r.assets.solids.build(boxes({{{-900, -900, -20}, {440, 900, 0}}, {{440, -900, -700}, {2000, 900, -680}}, {{190, -30, 0}, {200, 30, 200}}, {{190, -40, 0}, {440, -30, 200}}, {{190, 30, 0}, {440, 40, 200}}, {{380, -30, 52}, {420, 30, 200}}}));
+    CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1))));
+    r.run(1);
+    r.game->placePlayer({290, 0, 1}, 0);
+    for (int i = 0; i < 900 && !r.logged("crouching leads out of that niche"); ++i) r.run(0.1, forward());
+    CHECK(r.logged("to where nothing leads on") == 1 && r.game->playerFeet().x < 190 && r.game->playerFeet().z > -10);
+}
+
 // Who has lost the player looks into the marked corners nearby, each of them only once, and not where another one just does.
 TEST(who_lost_the_player_looks_into_corners) {
     // A chamber without a door, into which he vanishes.
