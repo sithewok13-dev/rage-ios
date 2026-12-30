@@ -15,6 +15,7 @@ constexpr float kWakes = 0.12f;        // seconds until one is there once it is 
 constexpr float kSunAway = 12000;      // nothing farther hides it: the sky begins somewhere there
 constexpr int kSightsPerStep = 3;
 constexpr uint32_t kHides = kSightContents | kContentsShotClip;  // some rocks are marked as nothing but what stops bullets
+constexpr float kFlesh = 7, kTrunk = 0.7f;  // units around each joint; share of the radius of somebody without
 constexpr float kSeenAs = 1280.0f / 720;  // the parts are given for a picture of this shape
 
 struct Lamp {
@@ -58,8 +59,8 @@ class FlarePart : public GamePart {
     void step(Game& g, const GameInput&) override {
         if (lamps_.empty()) return;
         constexpr float dt = 1.0f / kTicksPerSecond;
-        const Vec3 eye = g.playerEye();
         const GameView v = g.view();
+        const Vec3 eye = v.eye;  // in a film that is not where the player stands
         const Vec3 ahead = forwardFromAngles(v.yaw, v.pitch);
         for (int tried = 0, i = 0; tried < kSightsPerStep && i < 48; ++i) {
             Lamp& l = lamps_[next_ = (next_ + 1) % lamps_.size()];
@@ -71,10 +72,36 @@ class FlarePart : public GamePart {
             if ((!l.sun && away > reach(l)) || away < 1 || dot(d, ahead) < 0.3f * away) continue;
             TraceHit hit;
             l.seen = away < l.clear * 1.5f || !g.solids().trace(eye, eye + d * (1 - l.clear / away), kHides, hit);
+            l.seen = l.seen && !somebodyBefore(g, eye, d);
             ++tried;
         }
         for (Lamp& l : lamps_) l.shown = clampf(l.shown + (l.seen ? dt : -dt) / kWakes, 0, 1);
         time_ += double(dt);
+    }
+
+    // Whoever stands between: a lamp does not shine through the one who is talking. The body of a settler is where his joints
+    // are, which may be far from where he counts as standing.
+    static bool somebodyBefore(Game& g, Vec3 eye, Vec3 d) {
+        const float whole = std::max(1.0f, lengthSq(d)), flat = d.x * d.x + d.y * d.y;
+        for (const LevelSolids::Body& b : g.solids().bodies) {
+            if (b.entity == kNoEntity || b.entity == g.world().player()) continue;
+            Person* const p = g.people() ? g.people()->find(b.entity) : nullptr;
+            const std::vector<JointMatrix>* const joints = p && p->palette() ? &p->joints() : nullptr;
+            if (joints && !joints->empty()) {
+                const Vec3 local = rotate(axisAngle({0, 0, 1}, -p->yaw()), d), from = rotate(axisAngle({0, 0, 1}, -p->yaw()), eye - p->feet());
+                for (const JointMatrix& m : *joints) {
+                    const Vec3 at = Vec3{m.m[3], m.m[7], m.m[11]} - from;
+                    const float along = dot(at, local) / whole;
+                    if (along > 0 && along < 1 && lengthSq(at - local * along) < kFlesh * kFlesh) return true;
+                }
+                continue;
+            }
+            const Vec3 o = b.feet - eye;
+            const float along = flat > 1 ? (o.x * d.x + o.y * d.y) / flat : 0, z = d.z * along - o.z, wide = kTrunk * b.radius;
+            const float x = o.x - d.x * along, y = o.y - d.y * along;
+            if (along > 0 && along < 1 && x * x + y * y < wide * wide && z > 0 && z < b.height) return true;
+        }
+        return false;
     }
 
     Vec3 to(const Lamp& l, const Entity& e, Vec3 eye) const { return l.sun ? toSun_ * kSunAway : e.origin - eye; }
