@@ -154,6 +154,10 @@ void FloorWay::begin(float around, bool seen) {
         }
 }
 
+void FloorWay::widen() {
+    while (queue_.empty() && to_ == To::Near && wide_ < 3) ++wide_, begin(wide_ == 2 ? kTalks : kRoundFence, wide_ == 1);
+}
+
 float FloorWay::cast(Vec3 from, Vec3 to, float* up, bool car) const {
     const Vec3 d = to - from;
     const float l = length(d);
@@ -460,6 +464,8 @@ bool FloorWay::low(Vec3 from) const {
 void FloorWay::step(Vec3 from, int work) {
     if (!seeking()) return;
     rays_ = 0;
+    // Right beside him there may be nothing at all from where he is seen, as with whoever sits against something solid.
+    widen();
     // Whoever stands close to a gate is not behind it.
     const auto here = [&] {
         const int32_t c = cellAt(from);
@@ -481,7 +487,7 @@ void FloorWay::step(Vec3 from, int work) {
         if (!known) expand(c);
         // Not to the other side of a wall, as long as some way leads to where one sees it.
         // Who cannot be seen from anywhere is close behind something, before he is behind a wall further off.
-        while (queue_.empty() && to_ == To::Near && wide_ < 3) ++wide_, begin(wide_ == 2 ? kTalks : kRoundFence, wide_ == 1);
+        widen();
         // It lies in a niche or behind a lid: from before that. Whoever could only fall into it from above does not count.
         if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.car == (to_ == To::ByCar) && o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = 1, begin(kBeforeNiche, false);
         more(work);
