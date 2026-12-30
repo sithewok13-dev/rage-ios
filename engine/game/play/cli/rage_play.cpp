@@ -2455,7 +2455,8 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(twins.dir, ec);
         const std::string own = twins.dir + "/now.sav";
         if (std::string why; !writeSaveFile(own, s.campaign->pack(*s.game), why)) return void(std::fprintf(stderr, "%s\n", why.c_str()));
-        s.game->restSearch();
+        s.assets.settle();
+        s.game->restThreads();
         if (twins.part(s.gameDir, own, s.campaign->map(), s.deeds.text(), saveFile)) throw Parted();
     };
 #endif
@@ -4706,7 +4707,7 @@ int main(int argc, char** argv) {
             if (twins.on() && twins.every <= 0 && !saveFile.empty()) {
                 if (!s.campaign->write(s.campaign->pack(), error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 s.assets.settle();
-                s.game->restSearch();
+                s.game->restThreads();
                 if (twins.part(s.gameDir, saveFile, s.campaign->map(), s.deeds.text(), saveFile)) {
                     // Nothing that the test player remembers from before.
                     s.campaign->setSaveFile(saveFile), todo = twins.plan, at = 0, s.steps = 0, stop = false, trying = false;

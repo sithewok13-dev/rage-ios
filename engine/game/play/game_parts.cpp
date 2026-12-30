@@ -141,4 +141,9 @@ void Game::stepDirected() {
     solids_->follow(*world_);
 }
 
+void Game::restThreads() {
+    floorWay_.rest(), lastStretch_.rest();
+    for (const auto& p : parts_) p->settle();
+}
+
 }  // namespace rage::game

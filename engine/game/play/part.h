@@ -19,6 +19,7 @@ public:
     // Every 1/60 s before the level's own step, whatever the player does: also while he is dead and during cinematics,
     // which may run faster than time.
     virtual void step(Game&, const GameInput&) {}
+    virtual void settle() {}  // waits until nothing of it is worked on by another thread; see Game::restThreads
     // Before the player does what the buttons say. True: he is held where he is and can use nothing; `in` may be changed.
     virtual bool steer(Game&, GameInput&) { return false; }
     // Where the arrow is to lead instead. True: `to` has been set.
