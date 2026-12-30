@@ -369,6 +369,58 @@ TEST(who_is_on_the_stairs_does_not_go_back_to_their_foot) {
     CHECK(back({-10, 300, 0}));  // beside them, he has to
 }
 
+TEST(a_way_found_is_not_looked_for_anew_by_who_cuts_a_corner) {
+    AasReach gap;
+    gap.type = AasReach::kWalk, gap.from = 1, gap.to = 2, gap.start = {-30, 400, 0}, gap.end = {30, 400, 0};
+    const NavMesh nav = twoRooms({gap});
+    const Vec3 to{600, -300, 0}, first{-60, -400, 0}, beside{-240, 0, 0};
+    const auto plan = [&](WayGuide& g, Vec3 from, Vec3 goal, const std::vector<Aabb>& shut) { g.plan(RoadNetwork(), nav, from, goal, false, flat, {}, shut); };
+    WayGuide g;
+    plan(g, first, to, {});
+    const uint64_t once = g.work();
+    CHECK(g.known() && once > 0);
+    plan(g, beside, to, {});
+    CHECK(g.known() && g.work() == once && length(g.line().front() - beside) < 1 && length(g.line().back() - to) < 1);
+    for (const Vec3& p : g.line()) CHECK(p.y > -1 || p.x > 0);  // not back to where it began
+    // With a wall in between he does not get back onto it just so.
+    const std::vector<Aabb> wall{{{-160, -450, -10}, {-150, 450, 100}}};
+    WayGuide walled;
+    plan(walled, first, to, wall);
+    const uint64_t before = walled.work();
+    CHECK(walled.known());
+    plan(walled, beside, to, wall);
+    CHECK(walled.work() > before);
+}
+
+TEST(ways_to_several_goals_are_kept_while_nothing_is_shown) {
+    AasReach gap;
+    gap.type = AasReach::kWalk, gap.from = 1, gap.to = 2, gap.start = {-30, 400, 0}, gap.end = {30, 400, 0};
+    const NavMesh nav = twoRooms({gap});
+    WayGuide g;
+    const auto all = [&] {
+        for (const float y : {-300.0f, -100.0f, 100.0f, 300.0f}) g.plan(RoadNetwork(), nav, {-500, 0, 0}, {600, y, 0}, false, flat), CHECK(g.known());
+    };
+    all();
+    const uint64_t once = g.work();
+    all();
+    CHECK(g.work() == once);
+    g.hide();
+    CHECK(!g.known() && g.line().empty());
+    all();
+    CHECK(g.work() == once);
+    // Not for ever, but then one after the other.
+    uint64_t most = 0;
+    for (int i = 0; i < 12; ++i) {
+        const uint64_t was = g.work();
+        all(), most = std::max(most, g.work() - was);
+    }
+    CHECK(most > 0 && most < once);
+    g.clear();
+    const uint64_t was = g.work();
+    all();
+    CHECK(g.work() - was == once);
+}
+
 TEST(it_does_not_begin_behind_who_stands_beside_the_floor) {
     AasReach over;
     over.type = AasReach::kWalk, over.from = 1, over.to = 2, over.start = {-30, 0, 0}, over.end = {30, 0, 0};

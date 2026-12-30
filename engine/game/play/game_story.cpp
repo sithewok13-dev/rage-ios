@@ -1061,7 +1061,7 @@ void Game::findWay() {
             }
             // Whoever follows the long one meanwhile only has to come back.
             if (long_ && lengthSq(wayCheckedTo_ - wayTo_) > 1) wayCheckedTo_ = wayTo_, wayChecks_ = ticks_ + kChecks;
-            if (known > kRoundAll && long_ && line.empty() && floorWay_->seeking() && ticks_ < wayChecks_) return wayKnown_ = false, guide_.clear();
+            if (known > kRoundAll && long_ && line.empty() && floorWay_->seeking() && ticks_ < wayChecks_) return wayKnown_ = false, guide_.hide();
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
             if (dead || (line.size() > 1 && (car || round || plunge || !locks.on(line, false)))) guide_.follow(line, ground);
@@ -1268,7 +1268,7 @@ void Game::findWay() {
     // Indoors a straight line through the walls would only mislead.
     // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) {
-        guide_.clear(), wayLever_ = kNoEntity, wayOnto_.reset();
+        guide_.hide(), wayLever_ = kNoEntity, wayOnto_.reset();
         // The way out behind him is no use to whoever has jumped down from there: then another one.
         if (const Entity* const out = world_->get(o.entity); out && wayNone_ && wayStill_ && playerGrounded() && wayDoor_ == kNoEntity && wayOpener_ == kNoEntity && !driving() && out->className == "idVolume_ShowGui_Leveltransition")
             options_.story->exitIsBarred(out->id, kNoEntity);
