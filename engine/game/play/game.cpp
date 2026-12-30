@@ -2519,9 +2519,8 @@ void Game::handle(const Event& e) {
             rideSpeed_ = kSlowestRide;
             rideHeard_ = uint64_t(rideOn_) | kLineSound;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
-            // Both may go on and on.
+            // It may go on and on.
             sound(self->fields.text("ziplineSounds.sndStart"), playerEye(), rideHeard_);
-            sounds_.push_back({SoundCue::Kind::Play, self->fields.text("ziplineSounds.sndMoveDown"), {}, false, rideHeard_, {}, true});
         }
         break;
     default: break;
