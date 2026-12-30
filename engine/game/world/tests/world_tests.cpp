@@ -283,6 +283,12 @@ TEST(jobs_move_forward_with_notes_layers_and_rewards) {
     CHECK(s.jobs.notes().size() == 2);
     s.jobs.enterMap("game/test");
     CHECK((s.jobs.notes() == std::vector<std::string>{"n/further"}));
+    // Or goes on from a save in there.
+    s.jobs.restore(s.jobs.states(), {"n/further", "n/fight"});
+    s.jobs.mendNotes("game/elsewhere");
+    CHECK(s.jobs.notes().size() == 2);
+    s.jobs.mendNotes("game/test");
+    CHECK((s.jobs.notes() == std::vector<std::string>{"n/further"}));
     // Unless it is all to be done again.
     s.jobs.enterMap("game/test", true);
     CHECK((s.jobs.notes() == std::vector<std::string>{"n/fight"}));

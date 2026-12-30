@@ -278,20 +278,36 @@ bool JobLog::follows(const std::string& note, const std::string& first) {
     return false;
 }
 
-void JobLog::enterMap(std::string_view map, bool anew) {
-    for (const auto& [job, state] : states_) {
-        if (state != JobState::Accepted) continue;
-        JobChange ignored;
-        const Field* decl = decls_.find("job", job);
-        const Field* const edit = decl ? decl->child("edit") : nullptr;
-        const std::vector<std::string> maps = edit ? edit->names("relevantMaps") : std::vector<std::string>();
-        if (std::none_of(maps.begin(), maps.end(), [&](const std::string& m) { return sameMap(m, map); })) continue;
-        const std::vector<std::string> held = notes_;
-        mapNotes(*edit, map, ignored);
-        for (const std::string& n : edit->names("jobNoteInfo.relevantMapNotes"))
-            for (const std::string& later : held)
-                if (const std::string first = lowerName(n); follows(later, first)) removeNote(anew ? later : first);
+const Field* JobLog::aboutMap(const std::string& job, JobState state, std::string_view map) {
+    const Field* const decl = state == JobState::Accepted ? decls_.find("job", job) : nullptr;
+    const Field* const edit = decl ? decl->child("edit") : nullptr;
+    if (!edit) return nullptr;
+    const std::vector<std::string> maps = edit->names("relevantMaps");
+    return std::any_of(maps.begin(), maps.end(), [&](const std::string& m) { return sameMap(m, map); }) ? edit : nullptr;
+}
+
+// Of the first note for a map and those that came in its place only the one or the others hold.
+void JobLog::dropPast(const Field& edit, bool anew) {
+    const std::vector<std::string> held = notes_;
+    for (const std::string& n : edit.names("jobNoteInfo.relevantMapNotes")) {
+        const std::string first = lowerName(n);
+        if (std::find(held.begin(), held.end(), first) == held.end()) continue;
+        for (const std::string& later : held)
+            if (follows(later, first)) removeNote(anew ? later : first);
     }
+}
+
+void JobLog::enterMap(std::string_view map, bool anew) {
+    for (const auto& [job, state] : states_)
+        if (const Field* const edit = aboutMap(job, state, map)) {
+            JobChange ignored;
+            mapNotes(*edit, map, ignored), dropPast(*edit, anew);
+        }
+}
+
+void JobLog::mendNotes(std::string_view map) {
+    for (const auto& [job, state] : states_)
+        if (const Field* const edit = aboutMap(job, state, map)) dropPast(*edit, false);
 }
 
 }  // namespace rage::game
