@@ -5076,6 +5076,11 @@ int main(int argc, char** argv) {
             std::vector<std::string> more{"try", "stuck", "0", "state", "try", "arrow", "30"};
             if (files.size() > 1 && !files[1].empty()) more.insert(more.end(), {"try", "stuck", "1", "state"});
             todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
+        } else if (c == "gone") {
+            // The app ends without warning: what is on the disk is all there is.
+            std::printf("%8.2f  gone\n", s.time());
+            std::fflush(nullptr);
+            ::_exit(0);
         } else if (c == "stuck") {
             // As the menu does it: to where the player came into this level, 0, or into the one before, 1.
             const size_t which = size_t(number(0));

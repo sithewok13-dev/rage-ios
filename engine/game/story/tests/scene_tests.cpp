@@ -942,6 +942,25 @@ TEST(a_job_that_names_nobody_leads_to_who_ends_it) {
     }
 }
 
+// Behind a door that opens when somebody has said his piece, what was picked from elsewhere has to wait.
+TEST(what_opens_the_only_way_out_comes_before_a_job_from_elsewhere) {
+    Rig r(settler("bob", 500) + entity("out", "idVolume_ShowGui_Leveltransition", at(700, 0) + "availableJobDecl = \"jobs/next\"; targets = { num = 1; item[0] = \"to_wild\"; }") + entity("to_wild", "idTarget_LevelTransition", "mapName = \"game/wild/wild\"; spawnSpot = \"s\";"));
+    r.files["job/jobs/far"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_outside\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#far\"; } } } }";
+    r.files["job/jobs/next"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    r.files["aiplayerinteraction/talk/bob"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"b\"; interactionJob = \"jobs/next\"; } } } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/far", JobState::Accepted);
+    r.story.follow("jobs/far");
+    const auto to = [&] {
+        const Objective o = r.story.objective(*r.world);
+        const Entity* const e = r.world->get(o.entity);
+        return e ? e->name : "";
+    };
+    CHECK(to() == "bob" && r.story.followed() == "jobs/far");
+    r.world->applyJob("jobs/next", JobState::Accepted);
+    CHECK(to() == "out");
+}
+
 // The main story goes on with somebody in another level, and only has a mark there.
 TEST(who_is_done_in_a_side_level_is_led_out) {
     for (const std::string type : {"JOBTYPE_OPTIONAL", "JOBTYPE_OPTIONAL_POSTED", "JOBTYPE_REQUIRED"}) {

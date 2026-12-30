@@ -577,7 +577,11 @@ TEST(a_job_sends_the_player_to_a_race_there_and_back) {
         dare();
         CHECK(!t.story->leaving() && t.story->jobs().state("jobs/dare") == JobState::Failed);
         t.story->give(kBuggy, 1);
-        dare();
+        // Taken again, but what set it off is spent.
+        t.game->world().applyJob("jobs/dare", JobState::Accepted);
+        t.run(1);
+        CHECK(!t.story->leaving());
+        t.run(1);
         CHECK(t.story->leaving() && t.story->jobs().state("jobs/dare") == JobState::Accepted);
     }
     // Who comes back with it under way has left the race, whatever became of it.
