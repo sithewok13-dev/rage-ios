@@ -723,7 +723,10 @@ void Game::stepNiche(float wish) {
     // The arrow may lead through bars there. Where he was before he got in he got to by himself.
     if (worse || !onwards(niche)) {
         earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return niche.overlaps({p.at - Vec3{10, 10, 10}, p.at + Vec3{10, 10, 10}}); }), earlier_.end());
-        safePlace_ = motion_.feet, leaveDeadlyPlace(true);
+        const Vec3 was = safePlace_, here = motion_.feet;
+        safePlace_ = here, leaveDeadlyPlace(!worse);
+        // He can still crawl out by himself. Right after loading there may only be a start left that nothing leads here from.
+        if (worse && lengthSq(safePlace_ - here) < 1) return safePlace_ = was, message({}, "Crouch to get out of there", 4), log("only crouching leads out of that niche: told so");
     }
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     lately_.clear(), staysShut_.forget();
