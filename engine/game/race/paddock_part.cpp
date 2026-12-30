@@ -49,7 +49,7 @@ public:
                 g.log("screen closed");
             }
         }
-        if (g.story()) begun(g);
+        if (g.story()) begun(g), late(g);
         if (!g.people() || !g.story()) return;
         const EntityId who = g.people()->takeRaceCall();
         if (who == kNoEntity || screen_ || g.screen()) return;
@@ -67,7 +67,8 @@ public:
 
     void event(Game& g, const Event& e) override {
         if (e.type == Event::Type::Died && e.entity == g.world().player()) return screen_.reset();
-        if (e.type == Event::Type::Signal && e.text == kStart) return toRace(g, e.entity);
+        if (e.type == Event::Type::Signal && e.text == kStart) return taken_.clear(), toRace(g, e.entity);
+        if (e.type == Event::Type::JobChanged && e.text2 == jobStateName(JobState::Accepted)) taken_.push_back(e.text), since_ = g.world().tick();
         if (e.type != Event::Type::Signal || e.text != kGarage || !g.story() || g.story()->leaving() || screen_ || g.screen()) return;
         const Entity* self = g.world().get(e.entity);
         if (!self) return;
@@ -123,6 +124,17 @@ private:
         for (const Entity& e : g.world().entities())
             if (RaceDef race; e.className == "idTarget_StartRace" && readRace(*g.assets().decls, e.fields.text("raceDecl"), race)) giveBack(g, race);
     }
+    // What leads from the job to its race may be good for one time only, and he who lost can take the job again.
+    void late(Game& g) {
+        if (taken_.empty() || g.world().tick() < since_ + 90) return;
+        for (const std::string& job : std::exchange(taken_, {})) {
+            if (g.world().jobs().state(job) != JobState::Accepted) continue;
+            const auto isIt = [&](const std::string& other) { return sameName(job, other); };
+            for (const Entity& e : g.world().entities())
+                if (RaceDef race; e.className == "idTarget_StartRace" && readRace(*g.assets().decls, e.fields.text("raceDecl"), race) && std::any_of(race.atStake.begin(), race.atStake.end(), isIt))
+                    return toRace(g, e.id);
+        }
+    }
     void open(Game& g, std::unique_ptr<Screen> s) {
         screen_ = std::move(s);
         g.log("screen opened");
@@ -130,6 +142,8 @@ private:
 
     std::unique_ptr<Screen> screen_;
     bool looked_ = false;
+    std::vector<std::string> taken_;  // jobs of the last moment, until a race begins
+    uint64_t since_ = 0;
 };
 
 }  // namespace
