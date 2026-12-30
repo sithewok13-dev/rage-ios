@@ -120,5 +120,5 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestRings YES` | somebody is calling as the first level starts: the system refuses the sound once, and the game waits in its menu |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |
 | `-RagePadKeys down,accept` | press its keys, one after the other; see `playScript` |
-| `-RageHudScene drive`, `hint`, `walk`, `long`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, with one while somebody speaks, with a long message, in a conversation, for a job, or to get up again |
+| `-RageHudScene drive`, `hint`, `walk`, `long`, `gun`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, with one while somebody speaks, with a long message, at a mounted gun, in a conversation, for a job, or to get up again |
 | `-RageLeftHanded YES` | with it, the buttons on the left, whatever the settings say |

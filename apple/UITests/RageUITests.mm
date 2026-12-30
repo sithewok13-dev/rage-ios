@@ -476,6 +476,18 @@ static const NSTimeInterval kPatience = 90;
         for (NSString* text in @[ @"message", @"speech", @"prompt" ]) [self checkClear:_app.staticTexts[text]];
         XCTAssertTrue([message.label hasPrefix:@"The game tells"] && [message.label hasSuffix:@"."] && ![message.label containsString:@"The last one"], @"%@", message.label);
     }
+    // The largest buttons with all of the text at once.
+    NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ];
+    [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"long", @"-RageSettings", @"button_size 140" ]]];
+    XCTAssertTrue([_app.staticTexts[@"message"] waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-long-buttons"];
+    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Bandage", @"Next weapon", @"Throw", @"Choose what to throw", @"Next ammo", @"Melee attack", @"Use gadget" ]];
+    for (NSString* text in @[ @"message", @"speech", @"prompt" ]) [self checkClear:_app.staticTexts[text]];
+    // At a gun that stands there nobody jumps or crouches.
+    [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"gun" ]]];
+    XCTAssertTrue([_app.buttons[@"Use"] waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-gun"];
+    XCTAssertTrue(_app.buttons[@"Fire"].isHittable && !_app.buttons[@"Jump"].exists && !_app.buttons[@"Crouch"].exists);
 
     [self openMenu];
     XCTAssertTrue([_app.buttons[@"Achievements"] waitForExistenceWithTimeout:kPatience]);
@@ -644,10 +656,19 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([self within:kPatience comes:^BOOL { return !self->_app.alerts.firstMatch.exists && feedback.isHittable; }]);
     [self screenshot:@"look-pad-help"];
     // What each button on the glass is for. On a tablet the menu ends above the lower fifth.
+    XCUIElement* const top = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Pause button, bag'"]].firstMatch;
+    for (int i = 0; i < 14 && !top.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    XCTAssertTrue(top.isHittable);
+    [self screenshot:@"look-help-top"];
     XCUIElement* const glass = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Stack, plus and minus, tools'"]].firstMatch;
     for (int i = 0; i < 14 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(glass.isHittable);
     [self screenshot:@"look-help-touch"];
+    // To the end: the bomb car, and what a controller does anywhere.
+    XCUIElement* const end = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'offers you a job: accept'"]].firstMatch;
+    for (int i = 0; i < 20 && !end.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    XCTAssertTrue(end.isHittable);
+    [self screenshot:@"look-help-end"];
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-UIPreferredContentSizeCategoryName", @"UICTContentSizeCategoryAccessibilityL" ]];
     [self openMenu];
     for (int i = 0; i < 10 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
