@@ -717,7 +717,7 @@ private:
     void beginParts();
     void storeParts();
     bool stepParts(const GameInput& in);
-    void stepDirected();
+    void stepDirected(bool skipping = false);  // one of the many steps at once that a skipped film takes
     std::string partKey(const GamePart& part) const;
     void placeBodies();
     float turnScale() const;

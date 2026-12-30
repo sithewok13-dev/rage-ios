@@ -453,7 +453,8 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
             if (c.what == TalkChoice::What::Offer && onApproach(all.decls_, c.item->job)) world.applyJob(c.item->job, JobState::Completed);
         }
     }
-    if (speaking_) {
+    // The script of a scene knows how long its lines are and has to come out the same.
+    if (speaking_ && !(who.skipping && why_ != Reason::Scene)) {
         inLine_ += dt;
         for (; nextGesture_ < line_.gestures.size() && line_.gestures[nextGesture_].start <= inLine_; ++nextGesture_) {
             const VoiceLine::Gesture& g = line_.gestures[nextGesture_];

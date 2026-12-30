@@ -120,7 +120,7 @@ bool Game::stepParts(const GameInput& in) {
 }
 
 // The level goes on without the player.
-void Game::stepDirected() {
+void Game::stepDirected(bool skipping) {
     useTarget_ = kNoEntity;
     const char* const prompt = director_->prompt();
     prompt_ = prompt ? prompt : "";
@@ -128,7 +128,7 @@ void Game::stepDirected() {
     motion_.velocity = {};
     if (people_) {
         Listener who;
-        who.feet = motion_.feet, who.eye = playerEye(), who.yaw = yaw_;
+        who.feet = motion_.feet, who.eye = playerEye(), who.yaw = yaw_, who.skipping = skipping;
         people_->step(*world_, who);
         passSpeech();
     }

@@ -1219,7 +1219,7 @@ void Game::step(const GameInput& input) {
     }
     if (stepParts(in)) {
         stepDirected();
-        for (int i = 1; i < kFast && director_ && director_->hurry() && !(options_.story && options_.story->leaving()) && stepParts({}); ++i) stepDirected();
+        for (int i = 1; i < kFast && director_ && director_->hurry() && !(options_.story && options_.story->leaving()) && stepParts({}); ++i) stepDirected(true);
         stepSenses();
         return;
     }

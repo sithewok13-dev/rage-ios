@@ -563,6 +563,23 @@ TEST(some_say_it_to_the_end_when_he_goes_away) {
     }
 }
 
+TEST(a_skipped_film_takes_nothing_off_a_line) {
+    Rig r;
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.look(r.world->get(r.ann().entity())->origin - Vec3{100, 0, 0}, 0);
+    r.steps(2);
+    r.people->use(*r.world);
+    r.steps(10);
+    CHECK(r.ann().talking());
+    r.who.skipping = true;
+    r.steps(600);
+    CHECK(r.ann().talking() && !r.people->offer());
+    r.who.skipping = false;
+    r.steps(200);
+    CHECK(!r.ann().talking() && r.people->offer());
+}
+
 TEST(jobs_that_follow_jobs_and_keep_what_they_asked_for) {
     Rig r;
     r.files["job/jobs/parent"] = "{ edit = { jobNameId = \"#parent\"; completion = { num = 1; item[0] = { jobDecl = \"jobs/fetch\"; } } } }";  // no kind given
