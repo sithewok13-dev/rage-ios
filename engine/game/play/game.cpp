@@ -1148,7 +1148,7 @@ void Game::step(const GameInput& input) {
     ++ticks_;
     sparedFor_ = std::max(0.0f, sparedFor_ - kStep), sinceBack_ += kStep;
     stirred_ |= input.forward != 0 || input.right != 0 || input.jump;
-    hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
+    hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f), sinceFlash_ += kStep;
     endSounds();
     blowSeen_ = clampf(blowSeen_ + (blowFor_ > 0 ? kStep / 0.05f : -kStep / 0.25f), 0, 1);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
