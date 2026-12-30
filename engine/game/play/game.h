@@ -639,6 +639,9 @@ private:
     void signal(const Event& e);
     void findCar();
     void arriveByCar();
+    void carFollows();
+    void takeCar(GameAssets::Car& kind);
+    GameAssets::Car* garageCar() const;
     bool onFootHere() const;  // on a trip without vehicles
     void fetchCar(bool anyway = false);  // to the road near who wakes up on foot far away from it, or cannot get to it
     void missCar();                      // watches for the latter
@@ -1014,6 +1017,7 @@ private:
     // Campaign.
     std::unique_ptr<People> people_;
     std::unique_ptr<Car> car_;
+    std::optional<std::string> carFollows_;  // key of the one he drove last, in another open country
     std::vector<Parked> parked_;
     Vec2 carLook_;
     struct News {

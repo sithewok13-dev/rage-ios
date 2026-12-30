@@ -112,6 +112,7 @@ constexpr int kTracesAtAnEdge = 3 * kTracesPerStep;  // before he has gone over 
 constexpr float kPitDeep = 400;              // so far below the top of what kills in a pit nobody gets to it
 constexpr float kHitLately = 5;              // seconds
 constexpr float kNoCamp = 1200;              // from where somebody hostile stands, for a vehicle that is brought
+constexpr float kGarageNear = 1500;  // from a town's gate to where its garage lets one out
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr int kInVain = 3;           // so often put back about the same place
 constexpr float kRoadNear = 900;  // so near a vehicle that got caught is put on it
@@ -120,6 +121,7 @@ constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
 
 const char* const kPlayerPart = "player";
 const char* const kCarPart = "car";
+bool garageDoor(const Entity& start) { return start.name.find("_vehicle") != std::string::npos; }
 const char* const kBlasts[] = {"expl", "blast", "grenade"};  // in the names of effects
 
 struct CarState {
@@ -259,9 +261,11 @@ void Game::beginStory() {
     }
     people_->enter(*world_);
 
+    carFollows_.reset();
     if (assets_.car && !onFootHere()) {
         CarState c;
-        const bool known = part(kCarPart, [&](StateIo& io) { c.io(io); }) && c.map == assets_.map;
+        const bool kept = part(kCarPart, [&](StateIo& io) { c.io(io); }), known = kept && c.map == assets_.map;
+        if (kept && !known && c.started && !assets_.roads.empty()) carFollows_ = c.key;
         GameAssets::Car* kind = known && !c.key.empty() ? assets_.carFor(c.key) : nullptr;
         if (!kind) kind = assets_.car.get();
         const Entity* e = world_->find(kind->entity);
@@ -2544,22 +2548,50 @@ void Game::findCar() {
     }
 }
 
-// Out of a town's garage one comes driving, to a place that is named for it.
-void Game::arriveByCar() {
-    if (onFootHere()) return;
-    const Entity* spot = options_.story ? world_->find(options_.story->spot()) : nullptr;
-    if (!spot || spot->className != "idPlayerStart" || spot->name.find("_vehicle") == std::string::npos) return;
-    if (std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) > 60) return;  // the campaign goes on somewhere else
-    // The one he chose in the garage, or the best that he has.
+// The one he chose in the garage, or the best that he has.
+GameAssets::Car* Game::garageCar() const {
     GameAssets::Car* kind = assets_.carFor(Garage(*options_.story).car());
     if (kind && inventory_.count(kind->key) <= 0) kind = nullptr;
     for (const char* key : {"inventory/keys/monarch", "inventory/keys/cuprino", "inventory/keys/dunebuster"})
         if (!kind && inventory_.count(key) > 0) kind = assets_.carFor(key);
+    return kind;
+}
+
+void Game::takeCar(GameAssets::Car& kind) {
+    car_ = std::make_unique<Car>(kind, assets_.solids.model());
+    const Entity* own = world_->find(kind.entity);
+    car_->entity = own ? own->id : kNoEntity;
+}
+
+// Who last drove in the other open country and came here by another way, as with a ferryman, would find none: it comes to
+// the road near him, like one that he left far away.
+void Game::carFollows() {
+    if (!carFollows_ || (car_ && car_->driven)) return;
+    GameAssets::Car* kind = !carFollows_->empty() && inventory_.count(*carFollows_) > 0 ? assets_.carFor(*carFollows_) : nullptr;
+    if (!kind) kind = garageCar();
+    if (!kind) return;
+    std::unique_ptr<Car> before = std::move(car_);
+    takeCar(*kind);
+    car_->started = true;
+    Vec3 far = motion_.feet;
+    for (const RoadNetwork::Road& road : assets_.roads.roads())
+        for (const RoadPoint& p : road.points)
+            if (lengthSq(p.position - motion_.feet) > lengthSq(far - motion_.feet)) far = p.position;
+    car_->vehicle.put({Quat(), far});
+    fetchCar();
+    if (lengthSq(car_->vehicle.position() - motion_.feet) > kCarFar * kCarFar) car_ = std::move(before);  // no road here
+}
+
+// Out of a town's garage one comes driving, to a place that is named for it.
+void Game::arriveByCar() {
+    if (onFootHere()) return;
+    const Entity* spot = options_.story ? world_->find(options_.story->spot()) : nullptr;
+    if (!spot || spot->className != "idPlayerStart" || !garageDoor(*spot)) return;
+    if (std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) > 60) return;  // the campaign goes on somewhere else
+    GameAssets::Car* kind = garageCar();
     if (!car_ || (kind && car_->kind != kind)) {
         if (!kind) return;
-        car_ = std::make_unique<Car>(*kind, assets_.solids.model());
-        const Entity* own = world_->find(kind->entity);
-        car_->entity = own ? own->id : kNoEntity;
+        takeCar(*kind);
     }
     if (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0) return;
     car_->vehicle.place(spot->origin, std::atan2(spot->axis.x.y, spot->axis.x.x));
@@ -2657,6 +2689,14 @@ void Game::fetchCar(bool anyway) {
     Vehicle& v = car_->vehicle;
     const auto flat = [&](Vec3 a) { return std::hypot(a.x - motion_.feet.x, a.y - motion_.feet.y); };
     if (!anyway && flat(v.position()) < kCarFar) return;
+    // By a town it stands where the garage lets one out.
+    for (const Entity& e : world_->entities()) {
+        if (anyway || e.className != "idPlayerStart" || !garageDoor(e) || flat(e.origin) < 200 || flat(e.origin) > kGarageNear || std::fabs(e.origin.z - motion_.feet.z) > 300) continue;
+        solids_->near(e.origin, 500, car_->ground.placed);
+        if (!v.moveTo(e.origin, std::atan2(e.axis.x.y, e.axis.x.x))) continue;
+        v.beginHere();
+        return log("the vehicle is brought near, to " + e.name);
+    }
     Vec3 to = v.position();
     if (options_.story)
         if (const Objective o = options_.story->objective(*world_); o.hasPlace) to = o.place;

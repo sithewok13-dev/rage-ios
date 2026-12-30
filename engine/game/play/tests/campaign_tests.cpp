@@ -1091,6 +1091,42 @@ TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
     }
 }
 
+// He drove in one country, and a ferryman brought him to the other: that one knows nothing of his vehicle.
+TEST(who_comes_to_the_other_country_on_foot_finds_the_vehicle_near) {
+    enum Case { Plain, NoRoad, Garage, NeverDriven, Known };
+    for (const Case c : {Plain, NoRoad, Garage, NeverDriven, Known}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-12000, -2000, -50}, {3000, 2000, 0}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 300, 0}}, {{-5000, 300, 0}}, {{-11000, 300, 0}}}}});
+        CHECK(t.enter());
+        t.campaign.story().give(kKey, 1);
+        if (c != NeverDriven) {
+            t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            CHECK(t.game().driving());
+            t.rig.run(1);
+            t.press(&GameInput::use);
+        }
+        if (c == Garage) t.more = entity("gate_vehicle", "idPlayerStart", at(700, 0, 10));
+        if (c == NoRoad || c == Garage) t.rig.assets.roads.build({{"far", {{{-10000, 300, 0}}, {{-11000, 300, 0}}}}});
+        t.campaign.story().goTo("game/cave", "mouth");
+        t.campaign.leave(t.game());
+        CHECK(t.enter());
+        const auto car = [&] { return t.game().car(); };
+        CHECK((car() != nullptr) == (c == Plain || c == Garage || c == Known));
+        if (!car()) continue;
+        const Vec3 stands = car()->vehicle.position();
+        CHECK(c != Garage || std::hypot(stands.x - 700, stands.y) < 40);
+        CHECK(length(stands - t.game().playerFeet()) < 1600 && car()->kind->key == kKey && !t.game().driving());
+        // From then on it is there like any other, and the first country has none until he goes back.
+        CHECK(t.reload() && car() && length(car()->vehicle.position() - stands) < 60);
+        if (c != Known) continue;
+        t.campaign.story().goTo(kTown, "back");
+        t.campaign.leave(t.game());
+        CHECK(t.enter() && car() && length(car()->vehicle.position() - t.game().playerFeet()) < 1600);
+    }
+}
+
 // He got out of it up on a rock, and slid down. A step up is no reason, and nor is it that he looks about nearby.
 TEST(a_vehicle_that_cannot_be_reached_comes_to_the_road) {
     for (const float height : {600.0f, 12.0f}) {
