@@ -182,6 +182,33 @@ TEST(the_way_out_is_not_spoken_of_before_all_has_been_said) {
     CHECK(r.logged("hint own/way_out") == 1 && !r.shown().empty());
 }
 
+TEST(who_keeps_falling_in_the_prison_hears_what_stops_the_turrets) {
+    for (const int has : {0, 1, 2, 3}) {
+        const bool plan = has != 1, some = has == 2, elsewhere = has == 3;
+        School r;
+        r.files["inventoryitem/inventory/recipes/emp_grenade"] = "{ edit = { recipe = \"emp\"; } }";
+        r.files["recipe/emp"] = "{ edit = { produces = \"throwable/grenade/emp\"; ingredients = { num = 1; item[0] = { inventoryDecl = \"throwable/grenade/highexplosive\"; count = 3; } } } }";
+        r.files["throwable/grenade/emp"] = "{ edit = { } }";
+        r.assets.map = elsewhere ? "game/wasteland1/well" : "game/wasteland1/prison";
+        Story story(*r.assets.decls);
+        story.newGame(r.assets.map, "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        r.walk();
+        if (plan) r.game->give("inventory/recipes/emp_grenade", 1, true);
+        if (some) r.game->give("throwable/grenade/emp", 1, true);
+        CHECK((r.game->inventory().count("throwable/grenade/emp") > 0) == some);
+        for (int fall = 1; fall <= 4; ++fall) {
+            for (int i = 0; i < 200 && r.game->playerAlive(); ++i) r.game->hurtPlayer(1000, {600, 0, 50}, kNoEntity), r.run(0.1);
+            for (int i = 0; i < 20 && !r.game->playerAlive(); ++i) r.run(0.5);
+            CHECK(r.game->playerAlive());
+            r.run(8);  // once the message of the fall is gone
+            CHECK(r.logged("hint own/prison_emp") == (plan && !some && !elsewhere && fall >= 3 ? 1 : 0));  // once
+        }
+    }
+}
+
 TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
     const std::string job = "jobs/wasteland1/wellspring/rescuetheresistanceleader", gun = "weapon/regimemachinegun";
     for (const int has : {0, 1, 2, 3}) {

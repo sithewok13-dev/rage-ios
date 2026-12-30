@@ -25,6 +25,8 @@ constexpr float kHurt = 0.5f;      // of the full health: time to speak of banda
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
 // One of ours: nearly all the rounds in the Authority's prison are for a gun that nobody has to have by then.
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
+// Who has fallen a few times in the prison: what stops its turrets is made from a plan that lies there.
+constexpr const char *kStunHint = "own/prison_emp", *kPrison = "game/wasteland1/prison", *kStun = "throwable/grenade/emp";
 // Another: how to get at who has a shield on his arm. Once when the player keeps shooting at it, once when he falls again and again.
 constexpr const char *kShieldHint = "own/shield", *kShieldAgain = "own/shield_again";
 // And one for who lost the show and stands before it with hardly a round: the arrow only leads back in.
@@ -78,7 +80,7 @@ constexpr const char *kWalkHint = "own/walk", *kOutHint = "own/way_out", *kDrive
 constexpr float kStands = 2.5f, kSearches = 75, kQuiet = 5;  // seconds; the last one: since somebody spoke, for who says more than one sentence
 constexpr float kWaitsNear = 1500;
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
-constexpr int kShieldShots = 20, kShieldFalls = 2, kManyFalls = 10;
+constexpr int kShieldShots = 20, kShieldFalls = 2, kPrisonFalls = 3, kManyFalls = 10;
 
 const struct {
     Control control;
@@ -159,6 +161,7 @@ public:
         if (e.type == Event::Type::Signal && e.text == "hint") want(g, e.text2);
         if (e.type == Event::Type::Signal && e.text == "held off" && ++heldOff_ == kShieldShots) tellOfShield(g, kShieldHint);
         if (e.type == Event::Type::Died && e.entity == g.world().player()) {
+            if (sameName(g.assets().map, kPrison) && ++prisonFalls_ >= kPrisonFalls) tellOfStun(g);
             const Bandit* by = g.banditAt(e.other);
             if (by && by->bearsShield() && ++shieldFalls_ == kShieldFalls) tellOfShield(g, kShieldAgain);
         }
@@ -438,6 +441,16 @@ private:
         want(g, std::move(h));
     }
 
+    void tellOfStun(Game& g) {
+        if (seen_.count(kStunHint) || g.inventory().count(kStun) > 0 || !g.assets().decls) return;
+        const std::vector<Recipe> all = Workbench(*g.assets().decls, purseOf(g)).recipes();
+        if (std::none_of(all.begin(), all.end(), [](const Recipe& r) { return sameName(r.makes, kStun); })) return;  // not found yet
+        Hint h;
+        h.name = kStunHint, h.walking = true, h.seconds = 12;
+        h.touch = h.pad = "EMP grenades stop turrets, and you can make them from ordinary grenades.";
+        want(g, std::move(h));
+    }
+
     // What no level speaks of.
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
@@ -507,7 +520,7 @@ private:
     float stood_ = 0, quiet_ = 0;
     float shown_ = 0, since_ = 0;
     float dry_ = 0;  // seconds without rockets before a great enemy
-    int ticks_ = 0, heldOff_ = 0, shieldFalls_ = 0;
+    int ticks_ = 0, heldOff_ = 0, shieldFalls_ = 0, prisonFalls_ = 0;
 };
 
 }  // namespace
