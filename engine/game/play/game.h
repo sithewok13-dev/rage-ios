@@ -914,9 +914,9 @@ private:
     void stepHall(float wish);
     bool caught() const;
     struct Lid {
-        Vec3 at, from;
-        float tried = 0;
-        EntityId lift = kNoEntity;
+        Vec3 at, lowAt, stood;
+        float tried = 0, all = 0, still = 0;  // the first anew with every low gap; the last without getting on in one
+        std::vector<std::pair<EntityId, Vec3>> lifts;  // about there, and where they were
         PitSearch room;
     } lid_;
     void stepLid(float wish);
