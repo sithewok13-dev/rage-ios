@@ -5337,7 +5337,7 @@ int main(int argc, char** argv) {
         } else if (c == "car") {
             if (const Game::Car* v = s.game->car()) {
                 const Vec3 p = v->vehicle.position(), up = v->vehicle.up();
-                std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s, %s%s\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach", v->vehicle.spec().entityDef.c_str(), v->vehicle.spec().throwsDriver ? ", throws one off" : "");
+                std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s, %s%s, stands %.0f of %.0f\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach", v->vehicle.spec().entityDef.c_str(), v->vehicle.spec().throwsDriver ? ", throws one off" : "", double(s.game->hud().vehicleHealth), double(s.game->hud().vehicleMaxHealth));
             } else std::printf("          no vehicle here\n");
         } else if (c == "rests") {
             // Into each thing of the level that moves at times, as if it had come down on him: does he get out of all of them?

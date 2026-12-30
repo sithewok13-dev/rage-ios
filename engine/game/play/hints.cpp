@@ -79,6 +79,10 @@ constexpr const char* kForwardHint = "new/veh/intro/forward";  // the level says
 constexpr const char *kWalkHint = "own/walk", *kOutHint = "own/way_out", *kDriveHint = "own/drive";
 constexpr float kStands = 2.5f, kSearches = 40, kQuiet = 5;  // seconds; the last one: since somebody spoke, for who says more than one sentence
 constexpr float kWaitsNear = 1500;
+// A vehicle that one sits on takes little. For who falls on it again and again and has another one.
+constexpr const char* kBareHint = "own/bare_vehicle";
+constexpr size_t kBareFalls = 3;
+constexpr double kBareWithin = 600;  // seconds
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
 constexpr int kShieldShots = 20, kShieldFalls = 2, kPrisonFalls = 3, kManyFalls = 10;
 
@@ -161,6 +165,7 @@ public:
         if (e.type == Event::Type::Signal && e.text == "hint") want(g, e.text2);
         if (e.type == Event::Type::Signal && e.text == "held off" && ++heldOff_ == kShieldShots) tellOfShield(g, kShieldHint);
         if (e.type == Event::Type::Died && e.entity == g.world().player()) {
+            if (g.driving() && g.car()->kind->spec.throwsDriver) tellOfBare(g);
             if (sameName(g.assets().map, kPrison) && ++prisonFalls_ >= kPrisonFalls) tellOfStun(g);
             const Bandit* by = g.banditAt(e.other);
             if (by && by->bearsShield() && ++shieldFalls_ == kShieldFalls) tellOfShield(g, kShieldAgain);
@@ -451,6 +456,21 @@ private:
         want(g, std::move(h));
     }
 
+    // No job after the first one asks for that vehicle, and before it is done there is no other. Races lend one.
+    void tellOfBare(Game& g) {
+        const std::vector<std::shared_ptr<GameAssets::Car>>& later = g.assets().laterCars;
+        const auto other = [&](const std::shared_ptr<GameAssets::Car>& c) { return c && !c->spec.throwsDriver && g.inventory().count(c->key) > 0; };
+        if (Race::of(g) || (!other(g.assets().car) && std::none_of(later.begin(), later.end(), other))) return;
+        const double now = double(ticks_) * double(kDt);
+        bareFalls_.push_back(now);
+        while (now - bareFalls_.front() > kBareWithin) bareFalls_.pop_front();
+        if (bareFalls_.size() < kBareFalls) return;
+        Hint h;
+        h.name = kBareHint, h.seconds = 10;
+        h.touch = h.pad = "This vehicle has almost no armor. Your other one, in the garage in town, takes more hits.";
+        want(g, std::move(h));
+    }
+
     // What no level speaks of.
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
@@ -514,6 +534,7 @@ private:
 
     std::set<std::string> seen_;
     std::deque<Waiting> waiting_;
+    std::deque<double> bareFalls_;  // when, in this level
     Hint now_;
     bool shows_ = false, done_ = false;
     bool walked_ = false, drove_ = false, drives_ = false;  // in this level
