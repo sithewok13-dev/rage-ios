@@ -308,6 +308,9 @@ public:
     const PlayerQuery& playerQuery() const { return query_; }
 
     // Where vehicles stand, for scripts that need the room. They are none of the entities.
+    // Whether what `by` shot to pieces hurts nobody like `who`: the host knows who is a friend. What a script blows up asks nobody.
+    void setSpared(std::function<bool(EntityId who, EntityId by)> is) { spared_ = std::move(is); }
+    bool spared(EntityId who, EntityId by) const { return spared_ && spared_(who, by); }
     void setVehicles(std::function<std::vector<Vec3>()> where) { vehicles_ = std::move(where); }
     std::vector<Vec3> vehicles() const { return vehicles_ ? vehicles_() : std::vector<Vec3>(); }
 
@@ -434,6 +437,7 @@ private:
     bool renewed_ = false;
     PlayerQuery query_;
     std::function<std::vector<Vec3>()> vehicles_;
+    std::function<bool(EntityId, EntityId)> spared_;
     SoundSeconds soundSeconds_;
     bool driving_ = false;
     std::optional<std::pair<Vec3, Vec3>> view_;

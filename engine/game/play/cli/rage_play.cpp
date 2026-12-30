@@ -50,6 +50,7 @@
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
+#include "engine/game/world/entities_common2.h"
 #include "engine/game/world/job_board.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
@@ -101,6 +102,7 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
+    "  --paced        a step every 1/60 second as in the app, so that what works beside the game has its time; tells at the end how long steps took\n"
     "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
     "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
     "  --sums-from SECONDS  the same at every step from then on\n"
@@ -161,6 +163,7 @@ const char* kUsage =
     "  wingsticks [SECONDS]        throw at the targets of the training as they come up\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
+    "  friends                     everybody who is no quarry, what may blow up beside them, and whether the player's means hurt them\n"
     "  census                      every fighter that is up, and what he is about\n"
     "  surroundings                all that is no enemy: where it is, what burns and flies, what is shown\n"
     "  hollows                     where somebody has room to stand under a lift, wherever it stops: to be shut in there?\n"
@@ -809,6 +812,9 @@ public:
         flush();
     }
     double slow = 1e9;  // milliseconds; longer steps of appPicture are said
+    bool paced = false;
+    std::chrono::steady_clock::time_point stepAt{};
+    std::vector<float> stepTimes;  // of a paced run
     int broken = 0;
 
     // Where the player fell, what was left, and who was near.
@@ -1226,7 +1232,13 @@ public:
             for (const float v : {in.forward, in.right, in.yaw, in.pitch, in.throttle}) pressed = hashBytes(&v, sizeof v, pressed);
             for (const bool b : {in.fire, in.aim, in.jump, in.use, in.reload, in.heal, in.sprint, in.crouch, in.throwItem, in.melee}) pressed = hashBytes(&b, sizeof b, pressed);
         }
+        if (paced) {
+            stepAt = std::max(stepAt + std::chrono::microseconds(1000000 / kTicksPerSecond), std::chrono::steady_clock::now() - std::chrono::milliseconds(4));
+            std::this_thread::sleep_until(stepAt);
+        }
+        const auto stepped = std::chrono::steady_clock::now();
         game->step(in);
+        if (paced) stepTimes.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - stepped).count());
         if (doingsToo) {
             if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
             for (const std::string& d : doings.look(game->hud(), in, game->playerFeet(), 1.0f / kTicksPerSecond)) std::printf("%8.2f  doing: %s\n", time(), d.c_str()), did.push_back(d);
@@ -1896,6 +1908,7 @@ int main(int argc, char** argv) {
         else if (o == "--sums-from") s.sums = true, s.sumsFrom = std::atof(next());
         else if (o == "--asks") s.asks = true;
         else if (o == "--slow") s.slow = std::atof(next());
+        else if (o == "--paced") s.paced = true;
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
         else if (o == "--sounds") s.table = next();
@@ -2422,6 +2435,7 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(twins.dir, ec);
         const std::string own = twins.dir + "/now.sav";
         if (std::string why; !writeSaveFile(own, s.campaign->pack(*s.game), why)) return void(std::fprintf(stderr, "%s\n", why.c_str()));
+        s.game->restSearch();
         if (twins.part(s.gameDir, own, s.campaign->map(), s.deeds.text(), saveFile)) throw Parted();
     };
 #endif
@@ -4672,6 +4686,7 @@ int main(int argc, char** argv) {
             if (twins.on() && twins.every <= 0 && !saveFile.empty()) {
                 if (!s.campaign->write(s.campaign->pack(), error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 s.assets.settle();
+                s.game->restSearch();
                 if (twins.part(s.gameDir, saveFile, s.campaign->map(), s.deeds.text(), saveFile)) {
                     // Nothing that the test player remembers from before.
                     s.campaign->setSaveFile(saveFile), todo = twins.plan, at = 0, s.steps = 0, stop = false, trying = false;
@@ -4858,6 +4873,38 @@ int main(int argc, char** argv) {
             }
             if (!s.campaign->goBack(files[which], error) || !s.begin(error, s.campaign->map() == was && which == 0)) return std::fprintf(stderr, "stuck: %s\n", error.c_str()), 1;
             std::printf("%8.2f  back from %s after %.0f s to where %s was entered after %.0f s\n", s.time(), was.c_str(), played, s.campaign->map().c_str(), s.campaign->story().playSeconds());
+        } else if (c == "friends") {
+            World& w = s.game->world();
+            std::vector<EntityId> all;
+            for (const Entity& x : w.entities())
+                if (x.present() && x.actor && !x.actor->dead && x.actor->kind == ActorKind::Ai) all.push_back(x.id);
+            for (const EntityId id : all) {
+                Entity* e = w.get(id);
+                Bandit* const b = s.game->banditAt(id);
+                if (!e || (b && b->quarry())) continue;
+                const Vec3 at = b ? b->chest() : e->origin + Vec3{0, 0, 45};
+                int near = 0;
+                std::string harm;
+                for (const Entity& x : w.entities()) {
+                    const std::string decl = x.present() && x.target && x.fields.boolean("explodes") ? x.fields.text("explodeDamage") : std::string();
+                    const Field* d = decl.empty() ? nullptr : w.decls().find("damage", decl);
+                    if (!d) continue;
+                    harm = decl;
+                    near += length(x.origin - at) < float(d->number("edit.radius"));
+                }
+                const float had = std::exchange(e->actor->health, 1e6f);
+                const auto taken = [&] { return double(1e6f - std::exchange(e->actor->health, 1e6f)); };
+                ProjectileDef bomb;
+                bomb.name = "test", bomb.blast = 500, bomb.blastRadius = 60;
+                s.game->explode(bomb, at, w.player());
+                const double own = taken();
+                if (b) s.game->strikeBody(*b, nullptr, 500, at, {1, 0, 0}, w.player());
+                const double shot = taken();
+                if (!harm.empty()) blast(w, at, harm, w.player(), 0, kNoEntity, true);
+                const char* what = !b ? "no fighter" : b->friendly() ? "friendly" : "at peace";
+                std::printf("  FRIEND %s %s%s health %.0f, %d barrels beside; takes from explosions %.0f, from shots %.0f, from barrels %.0f\n", e->name.c_str(), what, e->actor->unhurt ? " (unhurt)" : "", double(had), near, own, shot, harm.empty() ? -1.0 : taken());
+                e->actor->health = had;
+            }
         } else if (c == "census") {
             // Everybody who may fight, for comparing.
             int up = 0;
@@ -5581,6 +5628,11 @@ int main(int argc, char** argv) {
     if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
     if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; of light alone, without what moves by itself, %.1f and %d; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.lightMost), s.lightSeconds, double(s.faintMost), s.faintSeconds);
     if (s.watcher) s.watcher->report();
+    if (std::vector<float>& t = s.stepTimes; !t.empty()) {
+        std::sort(t.begin(), t.end());
+        const auto at = [&](double part) { return double(t[size_t(part * double(t.size() - 1))]); };
+        std::printf("paced: half of the steps took up to %.2f ms, 9 of 10 up to %.2f, 99 of 100 up to %.2f, the longest %.1f\n", at(0.5), at(0.9), at(0.99), at(1));
+    }
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
 #ifdef __linux__
     // The threads of the one it was copied from are not there to be waited for.

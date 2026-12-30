@@ -114,7 +114,8 @@ private:
     mutable int rays_ = 0;
     mutable std::vector<Vec3> last_;
     const SolidWorld* ground_ = nullptr;
-    const LevelSolids* things_ = nullptr;
+    const LevelSolids* things_ = nullptr;  // only to see whether they are still the same: step() may run beside the game
+    std::vector<LevelSolids::Standing> stood_;  // those that it had then
     uint32_t thingsWere_ = 0;
     std::unordered_map<uint64_t, std::vector<uint32_t>> about_;  // which of them, by large squares
     void list();

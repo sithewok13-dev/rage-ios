@@ -127,6 +127,7 @@ Game::~Game() {
 }
 
 bool Game::start(const GameOptions& options, std::string& error) {
+    floorWay_.reset(), lastStretch_.reset();  // they work on what was there before
     if (!assets_.settled()) return error = "The paths of the level are not there yet.", false;  // see GameAssets::settle
     options_ = options;
     world_.reset();
@@ -186,7 +187,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
-    floorWay_ = {}, lost_ = 0, noWayFor_ = unreached_ = noGrinder_ = 0, wayAsked_ = false, lastStretch_ = {}, straight_ = notStraight_ = false;
+    lost_ = 0, noWayFor_ = unreached_ = noGrinder_ = 0, wayAsked_ = false, straight_ = notStraight_ = false;
     solids_->collect(*world_, assets_.shapes);
     for (const Entity& e : world_->entities())
         if (openers_.untouched(*world_, e)) solids_->stay(e.id);
@@ -253,6 +254,11 @@ bool Game::start(const GameOptions& options, std::string& error) {
                 if (const Aabb b = grip->bounds({}, Axis()); b.min.z > kFarOff || b.max.z < -kFarOff) doorMiddles_[e.id] = b.center();
         listPickup(e);
     }
+    world_->setSpared([this](EntityId who, EntityId by) {
+        if (by != world_->player() || who == by) return false;
+        const Bandit* const b = banditAt(who);
+        return !b || !b->quarry();
+    });
     world_->setVehicles([this] { return car_ ? std::vector<Vec3>{car_->vehicle.position()} : std::vector<Vec3>(); });
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;

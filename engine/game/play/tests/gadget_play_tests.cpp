@@ -2,6 +2,7 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/gadget.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/world/entities_common2.h"
 
 using namespace rig;
 using namespace rage;
@@ -95,6 +96,25 @@ TEST(the_players_machines_leave_his_friends_alone) {
         for (const char* const name : {"near", "between"}) CHECK(!r.bandit(name).dead() && r.game->world().find(name)->actor->health == 100);
         if (item == std::string("deployable/bot")) CHECK(r.bandit("guy").dead());  // it walks round
     }
+}
+
+// Nor does a barrel that he shoots, though it hurts everybody else; what a script blows up asks nobody.
+TEST(a_barrel_that_the_player_shoots_leaves_his_friends_alone) {
+    Yard r;
+    r.files["faction/faction/settlers"] =
+        "{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_LIKE\"; } } } } }";
+    const auto friendAt = [](const char* name, int x, int y) { return entity(name, "idAI2", at(x, y, 0) + facing(1, 0) + "health = 100;\nfaction = { myFaction = \"faction/settlers\"; } factionType = \"FACTIONTYPE_BANDIT\";\n" + carries("weapon/club")); };
+    r.files["damage/boom"] = "{ edit = { minDamage = 50; maxDamage = 50; radius = 300; } }";
+    CHECK(r.start(Yard::guy("guy", 700, 60) + friendAt("near", 700, -60) +
+                  entity("barrel", "idProp_Breakable", at(700, 0, 0) + "clipModelInfo = { size = { x = 40; y = 40; z = 60; } } renderModelInfo = { model = \"barrel\"; } health = 20; explodes = true; explodeDamage = \"boom\";")));
+    World& w = r.game->world();
+    const auto health = [&](const char* name) { return w.find(name)->actor->health; };
+    const float foe = health("guy"), kin = health("near");
+    w.strike(w.find("barrel")->id, {50, {}, w.player()});
+    r.run(0.3);
+    CHECK(health("guy") < foe && health("near") == kin);
+    blast(w, {700, 0, 16}, "boom", w.player());
+    CHECK(health("near") < kin);
 }
 
 TEST(a_booster_does_what_its_upgrades_say) {
