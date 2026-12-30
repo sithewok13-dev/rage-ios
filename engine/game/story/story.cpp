@@ -814,6 +814,7 @@ std::string landOf(const std::string& name) {
     return to == std::string::npos ? std::string() : name.substr(from + 1, to - from - 1);
 }
 
+constexpr float kUpAgain = 40;     // units above where no way led on from: he has got up out of there. A guess
 constexpr float kBeforeGate = 300;  // from it
 
 // A job of the other open country, for whoever has gone back to this one: nothing here is a place of it, and no way out leads
@@ -1385,6 +1386,14 @@ Objective Story::nextGoal(World& world) {
     return o;
 }
 
+void Story::upAgain(float to) const {
+    for (auto it = barred_.begin(); it != barred_.end();) {
+        const bool over = it->second.door == kNoEntity && to > it->second.at.z + kUpAgain;
+        if (over) wayOut_ = kNoEntity;  // that was only for as long
+        it = over ? barred_.erase(it) : std::next(it);
+    }
+}
+
 bool Story::isBarred(World& world, EntityId exit) const {
     const auto it = barred_.find(exit);
     if (it == barred_.end() || it->second.door == kNoEntity) return it != barred_.end();
@@ -1404,6 +1413,7 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     // Between the sign and the way there may be a test or two, such as whether the player has his vehicle here.
     // Of several, the nearest; but whoever is on the way to one is not sent back for another that is not much nearer.
     const Entity* player = world.get(world.player());
+    if (player) upAgain(player->origin.z);
     // If all of them are, it is the nearest as before.
     for (const bool all : {false, true}) for (int between = 0; between < 4; ++between) {
         const Entity* best = nullptr;

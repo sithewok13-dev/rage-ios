@@ -149,8 +149,9 @@ public:
     std::vector<Notice> takeNotices() { return std::exchange(notices_, {}); }
     Objective objective(World& world);
     // Nothing leads to that way out but through this door, which nobody can open: another one is shown as long as that is so.
-    // Without a door: no way leads back up to it from where the player has got to.
+    // Without a door: no way leads back up to it from where the player has got to, which is `at`. Not for good: he may get up from there.
     void exitIsBarred(EntityId exit, EntityId door, Vec3 at = {}) { barred_[exit] = {door, at}; }  // `at`: where it is, if it is no door but some part of a machine
+    void movedAway() { upAgain(1e30f); }  // the player was put somewhere else, from where there may be a way again
     // Of several jobs under way the player may pick the one that the objective is about; "" leaves it to the story. It
     // holds until that job is over. Only what has a note says where to go, or names somebody to talk to.
     void follow(const std::string& job);
@@ -237,8 +238,9 @@ private:
         EntityId door = kNoEntity;
         Vec3 at;
     };
-    std::map<EntityId, Bar> barred_;  // ways out of this level, and the door that keeps from each
+    mutable std::map<EntityId, Bar> barred_;  // ways out of this level, and the door that keeps from each
     bool isBarred(World& world, EntityId exit) const;
+    void upAgain(float to) const;  // no longer barred is what no way led to from down below that
     std::optional<Vec3> metGuide_;  // where the player last caught up with who goes ahead
     EntityId foeAt_ = kNoEntity;     // whom the way leads to, as he keeps the guide where he is
     uint64_t foeSince_ = 0;

@@ -407,6 +407,15 @@ TEST(the_arrow_leads_to_the_way_out_that_he_gets_to) {
     CHECK(pointed() == w.find("near")->id);
     t.rig.run(25);
     CHECK(pointed() == w.find("other")->id && t.game().hud().way && t.game().guide().known());
+    // Not for good: he may have been in a pit, and get up out of it or be put beside it.
+    t.campaign.story().exitIsBarred(w.find("near")->id, kNoEntity, {0, 0, -100});
+    CHECK(pointed() == w.find("near")->id);
+    t.campaign.story().exitIsBarred(w.find("near")->id, kNoEntity, t.game().playerFeet());
+    CHECK(pointed() == w.find("other")->id);
+    t.game().placePlayer({700, -300, 1}, 0);
+    CHECK(pointed() == w.find("near")->id);
+    t.rig.run(5);
+    CHECK(pointed() == w.find("near")->id);
 }
 
 // The core of a field stands behind it, and can be shot from this side, over a wall that nobody gets over.
