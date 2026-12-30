@@ -474,6 +474,7 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertTrue([message waitForExistenceWithTimeout:kPatience]);
         [self screenshot:[look stringByAppendingString:@"long"]];
         for (NSString* text in @[ @"message", @"speech", @"prompt" ]) [self checkClear:_app.staticTexts[text]];
+        XCTAssertTrue([message.label hasPrefix:@"The game tells"] && [message.label hasSuffix:@"."] && ![message.label containsString:@"The last one"], @"%@", message.label);
     }
 
     [self openMenu];

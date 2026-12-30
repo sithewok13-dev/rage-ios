@@ -22,6 +22,7 @@
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/menu_layout.h"
+#include "engine/game/app/sentences.h"
 #include "engine/game/app/stuck.h"
 #include "engine/game/app/units.h"
 #include "engine/game/play/bandit_traits.h"
@@ -1707,6 +1708,18 @@ TEST(who_goes_on_to_the_trigger_keeps_what_he_held) {
     TouchHolds h;
     h.down(B::Reload, 1), h.up(B::Reload, 1.1), h.down(B::Fire, 1.2);
     CHECK(!h.goesOn(B::Reload, 1.3) && !h.goesOn(B::Aim, 1.3));
+}
+
+TEST(long_messages_end_with_a_sentence) {
+    const auto room = [](size_t n) { return [n](const std::string& s) { return s.size() <= n; }; };
+    const std::string text = "Go to Mr. Smith.\n\nHe is \"there.\" Take 3.5 of it! Is that all? Yes";
+    CHECK(wholeSentences(text, "More.", room(100)) == text);
+    CHECK(wholeSentences(text, "", room(17)) == "Go to Mr. Smith.");
+    CHECK(wholeSentences(text, "More.", room(22)) == "Go to Mr. Smith. More.");
+    CHECK(wholeSentences(text, "More.", room(33)) == "Go to Mr. Smith. He is \"there.\"");
+    CHECK(wholeSentences(text, "", room(50)) == "Go to Mr. Smith. He is \"there.\" Take 3.5 of it!");
+    CHECK(wholeSentences(text, "", room(5)) == text);
+    CHECK(wholeSentences("", "More.", room(5)).empty());
 }
 
 TEST(the_stick_changes_sides) {

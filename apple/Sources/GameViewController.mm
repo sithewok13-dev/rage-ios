@@ -409,7 +409,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
         } else if ([scene isEqualToString:@"long"]) {
             // All at once, and each as long as they get.
-            _preview.text = "The game tells of a new job in as many words as this, so it takes all of the lines there are: where to go first, whom to ask for there, what to look out for on the way, what to bring back, and who waits for it.";
+            _preview.text = "The game tells of a new job in as many words as this. It takes all of the lines there are.\n\nWhere to go first is said here, and whom to ask for there. Then comes what to look out for on the way, and what to bring back. Of all this only whole sentences are shown, as many as there is room for. The last one would tell who waits for it.";
             _preview.prompt = "Take something that has quite a long name";
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
         } else if ([scene isEqualToString:@"offer"]) {

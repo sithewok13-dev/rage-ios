@@ -1,5 +1,6 @@
 #import "GameHudView.h"
 
+#include "engine/game/app/sentences.h"
 #include "engine/game/app/units.h"
 
 #include <algorithm>
@@ -34,6 +35,8 @@ static NSString* text(const std::string& s) {
     UILabel* _title;
     UILabel* _message;
     UILabel* _gear;
+    std::string _told;  // the message in full, and what it was fitted to
+    CGFloat _toldWidth, _toldLine;
     CGFloat _from, _to;
     BOOL _touched;  // there are buttons on the glass
     rage::app::TouchLayout _buttons;
@@ -260,6 +263,10 @@ static NSString* text(const std::string& s) {
     return self.bounds.size.height < 500;
 }
 
+static void put(UILabel* label, NSString* s) {
+    if (![label.text isEqualToString:s]) label.text = s;
+}
+
 // At `f`, or as near to it as the buttons that are there allow, and as high as its lines, up to `most`. `up`: from the
 // lower edge of `f` upwards.
 - (void)place:(UILabel*)label at:(CGRect)f most:(CGFloat)most up:(BOOL)up {
@@ -335,10 +342,6 @@ static NSString* text(const std::string& s) {
         [corners addLineToPoint:CGPointMake(x * 12, y * 22)];
     }
     _lock.path = corners.CGPath;
-}
-
-static void put(UILabel* label, NSString* s) {
-    if (![label.text isEqualToString:s]) label.text = s;
 }
 
 // An arrow for each thumb, pointing up, or a circle to hold on to.
@@ -494,7 +497,7 @@ static CGPathRef risePath(bool arrow) {
     [self showHint:hud];
     const bool dead = hud.dead && !hud.rise.on;
     put(_title, dead ? @"You died" : hud.offer ? @"" : text(hud.title));
-    put(_message, dead || hud.offer ? @"" : text(_usingPad && !hud.textPad.empty() ? hud.textPad : hud.text));
+    [self tell:dead || hud.offer ? std::string() : _usingPad && !hud.textPad.empty() ? hud.textPad : hud.text ofJob:!hud.title.empty()];
     [self fitMessage];
     put(_speech, hud.subtitle.empty() || hud.offer ? @"" : hud.speaker.empty() ? text(hud.subtitle) : [NSString stringWithFormat:@"%@: %@", text(hud.speaker), text(hud.subtitle)]);
     // Below a message, or in its place.
