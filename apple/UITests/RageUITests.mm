@@ -469,6 +469,11 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, _app.staticTexts[@"objective"].frame));
         XCUIElement* distance = _app.staticTexts[@"distance"];
         if (distance.exists && distance.label.length) XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, distance.frame));
+
+        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"long" ]]];
+        XCTAssertTrue([message waitForExistenceWithTimeout:kPatience]);
+        [self screenshot:[look stringByAppendingString:@"long"]];
+        for (NSString* text in @[ @"message", @"speech", @"prompt" ]) [self checkClear:_app.staticTexts[text]];
     }
 
     [self openMenu];

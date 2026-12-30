@@ -405,6 +405,11 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
             _preview.title.clear(), _preview.text.clear();
             _preview.hintTouch = "Your left thumb walks: put it down at the lower left and push. Your right thumb looks around.", _preview.hintPad = "The left stick walks. The right stick looks around.";
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
+        } else if ([scene isEqualToString:@"long"]) {
+            // All at once, and each as long as they get.
+            _preview.text = "The game tells of a new job in as many words as this, so it takes all of the lines there are: where to go first, whom to ask for there, what to look out for on the way, what to bring back, and who waits for it.";
+            _preview.prompt = "Take something that has quite a long name";
+            _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
@@ -2809,7 +2814,7 @@ static uint64_t ownState(uint64_t* bytes) {
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
         moving = &play.frame();
-        [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
+        [_gameHud keepClearOf:_gameButtons.hidden ? nullptr : &[_gameButtons layout]];
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
         _scoped = hud.scope;
@@ -2835,7 +2840,7 @@ static uint64_t ownState(uint64_t* bytes) {
         _camera.update(dt, in, &_level->collision);
         cam.nearPlane = _level->tuning.nearPlane;
         if (_hudPreview) {
-            [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
+            [_gameHud keepClearOf:_gameButtons.hidden ? nullptr : &[_gameButtons layout]];
             [_gameHud show:_preview fovY:cam.fovY];
             [_gameButtons show:_preview];
         }

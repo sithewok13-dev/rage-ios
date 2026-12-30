@@ -35,6 +35,9 @@ static NSString* text(const std::string& s) {
     UILabel* _message;
     UILabel* _gear;
     CGFloat _from, _to;
+    BOOL _touched;  // there are buttons on the glass
+    rage::app::TouchLayout _buttons;
+    rage::app::TouchShown _shownButtons;
     UILabel* _speech;
     UILabel* _distance;
     CAShapeLayer* _arrow;
@@ -79,6 +82,9 @@ static NSString* text(const std::string& s) {
         _objective = [self label:14 weight:UIFontWeightSemibold name:@"objective"];
         _objective.numberOfLines = 2;
         _prompt = [self label:15 weight:UIFontWeightSemibold name:@"prompt"];
+        _prompt.numberOfLines = 2;
+        _prompt.adjustsFontSizeToFitWidth = YES;
+        _prompt.minimumScaleFactor = 0.7;
         _title = [self label:26 weight:UIFontWeightHeavy name:@"title"];
         _message = [self label:15 weight:UIFontWeightMedium name:@"message"];
         _message.numberOfLines = 4;
@@ -194,7 +200,10 @@ static NSString* text(const std::string& s) {
     _hintFor = CGSizeZero;
 }
 
-- (void)keepBetween:(CGFloat)from and:(CGFloat)to {
+- (void)keepClearOf:(const rage::app::TouchLayout*)buttons {
+    _touched = buttons && buttons->area.width > 0;
+    if (_touched) _buttons = *buttons;
+    const CGFloat from = _touched ? _buttons.textFrom : 0, to = _touched ? _buttons.textTo : 0;
     if (from == _from && to == _to) return;
     _from = from, _to = to;
     [self setNeedsLayout];
@@ -222,11 +231,8 @@ static NSString* text(const std::string& s) {
     _objective.frame = CGRectMake(middle - 190, CGRectGetMinY(b) + 10, 380, 40);
     // A phone has no room for it under the way: it is in its place.
     _title.frame = CGRectMake(middle - 280, [self isLow] ? CGRectGetMinY(b) + 50 : CGRectGetHeight(self.bounds) * 0.2, 560, 34);
-    // On a small phone the upper buttons are beside it.
-    const CGFloat wide = std::min<CGFloat>(400, self.bounds.size.width * 0.5);
-    _message.frame = CGRectMake(middle - wide / 2, CGRectGetMaxY(_title.frame) + 2, wide, 0);
     [self fitMessage];
-    _prompt.frame = CGRectMake(middle - 160, CGRectGetHeight(self.bounds) * 0.62, 320, std::ceil(22 * _textScale));
+    [self placePrompt];
     _gear.frame = CGRectMake(low - gear / 2, bottom - 74, gear, 32);
     [self fitGear];
     _arrow.position = CGPointMake(middle, CGRectGetMinY(b) + 62);
@@ -254,11 +260,33 @@ static NSString* text(const std::string& s) {
     return self.bounds.size.height < 500;
 }
 
-// As high as its lines: the upper buttons begin right below.
+// At `f`, or as near to it as the buttons that are there allow, and as high as its lines, up to `most`. `up`: from the
+// lower edge of `f` upwards.
+- (void)place:(UILabel*)label at:(CGRect)f most:(CGFloat)most up:(BOOL)up {
+    const CGFloat x = f.origin.x, width = f.size.width, bottom = CGRectGetMaxY(f);
+    f.size.height = 0;
+    // Narrower it is higher, and then there may be more in its way.
+    for (int i = 0; i < 3 && label.text.length; ++i) {
+        const CGFloat high = std::min(most, std::ceil([label sizeThatFits:CGSizeMake(f.size.width, CGFLOAT_MAX)].height));
+        if (high <= f.size.height) break;
+        f.size.height = high;
+        if (up) f.origin.y = bottom - high;
+        if (!_touched) break;
+        const rage::app::TextPlace p = rage::app::besideButtons(_buttons, _shownButtons, {float(x), float(width)}, float(f.origin.y), float(CGRectGetMaxY(f)));
+        f.origin.x = p.x, f.size.width = p.width;
+    }
+    if (!CGRectEqualToRect(f, label.frame)) label.frame = f;
+}
+
 - (void)fitMessage {
-    CGRect f = _message.frame;
-    f.size.height = _message.text.length ? std::min<CGFloat>(76 * _textScale, std::ceil([_message sizeThatFits:CGSizeMake(f.size.width, CGFLOAT_MAX)].height)) : 0;
-    if (!CGRectEqualToRect(f, _message.frame)) _message.frame = f;
+    const CGFloat wide = std::min<CGFloat>(400, self.bounds.size.width * 0.5);
+    [self place:_message at:CGRectMake(CGRectGetMidX(self.bounds) - wide / 2, CGRectGetMaxY(_title.frame) + 2, wide, 0) most:76 * _textScale up:NO];
+}
+
+// Only as wide as it is, for there are buttons on both sides of it.
+- (void)placePrompt {
+    const CGFloat line = std::ceil(22 * _textScale), wide = std::min<CGFloat>(320, std::ceil([_prompt sizeThatFits:CGSizeMake(320, CGFLOAT_MAX)].width) + 2);
+    [self place:_prompt at:CGRectMake(CGRectGetMidX(self.bounds) - wide / 2, CGRectGetHeight(self.bounds) * 0.62, wide, line) most:2 * line up:YES];
 }
 
 - (void)layoutScope {
@@ -435,6 +463,8 @@ static CGPathRef risePath(bool arrow) {
     put(_objective, hud.film ? @"" : text(hud.objective));
     // On the glass there is a button for it; a controller's has to be named.
     put(_prompt, hud.offer ? @"" : _usingPad && !hud.prompt.empty() ? text(rage::app::padWords("[Y]: ", _padKind) + hud.prompt) : text(hud.prompt));
+    _shownButtons = rage::app::touchShown(hud);
+    [self placePrompt];
     const BOOL crowded = [self isLow] && !hud.hintTouch.empty() && (_crowded || !hud.subtitle.empty());  // until the hint goes: sentences come one after the other
     if (crowded != _crowded) {
         _crowded = crowded;
@@ -459,9 +489,7 @@ static CGPathRef risePath(bool arrow) {
     }
     if (!_hint.hidden && x < CGRectGetMaxX(_hint.frame) && x + said > CGRectGetMinX(_hint.frame)) y = std::max(y, CGRectGetMaxY(_hint.frame) + 6);
     // No higher than its lines, as there may be buttons right below.
-    const CGFloat high = _speech.text.length ? std::min(most, std::ceil([_speech sizeThatFits:CGSizeMake(said, CGFLOAT_MAX)].height)) : 0;
-    const CGRect speech = CGRectMake(x, y, said, high);
-    if (!CGRectEqualToRect(_speech.frame, speech)) _speech.frame = speech;
+    [self place:_speech at:CGRectMake(x, y, said, 0) most:most up:NO];
 }
 
 @end

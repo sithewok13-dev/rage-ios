@@ -62,6 +62,9 @@ const Look kLooks[kCount] = {
     float _size;
     BOOL _left;
     float _shownScale;
+    rage::app::TouchLayout _layout;
+    rage::app::TouchShown _shownNow;
+    rage::app::TouchHolds _goesOn;
     std::string _gadget, _throwable;
     bool _driving;
     BOOL _boostInFront;  // where the trigger is otherwise: a vehicle without weapons
@@ -107,9 +110,11 @@ const Look kLooks[kCount] = {
     [super layoutSubviews];
     const CGSize all = self.bounds.size;
     const UIEdgeInsets safe = self.safeAreaInsets;
-    const rage::app::TouchLayout l = rage::app::layTouch({float(all.width), float(all.height), float(safe.left), float(safe.top), float(safe.right), float(safe.bottom)}, _size, _left, 60);
+    rage::app::TouchLayout l = rage::app::layTouch({float(all.width), float(all.height), float(safe.left), float(safe.top), float(safe.right), float(safe.bottom)}, _size, _left, 60);
+    if (_boostInFront) l.button[Boost].middle = l.button[Fire].middle;
+    _layout = l;
     for (int i = 0; i < kCount; ++i) {
-        const rage::app::TouchLayout::Spot& spot = l.button[i == Boost && _boostInFront ? Fire : i];
+        const rage::app::TouchLayout::Spot& spot = l.button[i];
         const CGFloat s = l.button[i].size;
         _buttons[i].bounds = CGRectMake(0, 0, s, s);
         _buttons[i].center = CGPointMake(spot.middle.x, spot.middle.y);
@@ -119,18 +124,23 @@ const Look kLooks[kCount] = {
         [_buttons[i] setImage:[UIImage systemImageNamed:@(kLooks[i].symbol) withConfiguration:size] forState:UIControlStateNormal];
     }
     _shownScale = l.scale;
-    _textFrom = l.textFrom, _textTo = l.textTo;
+}
+
+- (const rage::app::TouchLayout&)layout {
+    return _layout;
 }
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
-    UIView* hit = [super hitTest:point withEvent:event];
-    return hit == self ? nil : hit;
+    if (![super hitTest:point withEvent:event]) return nil;  // it is hidden itself
+    const int i = rage::app::touchAt(_layout, _shownNow, {float(point.x), float(point.y)});
+    return i < 0 ? nil : _buttons[i];
 }
 
 - (void)down:(UIButton*)b {
     if (_onTouch) _onTouch();
     const NSInteger i = b.tag;
     _held[i] = _pressed[i] = YES;
+    _goesOn.down(rage::app::TouchButton(i), CACurrentMediaTime());
     if (i == Aim) self.aiming = _aimHolds || !_aiming;
     if (i == Crouch && !(_crouchHolds && _crouching)) [self toggleCrouch];
     if (i == Weapon && _buttons[Boost].hidden) {  // not at the wheel
@@ -155,9 +165,15 @@ const Look kLooks[kCount] = {
 - (void)up:(UIButton*)b {
     if (b.tag == Weapon && _waiting) _waiting = NO, _pressed[Weapon] = YES;
     _held[b.tag] = NO;
-    if (b.tag == Aim && _aimHolds) self.aiming = NO;
-    if (b.tag == Crouch && _crouchHolds && _crouching) [self toggleCrouch];
+    _goesOn.up(rage::app::TouchButton(b.tag), CACurrentMediaTime());
     [self paint:int(b.tag)];
+}
+
+// What counts only while a finger is on it ends here: the thumb may have gone on to the trigger.
+- (void)endHolds {
+    const double now = CACurrentMediaTime();
+    if (_aiming && _aimHolds && !_held[Aim] && !_goesOn.goesOn(rage::app::TouchButton::Aim, now)) self.aiming = NO;
+    if (_crouching && _crouchHolds && !_held[Crouch] && !_goesOn.goesOn(rage::app::TouchButton::Crouch, now)) [self toggleCrouch];
 }
 
 - (void)paint:(int)i {
@@ -187,6 +203,7 @@ const Look kLooks[kCount] = {
 }
 
 - (void)addTo:(GameInput&)in {
+    [self endHolds];
     if (_pressed[Jump] && _crouching) {
         // Up first; the next press jumps.
         [self toggleCrouch];
@@ -204,7 +221,7 @@ const Look kLooks[kCount] = {
     in.melee |= _held[Melee] || _pressed[Melee];
     in.nextScope |= _held[Scope] || _pressed[Scope];
     in.gadget |= _held[Gadget] || _pressed[Gadget];
-    in.boost |= _held[Boost] || _pressed[Boost];
+    in.boost |= _held[Boost] || _pressed[Boost] || _goesOn.goesOn(rage::app::TouchButton::Boost, CACurrentMediaTime());
     in.handbrake |= _held[Handbrake] || _pressed[Handbrake];
     in.recover |= _held[Recover] || _pressed[Recover];
     in.accept |= _held[Accept] || _pressed[Accept];
@@ -216,6 +233,7 @@ const Look kLooks[kCount] = {
 
 - (void)releaseAll {
     _waiting = NO;
+    _goesOn.clear();
     if (_aimHolds) _aiming = NO;
     if (_crouchHolds) _crouching = NO;
     for (int i = 0; i < kCount; ++i) {
@@ -230,29 +248,13 @@ const Look kLooks[kCount] = {
     if (hud.gadgets > 0 && hud.gadget != _gadget) _gadget = hud.gadget, _buttons[Gadget].accessibilityLabel = [@"Use " stringByAppendingString:@(_gadget.c_str()) ?: @""];
     if (hud.throwables > 0 && hud.throwable != _throwable) _throwable = hud.throwable, _buttons[Throw].accessibilityLabel = [(hud.driving ? @"Use " : @"Throw ") stringByAppendingString:@(_throwable.c_str()) ?: @""];
     if (hud.driving != _driving) _driving = hud.driving, _buttons[Heal].accessibilityLabel = _driving ? @"Repair" : @(kLooks[Heal].label);
-    // While he steers a bomb car there is only the trigger, which sets it off.
-    const bool foot = !hud.rise.on && !hud.driving && !hud.offer && !hud.film && !hud.remote, gun = foot && !hud.fists;
-    const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;
-    if (drives && _boostInFront != !armed) _boostInFront = !armed, [self setNeedsLayout];
-    bool shown[kCount];
-    shown[Fire] = foot || armed || (hud.remote && !hud.film);
-    shown[Jump] = shown[Crouch] = foot;
-    shown[Aim] = shown[Reload] = shown[Melee] = gun;
-    shown[Use] = !hud.offer && !hud.rise.on && !hud.prompt.empty();
-    shown[Heal] = drives ? hud.repairs > 0 && hud.vehicleHealth < hud.vehicleMaxHealth : foot && hud.bandages > 0 && hud.health < hud.maxHealth;
-    shown[Weapon] = drives ? hud.vehicleWeapons > 1 : foot && hud.weapons > 1;
-    shown[Throw] = (foot || drives) && hud.throwables > 0;
-    shown[NextThrow] = (foot || drives) && hud.throwableKinds > 1;
-    shown[Ammo] = gun && hud.ammoKinds > 1;
-    shown[Scope] = gun && hud.scope && hud.scopeLevels > 1;
-    shown[Gadget] = foot && hud.gadgets > 0;
-    shown[Boost] = shown[Handbrake] = drives;
-    shown[Recover] = hud.driving && hud.stuck && !hud.film;
-    shown[Accept] = shown[Decline] = hud.offer;
+    const rage::app::TouchShown shown = rage::app::touchShown(hud);
+    _shownNow = shown;
+    if (shown[Boost] && _boostInFront == shown[Fire]) _boostInFront = !shown[Fire], [self setNeedsLayout];
     for (int i = 0; i < kCount; ++i) {
-        if (_buttons[i].hidden == !shown[i]) continue;
-        _buttons[i].hidden = !shown[i];
-        if (shown[i]) continue;
+        if (_buttons[i].hidden == !shown[size_t(i)]) continue;
+        _buttons[i].hidden = !shown[size_t(i)];
+        if (shown[size_t(i)]) continue;
         // A finger may still be on it.
         if (i == Weapon) _waiting = NO;
         _held[i] = _pressed[i] = NO;
