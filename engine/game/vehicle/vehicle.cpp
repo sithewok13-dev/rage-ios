@@ -356,8 +356,13 @@ bool Vehicle::moveTo(Vec3 at, float yaw) {
 
 void Vehicle::goBack(float distance) {
     Safe s;
-    // One can die at the start as well.
-    if (!takeSafe(s, distance) && (safe_.clear(), room(start_) == Room::Plenty || !freeNear(s))) s = start_;
+    if (!takeSafe(s, distance)) {
+        safe_.clear(), s = start_;
+        // One can die at the start as well. But whoever died elsewhere, in a pit perhaps, is not to begin anew beside that.
+        const bool here = length(start_.centre - centre_) < 200;
+        if (const Room there = room(start_); there == Room::None || (here && there != Room::Plenty))
+            if (Safe near; freeNear(near)) s = near;
+    }
     settleAt(s);
     event(VehicleEvent::Type::Recovered, 0, centre_);
 }
