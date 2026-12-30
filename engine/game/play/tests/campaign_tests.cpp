@@ -157,6 +157,26 @@ TEST(no_arrow_through_a_door_that_only_the_goal_unlocks) {
     }
 }
 
+// Outside may be a yard with walls round it, and the paths of the characters lead through those.
+TEST(who_can_only_crouch_from_a_niche_into_a_walled_yard_is_put_back) {
+    for (const bool walled : {false, true}) {
+        Trip t;
+        t.rig.assets.nav = floorTo(2000);
+        std::vector<rig::Box> all{{{-2000, -2000, -50}, {2000, 2000, 0}}, {{190, -30, 0}, {200, 30, 200}}, {{190, -40, 0}, {420, -30, 200}}, {{190, 30, 0}, {420, 40, 200}}, {{380, -30, 52}, {420, 30, 200}}};
+        if (walled) all.insert(all.end(), {{{410, 150, 0}, {800, 160, 300}}, {{410, -160, 0}, {800, -150, 300}}, {{800, -160, 0}, {810, 160, 300}}, {{410, 40, 0}, {420, 160, 300}}, {{410, -160, 0}, {420, -40, 300}}});
+        t.rig.assets.solids.build(boxes(all));
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("world", "idWorldspawn", "") + entity("start", "idPlayerStart", at(-300, 0, 1)) + entity("goal", "idGuiEntity", at(900, 450, 40) + "initialState = \"INIT_STATE_READY\"; usable = true;");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(1);
+        t.game().placePlayer({290, 0, 1}, 0);
+        for (int i = 0; i < 900 && !t.rig.logged("crouching leads out of that niche"); ++i) t.rig.run(0.1, forward());
+        CHECK(t.rig.logged("to where nothing leads on") == int(walled) && (t.game().playerFeet().x > 420) == !walled);
+    }
+}
+
 // Behind a counter, where nobody walks: the way there ends beside him, but he can use it from where he is.
 TEST(the_arrow_leads_straight_to_what_is_at_hand) {
     Trip t;

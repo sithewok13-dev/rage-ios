@@ -44,6 +44,7 @@
 #include "engine/game/play/cli/one_thumb.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/leaps.h"
+#include "engine/game/play/cli/made_out.h"
 #include "engine/game/play/cli/things.h"
 #include "engine/game/play/cli/sudden_ends.h"
 #include "engine/game/play/cli/revisit.h"
@@ -224,15 +225,19 @@ const char* kUsage =
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
     "                              and so on: the two widest views and the closest wall; from the FIRST place on\n"
+    "  madeout NAME PLACES.txt [foes] [all]   how bright everything there to be taken or used is, or everybody hostile, and how it\n"
+    "                              stands out from what is around it, with pictures. PLACES: from where, made by the first run;\n"
+    "                              give the same to another build and compare the two outputs with made_out.py.\n"
+    "                              all: also what only comes or shows later, or was taken\n"
     "  answer yes|no|story               to the offer of a job\n"
     "  agree                       yes, if there is an offer\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
     "  foot ENTITY|X,Y,Z [N [1]]   looks for a way with the player's own movement, jumps included, in N thousand places,\n"
     "                              walks it and takes what is there; 1: through narrow gaps as well\n"
-    "  leaps [N [WIDE [FILE.txt]]] from all the floor he can walk to, in N thousand places: which jumps lead through something\n"
+    "  leaps [N [WIDE [FILE.txt [own]]]] from all the floor he can walk to, in N thousand places: which jumps lead through something\n"
     "                              solid, and into which places no wider than WIDE one gets but not out again; FILE: more\n"
-    "                              places where he can stand, x y z each\n"
+    "                              places where he can stand, x y z each; own: only from those, not from all the floor of the paths\n"
     "  escape FX FY FZ HOW YAW X0 Y0 Z0 X1 Y1 Z1 [S]   makes that jump of leaps (HOW there: is put there), and then whether he gets out of the box by\n"
     "                              pressing everything for S seconds\n"
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
@@ -1555,6 +1560,24 @@ public:
         return s.loaded > 0 && s.waiting == 0;
     }
 
+    // The level as it is now, for MadeOut.
+    Image look(const GameView& v, ViewMode mode) {
+        game->draw(frame);
+        frame.viewModel.clear();
+        RenderParams p;
+        p.width = MadeOut::kWide, p.height = MadeOut::kHigh, p.threads = 2, p.mode = mode;
+        p.eye = v.eye, p.view = viewMatrix(v), p.fovY = v.fovY, p.nearPlane = 0.05f * assets.unitsPerMeter, p.time = time(), p.dynamic = &frame;
+        p.quality = quality, p.quality.calm = calm, p.quality.brightness = brightness;
+        if (mode == ViewMode::Shaded) {
+            DynamicDraws draws;
+            draws.build(scene);
+            draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(p.width) / float(p.height), p.nearPlane) * p.view, p.eye);
+            const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
+            for (int i = 0; i < 4; ++i) pages->update(streamingView(p), moving);
+        }
+        return renderSoftware(scene, p, nullptr, pages.get());
+    }
+
     void shot(const std::string& name) { shot(name, nullptr); }
     void shot(const std::string& name, const GameView* from) {
         if (!pictures) return;
@@ -2092,7 +2115,7 @@ int main(int argc, char** argv) {
     }
 #endif
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "madeout" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
     // Without the materials no fire is drawn.
     s.pictures |= std::count(todo.begin(), todo.end(), "surroundings") > 0;
 #ifdef __linux__
@@ -2551,11 +2574,12 @@ int main(int argc, char** argv) {
         run(1, {});
     };
     int spent = 0;  // what was left in the purse after the last shop
+    std::string savedFor;  // the gun that he saves up for
     // To a store of bombs: with a car from where the way on foot ends, and one lies about if there is none in the bag.
     double cleared = -1e9, lacked = -1e9;
     int sent = 0;
     EntityId missed = kNoEntity;  // the car that it did not get to
-    afresh.push_back([&] { spent = sent = 0, cleared = lacked = -1e9, missed = kNoEntity; });
+    afresh.push_back([&] { savedFor.clear(), spent = sent = 0, cleared = lacked = -1e9, missed = kNoEntity; });
     auto blowUp = [&](const Entity& store) {
         const auto cars = [&] {
             int n = 0;
@@ -3000,12 +3024,22 @@ int main(int argc, char** argv) {
                     if (WeaponDef d; readWeapon(*s.assets.decls, w.name, d) && !d.melee && d.hitscan && d.interval < 0.2f) return true;
                 return false;
             };
+            constexpr int kPlenty = 300;  // rounds
             std::string best;
             int most = automatic() ? 60 : -1;
             for (const std::string& item : goods)
                 if (WeaponDef d; gunOf(item, d) && !owned(item))
-                    if (Goods g; price(item, g) && g.price + 60 <= have(kDollars) && rounds(d) > most) most = rounds(d), best = item;
+                    if (Goods g; price(item, g) && g.price + (rounds(d) >= kPlenty ? 0 : 60) <= have(kDollars) && rounds(d) > most) most = rounds(d), best = item;
             if (!best.empty()) act("buy", best, "do buy"), std::printf("  stockup: buys %s, %d rounds were there, money %d\n", best.c_str(), most, have(kDollars));
+            // A person who has hundreds of rounds for a gun that is on sale in this town saves up for it, and buys nothing but bandages before.
+            const auto savesFor = [&](const std::string& item) {
+                WeaponDef d;
+                Goods g;
+                return gunOf(item, d) && !owned(item) && rounds(d) >= kPlenty && readGoods(*s.assets.decls, item, g) && g.price > 0;
+            };
+            if (const auto gun = std::find_if(goods.begin(), goods.end(), savesFor); s.person && gun != goods.end()) savedFor = *gun;
+            if (!savedFor.empty() && owned(savedFor)) savedFor.clear();
+            const bool saves = !savedFor.empty();
             // Then a little of everything, in turn, till a few coins are left.
             int keep = 40, times = 1;
             const auto fill = [&](const std::string& item, int upTo) {
@@ -3015,7 +3049,9 @@ int main(int argc, char** argv) {
                 act("buy", item, "do buy");
                 return have(item) > had;
             };
-            for (bool more = true; more || times == 1;) {
+            while (saves && fill(kBandages, 5)) {}
+            if (saves) std::printf("  stockup: saves up for a gun\n");
+            for (bool more = true; !saves && (more || times == 1);) {
                 if (!more) keep = 300, times = 3;  // rich enough for more of the same
                 more = fill(kBandages, 10);
                 for (const char* w : {"throwable/wingstick", "throwable/grenade/highexplosive"}) more |= fill(w, times * 5);
@@ -3451,6 +3487,16 @@ int main(int argc, char** argv) {
             sweep(s, name, every, first, count);
         } else if (c == "arrows") {
             arrows(s, std::max(100.0f, number(400)));
+        } else if (c == "madeout") {
+            const std::string name = word(), places = word();
+            const auto said = [&](const char* what) { return at < todo.size() && todo[at] == what ? ++at, true : false; };
+            const bool foes = said("foes"), all = said("all");
+            MadeOut check(*s.game, [&](const GameView& v, ViewMode m) { return s.look(v, m); });
+            if (all) {
+                check.everything();
+                for (int i = 0; i < 40; ++i) s.step({});
+            }
+            check.run(name, places, s.out, foes);
         } else if (c == "shotof") {
             const std::string who = word(), name = word();
             const float angle = radians(number(30)), distance = number(170);
@@ -3662,6 +3708,10 @@ int main(int argc, char** argv) {
                 std::ifstream in(word());
                 for (Vec3 p; in >> p.x >> p.y >> p.z;) stood.push_back(p);
             }
+            // The paths of the characters may lead through what stops the player: then only from where he has stood.
+            const bool own = at < todo.size() && todo[at] == "own";
+            if (own) ++at;
+            for (size_t i = 1; own && i < stood.size(); ++i) leaps.seed(stood[i]);
             std::vector<bool> reached(nav.areaCount(), false);
             for (const Vec3 p : stood) {
                 const NavHit here = nav.nearest(p);
@@ -3669,7 +3719,7 @@ int main(int argc, char** argv) {
                 const std::vector<bool> more = nav.reach(here.area, o);
                 for (size_t i = 0; i < more.size() && i < reached.size(); ++i) reached[i] = reached[i] || more[i];
             }
-            for (uint32_t a = 1; a < nav.areaCount(); ++a) {
+            for (uint32_t a = 1; !own && a < nav.areaCount(); ++a) {
                 if (!reached[a]) continue;
                 Vec3 middle{};
                 for (size_t i = 0; i < nav.cornerCount(a); ++i) middle += nav.corner(a, i) * (1 / float(nav.cornerCount(a)));
@@ -3684,7 +3734,7 @@ int main(int argc, char** argv) {
                 if (told.insert({int(std::floor(t.after.x / 60)), int(std::floor(t.after.y / 60)), int(std::floor(t.after.z / 60))}).second)
                     std::printf("  through: from (%.0f %.0f %.0f) %s, at (%.1f %.1f %.1f) to (%.1f %.1f %.1f), stands at (%.0f %.0f %.0f)\n", double(t.from.x), double(t.from.y), double(t.from.z), how(t.by).c_str(), double(t.before.x), double(t.before.y), double(t.before.z),
                                 double(t.after.x), double(t.after.y), double(t.after.z), double(t.end.x), double(t.end.y), double(t.end.z));
-            for (const Leaps::Trap& t : leaps.traps(wide)) {
+            for (const Leaps::Trap& t : leaps.traps(wide, own ? seeds : 0)) {
                 std::printf("  trap: (%.0f %.0f %.0f) to (%.0f %.0f %.0f), %zu places, %zu ways in, from (%.0f %.0f %.0f) %s to (%.0f %.0f %.0f)", double(t.box.min.x), double(t.box.min.y), double(t.box.min.z), double(t.box.max.x), double(t.box.max.y), double(t.box.max.z), t.places, t.ways, double(t.from.x),
                             double(t.from.y), double(t.from.z), how(t.by).c_str(), double(t.end.x), double(t.end.y), double(t.end.z));
                 std::printf(" | way (%.0f %.0f %.0f)", double(t.begins.x), double(t.begins.y), double(t.begins.z));
@@ -5121,6 +5171,11 @@ int main(int argc, char** argv) {
             std::vector<std::string> more{"try", "stuck", "0", "state", "try", "arrow", "30"};
             if (files.size() > 1 && !files[1].empty()) more.insert(more.end(), {"try", "stuck", "1", "state"});
             todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
+        } else if (c == "gone") {
+            // The app ends without warning: what is on the disk is all there is.
+            std::printf("%8.2f  gone\n", s.time());
+            std::fflush(nullptr);
+            ::_exit(0);
         } else if (c == "stuck") {
             // As the menu does it: to where the player came into this level, 0, or into the one before, 1.
             const size_t which = size_t(number(0));

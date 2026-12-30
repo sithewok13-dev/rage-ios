@@ -36,7 +36,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!", *const kNextOne = "next one", *const kBuild = "build";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed", *const kPickedIn = "followed in", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!", *const kNextOne = "next one", *const kBuild = "build";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -107,10 +107,17 @@ void Story::startAt(const std::string& map, const std::string& spot, const std::
     if (!layers.empty()) layers_ = layers;
 }
 
-// What a job asked for stays with whoever asked, once it is over.
+// What a job asked for stays with whoever asked, once it is over, and so does what it lent if it is lost.
 void Story::handOver(const std::string& name) {
-    const Field* job = jobs_.state(name) == JobState::Completed ? decls_.find("job", name) : nullptr;
+    const JobState state = jobs_.state(name);
+    const Field* job = state == JobState::Completed || state == JobState::Failed ? decls_.find("job", name) : nullptr;
     if (!job) return;
+    if (state == JobState::Failed) {  // what it lent goes back, for it is lent again with the next try
+        for (const Field* r : job->list("edit.acceptRewards"))
+            if (const std::string item = lowerName(r->text("inventoryDecl")); r->text("reward") == "JOBREWARD_ITEM" && item.rfind("inventory/jobitems/", 0) == 0)
+                give(item, -std::min(count(item), std::max(1, int(clampf(float(r->number("count", 1)), 0, 1e6f)))));
+        return;
+    }
     for (const Field* c : job->list("edit.completion"))
         if (const std::string item = c->text("inventoryDecl"); c->boolean("removeInventory") && !item.empty())
             give(item, -std::min(count(item), std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))));
@@ -202,6 +209,7 @@ void Story::arrive() {
     if (visit_)
         for (auto l = visit_->layers.begin(); l != visit_->layers.end();) l = layers_.insert(*l).second ? std::next(l) : visit_->layers.erase(l);
     keepVisit();
+    if (next_->map != map_) extras_.erase(kPickedIn);
     map_ = next_->map, spot_ = next_->spot;
     if (next_->trip) beginTrip(std::move(*next_->trip));
     next_.reset(), ahead_.reset();
@@ -484,7 +492,7 @@ void Story::handle(const std::vector<Event>& events) {
                 const std::string name = jobs_.jobName(e.text);
                 const bool lost = e.text2 == jobStateName(JobState::Failed);
                 const JobState s = lost && jobs_.state(e.text) == JobState::Completed ? JobState::Failed : jobs_.state(e.text);
-                if (!lost) handOver(e.text);
+                if (!lost || jobs_.state(e.text) == JobState::Failed) handOver(e.text);
                 planTrip(lowerName(e.text), lost);
                 // A step of the main story without a note is still newer than what came off a board before it.
                 if (const Field* d = s == JobState::Accepted ? decls_.find("job", e.text) : nullptr) {
@@ -746,6 +754,16 @@ std::string Story::personOf(const std::string& job) const {
     return talk || s == JobState::ReadyToTurnIn ? d->text("edit.completeNPCName") : "";
 }
 
+namespace {
+// A challenge, such as a race, that begins at once when it is taken: whoever has lost it, or left it, takes it up again with
+// whoever gave it. What runs by a clock of its own goes on where the player is.
+bool isChallenge(const Field& job) {
+    const std::vector<const Field*> asks = job.list("edit.completion");
+    return job.text("edit.jobType") == "JOBTYPE_OPTIONAL" && !job.text("edit.completeNPCName").empty() && job.text("edit.jobTimerEvent").empty() && !asks.empty() &&
+           std::all_of(asks.begin(), asks.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_TRIGGER"; });
+}
+}  // namespace
+
 const Field* Story::silentOf(const std::string& job) const {
     const JobState s = job.empty() ? JobState::None : jobs_.state(job);
     const Field* d = s == JobState::Accepted || s == JobState::ReadyToTurnIn ? decls_.find("job", job) : nullptr;
@@ -759,12 +777,13 @@ const Field* Story::silentOf(const std::string& job) const {
         std::all_of(asks.begin(), asks.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; })) return nullptr;
     // One that is done ends with whoever it names, a mark on the map or not.
     if (s == JobState::ReadyToTurnIn && !d->text("edit.completeNPCName").empty()) return d;
+    if (s == JobState::Accepted && isChallenge(*d)) return d;
     return d->names(s == JobState::Accepted ? "edit.acceptedMiniMapTravelEnt" : "edit.readyToTurnInMiniMapCompletionEnt").empty() ? nullptr : d;
 }
 
 void Story::follow(const std::string& job) {
-    if (job.empty()) extras_.erase(kFollowed);
-    else extras_[kFollowed].assign(job.begin(), job.end());
+    if (job.empty()) extras_.erase(kFollowed), extras_.erase(kPickedIn);
+    else extras_[kFollowed].assign(job.begin(), job.end()), extras_[kPickedIn].assign(map_.begin(), map_.end());
 }
 
 std::string Story::followed() const {
@@ -826,10 +845,56 @@ void Story::byFerry(World& world, Objective& o) {
     }
 }
 
+// One may have to wait for another that is under way as well: its own mark is before a level, and in there it would lead out
+// again, back to that mark. Then to where the other one goes on.
+void Story::byAnother(World& world, Objective& o) {
+    // He who only says that it is not done yet is no goal either.
+    const auto outside = [&](const Objective& a) {
+        const Entity* const mark = world.get(a.entity);
+        if (!a.hasPlace || (mark && mark->className == "idVolume_ShowGui_Leveltransition")) return true;
+        const std::string talks = mark && isFriendly(*mark) ? mark->fields.text("aiEditable.interactions.playerInteraction") : "";
+        if (talks.empty()) return false;
+        const Interactions all = interactions(talks, mark->fields.text("npcName"));
+        const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
+        return t.what == TalkChoice::What::Progress && sameName(t.item->job, a.job);
+    };
+    if (o.job.empty() || jobs_.state(o.job) != JobState::Accepted || isOpenCountry(map_) || !outside(o)) return;
+    std::vector<std::string> waits{lowerName(o.job)};
+    for (size_t i = 0; i < waits.size() && i < 32; ++i) {
+        const Field* const job = decls_.find("job", waits[i]);
+        for (const char* const key : {"edit.completion", "edit.preconditions"}) {
+            if (!job || (i == 0 && std::strcmp(key, "edit.preconditions") == 0)) continue;
+            for (const Field* f : job->list(key))
+                if (const std::string first = lowerName(f->text("jobDecl")); !first.empty() && jobs_.state(first) != JobState::Completed && std::find(waits.begin(), waits.end(), first) == waits.end()) waits.push_back(first);
+        }
+    }
+    const std::map<std::string, std::vector<uint8_t>> was = extras_;
+    for (size_t i = 1; i < waits.size(); ++i) {
+        if (!canFollow(waits[i])) continue;
+        follow(waits[i]);
+        const Objective next = nextGoal(world);
+        extras_ = was;
+        if (!sameName(next.job, waits[i]) || outside(next)) continue;
+        o.place = next.place, o.entity = next.entity, o.hasPlace = true;
+        return;
+    }
+}
+
+Objective Story::unpicked(World& world) {
+    const std::map<std::string, std::vector<uint8_t>> was = extras_;
+    extras_.erase(kFollowed), extras_.erase(kPickedIn);
+    const Objective o = nextGoal(world);
+    extras_ = was;
+    return o;
+}
+
 // The main story may only have a mark in some other level. Whoever is done with a side job then needs the way out.
 Objective Story::objective(World& world) {
+    // Whom a job has put down where only that goes on has nothing else to do there, whatever he has picked.
+    if (trip_ && !followed().empty() && !sameName(trip_->job, followed()) && jobs_.state(trip_->job) == JobState::Accepted) return unpicked(world);
     Objective o = nextGoal(world);
     byFerry(world, o);
+    byAnother(world, o);
     // Somebody wants a plant, and the one that the mark is for has been picked long ago, and sold: then the nearest that still stands.
     if (const Field* const job = jobs_.state(o.job) == JobState::Accepted ? decls_.find("job", o.job) : nullptr; job && o.personKey.empty()) {
         const Entity *const mark = world.get(o.entity), *const p = world.get(world.player());
@@ -846,6 +911,11 @@ Objective Story::objective(World& world) {
     if (!o.hasPlace && !isOpenCountry(map_) && overHere()) {
         const Entity* out = wayOut(world, isOpenCountry);
         placeIs(world, out ? out : wayOut(world, [&](const std::string& map) { return map != map_; }), o);
+    }
+    // Where there is no way out until something has been done, that comes before what has been picked from elsewhere.
+    if (!o.hasPlace && !isOpenCountry(map_) && !followed().empty() && !wayOut(world, [](const std::string&) { return true; })) {
+        const Objective first = unpicked(world);
+        if (first.hasPlace) return first;
     }
     // The way out may be shut, and somebody before it who has it opened.
     const Entity* const mark = world.get(o.entity);
@@ -933,9 +1003,11 @@ Objective Story::nextGoal(World& world) {
         }
         return giver;
     };
-    // Inside a place that an optional job is all about, without a note of its own, that comes first.
+    // Inside a place that an optional job is all about, without a note of its own, that comes first. Unless the player picked
+    // another one in there.
+    const std::string other = extras_.count(kPickedIn) ? followed() : "";
     for (const auto& [name, state] : jobs_.states()) {
-        const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+        const Field* job = state == JobState::Accepted && (other.empty() || sameName(name, other)) ? decls_.find("job", name) : nullptr;
         if (!job || job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") != 0 || !job->list("edit.jobNoteInfo.acceptJobNotes").empty()) continue;
         const std::vector<std::string> about = job->names("edit.relevantMaps");
         // One from a board does not say which level it is about: the one that sets it to done.
@@ -1063,8 +1135,14 @@ Objective Story::nextGoal(World& world) {
             return o;
         }
         // Without a mark he is where the job is from: "jobs/land/town/name" is one of the level "game/land/town".
-        const bool unmarked = ready && job->names(marks).empty();
-        const auto from = [&](const std::string& map) { return lowerName(o.job).compare(0, map.size() + 1, "jobs" + map.substr(std::min<size_t>(4, map.size())) + "/") == 0; };
+        const bool again = !ready && isChallenge(*job);
+        const bool unmarked = (ready || again) && job->names(marks).empty();
+        // But whoever is sent back to him after losing it says better which level that is.
+        const std::string back = levelOf(job->text("edit.jobAutoTransitionInfo.failSpawnInfo.mapName"));
+        const auto from = [&](const std::string& map) {
+            if (!back.empty()) return map == back;
+            return lowerName(o.job).compare(0, map.size() + 1, "jobs" + map.substr(std::min<size_t>(4, map.size())) + "/") == 0;
+        };
         if (isOpenCountry(map_) && !unmarked) return o;
         const auto to = [&](const Entity* e) {
             if (!there(e)) return false;
@@ -1072,7 +1150,11 @@ Objective Story::nextGoal(World& world) {
         };
         // In here it may be somebody: who takes it, or who has what comes after it.
         const bool talk = std::any_of(ends.begin(), ends.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; });
-        if (const Entity* e = ready || talk ? here() : nullptr) return to(e), o;
+        // Such a place has a button of its own for beginning again.
+        if (again)
+            for (const Entity& e : world.entities())
+                if (e.present() && sameName(e.fields.text("completionJob"), o.job) && there(&e)) return o;
+        if (const Entity* e = ready || talk || again ? here() : nullptr) return to(e), o;
         // One that ends where it was given, such as a challenge.
         if (!ready && job->names(marks) == job->names("edit.readyToTurnInMiniMapCompletionEnt")) {
             const auto after = [&](const Interaction& i) {
@@ -1083,8 +1165,19 @@ Objective Story::nextGoal(World& world) {
             if (to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), after); }))) return o;
             if (to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return sameName(i.job, o.job); }); }))) return o;
         }
+        // One that names nobody may be over with what somebody in here has to offer.
+        const auto endsIt = [&](const Interaction& i) {
+            const Field* const other = i.job.empty() || sameName(i.job, o.job) || jobs_.state(i.job) == JobState::Completed ? nullptr : decls_.find("job", i.job);
+            if (!other || (jobs_.state(i.job) == JobState::None && !jobs_.available(i.job, query()))) return false;
+            for (const char* const key : {"edit.acceptRewards", "edit.readyRewards", "edit.rewards"})
+                for (const Field* r : other->list(key))
+                    if (r->text("reward") == "JOBREWARD_JOBCOMPLETION" && sameName(r->text("jobDecl"), o.job)) return true;
+            return false;
+        };
+        if (!isOpenCountry(map_) && to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), endsIt); }))) return o;
         if (unmarked && there(wayOut(world, from))) return o;
-        if (!isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
+        // Some places only lead back into the town.
+        if (!isOpenCountry(map_) && !there(wayOut(world, isOpenCountry))) there(wayOut(world, [&](const std::string& map) { return map != map_; }));
         return o;
     }
     // One without a note, that the player picked: to whoever it names, or to where he is to be found.

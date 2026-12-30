@@ -75,6 +75,7 @@ public:
     }
     bool moving() const override { return !rules_ && table_.stage() == Stage::Match; }
     bool closable() const override { return table_.stage() != Stage::Match; }
+    int64_t onTable() const override { return closable() ? 0 : table_.opponent().cost; }
 
 protected:
     bool shortcut(PadKey k) override {
@@ -225,7 +226,7 @@ private:
         p.widgets.push_back(w);
         const auto put = [&](const char* what, float x, float y, float wide, float high, const std::string& s, float size, Tone t) {
             Widget l = textAt(id + what, {at.x + x * at.w, at.y + y * at.h, wide * at.w, high * at.h}, s, size * at.h, 2, tone == Tone::Dim ? Tone::Dim : t, 0);
-            l.scrolls = scrolls;
+            l.scrolls = scrolls, l.edged = std::string_view(what) != " name";  // that one has a dark strip
             p.widgets.push_back(std::move(l));
         };
         put(" name", 0.06f, 0.05f, 0.88f, 0.1f, words(c.title), 0.075f, Tone::Plain);
@@ -415,6 +416,7 @@ private:
                 if (say.empty()) continue;
                 const bool number = now->type == Type::Hurt || now->type == Type::Healed;
                 p.widgets.push_back(textAt(id + " floats", {at.x, at.y + tall * (0.5f - 0.2f * table_.progress()), wide, tall * 0.25f}, say, number ? tall * 0.22f : tall * 0.13f, 2, now->type == Type::Hurt ? Tone::Bad : now->type == Type::Healed ? Tone::Good : Tone::Accent, 0));
+                p.widgets.back().edged = true;
             }
 
         const float x = body.right() - right, y = body.bottom() - kFoot;

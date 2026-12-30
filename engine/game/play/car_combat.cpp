@@ -30,6 +30,7 @@ constexpr float kSpikeReach = 45, kSpikeLeast = 1, kSpikeMost = 3;  // inches; d
 constexpr float kOnFoot = 0.25f;                           // factor on what guns of vehicles do to someone on foot
 constexpr float kRunOver = 40;                             // the most that one does who drives into somebody on foot
 constexpr float kFootHurt = 30, kFootPeace = 8;            // so much from vehicles at a time, on foot, and then seconds without
+constexpr float kPeaceInCar = 4, kSoonAgain = 60;          // the longer the more often he fell in the same fight, as on foot
 constexpr float kPeaceOnFoot = 12, kPeaceAfterBlast = 20;  // seconds after coming back, and after the player's charge went off
 constexpr float kWreckFor = 25, kFarOff = 3500;
 constexpr float kBombMass = 0.06f;
@@ -510,6 +511,9 @@ private:
         std::vector<Spot> guards;
         Vec3 home;
         float homeYaw = 0;
+        Vec3 from;  // where it came
+        float fromYaw = 0;
+        bool came = false;  // not known of one that a save brought back
         Foe::State state = Foe::State::Waiting;
         float wait = 0;        // until it appears
         bool asked = false;    // something wants it here
@@ -756,14 +760,44 @@ private:
     void appear(Game& g, Rider& r, Vec3 at, float yaw) {
         if (!r.hull.wrecked() && r.state == Foe::State::Driving) return;
         arm(g, r);
-        solids_ = &g.solids();
-        solids_->near(at, 500, r.car.ground.placed);
-        if (!r.car.vehicle.place(at, yaw)) r.car.vehicle.put({axisAngle({0, 0, 1}, yaw), at});
-        r.car.trail.clear(), r.car.events.clear(), r.car.driven = true;
+        set(g, r, at, yaw), r.car.driven = true;
+        r.from = at, r.fromYaw = yaw, r.came = true;
         r.brain.calm(), r.brain.moved();
         r.state = Foe::State::Driving, r.since = 0, r.pause = g.random(0.5f, 2), r.burst = 0, r.alert = 0;
         if (Entity* e = g.world().get(r.entity); e && e->hidden) g.world().setHidden(r.entity, false);
         g.log("vehicle " + r.name + " comes");
+    }
+    // Back to where it came from, if that is farther from the player than it is now. What it has suffered stays.
+    void goHome(Game& g, Rider& r) {
+        Vehicle& v = r.car.vehicle;
+        if (!r.came || r.state != Foe::State::Driving || r.brain.orders().mode == VehicleOrders::Mode::Errand) return;
+        const float now = length(v.position() - player_);
+        // A job may count on those that it sent.
+        for (const Squad& s : squads_)
+            for (const std::vector<std::string>* names : {&s.first, &s.special, &s.after})
+                if (!s.job.empty() && std::any_of(names->begin(), names->end(), [&](const std::string& n) { return sameName(n, r.name); })) return;
+        const auto good = [&](Vec3 at) {
+            return length(at - player_) > now + 400 && !seen(g, at) &&
+                   std::none_of(riders_.begin(), riders_.end(), [&](const auto& o) { return o.get() != &r && o->solid() && length(o->car.vehicle.position() - at) < 300; });
+        };
+        Vec3 to = r.from;
+        float yaw = r.fromYaw;
+        // Where the player would see it as he gets up it does not appear, but on the road from there to where it was.
+        if (!good(to)) {
+            const std::vector<RoadPoint> way = roads_.route(r.from, v.position());
+            const auto at = std::find_if(way.begin(), way.end(), [&](const RoadPoint& p) { return good(p.position); });
+            if (at == way.end()) return;
+            to = at->position + Vec3{0, 0, 20}, yaw = yawOf(player_ - to);
+        }
+        set(g, r, to, yaw);
+        r.brain.moved();
+        g.log("vehicle " + r.name + " is back at its place");
+    }
+    void set(Game& g, Rider& r, Vec3 at, float yaw) {
+        solids_ = &g.solids();
+        solids_->near(at, 500, r.car.ground.placed);
+        if (!r.car.vehicle.place(at, yaw)) r.car.vehicle.put({axisAngle({0, 0, 1}, yaw), at});
+        r.car.trail.clear(), r.car.events.clear();
     }
     void vanish(Game& g, Rider& r) {
         if (r.guns.trigger.firing()) g.silence(r.guns.sound);
@@ -1105,13 +1139,18 @@ private:
     void own(Game& g, const GameInput& in) {
         const bool alive = g.playerAlive();
         player_ = g.playerFeet(), me_ = g.world().player();
-        sinceHurt_ += kDt, spared_ = std::max(0.0f, spared_ - kDt);
+        sinceHurt_ += kDt, sinceBack_ += kDt, spared_ = std::max(0.0f, spared_ - kDt);
         footHurt_ = std::max(0.0f, footHurt_ - 2 * kDt), footPeace_ = std::max(0.0f, footPeace_ - kDt);
         if (alive && !wasAlive_) {
             // Back on the road, with a whole vehicle and some peace.
-            hull_.repair(), spared_ = g.driving() ? 4 : kPeaceOnFoot;
+            again_ = sinceBack_ < kSoonAgain ? std::min(again_ + 1, 3) : 1, sinceBack_ = 0;
+            hull_.repair(), spared_ = g.driving() ? kPeaceInCar * float(again_) : kPeaceOnFoot;
             footHurt_ = footPeace_ = 0;
-            for (const std::unique_ptr<Rider>& r : riders_) r->brain.calm();
+            const bool apart = !g.helpedUp() && !hunt();
+            for (const std::unique_ptr<Rider>& r : riders_) {
+                r->brain.calm();
+                if (apart) goHome(g, *r);  // as those on foot do
+            }
             for (const Missile& m : missiles_) g.silence(m.sound);
             missiles_.clear(), trails_.clear();
         }
@@ -1567,6 +1606,8 @@ private:
     std::string armed_, savedKind_;
     static constexpr const char* kWithHim = "vehicle with him";
     Story* story_ = nullptr;  // not on a visit: that is not his own vehicle
+    float sinceBack_ = 1e9f;
+    int again_ = 0;  // how often he came back into the same fight
     float savedShare_ = 0, savedHealth_ = 0, toughness_ = 1, sinceHurt_ = 1e9f, spared_ = 0, footHurt_ = 0, footPeace_ = 0, smoke_ = 0, lock_ = 0;
     EntityId target_ = kNoEntity;
     Vec3 targetAt_, targetVelocity_;

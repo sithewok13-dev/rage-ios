@@ -71,7 +71,7 @@ constexpr float kUnderLift = 400;  // so far below it one still fell down its sh
 constexpr float kFloorBelow = 200;  // a place to come back to has one this close
 constexpr float kEarlier = 300;  // so far apart are the places kept to go back to
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
-constexpr float kGreat = 600;  // health of those who keep their wounds when the player dies
+constexpr float kGreat = 450;  // health of those who keep their wounds when the player dies: two clips, which is what he comes back with, do not bring them down
 constexpr float kSettlerRadius = 14;
 constexpr float kPushFor = 0.6f;   // seconds of pushing until a settler lets the player by
 constexpr float kUnitsPerMeter = 39.37f;
@@ -363,9 +363,9 @@ bool Game::nothingHelps(Aabb pit, float around) const {
         if (in({l.foot, l.foot}) || in({l.landing, l.landing})) return false;
     for (const World::Passage& p : world_->passages())
         if (in({p.a, p.a}) || in({p.b, p.b})) return false;
-    // Whatever can be used, opened, broken or moved there may be the way out. An enemy who came after him is not.
+    // Whatever can be used, opened, broken or moved there may be the way out. An enemy who came after him is not, nor is a lamp.
     for (const Entity& e : world_->entities())
-        if (e.present() && e.id != world_->player() && ((!(e.actor && e.actor->kind == ActorKind::Ai) && in(solids_->boxOf(e.id))) || (in({e.origin, e.origin}) && (doorOf(world_->get(e.id)) || world_->promptOf(e))))) return false;
+        if (e.present() && e.id != world_->player() && !openers_.untouched(*world_, e) && ((!(e.actor && e.actor->kind == ActorKind::Ai) && in(solids_->boxOf(e.id))) || (in({e.origin, e.origin}) && (doorOf(world_->get(e.id)) || world_->promptOf(e))))) return false;
     return true;
 }
 
@@ -574,13 +574,17 @@ void Game::stepFall(float wish) {
 }
 
 void Game::stepHall(float wish) {
-    constexpr float kBesideIt = 60;  // about a square of the search
     Hall& h = hall_;
     if (!h.asks) return;
-    if (!assets_.roads.empty() || length(motion_.feet - h.at) > kHallWide || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
+    if (!assets_.roads.empty() || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
+    if (length(motion_.feet - h.at) > kHallWide) {
+        if (!underTheLevel()) return void(h.asks = false);
+        h.at = motion_.feet, h.pit.drop();
+    }
     if (h.pit.state() != PitSearch::State::Searching) {
         if (wish < 0.5f || !motion_.grounded || (h.tried += kStep) < (h.known ? kTriesInHall : kTriesInHallAtAll)) return;
         if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return void(h.asks = false);
+        if (underTheLevel()) return h.asks = false, outOfHall({{-1e6f, -1e6f, -1e6f}, {1e6f, 1e6f, 1e6f}}, "below everything there is: back up");
         // Where the level knows a way on, there is one.
         NavScratch scratch;
         NavPath path;
@@ -590,9 +594,14 @@ void Game::stepHall(float wish) {
     if (h.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
     h.asks = false;
     if (h.pit.state() != PitSearch::State::Pit || !nothingHelps(h.pit.reached(), 90)) return;
+    outOfHall(h.pit.reached(), "nothing leads out of that hall: back up");
+}
+
+void Game::outOfHall(const Aabb& all, const char* what) {
+    constexpr float kBesideIt = 60;  // about a square of the search
+    Hall& h = hall_;
     const Vec3 here = motion_.feet;
     // Where he does not get to from here he was before he fell, even if it lies hardly any higher.
-    const Aabb& all = h.pit.reached();
     const auto below = [&](Vec3 p) {
         return p.z < h.at.z + kDeepFall && p.x > all.min.x - kBesideIt && p.x < all.max.x + kBesideIt && p.y > all.min.y - kBesideIt && p.y < all.max.y + kBesideIt && p.z < all.max.z + kBesideIt;
     };
@@ -603,7 +612,23 @@ void Game::stepHall(float wish) {
     lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);
     fade_ = 1;
-    log("nothing leads out of that hall: back up");
+    log(what);
+}
+
+// Some levels stand on a floor that nobody is meant to see, wider than any hall. All that the characters walk on far and wide
+// lies above it. That holds for no place at which a player stood in twelve whole games.
+bool Game::underTheLevel() const {
+    constexpr float kFarAndWide = 3000, kAbove = 250;
+    const NavMesh& nav = assets_.nav;
+    bool near = false, any = false, lower = false;  // if he has run on till nothing is near, all of it counts
+    for (uint32_t a = 1; a < nav.areaCount(); ++a) {
+        if (!nav.cornerCount(a)) continue;
+        const Vec3 p = nav.corner(a, 0);
+        const bool low = p.z < motion_.feet.z + kAbove, here = std::hypot(p.x - motion_.feet.x, p.y - motion_.feet.y) < kFarAndWide;
+        if (low && here) return false;
+        any = true, near |= here, lower |= low;
+    }
+    return near || (any && !lower);
 }
 
 // Whoever has crawled in below something cannot stand. Taken to stand there he would be in it, and be pushed out through it.
@@ -677,22 +702,26 @@ void Game::stepNiche(float wish) {
     }
     const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_, false);
     w.search.step(solid, 40);
+    bool worse = false;
     if (w.search.state() == WedgeSearch::State::Free && w.search.crouched() && !crouching_) {
         // He could have crawled there himself, had he known.
         const Vec3 out = w.search.out();
         Contact c;
         w.search.drop();
-        if (solid.deepest({tuning_.capsule.radius, kStandHeight}, out, 1, c)) return;
-        placePlayer(out, yaw_);
-        fade_ = 1;
-        message({}, "Crouch to get out of there", 4);
-        return log("only crouching leads out of that niche: put outside");
+        if (worse = !leadsOnFrom(out); !worse) {
+            if (solid.deepest({tuning_.capsule.radius, kStandHeight}, out, 1, c)) return;
+            placePlayer(out, yaw_);
+            fade_ = 1;
+            message({}, "Crouch to get out of there", 4);
+            return log("only crouching leads out of that niche: put outside");
+        }
     }
-    if (w.search.state() != WedgeSearch::State::Pit) return;
+    if (!worse && w.search.state() != WedgeSearch::State::Pit) return;
     w.search.drop();
     const Aabb niche = w.search.reached();
-    if (!nothingHelps(niche, 20)) return;
-    if (!onwards(niche)) {
+    if (!worse && !nothingHelps(niche, 20)) return;
+    // The arrow may lead through bars there. Where he was before he got in he got to by himself.
+    if (worse || !onwards(niche)) {
         earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return niche.overlaps({p.at - Vec3{10, 10, 10}, p.at + Vec3{10, 10, 10}}); }), earlier_.end());
         safePlace_ = motion_.feet, leaveDeadlyPlace(true);
     }
@@ -700,7 +729,20 @@ void Game::stepNiche(float wish) {
     lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);
     fade_ = 1;
-    log("nothing leads out of that niche: put where the way goes on");
+    log(worse ? "crouching leads out of that niche to where nothing leads on: put back" : "nothing leads out of that niche: put where the way goes on");
+}
+
+// Whether that is a place to stand from which the level's paths lead on to where he wants to go, and nothing is in their way.
+bool Game::leadsOnFrom(Vec3 at) {
+    float z = at.z;
+    if (!treadAt(at, z) || std::fabs(z - at.z) > 40) return false;
+    if (!guide_.known() || assets_.nav.empty()) return true;
+    NavScratch scratch;
+    NavPath path;
+    if (!assets_.nav.findPath({at.x, at.y, z}, wayForPlace_, NavOptions(), scratch, path) || !path.complete) return false;
+    std::vector<Vec3> line;
+    for (const NavPoint& p : path.points) line.push_back(p.position);
+    return !throughWall(line) && blockedBy(line) == kNoEntity;
 }
 
 // A lift may have come down on him and stand still now. Crouching he might crawl out below it, but who would know.
@@ -2175,7 +2217,7 @@ void Game::rise(float share, float peace) {
     if (playerAlive() || !self || !self->actor) return;
     self->actor->dead = false;
     self->actor->health = std::max(1.0f, self->actor->maxHealth * clampf(share, 0, 1));
-    rising(false, 1);
+    rising(false, 1), helpedUp_ = true;
     phase_ = complete_ ? Phase::Complete : Phase::Playing;
     deadFor_ = 0, hurt_ = 0, sinceHurt_ = 0, healing_ = 0, fade_ = 0, deadlyPlace_ = 0;
     sparedFor_ = std::max(sparedFor_, peace);
@@ -2184,7 +2226,7 @@ void Game::rise(float share, float peace) {
 
 void Game::respawn() {
     Entity* self = world_->get(world_->player());
-    self->actor->dead = false;
+    self->actor->dead = false, helpedUp_ = false;
     self->actor->health = self->actor->maxHealth;
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         Entity* e = world_->get(b->entity());

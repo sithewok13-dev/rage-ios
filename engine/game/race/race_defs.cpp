@@ -53,6 +53,8 @@ bool readRace(DeclLibrary& decls, const std::string& name, RaceDef& out) {
     for (const Field* r : race->list("raceRequirements"))
         if (const std::string job = r->text("jobDecl"); !job.empty()) (r->text("requirementType") == "REQ_TYPE_JOB_ACCEPTED_ONLY" ? out.during : out.needs).push_back(lowerName(job));
     for (const Field* r : race->list("raceRewards"))
+        if (const std::string job = r->text("jobDecl"); !job.empty() && r->text("conditionType") == "REWARD_CONDITION_FAILED" && r->text("prizeType") == "RACE_PRIZE_FAIL_JOB") out.atStake.push_back(lowerName(job));
+    for (const Field* r : race->list("raceRewards"))
         if (const std::string item = r->text("inventoryDecl"); !item.empty() && r->text("conditionType") == "REWARD_CONDITION_WIN" && r->text("prizeType").empty() && r->boolean("showPrize", true))
             out.prizes.push_back({lowerName(item), lowerName(r->text("jobDecl"))});
     for (const Field* r : race->list("raceContestants"))

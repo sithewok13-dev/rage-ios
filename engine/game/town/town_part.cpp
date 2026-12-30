@@ -14,6 +14,7 @@ namespace {
 
 constexpr float kDt = 1.0f / kTicksPerSecond;
 constexpr const char* kStateKey = "town";
+constexpr const char* kBetKey = "town bet";
 constexpr const char* kLockClass = "idProp_LockGrinder";
 constexpr const char* kGrindSound = "items/lockbreaker/sequence_2s";
 constexpr const char* kErrorSound = "gui/menu/shared/error";
@@ -75,6 +76,7 @@ public:
     void begin(Game& g) override {
         story_ = g.story();
         World& w = g.world();
+        returnBet(g, kBetKey);
         if (story_)
             if (const auto it = story_->extras().find(kStateKey); it != story_->extras().end()) {
                 StateIo io(it->second);
@@ -180,6 +182,7 @@ public:
         if (e.type == Event::Type::Died && e.entity == w.player() && screen_) {
             // A bet that still lies there is lost with him.
             screen_.reset();
+            if (story_) keepBet(*story_, kBetKey, nullptr);
             return;
         }
         Entity* self = e.type == Event::Type::Signal ? w.get(e.entity) : nullptr;
@@ -223,6 +226,7 @@ public:
         StateIo own;
         body_.state(own);
         story_->extras()[kStateKey] = std::move(own.bytes());
+        keepBet(*story_, kBetKey, screen_.get());
     }
 
 private:
@@ -257,6 +261,7 @@ private:
     }
     void shut(Game& g) {
         screen_.reset();
+        if (story_) keepBet(*story_, kBetKey, nullptr);
         if (serving_ != kNoEntity && g.people()) g.people()->cutShort(g.world(), serving_);
         serving_ = kNoEntity;
         // Something new for the weapon in the hands.
@@ -303,6 +308,27 @@ Purse purseOf(Game& g) {
     p.give = [&g](const std::string& i, int n) { return g.give(i, n, true); };
     p.take = [&g](const std::string& i, int n) { return g.spend(i, n); };
     return p;
+}
+
+void keepBet(Story& story, const std::string& key, const Screen* on) {
+    int64_t bet = on ? on->onTable() : 0;
+    if (bet <= 0) return void(story.extras().erase(key));
+    StateIo io;
+    io.io(bet);
+    story.extras()[key] = std::move(io.bytes());
+}
+
+void returnBet(Game& g, const std::string& key) {
+    if (!g.story()) return;
+    const auto it = g.story()->extras().find(key);
+    if (it == g.story()->extras().end()) return;
+    StateIo io(it->second);
+    int64_t bet = 0;
+    io.io(bet);
+    g.story()->extras().erase(it);
+    if (io.failed() || bet <= 0) return;
+    g.give(kDollars, int(std::min<int64_t>(bet, 1000000)), true);
+    g.log("the bet comes back: " + std::to_string(bet));
 }
 
 bool canMake(const Game& g, const std::string& item) {

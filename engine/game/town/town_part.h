@@ -11,11 +11,17 @@ namespace rage::game {
 
 class Game;
 class GamePart;
+class Story;
 
 std::unique_ptr<GamePart> makeTownPart();  // may be null
 
 // The player's things.
 Purse purseOf(Game& game);
+
+// Who puts the app away in the middle of a game may find it gone when he comes back, and that is not his fault: his bet is
+// kept with what is saved, and is his again wherever that goes on. `on`: the game that is open, null when there is none.
+void keepBet(Story& story, const std::string& key, const Screen* on);
+void returnBet(Game& game, const std::string& key);
 
 // Whether the plan for one is in the bag, and every part. And in words what to do for one, or which parts are missing:
 // empty without a plan. `pad`: with the name of the button on a controller, see hints.h.

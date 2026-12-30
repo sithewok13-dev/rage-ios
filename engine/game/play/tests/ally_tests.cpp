@@ -189,6 +189,37 @@ TEST(who_loses_a_contest_again_and_again_is_hurt_less) {
         }
 }
 
+TEST(a_contest_that_is_won_is_not_lost_on_the_way_out) {
+    for (const bool won : {false, true}) {
+        AllyRig r;
+        r.files["job/jobs/test/show"] = "{ edit = { jobAutoTransitionInfo = { acceptSpawnInfo = { spawnSpot = \"start\"; mapName = \"game/test\"; layerList = { num = 1; item[0] = \"lay/show\"; } } failSpawnInfo = { spawnSpot = \"start\"; mapName = \"game/town\"; } } } }";
+        const std::string level = entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + entity("first", "idTarget_JobTimerStart", "phaseName = \"One\"; numPhases = 2;");
+        CHECK(r.begin(level));
+        // The job takes him there.
+        r.game->world().applyJob("jobs/test/show", JobState::Accepted);
+        for (int i = 0; i < 300 && !r.story->leaving(); ++i) r.run(1 / 60.0);
+        CHECK(r.story->leaving());
+        r.game->store();
+        r.story->leave(r.game->world());
+        GameOptions o;
+        o.story = r.story.get();
+        CHECK(r.start(level, o) && r.story->trip());
+        r.activate("first");
+        r.run(1);
+        if (won) r.game->world().applyJob("jobs/test/show", JobState::ReadyToTurnIn), r.run(0.2);
+        // He gets up a few times, and then no more.
+        for (int i = 0; i < 4 && r.game->world().jobs().state("jobs/test/show") == (won ? JobState::ReadyToTurnIn : JobState::Accepted); ++i) {
+            r.game->world().damage(r.game->world().player(), 100000, kNoEntity);
+            r.run(0.1);
+            CHECK(!r.game->playerAlive());
+            for (int k = 0; k < 240 && !r.game->playerAlive(); ++k) r.run(0.25);
+            CHECK(r.game->playerAlive());
+        }
+        CHECK(r.game->world().jobs().state("jobs/test/show") == (won ? JobState::ReadyToTurnIn : JobState::Failed));
+        CHECK(r.story->gameState(Game::kLostShows) == (won ? 0 : 1));
+    }
+}
+
 TEST(the_arrow_leads_to_who_is_left_when_a_round_has_gone_quiet) {
     AllyRig r;
     r.files["job/jobs/test/show"] = "{ edit = { } }";
