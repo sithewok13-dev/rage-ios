@@ -1182,6 +1182,7 @@ private:
     std::string handsAlias_;
     std::shared_ptr<const AnimClip> restClip_;  // how bare hands hang down; null for weapons
     float muzzleFlash_ = 0;
+    float sinceFlash_ = 100, flashSize_ = 1;  // since the last shot; of this one: see ownFlashSize
     bool blastFollows_ = false;       // on a shot of it
     std::optional<FxPart> ownFlash_;  // what the gun in hand shows when it fires
     void findOwnFlash();
@@ -1190,5 +1191,9 @@ private:
 };
 
 const char* phaseName(Game::Phase p);
+
+// How large the flash at the muzzle of the player's gun is, so many seconds after the one before. One that comes back three times
+// a second or faster has to be smaller, or a dark place flashes with it (rage_play --flashes).
+float ownFlashSize(bool automatic, float sinceLast);
 
 }  // namespace rage::game
