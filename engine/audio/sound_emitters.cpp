@@ -99,7 +99,8 @@ void SoundEmitters::setActiveLayers(const std::function<bool(std::string_view)>&
 void SoundEmitters::start(Emitter& e) {
     e.running = !e.waitForTrigger;
     // Repeating sounds are spread out, or all of them would play at once when the level starts.
-    e.countdown = e.wait > 0 ? e.wait * sounds_.random().unit() : 0;
+    // What goes on and on has nothing to repeat, and would only be lacking for a while.
+    e.countdown = e.wait > 0 && !e.parms.has(SoundParms::Looping) ? e.wait * sounds_.random().unit() : 0;
 }
 
 void SoundEmitters::play(Emitter& e) {
