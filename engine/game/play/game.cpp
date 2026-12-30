@@ -330,6 +330,7 @@ void Game::placePlayer(Vec3 feet, float yaw) {
     ride_.clear();
     climbing_ = false, stepOver_ = {};
     world_->setTransform(world_->player(), feet, playerAxis());
+    if (options_.story) options_.story->movedAway();
 }
 
 // A barrier may come up just where the player stands, or a lift take him down along the wall that he leans over. Left in it, he would sooner or later be let out on either side,
