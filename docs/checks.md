@@ -20,3 +20,7 @@ what they write is made from it: keep it out of the repository.
    With `killed 80` before any other commands they are what goes on until then. Look at the lines with `ENDS`: `WRONG` is a
    fault, and after `MORE` stands what he has more of than when it was saved. A wingstick that was on its way back is one of
    these, rightly.
+6. **The same with pictures and without:** `engine/game/play/cli/same.sh RAGE_PLAY GAMEDIR SAVES`, with a folder of some 25
+   saves from all over the game; a minute and a half on four cores. It names the first step and the things that are not the
+   same. With `B="--draws --pictures"` also the materials are loaded. With `A="--frames 60" B="--frames uneven"` (or 30, 15,
+   120) it shows whether the game depends on how many pictures a phone makes. Whatever could not be compared counts as a fault.
