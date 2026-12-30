@@ -119,6 +119,9 @@ TEST(whoever_has_no_round_left_on_a_stand_gets_a_few) {
 TEST(whoever_loses_the_show_gets_back_what_he_shot) {
     for (const bool shoots : {true, false}) {
         Stand r(false);
+        std::string& job = r.files[std::string("job/") + kJob];
+        job.replace(job.find("edit = { "), 9, "edit = { completion = { num = 1; item[0] = { triggerMessage = \"#str_show\"; } } ");
+        CHECK(r.assets.strings.load("{ \"#str_show\" \"Win the show\" }") == 1);
         CHECK(r.go(posted("show", "idBashTVEncounter", std::string("bashTvJob = \"") + kJob + "\";"), "weapon/pistol", 40));
         r.run(1);
         const auto rounds = [&] { return r.game->inventory().count("ammo/a") + r.game->hud().clip; };
@@ -127,7 +130,9 @@ TEST(whoever_loses_the_show_gets_back_what_he_shot) {
         for (int i = 0; i < 20 && shoots; ++i) r.shoot({3000, 0, 300}), r.run(0.5);
         CHECK((rounds() < brought) == shoots);
         if (!shoots) r.game->give("ammo/a", 5);
+        const std::string task = r.game->hud().objective;
         r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+        CHECK(r.game->hud().dead && !task.empty() && r.game->hud().objective == task);  // not that of another job as he lies there
         for (int i = 0; i < 40 && r.logged("contest: lost") == 0; ++i) r.run(0.5);
         CHECK(r.logged("contest: lost") == 1 && r.game->playerAlive());
         CHECK(rounds() == brought);  // nor does he keep what he found there
