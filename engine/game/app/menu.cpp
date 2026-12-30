@@ -235,7 +235,7 @@ void Menu::build() {
             rows_.back().ask = facts_.trying ? "Leave the race?" : "Leave the race?\nYou go back to where you started it.", rows_.back().answer = "Leave";
         }
         if (facts_.campaign) {
-            add(action("Save now", Do::SaveNow, facts_.canSave ? "In " + slotName(facts_.slot) + ". The game also saves by itself." : "You cannot save during a fight or in the air. Try again when things are quiet."));
+            add(action("Save now", Do::SaveNow, facts_.canSave ? "In " + slotName(facts_.slot) + ". The game also saves by itself." : "You cannot save right now, for example in a fight or in the air. Try again when things are quiet."));
             rows_.back().enabled = facts_.canSave;
             if (facts_.savingTo == facts_.slot) rows_.back().value = "Saving";
             else if (facts_.justSaved) rows_.back().value = "Saved";
@@ -271,7 +271,7 @@ void Menu::build() {
             add(opens("Try something", MenuPage::TryOut));
             rows_.back().detail = "A race, a TV show or a card game. Your saved games stay as they are";
         }
-        if (!facts_.levels.empty()) add(opens("Choose a place", MenuPage::Levels));
+        if (!facts_.levels.empty()) add(opens("Choose a place", MenuPage::Levels)), rows_.back().detail = "Only to look around, outside the story. Your saved games stay as they are";
         if (!facts_.notHere.empty()) {
             const auto wanted = std::find_if(facts_.notHere.begin(), facts_.notHere.end(), [](const MenuFacts::Place& p) { return p.wanted; });
             const auto places = std::count_if(facts_.notHere.begin(), facts_.notHere.end(), [](const MenuFacts::Place& p) { return !p.map.empty(); });
@@ -431,7 +431,7 @@ void Menu::build() {
         const bool fresh = place.page == MenuPage::NewDifficulty;
         title_ = fresh ? "Choose a difficulty to begin" : "Difficulty";
         // Above them: a tap on one of them begins the game.
-        if (fresh) add(toggle("Play the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "Five minutes. When off, you start at the first settlement."));
+        if (fresh) add(toggle("Play the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "Four minutes. When off, you start at the first settlement."));
         static constexpr const char* kSays[Settings::kDifficulties] = {"For the story. Enemies do little damage.", "Right for a first game. You can change it at any time.",
                                                                        "Hits hurt much more, and enemies shoot more often.", "For experts. Every mistake costs you dearly."};
         for (int i = 0; i < Settings::kDifficulties; ++i) {
@@ -443,7 +443,7 @@ void Menu::build() {
             if (fresh && facts_.slots[size_t(place.number)].there) r.ask = "Start a new game in " + slotName(place.number) + "?\nThe game there is kept among the earlier saves.", r.answer = "New game";
             add(std::move(r));
         }
-        if (!fresh) add(toggle("Help after many deaths", settings_.help, [](Settings& s, bool on) { s.help = on; }, "If you die in the same place again and again: more ammo and bandages, later weaker enemies"));
+        if (!fresh) add(toggle("Help after many deaths", settings_.help, [](Settings& s, bool on) { s.help = on; }, "After three deaths in a row in the same place you get more ammo and bandages. After five you also take less damage"));
         if (!fresh) add(text("", "Damage changes right away. Enemies change when they next appear."));
         break;
     }
@@ -478,7 +478,7 @@ void Menu::build() {
         if (playing) go.command.slot = place.number, add(std::move(go));
         else for (MenuRow& way : goOn(std::move(go), place.number)) add(std::move(way));
         if (facts_.campaign) {
-            MenuRow save = action("Save the game here", playing ? Do::SaveNow : Do::SaveTo, facts_.canSave ? "" : "You cannot save during a fight or in the air. Try again when things are quiet.");
+            MenuRow save = action("Save the game here", playing ? Do::SaveNow : Do::SaveTo, facts_.canSave ? "" : "You cannot save right now, for example in a fight or in the air. Try again when things are quiet.");
             save.command.slot = place.number, save.enabled = facts_.canSave;
             if (facts_.savingTo == place.number) save.value = "Saving";
             else if (facts_.justSaved && playing) save.value = "Saved";
@@ -614,6 +614,8 @@ void Menu::build() {
         const auto pad = [&](const char* buttons, const char* what) { add(text(padWords(buttons, facts_.pad), padWords(what, facts_.pad))); };
         add(text("Playing with one hand", "One hand is enough. Easy is the best choice for that."));
         add(heading("By touch, on foot"));
+        add(text("Pause button, bag", "At the top: this menu, your inventory"));
+        add(text("Check mark, cross", "Accept a job that someone offers you, or decline it"));
         add(text("Left thumb, right thumb", "Walk, look around. Push the stick all the way forward to run."));
         add(text("Crosshair, magnifying glass", "Fire, aim"));
         add(text("Arrow up, arrow down", "Jump, crouch"));
@@ -640,8 +642,10 @@ void Menu::build() {
         pad("[A], [B] or [X], [Y]", "Boost, handbrake, get out");
         pad("[RB], [LB]", "Fire, next weapon");
         pad("D-pad", "Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.");
+        pad("A bomb car", "Drive with the left stick. [A] is its boost, [B] or [X] the handbrake. [RT] sets it off.");
         add(heading("Controller, anywhere"));
         pad("[Menu], [Options]", "This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.");
+        pad("[A], [B]", "When someone offers you a job: accept, decline");
         break;
     }
     case MenuPage::Questions: {

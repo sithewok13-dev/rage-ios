@@ -130,6 +130,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 228: Everything else that could be read is copied and stays, but not this. Choose “Try again”. If it stops here once more, the file on the drive or the computer is damaged. Then copy the game there again, or repair it.
 - 230: What was copied so far stays, and the copy continues from there. Choose “Try again”.
 - 232: What happened:
+- 188: Put the new one in the same place. Everything else in this one is unpacked, and the zip file was not changed.
 
 **engine/formats/zip_unpack.cpp**
 
@@ -361,6 +362,9 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 2851: %.0f fps   frame %.1f ms   gpu %.1f ms %@ %zu of %zu parts, %.1fk triangles
 - 2854: %.0f fps   worst frame %.0f ms   cpu %.1f ms   gpu %.1f ms %@, at most %.0f MB
 - 2863: Saved
+- 749: Room for pages cut from %zu to %zu MB, %@, %zu MB free before
+- 1160: Unpacking %lu of %lu
+- 1372: Name of a Level
 
 ## The menu, with settings and help
 
@@ -401,7 +405,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 204: Save now
 - 204: In
 - 204: . The game also saves by itself.
-- 204: You cannot save during a fight or in the air. Try again when things are quiet.
+- 204: You cannot save right now, for example in a fight or in the air. Try again when things are quiet.
 - 206: Saving
 - 207: Saved
 - 208: Go back to the last save
@@ -422,6 +426,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 238: Try something
 - 239: A race, a TV show or a card game. Your saved games stay as they are
 - 241: Choose a place
+- 241: Only to look around, outside the story. Your saved games stay as they are
 - 245: Copy more of the game
 - 246: Your job leads to a place that is not on this device yet:
 - 247: Some files are not on this device yet
@@ -547,13 +552,13 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 394: ? The game there is kept among the earlier saves.
 - 394: New game
 - 397: Play the opening
-- 397: Five minutes. When off, you start at the first settlement.
+- 397: Four minutes. When off, you start at the first settlement.
 - 397: For the story. Enemies do little damage.
 - 397: Right for a first game. You can change it at any time.
 - 397: Hits hurt much more, and enemies shoot more often.
 - 397: For experts. Every mistake costs you dearly.
 - 398: Help after many deaths
-- 398: If you die in the same place again and again: more ammo and bandages, later weaker enemies
+- 398: After three deaths in a row in the same place you get more ammo and bandages. After five you also take less damage
 - 399: Damage changes right away. Enemies change when they next appear.
 - 405: New game: choose a slot
 - 405: Saved games
@@ -571,7 +576,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 427: Go back
 - 427: Play it
 - 430: Save the game here
-- 430: You cannot save during a fight or in the air. Try again when things are quiet.
+- 430: You cannot save right now, for example in a fight or in the air. Try again when things are quiet.
 - 432: Saving
 - 433: Saved
 - 434: Save over the game in
@@ -639,6 +644,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 564: One hand is enough. Easy is the best choice for that.
 - 565: By touch, on foot
 - 566: Left thumb, right thumb
+- 566: Pause button, bag
+- 566: At the top: this menu, your inventory
+- 566: Check mark, cross
+- 566: Accept a job that someone offers you, or decline it
 - 566: Walk, look around. Push the stick all the way forward to run.
 - 567: Crosshair, magnifying glass
 - 567: Fire, aim
@@ -684,9 +693,12 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 589: Fire, next weapon
 - 590: D-pad
 - 590: Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.
+- 590: A bomb car
+- 590: Drive with the left stick. [A] is its boost, [B] or [X] the handbrake. [RT] sets it off.
 - 591: Controller, anywhere
 - 592: [Menu], [Options]
 - 592: This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.
+- 592: When someone offers you a job: accept, decline
 - 596: Played the original?
 - 599: Does this play like the RAGE you remember?
 - 599: Your answers stay on this device. Nothing is sent by itself: they are added when you choose “Send a report”.
@@ -709,6 +721,12 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 645: Change my answer
 - 649: Are you sure?
 - 654: Cancel
+- 147: This game was saved by a newer version of the app. This one may not know everything in it, so update the app first if you can.
+- 161: See the end again
+- 470: From a newer version of the app
+- 470: This one may not know everything in it.
+- 630: Boost, handbrake, get out. From the bolt straight to the crosshair: the boost goes on while you fire.
+- 633: It drives in the same way. The crosshair sets it off.
 
 **engine/game/app/menu_facts.cpp**
 
@@ -724,6 +742,9 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 70: To use
 - 110: Part of
 - 110: That part is gray
+- 109: People, things and menus
+- 110: Nobody is heard talking
+- 110: They have no pictures
 
 ## Getting started, and What works so far
 
@@ -732,10 +753,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 9: In short
 - 9: From Steam on Windows, with a USB drive
 - 9: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
-- 9: 2. Copy the folder that opens, “RAGE”, to the drive (format: exFAT).
+- 9: 2. Copy the folder that opens, “RAGE”, to the drive. It needs about 23 GB of free space.
 - 9: 3. Plug it in here; a Lightning port needs an adapter with power. “Add your game files”, “Choose the game's folder”.
 - 9: 4. Open “RAGE” on the drive and tap “Open” at the top.
-- 9: 5. Wait for the copy, often 5 to 10 minutes. Then: “New game”.
+- 9: 5. Keep the app open until the copy is done; it says how long that takes. Then tap “New game”.
 - 9: What you need
 - 10: Nothing leaves this
 - 10: The app never sends anything by itself, and it does not need the internet.
@@ -751,26 +772,27 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 15: Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, Valve's free tool SteamCMD can download the Windows version with your own account. We have not tried this way ourselves.
 - 16: Copy it to this
 - 17: With a drive
-- 17: Copy the folder “RAGE” to a USB drive (format: exFAT) and plug it into this
-- 17: . Here, choose “Add your game files”, then “Choose the game's folder”, open the folder “RAGE” on the drive and tap “Open” at the top. The app takes only what it needs.
-- 17: If its port is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
+- 17: Copy the folder “RAGE” to a USB drive with about 23 GB of free space, and plug it into this
+- 17: . Most drives work as they are. If this
+- 17: does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”, open the folder “RAGE” on the drive and tap “Open” at the top. The app takes only what it needs.
+- 17: If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
 - 18: From a shared folder
 - 18: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive.
 - 19: As a zip
 - 19: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: on a drive, choose the folder that the zip is in. Or put the zip into the app's folder: in the Files app, open
-- 19: . Then you need free space for both the zip and the game. Unpack other kinds, such as 7z or rar, on the computer.
+- 19: . Then you need free space for both the zip and the game, up to about 40 GB. Unpack other kinds, such as 7z or rar, on the computer.
 - 20: With a cable
 - 20: Connect this
 - 20: to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this
 - 20: , then Files, and drag the folder “RAGE” onto
-- 20: , which is this app. This copies everything, about 23 GB. The app notices when it is done.
+- 20: , which is this app. This copies everything, so you need about 23 GB of free space here. The app notices when it is done.
 - 21: With the Files app
 - 21: However the folder gets to this
 - 21: : you can also put it into
 - 21: , yourself. The folders “base” and “virtualtextures” must be inside it. The app notices when it is there.
 - 21: While it copies
 - 21: Keep the app open and this
-- 21: awake; it says how long it takes. As a rough idea, 10 GB takes about 5 minutes from a drive or by cable and 15 to 20 minutes over a slow network. If it stops, start it again: it continues where it left off.
+- 21: awake; it says how long it takes. We expect 5 to 10 minutes from a fast drive, and half an hour or more from a slow one or over a network. If it stops, start it again: it continues where it left off.
 - 22: If something is missing
 - 23: “This folder cannot be used”
 - 23: Choose the folder “RAGE” itself, the one that has “base” in it, and wait until Steam has downloaded the whole game.
@@ -779,9 +801,9 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 25: “This copy of the game is not complete”
 - 25: In Steam, right-click RAGE and choose Properties, then Installed Files, then Verify integrity of game files. Then copy again. Files that are already here are not copied twice.
 - 26: The game is in the wrong language
-- 26: In Steam, right-click RAGE, choose Properties, then Language, and pick another one. Wait for the download, then copy again.
+- 26: In Steam, right-click RAGE, choose Properties, then Language, and pick another one. Wait for the download, then copy again. If people still speak the old language, choose the new one in the menu: Settings, Sound and text, Game language.
 - 27: A place is gray
-- 27: Its pictures are not here yet. “Copy more of the game” in the menu lists every place that is missing, with its file.
+- 27: Its pictures are not here yet. “Copy more of the game” in the menu lists every missing place and its file, and copies them from your drive or computer.
 - 28: Something else
 - 28: Choose “Copy a report” under “Help”, and paste it
 - 29: The first steps
@@ -801,13 +823,13 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 36: Settings, Difficulty. You can change it at any time.
 - 37: Tips
 - 38: The shotgun
-- 38: No shop sells it. You get it only as a reward for the radio tower job, from the Outrigger settlement.
+- 38: No shop sells it. It is the reward for repairing the radio tower, a job from the Outrigger settlement.
 - 39: What shops show
 - 39: Some ammo and upgrades appear only when you own the weapon. Others are always there, so check before you buy. You can sell ammo for weapons that you do not have.
 - 40: Before the prison
 - 40: Stock up on ammo and bandages in Wellspring. There is no shop in the prison.
 - 41: Short of money?
-- 41: Many side jobs pay 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
+- 41: Many side jobs pay 100 to 200 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
 - 42: Armored enemies
 - 42: Keep Feltrite and AV2x rounds, Pulse Shot and Fat Mammas for them. They do twice the damage to armor.
 - 43: Energy cores
@@ -815,7 +837,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 49: Works
 - 50: The story
 - 50: From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so.
-- 51: Everything else
+- 51: Beside the story
 - 51: Side jobs, job boards, the sewers, races, the garage, shops, the workbench, Mutant Bash TV, and the card, dice, knife and banjo games.
 - 52: Achievements
 - 52: Our test player has reached all 44. They stay in this app: there is no Game Center.
@@ -831,9 +853,9 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 58: Older devices
 - 58: The app needs iOS 15 or later. We have tried it from iOS 16.4 on, but only in a simulator on a computer.
 - 59: Long sessions
-- 59: We have tried only one real iPhone so far. If yours gets hot or slow, choose lower effects in the settings, under Graphics.
+- 59: We have tried only one real iPhone so far, and no real iPad. If yours gets hot or slow, lower “Visual effects” in the settings, under Graphics.
 - 60: The two movies
-- 60: The movies at the start and the end play only if you convert them on a computer first.
+- 60: The movies at the start and the end play only if you convert them on a computer first. Without them the game starts and ends without a movie, and nothing else is missing.
 - 61: Other versions
 - 61: We tried it with the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try.
 - 62: Feel
@@ -1125,7 +1147,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 11: Press the left stick to run.
 - 12: While you fire, drag the same finger to look around.
 - 12: Hold [RB] to choose a weapon, something to throw or a gadget.
-- 13: Tap the cross to use a bandage. It appears when you are hurt.
+- 13: Tap the first-aid kit to use a bandage. It appears when you are hurt.
 - 13: Press D-pad up to use a bandage.
 - 14: The game saves by itself, and you can save in the menu, too.
 - 15: The arrow at the top points to what comes next. The menu has a map of the wasteland.
@@ -1133,7 +1155,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 16: [Options] opens your inventory. Next to it are your jobs and the map.
 - 17: Several weapons take more than one kind of ammo.
 - 17: Several weapons take more than one kind of ammo. D-pad left changes it.
-- 18: Flipped over? Tap the round arrow to put your vehicle back on its wheels.
+- 18: Flipped over? Tap the round arrow in a circle to put your vehicle back on its wheels.
 - 18: Flipped over? Press D-pad up to put your vehicle back on its wheels.
 
 ## Hints while playing
@@ -1233,6 +1255,15 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 431: Low on ammo? You can leave here, buy some in Wellspring and come back.
 - 438: Too hard? You can lower the difficulty at any time in the settings.
 - 447: The dispenser has new rockets for your launcher.
+- 426: Get your prize from Starky in Wellspring before you leave for Subway Town. After that it is lost.
+- 427: Starky in Wellspring still wants to race you, for a ram for your Cuprino. That race is gone once you leave for Subway Town, where the story goes on next.
+- 437: The races and Strum
+- 437: If you want to win there, do it first.
+- 438: And a collector card in the laboratory of the Resistance will be out of reach.
+- 438: A collector card in the laboratory of the Resistance will be out of reach
+- 450: EMP grenades stop turrets, and you can make them from ordinary grenades.
+- 479: The prison is hard. Bring turrets or sentry bots if you can make them.
+- 479: Bring turrets or sentry bots too, if you can make them.
 
 ## What the game says while playing
 
@@ -1287,6 +1318,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 2726: Vehicles cannot get through here. Get off and walk
 - 2772: There is no room to get off here
 - 2856: Get off
+- 2345: No way on from here?
+- 2345: The menu has “Stuck? Back to the start of this place”.
 
 **engine/game/play/level_part.cpp**
 
@@ -1421,6 +1454,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 417: Defibrillator %d%%
 - 426: [A]: accept     [B]: decline
 - 445: You died
+- 310: More in the menu, under “Jobs”.
 
 **engine/game/opening/opening_classes.cpp**
 
@@ -1611,6 +1645,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 107: Not open to you yet
 - 108: You need a buggy for this
 - 108: You need a better vehicle for this
+- 113: You need rocket launchers for this
+- 113: Your vehicle needs other weapons for this
 
 **engine/game/race/race_part.cpp**
 
