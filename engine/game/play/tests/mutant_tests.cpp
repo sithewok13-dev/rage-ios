@@ -795,6 +795,41 @@ TEST(near_a_body_the_level_is_the_same) {
     CHECK(hits > 500 && touches > 500);
 }
 
+// A foot between two edges may shake for ever without getting anywhere.
+TEST(bodies_do_not_tremble_for_long) {
+    std::mt19937 rng(28);
+    const auto any = [&](float a, float b) { return a + (b - a) * float(rng() % 10000) * 1e-4f; };
+    std::vector<Box> rubble;
+    for (int i = 0; i < 250; ++i) {
+        const Vec3 p{any(-300, 300), any(-300, 300), -5};
+        rubble.push_back({p, p + Vec3{any(6, 40), any(6, 40), any(8, 35)}});
+    }
+    Rig r(rubble);
+    CHECK(r.start(""));
+    const Skeleton s = person();
+    std::vector<JointMatrix> stand;
+    modelMatrices(s, s.bind, stand);
+    int longest = 0;
+    for (int i = 0; i < 60; ++i) {
+        const Vec3 feet{any(-250, 250), any(-250, 250), 40}, push{any(-150, 150), any(-150, 150), any(0, 200)};
+        std::vector<JointMatrix> joints = stand;
+        const JointMatrix place = toMatrix(RigidTransform{axisAngle({0, 0, 1}, any(-3, 3)), feet});
+        for (JointMatrix& j : joints) j = place * j;
+        Ragdoll d;
+        CHECK(d.start(s, joints, [&](int) { return push; }, feet + Vec3{0, 0, 40}, r.game->solids()));
+        std::vector<Ragdoll::Ball> then = d.balls();
+        for (int step = 0, stays = 0; step < 60 * 8 && !d.resting(); ++step) {
+            d.step(1 / 60.0f, r.game->solids());
+            bool away = false;
+            for (size_t b = 0; b < then.size(); ++b) away |= length(d.balls()[b].at - then[b].at) > 1;
+            if (away) then = d.balls(), stays = 0;
+            longest = std::max(longest, ++stays);
+        }
+        CHECK(d.resting());
+    }
+    CHECK(longest < 60);
+}
+
 TEST(bodies_do_not_stick_in_walls) {
     Rig r({{{-1000, -200, 0}, {-990, 200, 200}}});
     CHECK(r.start(""));

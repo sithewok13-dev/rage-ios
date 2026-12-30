@@ -29,7 +29,7 @@ public:
     bool resting() const { return resting_; }
     // What a resting body lies on can go away.
     bool supported(const LevelSolids& solids) const;
-    void wake() { resting_ = false, quiet_ = age_ = 0, around_.clear(); }
+    void wake() { resting_ = false, quiet_ = age_ = stays_ = 0, around_.clear(), stood_.clear(); }
 
     void pose(std::vector<JointMatrix>& joints) const;
     Vec3 middle() const { return active() ? balls_[0].at : Vec3{}; }
@@ -66,7 +66,8 @@ private:
     const LevelSolids* of_ = nullptr;
     std::vector<uint32_t> things_;  // of this step, in this box
     Aabb thingsIn_;
-    float quiet_ = 0, age_ = 0;
+    std::vector<Vec3> stood_;  // where the balls were `stays_` seconds ago, and have not got away from since
+    float quiet_ = 0, age_ = 0, stays_ = 0;
     bool resting_ = false;
 };
 

@@ -19,6 +19,7 @@ constexpr float kThigh = 23.2f;  // how long that of a person is
 constexpr float kGravity = 1066, kFastest = 700;
 constexpr float kLongest = 7;              // seconds after which it stops whatever it is doing
 constexpr float kStill = 9, kStillFor = 0.35f;
+constexpr float kTrembles = 1.2f, kTremblesFor = 0.6f;  // moves, but does not get anywhere
 constexpr int kRounds = 10;
 constexpr float kRoom = 6;  // so far round a ball it is known what is there
 
@@ -220,7 +221,15 @@ void Ragdoll::step(float dt, const LevelSolids& solids) {
         fastest = std::max(fastest, length(balls_[i].at - was[i]) / dt);
     }
     quiet_ = fastest < kStill ? quiet_ + dt : 0;
-    if (quiet_ > kStillFor || age_ > kLongest) resting_ = true;
+    // A foot between two edges, or an arm under the body, may tremble for ever.
+    bool stays = stood_.size() == balls_.size();
+    for (size_t i = 0; stays && i < balls_.size(); ++i) stays = lengthSq(balls_[i].at - stood_[i]) < kTrembles * kTrembles;
+    stays_ = stays ? stays_ + dt : 0;
+    if (!stays) {
+        stood_.resize(balls_.size());
+        for (size_t i = 0; i < balls_.size(); ++i) stood_[i] = balls_[i].at;
+    }
+    if (quiet_ > kStillFor || stays_ > kTremblesFor || age_ > kLongest) resting_ = true;
     if (resting_) around_ = {};
     turnBones();
 }
