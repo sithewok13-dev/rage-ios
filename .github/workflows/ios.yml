@@ -36,17 +36,30 @@ jobs:
           cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
-      - name: Build and test with sanitizers (gcc)
-        run: |
-          cmake -S . -B build-san -G Ninja -DRAGE_WERROR=ON -DRAGE_SANITIZE=ON -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-          cmake --build build-san
-          ctest --test-dir build-san --output-on-failure
       - name: Render reference pictures of the test level
         run: apple/scripts/render_references.sh build/rage_preview references
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: software-renderer-pictures
           path: references
+
+  sanitizers:
+    name: Linux tests with sanitizers
+    # A job of its own: it takes twice as long as the other one, and on a slow machine both did not fit into the time of one.
+    if: ${{ !contains(github.event.head_commit.message, '[only the update]') && !contains(github.event.head_commit.message, '[the oldest iOS]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build
+        run: |
+          cmake -S . -B build-san -G Ninja -DRAGE_WERROR=ON -DRAGE_SANITIZE=ON -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          cmake --build build-san
+      - name: Test
+        run: ctest --test-dir build-san --output-on-failure -j 2
 
   ipa:
     name: Unsigned IPA
