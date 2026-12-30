@@ -15,8 +15,12 @@ knowledge.
 
 ## What is known of ETC2, and what is not
 
-No test of ours has shown it on a real device yet. Measured on Linux:
+No test of ours has shown it on a real device yet. So every device that would use it tries it at each start: it copies tiles into
+a texture of three layers, just as a level does, and has the GPU read them. If they come out wrong, pages are not compressed: less
+sharp, as the same memory holds an eighth or a quarter of them, but not black. The log says "ETC2 tried: ... right". Measured on Linux:
 
+- The bytes are the same on a processor like that of a phone (arm64, under an emulator): 120 pages of six levels, in BC and
+  in ETC2, and the test level of the app.
 - Our decoder and one by somebody else (texture2ddecoder 1.0.6) make the same of 400,000 random blocks, of all five kinds
   and with alpha, and of 3842 pictures of our encoder from 1x1 to 21x21 with all their mips. So what our encoder writes
   is ETC2 as others read it: the order of the bytes and of the pixels, and alpha before colour.
@@ -33,5 +37,5 @@ No test of ours has shown it on a real device yet. Measured on Linux:
 - Memory: the same to the byte. ETC2 takes the place of BC1, ETC2 with EAC alpha that of BC3.
 - Time to load, on four cores of the machine that measured: Wasteland 5.4 instead of 4.7 seconds, prison 3.3 instead of
   2.7. A page that is read while playing takes 1.3 instead of 0.8 ms of one thread that does nothing else.
-- Bytes per row, sizes of mips and places in the pools are the same as for BC, which a real phone has shown. Neither has an sRGB
+- Bytes per row, sizes of mips and places in the pools are worked out as for BC, which a real phone has shown. Neither has an sRGB
   variant here: the shaders want colours as they are stored.

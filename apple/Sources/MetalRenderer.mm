@@ -2,9 +2,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <thread>
 #include <unordered_set>
+
+#include "engine/render/etc2.h"
+#include "engine/render/run_log.h"
 
 using namespace rage;
 
@@ -84,6 +88,35 @@ MTLPixelFormat pixelFormat(TextureFormat f) {
 
 NSUInteger bytesPerRow(const Texture& t, const MipLevel& m) {
     return m.size / (t.format == TextureFormat::RGBA8 ? m.height : (m.height + 3) / 4);
+}
+
+// A page into its place, with all its mips. `offset`: of what is free in the staging buffer.
+void copyTile(id<MTLBlitCommandEncoder> blit, id<MTLBuffer> staging, NSUInteger& offset, const Texture& tile, uint32_t mips, id<MTLTexture> to,
+              NSUInteger layer, NSUInteger x, NSUInteger y) {
+    for (uint32_t l = 0; l < mips; ++l) {
+        const MipLevel& m = tile.mips[l];
+        memcpy(static_cast<uint8_t*>(staging.contents) + offset, tile.data.data() + m.offset, m.size);
+        [blit copyFromBuffer:staging
+                   sourceOffset:offset
+              sourceBytesPerRow:bytesPerRow(tile, m)
+            sourceBytesPerImage:m.size
+                     sourceSize:MTLSizeMake(m.width, m.height, 1)
+                      toTexture:to
+               destinationSlice:layer
+               destinationLevel:l
+              destinationOrigin:MTLOriginMake(x * m.width, y * m.height, 0)];
+        offset += alignUp(m.size, 64);
+    }
+}
+
+std::string hex(const uint8_t bytes[8]) {
+    std::string s;
+    for (int i = 0; i < 8; ++i) {
+        char two[4];
+        std::snprintf(two, sizeof(two), "%02x", unsigned(bytes[i]));
+        s += two;
+    }
+    return s;
 }
 
 std::string describe(NSError* e, const char* fallback) {
@@ -600,11 +633,10 @@ void MetalRenderer::uploadAround(GpuScene& g) {
     }
 }
 
-#if TARGET_OS_SIMULATOR
 bool MetalRenderer::readBack(NSString* name, id<MTLTexture> first, id<MTLTexture> second, simd_uint4 at, simd_float4 out[2]) {
     id<MTLLibrary> lib = [device_ newDefaultLibrary];
     id<MTLFunction> function = [lib newFunctionWithName:name];
-    if (!function || !first || !second) return false;
+    if (!function || !first) return false;
     NSError* e = nil;
     id<MTLComputePipelineState> pipeline = [device_ newComputePipelineStateWithFunction:function error:&e];
     id<MTLBuffer> result = [device_ newBufferWithLength:2 * sizeof(simd_float4) options:MTLResourceStorageModeShared];
@@ -613,7 +645,7 @@ bool MetalRenderer::readBack(NSString* name, id<MTLTexture> first, id<MTLTexture
     id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
     [enc setComputePipelineState:pipeline];
     [enc setTexture:first atIndex:0];
-    [enc setTexture:second atIndex:1];
+    if (second) [enc setTexture:second atIndex:1];
     [enc setBytes:&at length:sizeof(at) atIndex:0];
     [enc setBuffer:result offset:0 atIndex:1];
     [enc dispatchThreadgroups:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
@@ -625,59 +657,124 @@ bool MetalRenderer::readBack(NSString* name, id<MTLTexture> first, id<MTLTexture
     return true;
 }
 
-// It says that it can, but what is copied into such a texture may come out black, and with it every level of the game.
-// Every GPU of an iPhone can (Metal feature set tables, Apple2 and later), so nothing of this is done there.
-void MetalRenderer::tryETC2() {
-    if (!nativeETC_ || nativeBC_) return;
-    constexpr NSUInteger kSide = 16, kBytes = kSide * kSide / 2;
-    const uint8_t white[8] = {0xff, 0xff, 0xff, 0, 0, 0, 0, 0};
-    id<MTLBuffer> staging = [device_ newBufferWithLength:kBytes options:MTLResourceStorageModeShared];
-    if (!staging) return;
-    for (NSUInteger i = 0; i < kBytes; ++i) static_cast<uint8_t*>(staging.contents)[i] = white[i % 8];
-    MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatETC2_RGB8 width:kSide height:kSide mipmapped:NO];
-    d.storageMode = MTLStorageModePrivate, d.usage = MTLTextureUsageShaderRead;
-    id<MTLTexture> one = [device_ newTextureWithDescriptor:d];
-    d.textureType = MTLTextureType2DArray, d.arrayLength = 2;
-    id<MTLTexture> many = [device_ newTextureWithDescriptor:d];
-    if (!one || !many) return;
+// The first block of what lies in a texture at a place, as it is stored.
+bool MetalRenderer::firstBlock(id<MTLTexture> from, NSUInteger layer, NSUInteger x, NSUInteger y, uint8_t out[16]) {
+    id<MTLBuffer> result = from ? [device_ newBufferWithLength:256 options:MTLResourceStorageModeShared] : nil;
+    if (!result) return false;
+    const bool plain = from.pixelFormat == MTLPixelFormatRGBA8Unorm;
+    const NSUInteger row = plain || from.pixelFormat == MTLPixelFormatEAC_RGBA8 ? 16 : 8;
     id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
-    for (id<MTLTexture> t : {one, many})
-        [blit copyFromBuffer:staging
-                   sourceOffset:0
-              sourceBytesPerRow:kSide * 2
-            sourceBytesPerImage:kBytes
-                     sourceSize:MTLSizeMake(kSide, kSide, 1)
-                      toTexture:t
-               destinationSlice:t.arrayLength - 1
-               destinationLevel:0
-              destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [blit copyFromTexture:from
+                     sourceSlice:layer
+                     sourceLevel:0
+                    sourceOrigin:MTLOriginMake(x, y, 0)
+                      sourceSize:MTLSizeMake(4, 4, 1)
+                        toBuffer:result
+               destinationOffset:0
+          destinationBytesPerRow:row
+        destinationBytesPerImage:plain ? row * 4 : row];
     [blit endEncoding];
     [cmd commit];
-    simd_float4 seen[2] = {};
-    const bool read = readBack(@"readTexel", one, many, simd_make_uint4(9, 9, 1, 0), seen);
-    nativeETC_ = read && seen[0].x > 0.9f && seen[1].x > 0.9f;
-    char text[120];
-    std::snprintf(text, sizeof(text), "white in ETC2 reads as %.2f, in a layer as %.2f%s", double(seen[0].x), double(seen[1].x), read ? "" : " (nothing could be read)");
-    triedETC2_ = text;
+    [cmd waitUntilCompleted];
+    if (cmd.status != MTLCommandBufferStatusCompleted) return false;
+    memcpy(out, result.contents, 16);
+    return true;
 }
 
+// A GPU may say that it can use ETC2 and yet show pages of it black, and with them every level of the game. So a tile is copied
+// into the last corner of the last layer, as copyPages() does it, and read. Where that comes out wrong pages are not compressed:
+// they are less sharp then, but there. Where it cannot be tried at all, what the GPU says is believed.
+void MetalRenderer::tryETC2() {
+    if (!nativeETC_ || nativeBC_) return;
+    struct Size { uint32_t tiles, layers; };
+    std::vector<Size> sizes = {{2, 3}};
+#if TARGET_OS_SIMULATOR
+    sizes.push_back({16, 17});  // as a level has them
+#endif
+    for (const TextureFormat format : {TextureFormat::ETC2, TextureFormat::ETC2A})
+        for (const Size size : sizes) {
+            const bool alpha = format == TextureFormat::ETC2A;
+            PagePool p;
+            p.format = format, p.pageSize = 128, p.mips = 2, p.tilesPerSide = size.tiles, p.layers = size.layers;
+            Texture tile;
+            tile.format = format, tile.width = tile.height = p.pageSize;
+            tile.data.resize(layoutMips(tile, p.mips));
+            uint8_t flat[64], block[16], wanted[64];
+            for (int i = 0; i < 16; ++i) flat[i * 4] = 200, flat[i * 4 + 1] = 120, flat[i * 4 + 2] = 40, flat[i * 4 + 3] = alpha ? 160 : 255;
+            if (alpha) encodeEacAlpha(flat, block), encodeEtc2Rgb(flat, block + 8), decodeEtc2Rgba(block, wanted);
+            else encodeEtc2Rgb(flat, block), decodeEtc2Rgb(block, wanted);
+            for (size_t i = 0; i < tile.data.size(); ++i) tile.data[i] = block[i % (alpha ? 16 : 8)];
+            id<MTLTexture> pool = makePool(p);
+            id<MTLBuffer> staging = [device_ newBufferWithLength:4 * tile.data.size() options:MTLResourceStorageModeShared];
+            if (!pool || !staging) return;
+            id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+            id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+            NSUInteger offset = 0;
+            copyTile(blit, staging, offset, tile, p.mips, pool, 0, 0, 0);
+            copyTile(blit, staging, offset, tile, p.mips, pool, p.layers - 1, p.tilesPerSide - 1, p.tilesPerSide - 1);
+            [blit endEncoding];
+            [cmd commit];
+            const uint32_t middle = p.tilesPerSide * p.pageSize - p.pageSize / 2;
+            simd_float4 seen[2] = {};
+            char text[200];
+            const bool read = readBack(@"readTexel", pool, nil, simd_make_uint4(middle, middle, p.layers - 1, 0), seen);
+            bool right = true;
+            for (const simd_float4& s : seen)
+                for (int c = 0; c < 4; ++c) right &= std::fabs(s[c] - float(wanted[c]) / 255) < 0.03f;
+            std::snprintf(text, sizeof(text), "%s%s, %u tiles, %u layers: %s", triedETC2_.empty() ? "" : "; ", alpha ? "with alpha" : "ETC2", p.tilesPerSide, p.layers, !read ? "cannot be tried" : right ? "right" : "WRONG");
+            triedETC2_ += text;
+            if (!read || right) continue;
+            uint8_t raw[16] = {};
+            const NSUInteger last = (p.tilesPerSide - 1) * p.pageSize;
+            const bool back = firstBlock(pool, p.layers - 1, last, last, raw);
+            std::snprintf(text, sizeof(text), " (reads as %.3f %.3f %.3f %.3f, smaller %.3f, instead of %.3f; ", double(seen[0].x), double(seen[0].y), double(seen[0].z), double(seen[0].w), double(seen[1].x), double(wanted[0]) / 255);
+            triedETC2_ += text + ("given " + hex(block)) + (back ? ", holds " + hex(raw) : ", cannot be copied back") + ")";
+            nativeETC_ = false;
+        }
+    runlog::line("ETC2 tried: %s%s", triedETC2_.c_str(), nativeETC_ ? "" : ". Pages are not compressed");
+}
+
+#if TARGET_OS_SIMULATOR
 std::string MetalRenderer::lookAtPages(const std::shared_ptr<GpuScene>& scene) {
     std::string all = triedETC2_;
     if (!scene || !scene->streamer || scene->pageTables.empty()) return all + "; no pages";
     const GpuScene& g = *scene;
     const uint32_t pool = g.streamer->poolOf(0);
     const VirtualTextureInfo& v = g.streamer->info(0);
+    const id<MTLTexture> pages = g.pagePools[pool];
     simd_float4 seen[2] = {};
-    const bool read = readBack(@"readPage", g.pageTables[0], g.pagePools[pool], simd_make_uint4(v.levels - 1, v.pageSize, 0, 0), seen);
-    char text[240];
-    std::snprintf(text, sizeof(text), "; the coarsest page is tile %.0f %.0f of layer %.0f, level %.0f, and reads as %.3f %.3f %.3f%s; the picture asked for %zu pages, %zu are there",
+    const bool read = readBack(@"readPage", g.pageTables[0], pages, simd_make_uint4(v.levels - 1, v.pageSize, 0, 0), seen);
+    char text[400];
+    std::snprintf(text, sizeof(text), "; the coarsest page is tile %.0f %.0f of layer %.0f, level %.0f, and reads as %.3f %.3f %.3f%s; the picture asked for %zu pages, %zu are there; %zu textures of %zu layers, format %d",
                   double(seen[0].x), double(seen[0].y), double(seen[0].z), double(seen[0].w), double(seen[1].x), double(seen[1].y), double(seen[1].z),
-                  read ? "" : " (nothing could be read)", g.feedback ? g.feedback->wanted : size_t(0), g.streamer->stats().loaded);
-    return all + text;
+                  read ? "" : " (nothing could be read)", g.feedback ? g.feedback->wanted : size_t(0), g.streamer->stats().loaded, size_t(g.pagePools.size()),
+                  size_t(pages.arrayLength), int(g.streamer->pools()[pool].format));
+    all += text;
+    // That page, and one of another layer: what the CPU gave, what lies in the texture, and what a shader makes of it.
+    const auto tell = [&](uint32_t layer, uint32_t x, uint32_t y) {
+        const auto given = g.handed.find({pool, layer, x, y});
+        std::string line = "; layer " + std::to_string(layer) + " tile " + std::to_string(x) + " " + std::to_string(y) + " was given ";
+        line += given == g.handed.end() ? "nothing" : hex(given->second.data());
+        uint8_t block[16] = {};
+        line += firstBlock(pages, layer, x * v.pageSize, y * v.pageSize, block) ? ", holds " + hex(block) : ", cannot be copied back";
+        simd_float4 c[2] = {};
+        if (readBack(@"readTexel", pages, nil, simd_make_uint4(x * v.pageSize + v.pageSize / 2, y * v.pageSize + v.pageSize / 2, layer, 0), c)) {
+            std::snprintf(text, sizeof(text), ", reads as %.3f, smaller %.3f", double(c[0].x), double(c[1].x));
+            line += text;
+        }
+        all += line;
+    };
+    const uint32_t layer = uint32_t(seen[0].z);
+    if (read && seen[1].x >= 0) tell(layer, uint32_t(seen[0].x), uint32_t(seen[0].y));
+    for (const auto& [at, bytes] : g.handed)
+        if (at[0] == pool && at[1] != layer && at[1] < pages.arrayLength) {
+            tell(at[1], at[2], at[3]);
+            break;
+        }
+    return all;
 }
 #else
-void MetalRenderer::tryETC2() {}
 std::string MetalRenderer::lookAtPages(const std::shared_ptr<GpuScene>&) { return std::string(); }
 #endif
 
@@ -885,25 +982,12 @@ void MetalRenderer::copyPages(id<MTLBlitCommandEncoder> blit, GpuScene& g, const
     for (const PageStreamer::Upload& u : uploads) {
         const PagePool& pool = g.streamer->pools()[u.pool];
         if (!g.pagePools[u.pool]) continue;  // see streamPages
-        const auto copy = [&](const Texture& tile, id<MTLTexture> to) {
-            for (uint32_t l = 0; l < pool.mips; ++l) {
-                const MipLevel& m = tile.mips[l];
-                memcpy(static_cast<uint8_t*>(staging.contents) + offset, tile.data.data() + m.offset, m.size);
-                [blit copyFromBuffer:staging
-                           sourceOffset:offset
-                      sourceBytesPerRow:bytesPerRow(tile, m)
-                    sourceBytesPerImage:m.size
-                             sourceSize:MTLSizeMake(m.width, m.height, 1)
-                              toTexture:to
-                       destinationSlice:u.layer
-                       destinationLevel:l
-                      destinationOrigin:MTLOriginMake(u.x * m.width, u.y * m.height, 0)];
-                offset += alignUp(m.size, 64);
-            }
-        };
-        copy(u.tile, g.pagePools[u.pool]);
+        copyTile(blit, staging, offset, u.tile, pool.mips, g.pagePools[u.pool], u.layer, u.x, u.y);
+#if TARGET_OS_SIMULATOR
+        if (u.tile.data.size() >= 8) memcpy(g.handed[{u.pool, u.layer, u.x, u.y}].data(), u.tile.data.data(), 8);
+#endif
         // A quarter as wide, so there is room for it in twice the size of the finest level.
-        if (!u.shine.data.empty() && g.shinePools[u.pool]) copy(u.shine, g.shinePools[u.pool]);
+        if (!u.shine.data.empty() && g.shinePools[u.pool]) copyTile(blit, staging, offset, u.shine, pool.mips, g.shinePools[u.pool], u.layer, u.x, u.y);
     }
 }
 
