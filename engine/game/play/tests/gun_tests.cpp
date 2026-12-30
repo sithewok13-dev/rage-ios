@@ -211,6 +211,40 @@ TEST(nobody_wakes_up_before_a_gun) {
     }
 }
 
+TEST(nobody_wakes_up_before_a_gun_that_only_got_its_power_later) {
+    Rig r;
+    addGuns(r);
+    CHECK(r.start(turret("startOff = true;")));
+    const auto die = [&] {
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.5);
+        r.game->respawn();
+        r.run(0.1);
+    };
+    r.game->placePlayer({-900, 0, 1}, 0);
+    r.run(5);
+    r.game->placePlayer({0, 0, 1}, 0);
+    r.run(5);
+    // As long as it does nothing the place is as good as any.
+    die();
+    CHECK(std::fabs(r.game->playerFeet().x) < 20);
+    r.game->world().activateByName("tower", r.game->world().player());
+    r.run(0.2);
+    CHECK(turretWorks(r.game->world(), idOf(r, "tower")));
+    die();
+    CHECK(std::fabs(r.game->playerFeet().x + 900) < 20 && r.logged("not before the gun again") == 1);
+
+    // Where there is no other place it stays.
+    Rig only;
+    addGuns(only);
+    CHECK(only.start(turret()));
+    only.run(0.2);
+    only.game->world().damage(only.game->world().player(), 1000, kNoEntity);
+    only.run(0.5);
+    only.game->respawn();
+    CHECK(std::fabs(only.game->playerFeet().x) < 20);
+}
+
 TEST(a_turret_minds_walls_range_and_its_view) {
     Rig r({{{250, -200, 0}, {270, 200, 300}}});
     addGuns(r);

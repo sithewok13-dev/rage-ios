@@ -41,7 +41,6 @@ const std::vector<StoryStep>& storySteps() {
             {"gate", out, "player_start_wellspring", {{message, taken}}, {}},
             {"mayor", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{spring + "hidden/entrance_guard", done}, {spring + "hidden/entrance_open", done}, {message, ready}}, {}},
             {"end", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{message, done}}, {}},
-            {"prison", "game/wasteland1/prison", "player_start_from_wasteland", {{message, done}}, {}},
             {"clothes", town, foot, {{clothes, taken}}, {}},
             {"garage", town, foot, {{clothes, done}, {garage, taken}}, {{"playerarmor/wastelander", 1}}},
             {"arming", town, foot, {{mick, done}, {garage, done}, {arming, taken}}, {}},
@@ -84,6 +83,7 @@ const std::vector<StoryStep>& storySteps() {
             {"doctor_toxin", "game/wasteland1/scientist", "player_start_from_wasteland", {}, {{"inventory/jobitems/well_toxin", 1}}},
             {"darts", town, foot, {{spring + "deadlydelivery", done}, {spring + "secretdelivery", taken}}, {{"inventory/jobitems/mindcontroldarts", 1}, {"ammo/crossbow/controller", 6}}},
             {"rescue", out, "player_start_wellspring_vehicle", {{spring + "secretdelivery", done}, {rescue, taken}}, {{"inventory/jobitems/keys/authority_access_card", 1}}},
+            {"prison", "game/wasteland1/prison", "player_start_from_wasteland", {}, {}},
             // The resistance: the captain is free, his drive from the Ark, the data from the Dead City, and away in the airship.
             {"captain", town, foot, {{well, done}, {rescue, ready}}, {}},
             {"drive", out, "player_start_wellspring_vehicle", {{rescue, done}, {drive, taken}}, {}},

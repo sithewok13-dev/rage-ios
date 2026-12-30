@@ -833,6 +833,7 @@ static const NSTimeInterval kPatience = 90;
     double mean = 0, spread = 0;
     for (const double v : first) mean += v / double(first.size());
     for (const double v : first) spread += (v - mean) * (v - mean) / double(first.size());
+    [self note:[NSString stringWithFormat:@"pages: the middle of the picture is %.3f bright, spread %.3f, %@ draws, %@ pages waiting", mean, std::sqrt(spread), [self status][@"drawCalls"], [self status][@"pagesWaiting"]]];
     XCTAssertGreaterThan(std::sqrt(spread), 0.03, @"there is nothing to be seen that could change");
     const auto same = [&](NSString* when) {
         __block double changed = 1;
@@ -845,6 +846,7 @@ static const NSTimeInterval kPatience = 90;
 
     next(@"memory");
     const double fewer = pages();
+    [self note:[NSString stringWithFormat:@"pages: %@. Not cut: %@", [self status][@"pagesSeen"], [self status][@"pagesKept"]]];
     XCTAssertLessThan(fewer, all * 0.7);
     XCTAssertGreaterThan(fewer, 0);
     told(@"Room for pages cut");
@@ -914,7 +916,8 @@ static const NSTimeInterval kPatience = 90;
         [NSThread sleepForTimeInterval:3];
         [self checkStanding:@"after a turn"];
         NSArray* const before = [self status][@"feet"];
-        [self dragFrom:CGVectorMake(0.25, 0.7) to:CGVectorMake(0.25, 0.5) hold:1.5];
+        const BOOL back = way == ways[1];  // so that he does not come to the edge of the floor
+        [self dragFrom:CGVectorMake(0.25, back ? 0.5 : 0.7) to:CGVectorMake(0.25, back ? 0.7 : 0.5) hold:1.5];
         NSArray* const now = [self status][@"feet"];
         XCTAssertGreaterThan(fabs([now[0] doubleValue] - [before[0] doubleValue]) + fabs([now[1] doubleValue] - [before[1] doubleValue]), 5, @"the stick after a turn");
     }

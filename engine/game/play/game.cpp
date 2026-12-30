@@ -59,6 +59,7 @@ constexpr float kMostCover = 2.5f;  // pictures full of smoke and blood from exp
 constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
+constexpr float kBackFromGuns = 2500;  // so far back at most, rather than to wake up before a gun. Guess
 constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun. Guess
 constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
@@ -951,6 +952,24 @@ bool Game::underGuns() const {
     });
 }
 
+// By those that lie folded away as well, or have only got their power since.
+bool Game::guarded(Vec3 feet) {
+    return std::any_of(parts_.begin(), parts_.end(), [&](const auto& p) { return p->guards(*this, feet); });
+}
+// To the last place out of their sight, unless that is far back.
+void Game::leaveGuardedPlace() {
+    if (!guarded(safePlace_)) return;
+    const std::vector<SafePlace> all = earlier_;
+    const SafePlace bad{safePlace_, safeLocal_, safeOn_, safeYaw_};
+    const auto good = [&](const SafePlace& p) { return lengthSq(p.at - bad.at) < kBackFromGuns * kBackFromGuns && !guarded(p.at); };
+    while (std::any_of(earlier_.begin(), earlier_.end(), good)) {
+        leaveDeadlyPlace();
+        if (good({safePlace_, safeLocal_, safeOn_, safeYaw_})) return log("not before the gun again");
+    }
+    earlier_ = all, safePlace_ = bad.at, safeLocal_ = bad.local, safeOn_ = bad.on, safeYaw_ = bad.yaw;
+    log("wakes before a gun: nowhere else to go");
+}
+
 // Whether that, or what hangs on it, now stands across the way from here to where the player would wake up.
 bool Game::cutsOff(const Entity& mover) const {
     std::vector<Vec3> line{safePlace_, motion_.feet};
@@ -1204,9 +1223,9 @@ void Game::step(const GameInput& input) {
 
     // A quiet moment is a good one to come back to.
     calmFor_ = fighting || spared() || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
-    if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
+    if ((calmFor_ > kCalm && !underGuns() && !guarded(motion_.feet) && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
-    if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
+    if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !guarded(motion_.feet) && !atAnEdge()) checkpoint();
     if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepLid(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_)), stepShutIn(length(wish_)), stepLedge(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
@@ -2102,6 +2121,7 @@ void Game::respawn() {
         if (safeOn_ == kNoEntity && safePlace_.z > box.max.z + kDeep && wakeOn(lift)) break;
     }
     for (size_t n = earlier_.size() + 1; n > 0 && (!floorThere() || filled()); --n) leaveDeadlyPlace();
+    leaveGuardedPlace();
     if (const Entity* on = world_->get(safeOn_); on && on->present()) {
         safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
         // Not below its floor, from where it may be the only way up.

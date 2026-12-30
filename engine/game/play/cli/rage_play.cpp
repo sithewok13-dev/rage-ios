@@ -35,6 +35,7 @@
 #include "engine/game/play/deeds.h"
 #include "engine/game/play/hints.h"
 #include "engine/game/race/race_part.h"
+#include "engine/game/play/cli/fall_report.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/cli/courier.h"
 #include "engine/game/play/cli/monkey.h"
@@ -440,6 +441,7 @@ public:
     size_t saves = 0;
     double slowestSave = 0, slowestPack = 0;
     int deaths = 0, rises = 0;
+    FallReport falls;
     std::set<std::string> shut;  // levels entered that no player can go to yet, see Campaign::openMaps
     bool files = false;  // --files: what has no page files cannot be entered, as in the app
     std::string defib;  // see getUp
@@ -1188,6 +1190,7 @@ public:
         const bool alive = game->playerAlive();
         const double before = time();
         if (oneThumb) in = thumb.step(in, game->driving(), game->climbing(), 1.0f / kTicksPerSecond);
+        falls.before(*game);
         if (sums) {
             for (const float v : {in.forward, in.right, in.yaw, in.pitch, in.throttle}) pressed = hashBytes(&v, sizeof v, pressed);
             for (const bool b : {in.fire, in.aim, in.jump, in.use, in.reload, in.heal, in.sprint, in.crouch, in.throwItem, in.melee}) pressed = hashBytes(&b, sizeof b, pressed);
@@ -1209,6 +1212,7 @@ public:
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), ms, atWork() - worked);
         flush();
+        if (log) falls.after(*game);
         if (watcher) watcher->step(*game);
         if (asks && steps % 7 == 0) askAll();
         if (collects > 0 && log && steps % 150 == 0) cardWays();
@@ -1495,6 +1499,7 @@ private:
         for (const std::string& l : game->takeLog()) {
             if (log) std::printf("%s\n", l.c_str());
             if (watcher) watcher->hear(*game, l);
+            if (log) falls.hear(*game, l);
             // Whoever wandered about is on his way again as soon as the story is.
             if (wandered && (l.find(" JobChanged ") != std::string::npos || l.find(" LevelTransition ") != std::string::npos))
                 std::printf("GOT ON after %.0f s: %s\n", double(steps - *wandered) / kTicksPerSecond, l.c_str()), std::fflush(stdout), std::exit(0);
@@ -5295,6 +5300,14 @@ int main(int argc, char** argv) {
                 if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, s.campaign->fits(s.assets))) return std::fprintf(stderr, "errand: %s\n", error.c_str()), 1;
                 std::printf("%8.2f  begins the level again, %.0f s left\n", s.time(), left);
                 errandEnd = s.time() + left, todo.insert(todo.begin() + std::ptrdiff_t(at), "errand");
+                continue;
+            }
+            if (s.campaign && s.game->failed()) {
+                // As somebody would press.
+                std::printf("%8.2f  the mission has failed, once more\n", s.time()), ++s.deaths;
+                errandEnd = end;
+                const std::vector<std::string> again{"restart", "wait", "1", "errand"};
+                todo.insert(todo.begin() + std::ptrdiff_t(at), again.begin(), again.end());
                 continue;
             }
             const auto ends = [&](const char* how) { std::printf("%8.2f  errand: %s; fell %d times, %d more got up by himself\n", s.time(), how, s.deaths, s.rises); };
