@@ -134,7 +134,7 @@ public:
         int active = 0, audible = 0, mixed = 0;
     };
     Stats stats() const { return stats_; }
-    std::vector<std::pair<std::string, Vec3>> loops() const;  // that are at some place, heard or not
+    std::vector<std::pair<std::string, Vec3>> loops(bool everywhere = false) const;  // that are at some place, heard or not
     SoundRandom& random() { return random_; }
     SoundLibrary& library() { return library_; }
 

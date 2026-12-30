@@ -217,6 +217,7 @@ const char* kUsage =
     "  break ENTITY [SECONDS]      the bot looks for a place from where it can shoot a gas bottle, and does\n"
     "  foe [SECONDS]               the bot fights the great enemy whose health is shown\n"
     "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
+    "  hears                       the names of the sounds that go on and on now, with --asks or --sums; for --twins-do\n"
     "  listen                      with --sounds: puts the ear, and nothing else, at everything that sounds on and on, and names\n"
     "                 what is not to be heard even there\n"
     "  shot NAME                   save NAME.png\n"
@@ -964,6 +965,17 @@ public:
     int still = 0;  // steps since its clock last went on
     bool credits = false;
     double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
+    void restSound() {
+        if (sound) sound->system().library().rest();
+    }
+    // Only what does not end by itself, so that it can be compared with who has loaded.
+    void hears() {
+        std::map<std::string, int> all;
+        if (sound)
+            for (const auto& [name, where] : sound->system().loops(true)) ++all[name];
+        for (const auto& [name, n] : all) std::printf("hears %s x%d\n", name.c_str(), n);
+        std::printf("hears %zu sounds that go on and on\n", all.size());
+    }
     void listen() {
         if (!sound) return;
         SoundSystem& system = sound->system();
@@ -2613,7 +2625,7 @@ int main(int argc, char** argv) {
         const std::string own = twins.dir + "/now.sav";
         if (std::string why; !writeSaveFile(own, s.campaign->pack(*s.game), why)) return void(std::fprintf(stderr, "%s\n", why.c_str()));
         s.assets.settle();
-        s.game->restThreads();
+        s.game->restThreads(), s.restSound();
         if (twins.part(s.gameDir, own, s.campaign->map(), s.deeds.text(), saveFile)) throw Parted();
     };
     if (revisit.on() && s.campaign) {
@@ -3391,6 +3403,8 @@ int main(int argc, char** argv) {
                 s.step(b ? s.bot->toward(b->feet()) : s.bot->stay());
             }
             if (!s.game->screen()) fail("round: not over");
+        } else if (c == "hears") {
+            s.hears();
         } else if (c == "listen") {
             s.listen();
         } else if (c == "foe") {
@@ -4893,7 +4907,7 @@ int main(int argc, char** argv) {
             if (twins.on() && twins.every <= 0 && !saveFile.empty()) {
                 if (!s.campaign->write(s.campaign->pack(), error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 s.assets.settle();
-                s.game->restThreads();
+                s.game->restThreads(), s.restSound();
                 if (twins.part(s.gameDir, saveFile, s.campaign->map(), s.deeds.text(), saveFile)) {
                     // Nothing that the test player remembers from before.
                     s.campaign->setSaveFile(saveFile), todo = twins.plan, at = 0, s.steps = 0, stop = false, trying = false;

@@ -155,10 +155,10 @@ bool SoundSystem::chooseSample(Instance& s) {
     return s.sample != nullptr;
 }
 
-std::vector<std::pair<std::string, Vec3>> SoundSystem::loops() const {
+std::vector<std::pair<std::string, Vec3>> SoundSystem::loops(bool everywhere) const {
     std::vector<std::pair<std::string, Vec3>> all;
     for (const auto& s : sounds_)
-        if (s->looping && !s->global && !s->ended && !s->stopping) all.push_back({s->decl->name, s->position});
+        if (s->looping && (everywhere || !s->global) && !s->ended && !s->stopping) all.push_back({s->decl->name, s->position});
     return all;
 }
 
