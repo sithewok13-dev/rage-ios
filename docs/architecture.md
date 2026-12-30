@@ -108,6 +108,22 @@ the game (`Aside` in `play/aside.h`: whoever asks for the result waits for it, s
 the arrow, from the first level to the last. Without arguments it lists all that it can do. Most faults were found that way.
 `rage_play` and `rage_preview` also write pictures; those are made from the game and stay out of here.
 
+## The other tools
+
+All but `rage_preview` need a copy of the game. Most tell what they can do when called without arguments, the rest at the top of
+their source, which is in the folder `cli` next to what they use.
+
+| | |
+| --- | --- |
+| `ragels` | lists, reads and checks the archives |
+| `rage_copy`, `rage_pages` | the files that are needed out of an installation; the small file with the pictures of the menus |
+| `rage_preview` | a level, or a made-up one, as a picture |
+| `rageanim`, `rage_sound`, `rage_screen` | check animations; check and play sounds; draw the consoles in the levels |
+| `rage_world_run`, `rage_story_run`, `rage_steps` | the logic of a level, the first mission, and the main story without fights |
+| `rage_drive`, `rage_town`, `rage_card_table` | driving; what the towns sell; the card game many times over |
+| `rage_load`, `rage_memory` | how long a level takes to load, and how much memory |
+| `rage_app_look` | the menu and the buttons as the app lays them out, as JSON |
+
 ## Where to begin
 
 `engine/scene/scene.h`, then `engine/game/world/world.h`, `engine/game/play/game.h` and `part.h`: the comments at the top first.
