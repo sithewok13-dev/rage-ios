@@ -351,9 +351,6 @@ TEST(what_was_saved_before_a_sudden_end_is_offered_until_the_next_save) {
     CHECK(s.put("a", 80, 6) && !suddenOf(s.slot()).there);
     // Older than the save: it could not be deleted.
     CHECK(sudden(75) && !suddenOf(s.slot()).good);
-    // The end was none of that kind.
-    deleteSuddens(s.folder.path);
-    CHECK(!suddenOf(s.slot()).there);
     CHECK(sudden(200) && deleteSlot(s.folder.path, 0, s.error) && !suddenOf(s.slot()).there);
     // Whoever takes it has it as his last save, and the one before it is kept.
     game::World w(*s.rig.assets.decls, s.c.story().jobs());
@@ -366,10 +363,17 @@ TEST(what_was_saved_before_a_sudden_end_is_offered_until_the_next_save) {
     CHECK(s.c.write(before, s.error) && s.c.writeSudden(after, s.error) && suddenOf(s.slot()).good);
     CHECK(s.c.goBack(suddenOf(s.slot()).file, s.error) && std::fabs(s.slot().info.playSeconds - 2) < 0.1 && !suddenOf(s.slot()).there);
     CHECK((s.played() == std::vector<double>{0}));
-    // Or he goes on from the last one.
+    // Or he goes on from the last one. The other stays until there is a newer save: nothing else has what is in it.
     plays(2);
-    CHECK(s.c.writeSudden(s.c.story().save(1200), s.error) && suddenOf(s.slot()).good);
-    CHECK(s.c.resume(s.error) && !suddenOf(s.slot()).there && s.slot().info.playSeconds < 3);
+    const std::vector<uint8_t> third = s.c.story().save(1200);
+    CHECK(s.c.writeSudden(third, s.error) && suddenOf(s.slot()).good);
+    CHECK(s.c.resume(s.error) && suddenOf(s.slot()).good && s.slot().info.playSeconds < 3);
+    CHECK(s.c.write(s.c.story().save(1300), s.error) && !suddenOf(s.slot()).there);
+    // The last save is damaged, so what he goes on from is not in its place before the next one.
+    CHECK(s.c.writeSudden(third, s.error));
+    std::ofstream(s.file) << "no save";
+    CHECK(s.c.goBack(suddenOf(s.slot()).file, s.error) && suddenOf(s.slot()).there);
+    CHECK(s.c.write(s.c.story().save(1400), s.error) && !suddenOf(s.slot()).there && std::fabs(s.slot().info.playSeconds - 4) < 0.1);
 }
 
 TEST(the_last_saves_of_each_level_are_kept) {

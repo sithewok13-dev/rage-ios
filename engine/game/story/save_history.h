@@ -24,7 +24,8 @@ bool worthKeeping(const SaveInfo& was, const SaveInfo& is, const SaveInfo* kept)
 void keepEarlier(const std::string& file);
 
 // ---- For an end without warning, such as a crash: written every half minute wherever the app could be put away, in the
-// middle of a fight as well, and gone with the next real save. Only to be offered after such an end, or it would be a way to save in a fight.
+// middle of a fight as well, and gone once the next real save is on the disk. So if it is there when the app starts, and
+// further on than the save, something was lost. Not to be offered to who has played since, or it would undo a death.
 std::string suddenSave(const std::string& file);
 void deleteSudden(const std::string& file);
 

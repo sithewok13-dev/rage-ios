@@ -57,10 +57,6 @@ SaveSlot suddenOf(const SaveSlot& slot) {
     return s;
 }
 
-void deleteSuddens(const std::string& folder) {
-    for (int i = 0; i < kSaveSlots; ++i) game::deleteSudden(slotFile(folder, i));
-}
-
 WayOn wayOn(const SaveSlot& slot) {
     WayOn on;
     if (!slot.good || !slot.over) return on;

@@ -88,7 +88,6 @@ NSString* str(const std::string& s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"(unreadable text)";
 }
 
-NSString* const kLeftUnsaved = @"RageLeftUnsaved";  // whether the app was put away last where nothing could be saved
 NSString* const kEndTold = @"RageEndTold";  // the bad end that was told last, see app::endKey
 NSString* endKeyNow() { return str(app::endKey(Diagnostics.version.UTF8String, [Diagnostics lastEnd].UTF8String ?: "")); }
 
@@ -256,7 +255,7 @@ struct SavingTo {
     BOOL _copied;  // the version, a moment ago
     unsigned _looks;  // of watchRun
     BOOL _reportCopied;  // since the menu was opened
-    BOOL _suddenEnd;     // the same, or it was ended where nothing could be saved, and what was written before was not offered yet
+    std::array<bool, app::kSaveSlots> _begun;  // a game of that slot was gone on with, or begun, since the app started
     BOOL _tellEnd;       // the app ended badly the last time, and that was not told yet
     app::Doings _doings;
     std::vector<std::string> _doingsKept;  // of the last half minute of playing before the menu was opened
@@ -363,8 +362,6 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     [nc addObserver:self selector:@selector(controllerLeft:) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
-    _suddenEnd = [Diagnostics endedBadly] || [args boolForKey:kLeftUnsaved];
-    if (!_suddenEnd) app::deleteSuddens([self saveFolder]);
     _tellEnd = [Diagnostics endedBadly] && ![[args stringForKey:kEndTold] isEqualToString:endKeyNow()];
     _writeStatus = [args boolForKey:@"RageStatus"];
     _wantCapture = [args boolForKey:@"RageCapture"];
@@ -948,8 +945,6 @@ static bool regionHasMiles() {
     _view.paused = !active;
     [self updateResolution];
     _lastFrame = 0;
-    // Should iOS end the app now, what was written for a sudden end is offered at the next start.
-    if (!active) [NSUserDefaults.standardUserDefaults setBool:[self ownGame] && _level->play && !_level->play->game().canLeave() forKey:kLeftUnsaved];
     if (!active && _level && _level->play) {
         _level->play->setPaused(true);  // drawing goes on with playing
         if (_level->campaign && _level->play->game().canLeave()) [self save], [self finishSaving];
@@ -1925,6 +1920,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self useSlot:slot];
     [self endCampaignLevel:NO];
     _campaign->newGame(_settings.opening ? game::Campaign::Beginning::Ark : game::Campaign::Beginning::Hagar);
+    _begun[size_t(slot)] = true;
     // Who begins at the first settlement wants to be spared the opening.
     const std::string film = _settings.opening ? [self filmNamed:app::kOpeningFilm] : std::string();
     if (film.empty()) return [self loadCampaignLevel];
@@ -1965,13 +1961,13 @@ static uint64_t ownState(uint64_t* bytes) {
     const app::SaveSlot from = [self readSlots][size_t(slot)];
     if (from.fromEarlier()) runlog::line("The last save cannot be used: %s", from.problem.c_str());
     const BOOL back = earlier >= 0 && earlier < int(from.earlier.size());
-    if (const app::SaveSlot sudden = _suddenEnd && !back ? app::suddenOf(from) : app::SaveSlot(); sudden.good) return [self offer:sudden or:from];
+    if (const app::SaveSlot sudden = !back && !_begun[size_t(slot)] ? app::suddenOf(from) : app::SaveSlot(); sudden.good) return [self offer:sudden or:from];
     [self continueFrom:back ? from.earlier[size_t(earlier)].file : from.goOnWith() back:back];
 }
 
-// The app ended where nothing could be saved, and there is something newer than the last save. Asked once.
+// The app ended where nothing could be saved, and there is something newer than the last save. Asked until one is chosen, but
+// never of who has played since: it would undo a death.
 - (void)offer:(app::SaveSlot)sudden or:(app::SaveSlot)last {
-    _suddenEnd = NO;
     NSString* when = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:NSTimeInterval(sudden.info.savedAt)]
                                                     dateStyle:NSDateFormatterNoStyle
                                                     timeStyle:NSDateFormatterShortStyle];
@@ -2010,6 +2006,7 @@ static uint64_t ownState(uint64_t* bytes) {
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
+    _begun[size_t(_slot)] = true;
     // Without them the vehicles of the opening are missing, or are not those of the garage.
     if (!same || !_campaign->fits(_level->play->assets())) {
         [self endCampaignLevel:NO];

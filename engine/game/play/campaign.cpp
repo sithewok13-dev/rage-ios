@@ -104,7 +104,6 @@ bool Campaign::resume(std::string& error, const std::string& from) {
                              },
                              {}});
     story_ = std::move(story);
-    if (keeps() && !saveFile_.empty()) deleteSudden(saveFile_);
     entered({});
     return true;
 }
@@ -180,7 +179,8 @@ bool Campaign::goBack(const std::string& from, std::string& error) {
     }
     else if (!why.empty()) return true;  // write() puts it aside with the next save
     // Should that fail, the game goes on all the same, and the next save makes up for it.
-    writeSaveFile(saveFile_, bytes, why);
+    // Until then what is gone on from may be nowhere else.
+    if (writeSaveFile(saveFile_, bytes, why)) deleteSudden(saveFile_);
     return true;
 }
 

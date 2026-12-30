@@ -1122,15 +1122,18 @@ static const NSTimeInterval kPatience = 90;
     NSString* const earlier = [own stringByAppendingPathComponent:@"Rage saved game (earlier 1).dat"];
     XCUIElement* (^const goOn)(void) = ^{ return [self->_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Go on from '"]].firstMatch; };
     // It is written after half a minute of play, and gone with the save after a whole one.
+    const auto asked = [&](NSString* when) {
+        [self launch:start];
+        [self press:[self rowOf:@"Continue"] until:^BOOL { return goOn().exists; }];
+        XCTAssertTrue(self->_app.staticTexts[@"The app ended before it could save"].exists && self->_app.buttons[@"Last save"].isHittable && goOn().isHittable, @"%@", when);
+    };
     const auto breakOff = [&](NSString* when) {
         [self waitFor:@"ownGame" toBe:@YES];
         [self waitFor:@"playing" toBe:@YES];
         XCTAssertTrue([self within:4 * kPatience comes:^BOOL { return [files fileExistsAtPath:sudden]; }], @"%@: %@", when, [files contentsOfDirectoryAtPath:own error:nil]);
         [self->_app terminate];
         XCTAssertTrue([files fileExistsAtPath:sudden], @"%@: the app saved in the moment that it was ended", when);
-        [self launch:start];
-        [self press:[self rowOf:@"Continue"] until:^BOOL { return goOn().exists; }];
-        XCTAssertTrue(self->_app.staticTexts[@"The app ended before it could save"].exists && self->_app.buttons[@"Last save"].isHittable && goOn().isHittable, @"%@", when);
+        asked(when);
     };
     [self launch:start];
     [self pressAway:[self rowOf:@"New game"]];
@@ -1146,14 +1149,18 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([files fileExistsAtPath:earlier]);  // the last save from before is kept
 
     breakOff(@"second");
+    // Put away without an answer: it asks again.
+    [self goHome];
+    [_app terminate];
+    asked(@"once more");
     [self pressAway:_app.buttons[@"Last save"]];
     [self waitFor:@"playing" toBe:@YES];
-    XCTAssertFalse([files fileExistsAtPath:sudden]);
 
     // Put away, it saves, and there is nothing to ask.
     [self goHome];
     [NSThread sleepForTimeInterval:1];
     [_app terminate];
+    XCTAssertFalse([files fileExistsAtPath:sudden]);
     [self launch:start];
     [self pressAway:[self rowOf:@"Continue"]];
     [self waitFor:@"ownGame" toBe:@YES];
