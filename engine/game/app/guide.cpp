@@ -36,10 +36,10 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"Too hard?", "Settings, Difficulty. You can change it at any time."},
         {"Tips", ""},
         {"The shotgun", "No shop sells it. You get it only as a reward for the radio tower job, from the Outrigger settlement."},
-        {"What shops show", "You see ammo and upgrades only for weapons that you own. Sell ammo for weapons that you do not have."},
-        {"Before the prison", "Stock up on ammo in Wellspring. The next shop is a long way off, in Subway Town."},
-        {"Short of money?", "Side jobs pay, 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing."},
-        {"Armored enemies", "Keep Steel, Feltrite and AV2x ammo for them. It does twice the damage to armor."},
+        {"What shops show", "Some ammo and upgrades appear only when you own the weapon. Others are always there, so check before you buy. You can sell ammo for weapons that you do not have."},
+        {"Before the prison", "Stock up on ammo and bandages in Wellspring. There is no shop in the prison."},
+        {"Short of money?", "Many side jobs pay 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing."},
+        {"Armored enemies", "Keep Feltrite and AV2x rounds, Pulse Shot and Fat Mammas for them. They do twice the damage to armor."},
         {"Energy cores", "Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds."},
     };
 }
