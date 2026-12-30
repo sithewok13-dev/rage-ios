@@ -25,9 +25,9 @@ constexpr float kHurt = 0.5f;      // of the full health: time to speak of banda
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
 // One of ours: nearly all the rounds in the Authority's prison are for a gun that nobody has to have by then.
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
-// And who comes back to a town with hundreds of them and still without it: once, and once more when he has the money.
+// And who comes back to a town with many of them and still without it: early, so that he can save up for it: once, and once more when he has the money.
 constexpr const char *kIdleHint = "own/idle_rounds", *kIdleCanBuy = "own/idle_rounds_money";
-constexpr int kIdleRounds = 300;  // guess
+constexpr int kIdleRounds = 100;  // guess
 // Who has fallen a few times in the prison: what stops its turrets is made from a plan that lies there.
 constexpr const char *kStunHint = "own/prison_emp", *kPrison = "game/wasteland1/prison", *kStun = "throwable/grenade/emp";
 // Another: how to get at who has a shield on his arm. Once when the player keeps shooting at it, once when he falls again and again.
@@ -465,9 +465,14 @@ private:
         const int rounds = roundsFor(gun, [&](const std::string& a) { return g.inventory().count(a); });
         if (rounds < kIdleRounds) return;
         const bool can = g.inventory().count(kDollars) >= what.price;
+        const auto& items = g.inventory().state().items;
+        const bool sells = std::any_of(items.begin(), items.end(), [&](const auto& i) {
+            Goods junk;
+            return i.second > 0 && readGoods(*decls, i.first, junk) && junk.kind == Goods::Kind::Junk && junk.sellPrice > 0;
+        });
         Hint h;
         h.name = can ? kIdleCanBuy : kIdleHint, h.walking = true, h.seconds = 12;
-        h.touch = "You carry " + std::to_string(rounds) + " rounds for the Authority machine gun. A shop here sells one for " + std::to_string(what.price) + " dollars" + (can ? "." : ", and buys what you do not need.");
+        h.touch = "You carry " + std::to_string(rounds) + " rounds for the Authority machine gun. A shop here sells one for " + std::to_string(what.price) + " dollars" + (can || !sells ? "." : ", and buys the junk you carry.");
         h.pad = h.touch;
         want(g, std::move(h));
     }

@@ -51,12 +51,15 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 104: . Then choose it here: open the folder and tap “Open” at the top.
 - 105: The app copies 10 to 15 GB, and first says how long that takes.
 - 106: No drive, or a zip? “How do I get the files?” has every way.
-- 118: The game is
-- 118: on this device
-- 118: in this folder
-- 118: , but the app does not know one of its main files. Either that is damaged, or this is the game for a PlayStation or an Xbox. The app needs RAGE from 2011 for Windows, for example from Steam.
-- 119: If it is that version, choose its folder on the drive or the computer: the app copies the damaged file again.
-- 119: If it is that version, wait until it is copied or downloaded. If that is done, repair it.
+- 115: The game is
+- 115: on this device
+- 115: in this folder
+- 115: , but the app does not know one of its main files. Either that is damaged, or this is the game for a PlayStation or an Xbox. The app needs RAGE from 2011 for Windows, for example from Steam.
+- 116: If it is that version, choose its folder on the drive or the computer: the app copies the damaged file again.
+- 116: If it is that version, wait until it is copied or downloaded. If that is done, repair it.
+- 116: What was found:
+- 117: The game is on this device, but one of its main files is not complete. Most likely the copy stopped too early.  If it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: the app copies the damaged files again.
+- 118: The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.  Wait until that is done, then check again. If it was already done, you can repair the game.
 - 119: What was found:
 - 120: The game is on this device, but one of its main files is not complete. Most likely the copy stopped too early.  If it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: the app copies the damaged files again.
 - 121: The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.  Wait until that is done, then check again. If it was already done, you can repair the game.
@@ -143,7 +146,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 99: it could not be read
 - 104: PK\1\2
 - 104: its list of files is damaged
-- 106: its list of files is damaged
+- 104: its list of files is damaged
 - 128: it is locked with a password. Make one without a password, or unpack it on the computer
 - 129: it is compressed in a way that this app cannot unpack. Unpack it on the computer, and copy the folder
 - 148: the game in it is for a PlayStation or an Xbox. The app needs the version for Windows
@@ -182,128 +185,128 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 22: and "virtualtextures" must be inside it. You can also put a zip of it here: the app
 - 23: unpacks it. It notices when the files are here.
 - 50: Rage
-- 105: Rage
+- 50: Rage
 
 ## Panels over the picture (title, text, buttons)
 
 **apple/Sources/GameViewController.mm**
 
-- 343: Cannot start
-- 488: Pause
-- 490: Fly
-- 492: Inventory
-- 496: Down
-- 497: Jump
-- 553: Send a report
-- 554: What happened, or could be better?
-- 556: In a few words
-- 558: Cancel
-- 565: Next
-- 586: Add a comment
-- 589: In a few words
-- 594: Cancel
-- 603: Keep
-- 613: Copied
+- 352: Cannot start
+- 498: Pause
+- 500: Fly
+- 502: Inventory
+- 506: Down
+- 507: Jump
+- 563: Send a report
+- 564: What happened, or could be better?
+- 566: In a few words
+- 568: Cancel
+- 575: Next
+- 596: Add a comment
+- 599: In a few words
+- 604: Cancel
+- 613: Keep
+- 623: Copied
 - 724: Room for pages cut from %zu to %zu MB, %s, %zu MB free before
-- 752: Room for pages back from %zu to %zu MB in %.1f ms, %zu MB free before
-- 980: Files are arriving
-- 1043: Could not unpack a zip
-- 1044: Try again
-- 1046: Continue without it
-- 1052: Explore the test level
-- 1089: The game is not complete
-- 1089: The game is not here yet
-- 1096: The game is not here yet
-- 1100: To play the story from the start:
-- 1128: Keep the app open. This happens once.
-- 1174: Looking at the folder
-- 1174: One moment.
-- 1184: The folder is out of reach
-- 1185: Try again
-- 1186: Choose the folder
-- 1187: Not now
-- 1192: This folder cannot be used
-- 1193: Choose another folder
-- 1194: Check again
-- 1195: Not now
-- 1210: OK
-- 1213: Only the first part
-- 1215: Unpack it
-- 1215: Copy everything
-- 1215: Copy the rest
-- 1217: Check again
-- 1218: Not now
-- 1229: Unpacking your game
-- 1229: Copying your game
-- 1230: Keep the app open, and do not lock the screen.
-- 1232: Stop
-- 1235: It stops as soon as the drive or the computer answers. What is already here stays.
-- 1263: %.0f%%, %@ of %@.
-- 1265: It takes %@ more.
-- 1266: Keep the app open, and do not lock the screen.
-- 1284: The copy stopped
-- 1285: Try again
-- 1286: Not now
-- 1295: This place is not here yet
-- 1296: “%@” was not copied. It is part of %@ of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved, and you can continue afterwards.  The missing file is %@.
-- 1297: the first part
-- 1298: Choose the game's folder
-- 1299: Menu
-- 1305: Checking the files
-- 1306: The app deletes the zip file only if every file from it is on this device and correct.
-- 1306: The app deletes a zip file only if every file from it is on this device and correct.
-- 1329: The zip file was not deleted
-- 1329: %lu of %lu zip files were not deleted
-- 1330: A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.  You can delete it yourself in the Files app: open %@.
-- 1331: OK
-- 1350: Delete the zip file?
-- 1350: Delete the zip files?
-- 1351: Keep it
-- 1351: Keep them
-- 1355: Delete the zip
-- 1355: Delete the zips
-- 1360: Continue copying your game?
-- 1360: It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.  First connect the drive, or make sure that the computer is awake.
-- 1361: Continue
-- 1362: Not now
-- 1364: Do not ask again
-- 1381: Add your game files
-- 1384: The game cannot be read
-- 1384: This version of the app cannot read this copy of the game.
-- 1386: Choose the game's folder
-- 1387: How do I get the files?
-- 1388: Explore the test level
-- 1389: Check again
-- 1392: Copy a report
-- 1397: Copied
-- 1398: OK
-- 1415: Test level
-- 1475: Name of the level
-- 1477: Name of a job
-- 1477: What there is to do, in a few sentences, and what it is good for.
-- 1477: Another one
-- 1477: It is over.
-- 1480: An achievement with a long name
-- 1480: A short one
-- 1480: What there is to do for it, about as long as the longest of the game are
-- 1484: A part of the work
-- 1484: What somebody did there
-- 1484: First Name Lastname
-- 1484: Something else, with a long title
-- 1484: Another Name With Many Parts
-- 1484: One more
-- 1484: Somebody
-- 1485: Pistol
-- 1485: Weapons
-- 1485: Shotgun
-- 1485: Weapons
-- 1485: Grenades
-- 1485: To throw
-- 1530: %zu places found in “%@”.
-- 1878: Could not save
-- 1880: OK
-- 1980: The app ended before it could save
-- 1981: You can go on from %@. That may be in the middle of a fight. With your last save you lose %@ more of playing time.
+- 777: Room for pages back from %zu to %zu MB in %.1f ms, %zu MB free before
+- 1006: Files are arriving
+- 1069: Could not unpack a zip
+- 1070: Try again
+- 1072: Continue without it
+- 1078: Explore the test level
+- 1115: The game is not complete
+- 1115: The game is not here yet
+- 1115: The game is not here yet
+- 1126: To play the story from the start:
+- 1154: Keep the app open. This happens once.
+- 1200: Looking at the folder
+- 1200: One moment.
+- 1210: The folder is out of reach
+- 1211: Try again
+- 1212: Choose the folder
+- 1213: Not now
+- 1218: This folder cannot be used
+- 1219: Choose another folder
+- 1220: Check again
+- 1221: Not now
+- 1236: OK
+- 1239: Only the first part
+- 1241: Unpack it
+- 1241: Copy everything
+- 1241: Copy the rest
+- 1243: Check again
+- 1244: Not now
+- 1255: Unpacking your game
+- 1255: Copying your game
+- 1256: Keep the app open, and do not lock the screen.
+- 1258: Stop
+- 1261: It stops as soon as the drive or the computer answers. What is already here stays.
+- 1289: %.0f%%, %@ of %@.
+- 1291: It takes %@ more.
+- 1292: Keep the app open, and do not lock the screen.
+- 1310: The copy stopped
+- 1311: Try again
+- 1312: Not now
+- 1321: This place is not here yet
+- 1322: “%@” was not copied. It is part of %@ of the game. Choose the game's folder on the drive or the computer again: only what is missing is copied. Your game is saved, and you can continue afterwards.  The missing file is %@.
+- 1323: the first part
+- 1324: Choose the game's folder
+- 1325: Menu
+- 1331: Checking the files
+- 1332: The app deletes the zip file only if every file from it is on this device and correct.
+- 1332: The app deletes a zip file only if every file from it is on this device and correct.
+- 1355: The zip file was not deleted
+- 1355: %lu of %lu zip files were not deleted
+- 1356: A file that came from a zip is missing or damaged on this device, or the zip file could not be removed. The app keeps such a zip file.  You can delete it yourself in the Files app: open %@.
+- 1357: OK
+- 1376: Delete the zip file?
+- 1376: Delete the zip files?
+- 1377: Keep it
+- 1377: Keep them
+- 1381: Delete the zip
+- 1381: Delete the zips
+- 1386: Continue copying your game?
+- 1386: It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.  First connect the drive, or make sure that the computer is awake.
+- 1387: Continue
+- 1388: Not now
+- 1390: Do not ask again
+- 1407: Add your game files
+- 1410: The game cannot be read
+- 1410: This version of the app cannot read this copy of the game.
+- 1412: Choose the game's folder
+- 1413: How do I get the files?
+- 1414: Explore the test level
+- 1415: Check again
+- 1418: Copy a report
+- 1423: Copied
+- 1424: OK
+- 1441: Test level
+- 1501: Name of the level
+- 1503: Name of a job
+- 1503: What there is to do, in a few sentences, and what it is good for.
+- 1503: Another one
+- 1503: It is over.
+- 1506: An achievement with a long name
+- 1506: A short one
+- 1506: What there is to do for it, about as long as the longest of the game are
+- 1510: A part of the work
+- 1510: What somebody did there
+- 1510: First Name Lastname
+- 1510: Something else, with a long title
+- 1510: Another Name With Many Parts
+- 1510: One more
+- 1510: Somebody
+- 1511: Pistol
+- 1511: Weapons
+- 1511: Shotgun
+- 1511: Weapons
+- 1511: Grenades
+- 1511: To throw
+- 1557: %zu places found in “%@”.
+- 1913: Could not save
+- 1915: OK
+- 1987: The app ended before it could save
+- 1988: You can go on from %@. That may be in the middle of a fight. With your last save you lose %@ more of playing time.
 - 1983: Go on from (and the time of day)
 - 1984: Last save
 - 1962: Could not load the saved game
@@ -865,85 +868,85 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/app/news.cpp**
 
-- 8: December 29, 2026
-- 10: Locked doors are really locked now, and more levels have their own music and moving things.
-- 11: Every gun, on foot and on the car, fires as fast as in the original.
-- 12: Enemies in dark places are easier to see, and lights flash less.
-- 13: The first hour is clearer, and tells you about two jobs before they are gone.
-- 14: Slow, hot or crashed? "Copy a report" now says how each level ran.
-- 17: December 29, 2026
-- 19: A new game that starts with the opening no longer gets stuck at Dan's ATV.
-- 20: Already stuck there? Get off the ATV and on again, and the mission goes on.
-- 23: December 29, 2026
-- 25: A window in the Dead City no longer drops you into a booth with no way out.
-- 26: Enemies fire back or hide when you shoot from far away, and bodies no longer vanish while you look at them.
-- 27: Setting out with few bandages or little ammo? The game tells you once, before the long fights.
-- 28: In the prison, orders come from whoever gives them. The job list counts what you still need to find.
-- 29: The arrow stays at the bomb base and on steep mountains. A new screen ignores taps meant for the last one.
-- 32: December 29, 2026
-- 34: The light is closer to the original: more detail in sand and rock, and dark places are really dark.
-- 35: Too dark? Settings > Graphics has a new Brightness slider, and the menu steps aside while you move it.
-- 36: Something wrong? In Help, "Copy a report" copies all we need to know. You paste it where you write to us.
-- 37: Whoever gives you a job is easier to hear over noise. EMP grenades now hurt Enforcers and sentry bots.
-- 38: The arrow leads right to Sally and Captain Marshall, and rivals make it over the gap in the race tracks.
-- 41: December 29, 2026
-- 43: Plants sway in the wind, shadows are softer, and gun edges and faraway colors look closer to the original.
-- 44: Losing a Mutant Bash TV show that you had won before no longer locks you in the studio.
-- 45: The game needs less memory, which helps most in races and on older iPhones.
-- 46: If a copy of your game files stops, the app says why and continues where it was. In films, Skip always comes.
-- 47: The fallen slab in the Dead City no longer traps you, and the arrow only leads to ammo you can reach.
-- 50: December 29, 2026
-- 52: Crates are solid, and you can smash them. In Jackal Canyon, bombs hang from balloons.
-- 53: Races hand out mines, shields and repairs, and boost refills come back at each race's own pace.
-- 54: Bandits call out where they see you, and if the game pauses by itself, the menu says why.
-- 55: Lights keep their glow behind raindrops and blood, and sounds stop when they should.
-- 56: The arrow no longer points through a closed gate, and more places where you could get stuck are fixed.
-- 59: December 29, 2026
-- 61: The app is now called Serenity Now, also in the Files app. Your game and your saves are still there.
-- 62: Bandits shout where you are, dodge when you aim at them, lose their nerve, and come around the side.
-- 63: People are easier to hear over a fight, and wingsticks can take heads off.
-- 64: Blood is no longer pink, gas tanks and barrels blow up, and bone piles and crates no longer hide.
-- 65: A call or an alarm pauses the game, and more places where you could get stuck are fixed.
-- 68: December 28, 2026
-- 70: Guns look bigger and closer. Speed in mph and distance in feet, if your iPhone uses them.
-- 71: Your health comes back sooner on Easy and Normal, and the ATV throws you off only in a crash at high speed.
-- 72: On foot, the arrow leads over a cliff far less often, and two places where you could get stuck are fixed.
-- 73: Upgraded plans no longer remove the plain ones, and a missed Mutant Bash TV show can be booked again.
-- 74: Every pool and stream has its own waves, and the last drive of the game is a real fight now.
-- 77: December 28, 2026
-- 79: Copy your game in as you have it: the whole Steam folder or a zip. The app finds what it needs.
-- 80: Less flashing: big fires no longer blink, and Settings has a switch to reduce flashing.
-- 81: Captain Marshall's escape: the arrow leads you to whoever attacks him, and he is no longer nearly dead when you load.
-- 82: Hit something hard on the ATV and it throws you off. That is how you score the field goals.
-- 83: Cars and people have shadows in the sun.
-- 86: December 28, 2026
-- 88: Mutant Bash TV goes on if you are down as a round ends.
-- 89: You can leave Subway Town on foot after the airship ride.
-- 90: Smaller flashes when you hold the trigger of a machine gun.
-- 93: December 28, 2026
-- 95: The opening and closing movies play, if you add their files.
-- 96: Grenades land where you look, and no longer fly through people.
-- 97: Lights no longer flash the whole screen, and dark sewer rooms can be seen.
-- 98: Enemies show their wounds, glass reflects, and guards with shields turn more slowly on Easy and Normal.
-- 99: Three more places where you could get stuck are fixed.
-- 102: December 27, 2026
-- 104: Sharper ground while you drive. Lamps glow, floors shine, and clouds drift.
-- 105: Play with a controller only, with the names of its buttons.
-- 106: Larger text, and hold or tap for aiming and crouching.
-- 107: Lost Mutant Bash TV? You get back the ammo you came with.
-- 108: Played the original? Answer a few questions under Help.
-- 111: December 27, 2026
-- 113: The missions in the vault, the prison and the canyon can no longer get stuck where they did.
-- 114: Stanley's mail: the arrow knows the jump, and looks further ahead when you drive fast.
-- 115: A hint for enemies with a shield.
-- 116: Put the wrong files in? The app says what they are and what to do.
-- 117: This page is new.
-- 120: December 27, 2026
-- 122: Stuck? The menu can take you back to the start of the place you are in, or to the place before.
-- 123: Armor, spikes and tires for your car now do something, and you can see them.
-- 124: The arrow takes you right up to the sewer doors.
-- 125: Much less to draw out in the wasteland, so your phone should stay cooler.
-- 126: You now see and hear what you pick up.
+- 60: December 29, 2026
+- 80: Locked doors are really locked now, and more levels have their own music and moving things.
+- 81: Every gun, on foot and on the car, fires as fast as in the original.
+- 82: Enemies in dark places are easier to see, and lights flash less.
+- 83: The first hour is clearer, and tells you about two jobs before they are gone.
+- 84: Slow, hot or crashed? "Copy a report" now says how each level ran.
+- 87: December 29, 2026
+- 89: A new game that starts with the opening no longer gets stuck at Dan's ATV.
+- 90: Already stuck there? Get off the ATV and on again, and the mission goes on.
+- 93: December 29, 2026
+- 95: A window in the Dead City no longer drops you into a booth with no way out.
+- 96: Enemies fire back or hide when you shoot from far away, and bodies no longer vanish while you look at them.
+- 97: Setting out with few bandages or little ammo? The game tells you once, before the long fights.
+- 98: In the prison, orders come from whoever gives them. The job list counts what you still need to find.
+- 99: The arrow stays at the bomb base and on steep mountains. A new screen ignores taps meant for the last one.
+- 102: December 29, 2026
+- 104: The light is closer to the original: more detail in sand and rock, and dark places are really dark.
+- 105: Too dark? Settings > Graphics has a new Brightness slider, and the menu steps aside while you move it.
+- 106: Something wrong? In Help, "Copy a report" copies all we need to know. You paste it where you write to us.
+- 107: Whoever gives you a job is easier to hear over noise. EMP grenades now hurt Enforcers and sentry bots.
+- 108: The arrow leads right to Sally and Captain Marshall, and rivals make it over the gap in the race tracks.
+- 111: December 29, 2026
+- 113: Plants sway in the wind, shadows are softer, and gun edges and faraway colors look closer to the original.
+- 114: Losing a Mutant Bash TV show that you had won before no longer locks you in the studio.
+- 115: The game needs less memory, which helps most in races and on older iPhones.
+- 116: If a copy of your game files stops, the app says why and continues where it was. In films, Skip always comes.
+- 117: The fallen slab in the Dead City no longer traps you, and the arrow only leads to ammo you can reach.
+- 120: December 29, 2026
+- 122: Crates are solid, and you can smash them. In Jackal Canyon, bombs hang from balloons.
+- 123: Races hand out mines, shields and repairs, and boost refills come back at each race's own pace.
+- 124: Bandits call out where they see you, and if the game pauses by itself, the menu says why.
+- 125: Lights keep their glow behind raindrops and blood, and sounds stop when they should.
+- 126: The arrow no longer points through a closed gate, and more places where you could get stuck are fixed.
+- 129: December 29, 2026
+- 131: The app is now called Serenity Now, also in the Files app. Your game and your saves are still there.
+- 132: Bandits shout where you are, dodge when you aim at them, lose their nerve, and come around the side.
+- 133: People are easier to hear over a fight, and wingsticks can take heads off.
+- 134: Blood is no longer pink, gas tanks and barrels blow up, and bone piles and crates no longer hide.
+- 135: A call or an alarm pauses the game, and more places where you could get stuck are fixed.
+- 138: December 28, 2026
+- 140: Guns look bigger and closer. Speed in mph and distance in feet, if your iPhone uses them.
+- 141: Your health comes back sooner on Easy and Normal, and the ATV throws you off only in a crash at high speed.
+- 142: On foot, the arrow leads over a cliff far less often, and two places where you could get stuck are fixed.
+- 143: Upgraded plans no longer remove the plain ones, and a missed Mutant Bash TV show can be booked again.
+- 144: Every pool and stream has its own waves, and the last drive of the game is a real fight now.
+- 147: December 28, 2026
+- 149: Copy your game in as you have it: the whole Steam folder or a zip. The app finds what it needs.
+- 150: Less flashing: big fires no longer blink, and Settings has a switch to reduce flashing.
+- 151: Captain Marshall's escape: the arrow leads you to whoever attacks him, and he is no longer nearly dead when you load.
+- 152: Hit something hard on the ATV and it throws you off. That is how you score the field goals.
+- 153: Cars and people have shadows in the sun.
+- 156: December 28, 2026
+- 158: Mutant Bash TV goes on if you are down as a round ends.
+- 159: You can leave Subway Town on foot after the airship ride.
+- 160: Smaller flashes when you hold the trigger of a machine gun.
+- 163: December 28, 2026
+- 165: The opening and closing movies play, if you add their files.
+- 166: Grenades land where you look, and no longer fly through people.
+- 167: Lights no longer flash the whole screen, and dark sewer rooms can be seen.
+- 168: Enemies show their wounds, glass reflects, and guards with shields turn more slowly on Easy and Normal.
+- 169: Three more places where you could get stuck are fixed.
+- 172: December 27, 2026
+- 174: Sharper ground while you drive. Lamps glow, floors shine, and clouds drift.
+- 175: Play with a controller only, with the names of its buttons.
+- 176: Larger text, and hold or tap for aiming and crouching.
+- 177: Lost Mutant Bash TV? You get back the ammo you came with.
+- 178: Played the original? Answer a few questions under Help.
+- 181: December 27, 2026
+- 183: The missions in the vault, the prison and the canyon can no longer get stuck where they did.
+- 184: Stanley's mail: the arrow knows the jump, and looks further ahead when you drive fast.
+- 185: A hint for enemies with a shield.
+- 186: Put the wrong files in? The app says what they are and what to do.
+- 187: This page is new.
+- 190: December 27, 2026
+- 192: Stuck? The menu can take you back to the start of the place you are in, or to the place before.
+- 193: Armor, spikes and tires for your car now do something, and you can see them.
+- 194: The arrow takes you right up to the sewer doors.
+- 195: Much less to draw out in the wasteland, so your phone should stay cooler.
+- 196: You now see and hear what you pick up.
 
 ## Questions to those who know the original
 
@@ -1114,10 +1117,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/app/save_slots.cpp**
 
-- 38: it is missing
-- 74: The saved game cannot be deleted:
-- 80: There is no free space left on this device. Your last save is still there. Please free up some space. You can keep playing; the game saves again as soon as it can.
-- 81: Your last save is still there. You can keep playing; the game tries again by itself.  What happened:
+- 43: it is missing
+- 99: The saved game cannot be deleted:
+- 105: There is no free space left on this device. Your last save is still there. Please free up some space. You can keep playing; the game saves again as soon as it can.
+- 106: Your last save is still there. You can keep playing; the game tries again by itself.  What happened:
 
 **engine/game/story/save_file.cpp**
 
@@ -1126,8 +1129,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 59: the save is from another version of the app
 - 60: the save is damaged
 - 69: cannot write
-- 79: cannot write
-- 80: cannot write
+- 69: cannot write
+- 69: cannot write
 - 81: cannot replace
 - 95: cannot read
 - 100: this is not a saved game
@@ -1135,9 +1138,9 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/play/campaign.cpp**
 
-- 136: the saved game that is there cannot be read or put aside:
-- 232: not on this device yet. To copy it, choose “Copy more of the game” in the menu. Missing:
-- 256: You cannot play this place in this version of the app.
+- 144: the saved game that is there cannot be read or put aside:
+- 246: not on this device yet. To copy it, choose “Copy more of the game” in the menu. Missing:
+- 270: You cannot play this place in this version of the app.
 
 ## Loading screen
 
@@ -1162,137 +1165,146 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/play/hints.cpp**
 
-- 61: repair the radio tower
-- 62: signal the guard tower
-- 78: the use button (hand)
-- 79: the fire button (crosshair)
-- 79: [RT]
-- 80: the aim button (magnifying glass)
-- 80: [LT]
-- 81: the reload button (round arrow)
-- 82: the jump button (arrow up)
-- 83: the crouch button (arrow down)
-- 84: the stick all the way forward
-- 84: the left stick
-- 85: the weapon button (two arrows)
-- 85: [RB]
-- 86: the ammo button (stack)
-- 86: D-pad left
-- 87: the scope button (plus and minus)
-- 87: D-pad left
-- 88: the bandage button (first-aid kit)
-- 88: D-pad up
-- 89: the throw button (slanted arrow)
-- 89: [LB]
-- 90: the inventory button (bag)
-- 90: [Options]
-- 91: [RT]
-- 92: the stick, pulled back,
-- 92: [LT]
-- 93: the handbrake button (exclamation mark)
-- 94: the boost button (lightning bolt)
-- 95: the fire button (crosshair)
-- 95: [RB]
-- 96: the weapon button (two arrows)
-- 96: [LB]
-- 97: the throw button (slanted arrow)
-- 97: D-pad left
-- 118: Follow the arrow at the top. It shows the way.
-- 118: Follow the arrow at the top. It shows the way.
-- 119: Press the weapon button (two arrows) for the next weapon, or hold it to choose one.
-- 119: Press [RB] for the next weapon, or hold it to choose one.
-- 120: Push the stick all the way forward to run.
-- 120: Press the left stick to run.
-- 121: Crouch behind low walls so that enemies do not see you. Press the crouch button (arrow down).
-- 121: Crouch behind low walls so that enemies do not see you. Press [B].
-- 122: Press the aim button (magnifying glass) to aim. In the settings you choose whether to tap or to hold it.
-- 123: Press the bandage button (first-aid kit) to use a bandage.
-- 123: Press D-pad up to use a bandage.
-- 124: Press the throw button (slanted arrow) to throw a grenade. Use the small button next to it to choose what to throw.
-- 124: Press [LB] to throw a grenade. Use D-pad right to choose what to throw.
-- 125: The inventory button (bag) shows your jobs and what you carry.
-- 125: [Options] shows your jobs and what you carry.
-- 127: Walk over dead enemies to search them. They carry ammo, money and things to sell.
-- 127: Walk over dead enemies to search them. They carry ammo, money and things to sell.
-- 128: You have wingsticks now. The throw button (slanted arrow) throws one. Shops sell more.
-- 128: You have wingsticks now. [LB] throws one. Shops sell more.
-- 129: You can now use stronger ammo in your pistol. The ammo button (stack) switches between the two kinds.
-- 129: You can now use stronger ammo in your pistol. D-pad left switches between the two kinds.
-- 130: The sniper rifle reaches enemies who are far away. While you aim, the scope button (plus and minus) zooms in.
-- 130: The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in.
-- 235: This lock needs a lock grinder.
-- 235: This lock needs a lock grinder.
-- 251: His shield stops bullets. A grenade knocks him down: shoot him then.
-- 251: His shield stops bullets. Throw a grenade, or run around him up close.
-- 282: Push the stick forward to drive. Pull it back to brake. The use button (hand) gets you out.
-- 283: [RT] drives, [LT] brakes. Steer with the left stick. [Y] gets you out.
-- 289: Your left thumb walks: put it down at the lower left and push. Your right thumb looks around.
-- 290: The left stick walks. The right stick looks around.
-- 299: Get into the buggy: go close to its side, and a button with a hand appears.
-- 300: Get into the buggy: go close to its side and press [Y].
-- 303: The arrow leads you out.
-- 303: Look for a way out.
-- 304: Go close to doors: if one opens, a button with a hand appears.
-- 305: Go close to doors: if one opens, a word appears. Then press [Y].
-- 343: what you carry
-- 346: no bandages
-- 346: only 1 bandage
-- 359: little ammo
-- 361: You have
-- 361: A shop here sells more
-- 361: Shops in town sell more
-- 362: , or you
-- 362: You
-- 362: can make bandages from
-- 375: There is more for you on the table where the pistol was: ammo and bandages.
-- 394: the Outrigger settlement
-- 395: Get your
-- 395: before the Mayor has the message. After that it is lost.
-- 396: There is still a
-- 396: to earn:
-- 396: . That job is gone once the Mayor has the message.
-- 419: Most of the ammo in the prison is for the Authority machine gun. The shop in Wellspring sells one
-- 431: Low on ammo? You can leave here, buy some in Wellspring and come back.
-- 438: Too hard? You can lower the difficulty at any time in the settings.
-- 447: The dispenser has new rockets for your launcher.
-- 426: Get your prize from Starky in Wellspring before you leave for Subway Town. After that it is lost.
-- 427: Starky in Wellspring still wants to race you, for a ram for your Cuprino. That race is gone once you leave for Subway Town, where the story goes on next.
-- 437: The races and Strum
-- 437: If you want to win there, do it first.
-- 438: And a collector card in the laboratory of the Resistance will be out of reach.
-- 438: A collector card in the laboratory of the Resistance will be out of reach
-- 450: EMP grenades stop turrets, and you can make them from ordinary grenades.
-- 479: The prison is hard. Bring turrets or sentry bots if you can make them.
-- 479: Bring turrets or sentry bots too, if you can make them.
+- 69: repair the radio tower
+- 70: signal the guard tower
+- 92: the use button (hand)
+- 93: the fire button (crosshair)
+- 93: [RT]
+- 94: the aim button (magnifying glass)
+- 94: [LT]
+- 95: the reload button (round arrow)
+- 96: the jump button (arrow up)
+- 97: the crouch button (arrow down)
+- 98: the stick all the way forward
+- 98: the left stick
+- 99: the weapon button (two arrows)
+- 99: [RB]
+- 100: the ammo button (stack)
+- 100: D-pad left
+- 101: the scope button (plus and minus)
+- 101: D-pad left
+- 102: the bandage button (first-aid kit)
+- 102: D-pad up
+- 103: the throw button (slanted arrow)
+- 103: [LB]
+- 104: the inventory button (bag)
+- 104: [Options]
+- 105: [RT]
+- 105: the stick
+- 106: the stick, pulled back,
+- 106: [LT]
+- 107: the handbrake button (exclamation mark)
+- 108: the boost button (lightning bolt)
+- 109: the fire button (crosshair)
+- 109: [RB]
+- 110: the weapon button (two arrows)
+- 110: [LB]
+- 111: the throw button (slanted arrow)
+- 111: D-pad left
+- 132: Follow the arrow at the top. It shows the way.
+- 132: Follow the arrow at the top. It shows the way.
+- 133: Press the weapon button (two arrows) for the next weapon, or hold it to choose one.
+- 133: Press [RB] for the next weapon, or hold it to choose one.
+- 134: Push the stick all the way forward to run.
+- 134: Press the left stick to run.
+- 135: Crouch behind low walls so that enemies do not see you. Press the crouch button (arrow down).
+- 135: Crouch behind low walls so that enemies do not see you. Press [B].
+- 136: Press the aim button (magnifying glass) to aim. In the settings you choose whether to tap or to hold it.
+- 137: Press the bandage button (first-aid kit) to use a bandage.
+- 137: Press D-pad up to use a bandage.
+- 138: Press the throw button (slanted arrow) to throw a grenade. Use the small button next to it to choose what to throw.
+- 138: Press [LB] to throw a grenade. Use D-pad right to choose what to throw.
+- 139: The inventory button (bag) shows your jobs and what you carry.
+- 139: [Options] shows your jobs and what you carry.
+- 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
+- 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
+- 142: You have wingsticks now. The throw button (slanted arrow) throws one. Shops sell more.
+- 142: You have wingsticks now. [LB] throws one. Shops sell more.
+- 143: You can now use stronger ammo in your pistol. The ammo button (stack) switches between the two kinds.
+- 143: You can now use stronger ammo in your pistol. D-pad left switches between the two kinds.
+- 144: The sniper rifle reaches enemies who are far away. While you aim, the scope button (plus and minus) zooms in.
+- 144: The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in.
+- 250: This lock needs a lock grinder.
+- 250: This lock needs a lock grinder.
+- 266: His shield stops bullets. A grenade knocks him down: shoot him then.
+- 266: His shield stops bullets. Throw a grenade, or run around him up close.
+- 297: Push the stick forward to drive. Pull it back to brake. The use button (hand) gets you out.
+- 298: [RT] drives, [LT] brakes. Steer with the left stick. [Y] gets you out.
+- 304: Your left thumb walks: put it down at the lower left and push. Your right thumb looks around.
+- 305: The left stick walks. The right stick looks around.
+- 314: Get into the buggy: go close to its side, and a button with a hand appears.
+- 315: Get into the buggy: go close to its side and press [Y].
+- 318: The arrow leads you out.
+- 318: Look for a way out.
+- 319: Go close to doors: if one opens, a button with a hand appears.
+- 320: Go close to doors: if one opens, a word appears. Then press [Y].
+- 358: what you carry
+- 361: no bandages
+- 361: only 1 bandage
+- 374: little ammo
+- 376: You have
+- 376: A shop here sells more
+- 376: Shops in town sell more
+- 377: , or you
+- 377: You
+- 377: can make bandages from
+- 390: There is more for you on the table where the pistol was: ammo and bandages.
+- 409: the Outrigger settlement
+- 410: Get your
+- 410: before the Mayor has the message. After that it is lost.
+- 411: There is still a
+- 411: to earn:
+- 411: . That job is gone once the Mayor has the message.
+- 429: Get your prize from Starky in Wellspring before you leave for Subway Town. After that it is lost.
+- 430: Starky in Wellspring still wants to race you, for a ram for your Cuprino. That race is gone once you leave for Subway Town, where the story goes on next.
+- 438: once both generators at the blockade are destroyed.
+- 440: The races and Strum
+- 440: The races
+- 440: in Subway Town will be closed
+- 440: If you want to win there, do it first.
+- 441: And a collector card in the laboratory of the Resistance will be out of reach.
+- 441: A collector card in the laboratory of the Resistance will be out of reach
+- 453: EMP grenades stop turrets, and you can make them from ordinary grenades.
+- 475: You carry
+- 475: rounds for the Authority machine gun. A shop here sells one for
+- 475: dollars
+- 475: , and buys the junk you carry.
+- 497: Most of the ammo in the prison is for the Authority machine gun. The shop in Wellspring sells one
+- 498: dollars
+- 504: The prison is hard. Bring turrets or sentry bots if you can make them.
+- 504: Bring turrets or sentry bots too, if you can make them.
+- 516: Low on ammo? You can leave here, buy some in Wellspring and come back.
+- 523: Too hard? You can lower the difficulty at any time in the settings.
+- 532: The dispenser has new rockets for your launcher.
 
 ## What the game says while playing
 
 **engine/game/play/game.cpp**
 
-- 129: The paths of the level are not there yet.
-- 146: : the campaign is in
-- 257: : no place to start
-- 535: Crouch to get out of there
-- 1512: Unlock
-- 1512: Open
-- 1512: Close
-- 1514: Ride the zipline
-- 1519: Locked
-- 1521: Search
-- 2144: Job complete
-- 2500: To go on with the story, choose “Copy more of the game” in the menu
-- 2529: Your vehicle
-- 2548: Enemy
-- 2548: Enemy above
-- 2548: Enemy below
+- 131: The paths of the level are not there yet.
+- 148: : the campaign is in
+- 277: : no place to start
+- 728: Crouch to get out of there
+- 1809: Unlock
+- 1809: Open
+- 1809: Close
+- 1811: Ride the zipline
+- 1816: Locked
+- 1818: Search
+- 2461: Job complete
+- 2822: To go on with the story, choose “Copy more of the game” in the menu
+- 2851: Your vehicle
+- 2852: Enemy
+- 2871: Enemy above
+- 2871: Enemy below
 
 **engine/game/play/game_combat.cpp**
 
 - 254: Help: more ammo and bandages
 - 333: Wellspring and Subway Town
-- 334: Wellspring and Subway Town
+- 333: Wellspring and Subway Town
 - 335: Subway Town
-- 336: Subway Town
+- 335: Subway Town
 - 343: You have no weapon for this ammo yet.
 - 343: : sold in
 
@@ -1341,14 +1353,14 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/play/gadget_part.cpp**
 
-- 256: Set it up
-- 257: Send it out
-- 258: Use
-- 259: Look through it
-- 294: Pick it up
-- 296: Blow it up
-- 358: Damage boost
-- 364: There is no room for it here
+- 265: Set it up
+- 266: Send it out
+- 267: Use
+- 268: Look through it
+- 303: Pick it up
+- 305: Blow it up
+- 384: Damage boost
+- 390: There is no room for it here
 
 **engine/game/play/weapon_control.cpp**
 
@@ -1372,43 +1384,43 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/play/car_combat.cpp**
 
-- 289: Rockets
-- 289: Machine guns
-- 697: Help: they hit less hard
+- 308: Rockets
+- 308: Machine guns
+- 819: Help: they hit less hard
 
 **engine/game/play/contest.cpp**
 
 - 24: Time
 - 25: For the time
 - 63: Round
-- 88: Continue
-- 91: Round over
-- 93: Kills
-- 95: Prizes
-- 96: This round
-- 97: So far
-- 103: Leave
-- 104: You survived
-- 109: Round
-- 111: Kills
-- 112: Won
+- 101: Continue
+- 104: Round over
+- 106: Kills
+- 108: Prizes
+- 109: This round
+- 110: So far
+- 116: Leave
+- 117: You survived
+- 122: Round
+- 124: Kills
+- 125: Won
 
 **engine/game/play/contest_part.cpp**
 
-- 73: contest start
-- 88: contest start
-- 90: The mutants now hit you less hard
-- 92: contest stop
-- 94: contest score
-- 96: contest money
-- 224: Bonus round
-- 224: Start
-- 225: Each hit on the target stops one wheel. You keep every prize. A mutant ends the game, and then the mutants come. The wheels turn faster each time.
+- 81: contest start
+- 81: contest start
+- 98: The mutants now hit you less hard
+- 100: contest stop
+- 102: contest score
+- 104: contest money
+- 248: Bonus round
+- 248: Start
+- 249: Each hit on the target stops one wheel. You keep every prize. A mutant ends the game, and then the mutants come. The wheels turn faster each time.
 
 **engine/game/play/huge_mutant.cpp**
 
 - 82: giant's rock
-- 266: Giant mutant
+- 273: Giant mutant
 
 **engine/game/play/stanley_part.cpp**
 
@@ -1473,7 +1485,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/cinematic/film_part.cpp**
 
-- 115: Skip
+- 130: Skip
 
 ## What the use button does
 
@@ -1487,7 +1499,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 - 72: Turn on the power
 - 119: Open the gate
-- 188: Open the gate
+- 119: Open the gate
 - 333: Take the rockets
 
 **engine/game/world/entities_script.cpp**
@@ -1507,14 +1519,14 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/world/entities_subwaytown.cpp**
 
-- 117: shove towards
+- 30: shove towards
 - 211: Use the elevator
 - 261: Open
 
 **engine/game/world/entities_regime.cpp**
 
-- 176: lasers off
-- 239: screen set off
+- 3: lasers off
+- 5: screen set off
 - 243: Use
 
 **engine/game/world/entities_interact.cpp**
@@ -1565,7 +1577,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 52: Accept
 - 53: Decline
 - 230: Use
-- 231: Use
+- 230: Use
 - 231: Throw
 - 232: Repair
 
@@ -1578,10 +1590,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **apple/Sources/MenuView.mm**
 
-- 180: Map
-- 182: Loading the map
-- 324: Back
-- 325: Resume the game
+- 182: Map
+- 184: Loading the map
+- 327: Back
+- 328: Resume the game
 
 ## Races and garage
 
@@ -1611,7 +1623,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 102: Nothing on this vehicle can be changed.
 - 111: Standard
 - 111: Installed
-- 114: Standard
+- 111: Standard
 - 119: Nothing on this vehicle can be changed.
 - 123: Part
 - 125: Installed
@@ -1650,24 +1662,24 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/race/race_part.cpp**
 
-- 72: : not enough places to start
-- 93: Racer
-- 109: : a lap of
-- 110: , a gap at
-- 172: This race does not work
-- 263: Rally point
-- 263: Finish
-- 263: Next lap
-- 263: Checkpoint
-- 605: You
+- 73: : not enough places to start
+- 94: Racer
+- 110: : a lap of
+- 111: , a gap at
+- 183: This race does not work
+- 274: Rally point
+- 274: Finish
+- 274: Next lap
+- 274: Checkpoint
+- 619: You
 
 **engine/game/race/paddock_part.cpp**
 
-- 13: start race
-- 100: You cannot start this race now
-- 104: You need a buggy for this
-- 104: You need a better vehicle for this
-- 105: You cannot start this race now
+- 14: start race
+- 64: You cannot start this race now
+- 107: You need a buggy for this
+- 107: You need a better vehicle for this
+- 108: You cannot start this race now
 
 ## Shops, workbench, dice, knife and banjo games
 
@@ -1791,68 +1803,68 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 20: Hard
 - 58: Cards
 - 59: Rules
-- 241: Explodes when you play it.
-- 242: The other side shoots at it first. Does not attack.
-- 243: Heals another card. Does not attack.
-- 244: Hits the card opposite.
-- 245: Hits any card, but vehicles first.
-- 246: Hits all cards of the other side.
-- 263: points for your deck
-- 264: Not enough money
-- 271: Nobody here has any cards.
-- 274: Your opponent
-- 276: You pay
-- 276: . Win and you get
-- 276: . After a tie you get your money back.
-- 280: Rules
-- 281: Choose cards
-- 297: There are no cards in your deck.
-- 298: Your deck wins about
-- 298: of 100 games.
-- 315: Back
-- 316: rule 0
-- 332: in your deck
-- 332: not enough points left
-- 339: You have no cards. Shops sell a set of them, and you can find more out in the world.
-- 351: A deck can have
-- 351: cards. Take one out first.
-- 351: Not enough points left. Take one out first.
-- 355: card about
-- 357: Best cards
-- 358: Clear
-- 360: Not enough money
-- 360: Play for
-- 361: Back
-- 401: , its turn
-- 401: , can be chosen
-- 401: , in cover
-- 412: Dodged
-- 413: Stunned
-- 414: Boom
-- 424: Opponent
-- 425: left theirs
-- 426: You:
-- 431: You win
-- 431: You lose
-- 431: A tie
-- 432: You lost your
-- 432: You get
-- 434: Give up?
-- 434: You will lose your
-- 439: It cannot reach anyone. Take cover.
-- 439: Choose the card it heals.
-- 439: Choose the card it hits.
-- 439: Choose the card it hits.
-- 443: Round
-- 444: Your side acts.
-- 450: Back
-- 451: Play again
-- 454: Give up
-- 455: Continue
-- 460: Take cover
-- 461: Continue
-- 462: Give up
-- 493: No
-- 494: Buy for
-- 494: Not enough money
+- 242: Explodes when you play it.
+- 243: The other side shoots at it first. Does not attack.
+- 244: Heals another card. Does not attack.
+- 245: Hits the card opposite.
+- 246: Hits any card, but vehicles first.
+- 247: Hits all cards of the other side.
+- 264: points for your deck
+- 265: Not enough money
+- 272: Nobody here has any cards.
+- 275: Your opponent
+- 277: You pay
+- 277: . Win and you get
+- 277: . After a tie you get your money back.
+- 281: Rules
+- 282: Choose cards
+- 298: There are no cards in your deck.
+- 299: Your deck wins about
+- 299: of 100 games.
+- 316: Back
+- 317: rule 0
+- 333: in your deck
+- 333: not enough points left
+- 340: You have no cards. Shops sell a set of them, and you can find more out in the world.
+- 352: A deck can have
+- 352: cards. Take one out first.
+- 352: Not enough points left. Take one out first.
+- 356: card about
+- 358: Best cards
+- 359: Clear
+- 361: Not enough money
+- 361: Play for
+- 362: Back
+- 402: , its turn
+- 402: , can be chosen
+- 402: , in cover
+- 413: Dodged
+- 414: Stunned
+- 415: Boom
+- 426: Opponent
+- 427: left theirs
+- 428: You:
+- 433: You win
+- 433: You lose
+- 433: A tie
+- 434: You lost your
+- 434: You get
+- 436: Give up?
+- 436: You will lose your
+- 441: It cannot reach anyone. Take cover.
+- 441: Choose the card it heals.
+- 441: Choose the card it hits.
+- 441: Choose the card it hits.
+- 445: Round
+- 446: Your side acts.
+- 452: Back
+- 453: Play again
+- 456: Give up
+- 457: Continue
+- 462: Take cover
+- 463: Continue
+- 464: Give up
+- 495: No
+- 496: Buy for
+- 496: Not enough money
 
