@@ -1,4 +1,5 @@
 // The campaign around the levels: things, the vehicle, ways out and saves, in made-up levels.
+#include <thread>
 #include <unistd.h>
 
 #include "engine/game/play/campaign.h"
@@ -2437,6 +2438,27 @@ TEST(dying_in_the_vehicle_leads_back_along_the_road) {
     CHECK(t.game().playerAlive() && t.game().driving() && t.game().playerFeet().x < at.x - 200);
     t.rig.run(1, forward());
     CHECK(t.game().hud().speed > 5);
+}
+
+// The app writes on a thread of its own while the game goes on, and waits for it only before the file is read. For the build
+// that looks for data that two threads use.
+TEST(what_is_written_beside_the_game_does_not_mind_how_that_goes_on) {
+    Trip t;
+    CHECK(t.enter());
+    for (int round = 0; round < 3; ++round) {
+        const std::vector<uint8_t> packed = t.campaign.pack(t.game());
+        std::string why;
+        bool good = false;
+        std::thread saver([&] { good = t.campaign.write(packed, why); });
+        t.campaign.story().give(kKey, 1);
+        t.rig.run(0.5);
+        const std::vector<uint8_t> later = t.campaign.pack(t.game());
+        if (round == 2) t.campaign.story().goTo("game/cave", "mouth"), t.campaign.leave(t.game()), t.campaign.pack();
+        saver.join();
+        CHECK(good && why.empty() && !later.empty());
+    }
+    SaveInfo info;
+    CHECK(t.campaign.saved(info, t.error) && info.map != "game/cave");  // what was packed, and not what came after
 }
 
 TEST(a_trip_is_saved_before_the_next_level_loads) {
