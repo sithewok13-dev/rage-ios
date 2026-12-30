@@ -87,6 +87,7 @@ public:
         fraction = t, normal = normalize(m + d * t, {0, 0, 1});
         return true;
     }
+    bool electric() const override { return mode != Mode::Gone; }
     void struck(Game&, const Harm& harm, Vec3, Vec3, EntityId) override {
         if (mode != Mode::Gone && (health -= harm.damage) <= 0) off = true;
     }

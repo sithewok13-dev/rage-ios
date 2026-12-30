@@ -52,6 +52,7 @@ struct Drone : Target {
     float radius() const override { return reach; }
     bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override;
     void struck(Game& g, const Harm& harm, Vec3 where, Vec3 direction, EntityId by) override;
+    bool electric() const override { return true; }
 };
 
 struct Ball {

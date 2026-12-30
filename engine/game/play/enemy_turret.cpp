@@ -174,6 +174,7 @@ public:
     Vec3 middle() const override { return transformPoint(place_, pivot_ + Vec3{0, 0, (up_ - 1) * hidden()}); }
     float radius() const override { return std::max(60.0f, length(spec_.size) * 0.6f); }
     bool hostile() const override { return !friend_ && works_; }
+    bool electric() const override { return spec_.vulnerable; }
     const char* calledOut() const override { return "squadEnemyTracking.spottedTurret"; }
     bool ofPlayer() const override { return friend_ && works_ && !dead_; }
     bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override {

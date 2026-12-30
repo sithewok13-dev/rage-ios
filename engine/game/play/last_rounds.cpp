@@ -89,9 +89,27 @@ void Game::getsToRounds(const Entity& rounds) {
     if (lastRounds_ == rounds.id) lastRounds_ = kNoEntity;
 }
 
+// A pulse grenade does nothing to people. It counts while a machine is near, or somebody in powered armour.
+bool Game::throwsHarm() const {
+    constexpr float kNear = 2000;  // a guess
+    const auto near = [&](Vec3 at) { return length(at - motion_.feet) < kNear; };
+    for (const auto& [item, n] : inventory_.state().items) {
+        ProjectileDef p;
+        if (n <= 0 || !isThrowable(item)) continue;
+        // What is not known to be harmless counts.
+        const bool pulse = readProjectile(*assets_.decls, projectileOf(*assets_.decls, item), p) && p.blast > 0 && (p.blastHarm & kHarmEmp) && !(p.blastHarm & kHarmHealth);
+        if (!pulse) return true;
+        for (const auto& b : bandits_)
+            if (const Entity* e = b->electric() && !b->dead() && !b->friendly() ? world_->get(b->entity()) : nullptr; e && e->present() && near(b->feet())) return true;
+        for (const Target* t : targets_)
+            if (t->electric() && t->hostile() && near(t->middle())) return true;
+    }
+    return false;
+}
+
 bool Game::lastMagazine() {
     keepCount();  // the gun in the hand counts its rounds itself
-    if (!inventory_.throwable().empty()) return false;
+    if (throwsHarm()) return false;
     std::string item;
     int clip = 0;
     for (const Inventory::Weapon& w : inventory_.weapons()) {

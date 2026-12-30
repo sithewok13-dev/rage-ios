@@ -272,6 +272,32 @@ TEST(whoever_has_nothing_left_to_shoot_in_a_round_finds_a_magazine) {
     CHECK(left() == 0 && r.logged("a last magazine") == 1);
 }
 
+TEST(what_hurts_nobody_there_is_nothing_left_to_throw) {
+    // A pulse does nothing to people, but to machines and powered armour it does.
+    const std::string armour = "aiEditable = { death = { ignoreDamageType = \"\"; } }\n", drone = entity("eye", "idDrone", at(600, 0, 200));
+    const auto finds = [&](const std::string& thing, const std::string& foe, const std::string& more) {
+        AllyRig r;
+        r.files["throwable/throwable/grenade/pulse"] = "{ edit = { projectileDecl = \"thrown/pulse\"; } }";
+        r.files["throwable/throwable/grenade/bang"] = "{ edit = { projectileDecl = \"thrown/bang\"; } }";
+        r.files["throwable/throwable/unknown"] = "{ edit = { } }";
+        r.files["projectile/thrown/pulse"] = "{ edit = { hitscan = false; splashDamageDecl = \"pulse\"; } }";
+        r.files["projectile/thrown/bang"] = "{ edit = { hitscan = false; splashDamageDecl = \"bang\"; } }";
+        r.files["damage/pulse"] = "{ edit = { damageTypes = \"DAMAGETYPE_EMP\"; minDamage = 200; maxDamage = 200; radius = 400; } }";
+        r.files["damage/bang"] = "{ edit = { minDamage = 200; maxDamage = 200; radius = 400; } }";
+        CHECK(r.begin(entity("foe", "idAI2", at(1200, 0, 0) + facing(1, 0) + "health = 40;" + carries("weapon/rifle") + foe) + more));
+        r.game->give("weapon/pistol", 1);
+        if (!thing.empty()) r.game->give(thing, 2), CHECK(r.game->inventory().count(thing) == 2);
+        r.run(0.2);
+        return r.game->lastMagazine();
+    };
+    CHECK(finds("", "", ""));
+    CHECK(finds("throwable/grenade/pulse", "", ""));
+    CHECK(!finds("throwable/grenade/pulse", armour, ""));
+    CHECK(!finds("throwable/grenade/pulse", "", drone));
+    CHECK(!finds("throwable/grenade/bang", "", ""));
+    CHECK(!finds("throwable/unknown", "", ""));
+}
+
 TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {
     AllyRig r;
     r.files["job/jobs/test/show"] = "{ edit = { completion = { num = 1; item[0] = { triggerMessage = \"Win\"; } } } }";
