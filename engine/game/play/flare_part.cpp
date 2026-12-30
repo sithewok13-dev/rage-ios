@@ -16,6 +16,9 @@ constexpr float kSunAway = 12000;      // nothing farther hides it: the sky begi
 constexpr int kSightsPerStep = 3;
 constexpr uint32_t kHides = kSightContents | kContentsShotClip;  // some rocks are marked as nothing but what stops bullets
 constexpr float kFlesh = 7, kTrunk = 0.7f;  // units around each joint; share of the radius of somebody without
+// Guess: the lamp of a projector sits in a housing whose solid is shut all around. From the side where the rest of the effect is
+// it shows all the same; so far around it, in its sizes, nothing hides it then.
+constexpr float kHoused = 2.5f;
 constexpr float kSeenAs = 1280.0f / 720;  // the parts are given for a picture of this shape
 
 struct Lamp {
@@ -27,6 +30,9 @@ struct Lamp {
     bool sun = false;  // in a direction, not at a place
     bool seen = false;
     float shown = 0;  // 0..1
+    const FxPart* effect = nullptr;  // of what it is a part, and then
+    Vec3 at{0, 0, 0};                // where, and how much of it is there
+    float share = 1;
 };
 
 class FlarePart : public GamePart {
@@ -56,7 +62,28 @@ class FlarePart : public GamePart {
         }
     }
 
+    // Those of effects come and go. Their numbers mean the same as those of the lamps.
+    void follow(Game& g) {
+        for (Lamp& l : lamps_)
+            if (l.effect) l.share = 0;
+        for (const Game::EffectFlare& f : g.effectFlares) {
+            auto l = std::find_if(lamps_.begin(), lamps_.end(), [&](const Lamp& o) { return o.id == f.id && o.effect == f.part; });
+            if (l == lamps_.end()) {
+                Lamp n;
+                n.id = f.id, n.effect = f.part, n.def = g.assets().effectDecls.flare(f.part->flare);
+                if (!n.def) continue;
+                n.clear = clampf(f.part->size, 8, 64), n.fadeFrom = f.part->flareFrom, n.fadeTo = f.part->flareTo;
+                const Vec4 c = f.part->color;
+                n.color = {clampf(c.x, 0, 4), clampf(c.y, 0, 4), clampf(c.z, 0, 4), clampf(c.w, 0, 1)};
+                l = lamps_.insert(lamps_.end(), std::move(n));
+            }
+            l->at = f.at, l->share = f.share;
+        }
+        lamps_.erase(std::remove_if(lamps_.begin(), lamps_.end(), [](const Lamp& l) { return l.effect && !(l.share > 0); }), lamps_.end());
+    }
+
     void step(Game& g, const GameInput&) override {
+        follow(g);
         if (lamps_.empty()) return;
         constexpr float dt = 1.0f / kTicksPerSecond;
         const GameView v = g.view();
@@ -71,7 +98,8 @@ class FlarePart : public GamePart {
             const float away = length(d);
             if ((!l.sun && away > reach(l)) || away < 1 || dot(d, ahead) < 0.3f * away) continue;
             TraceHit hit;
-            l.seen = away < l.clear * 1.5f || !g.solids().trace(eye, eye + d * (1 - l.clear / away), kHides, hit);
+            const float clear = l.clear * (l.effect && dot(e->origin - l.at, d) < -0.1f * length(e->origin - l.at) * away ? kHoused : 1);
+            l.seen = away < clear * 1.5f || !g.solids().trace(eye, eye + d * (1 - clear / away), kHides, hit);
             l.seen = l.seen && !somebodyBefore(g, eye, d);
             ++tried;
         }
@@ -104,7 +132,7 @@ class FlarePart : public GamePart {
         return false;
     }
 
-    Vec3 to(const Lamp& l, const Entity& e, Vec3 eye) const { return l.sun ? toSun_ * kSunAway : e.origin - eye; }
+    Vec3 to(const Lamp& l, const Entity& e, Vec3 eye) const { return l.sun ? toSun_ * kSunAway : (l.effect ? l.at : e.origin) - eye; }
     static float reach(const Lamp& l) { return l.fadeTo > l.fadeFrom ? l.fadeTo : l.range; }
 
     static float at(const ParticleTable& table, float u) {
@@ -133,7 +161,7 @@ class FlarePart : public GamePart {
             const Vec3 d = to(l, *e, v.eye);
             const float depth = dot(d, ahead), away = length(d);
             if (depth < 1) continue;
-            Shown s{&l, dot(d, side) / (depth * high), dot(d, up) / (depth * high), 0, l.shown * l.def->brightness * l.color.w};
+            Shown s{&l, dot(d, side) / (depth * high), dot(d, up) / (depth * high), 0, l.shown * l.share * l.def->brightness * l.color.w};
             s.off = std::max(std::fabs(s.x) / kSeenAs, std::fabs(s.y));
             if (s.off > 1.25f) continue;
             s.strength *= clampf((1.25f - s.off) * 4, 0, 1);
