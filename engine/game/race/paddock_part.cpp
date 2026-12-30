@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <utility>
 
 #include "engine/game/play/part.h"
 #include "engine/game/race/race_screens.h"
@@ -48,6 +49,7 @@ public:
                 g.log("screen closed");
             }
         }
+        if (g.story()) begun(g);
         if (!g.people() || !g.story()) return;
         const EntityId who = g.people()->takeRaceCall();
         if (who == kNoEntity || screen_ || g.screen()) return;
@@ -108,6 +110,18 @@ private:
         g.log("no race: " + why);
         g.tell(why);
         for (const std::string& job : race.during) g.world().applyJob(job, JobState::Failed);
+        giveBack(g, race);
+    }
+    static void giveBack(Game& g, const RaceDef& race) {
+        for (const std::string& job : race.atStake)
+            if (g.world().jobs().state(job) == JobState::Accepted) g.world().applyJob(job, JobState::Failed);
+    }
+    // A race that a job is about begins as soon as that is taken. Who is here with it under way is not in the race any more,
+    // however that ended, and whoever gave the job has nothing to say as long as it lasts.
+    void begun(Game& g) {
+        if (std::exchange(looked_, true) || g.story()->visiting() || g.story()->leaving()) return;
+        for (const Entity& e : g.world().entities())
+            if (RaceDef race; e.className == "idTarget_StartRace" && readRace(*g.assets().decls, e.fields.text("raceDecl"), race)) giveBack(g, race);
     }
     void open(Game& g, std::unique_ptr<Screen> s) {
         screen_ = std::move(s);
@@ -115,6 +129,7 @@ private:
     }
 
     std::unique_ptr<Screen> screen_;
+    bool looked_ = false;
 };
 
 }  // namespace

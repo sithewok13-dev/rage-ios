@@ -764,6 +764,52 @@ TEST(a_job_of_the_other_country_leads_to_the_ferryman) {
     }
 }
 
+TEST(a_job_that_waits_for_another_leads_to_where_that_goes_on) {
+    for (const bool taken : {true, false}) {
+        Rig r;
+        r.files["job/jobs/car"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/race\"; } } } }";
+        r.files["job/jobs/race"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/letter\"; } } } }";
+        r.files["job/jobs/letter"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+        // The one has its mark outside, the other one somebody in here.
+        r.files["jobnotes/note/car"] = "{ edit = { jobDeclReference = \"jobs/car\"; hudInformation = \"#car\"; waypointEntOverride = \"mark_outside\"; } }";
+        r.files["jobnotes/note/letter"] = "{ edit = { jobDeclReference = \"jobs/letter\"; hudInformation = \"#letter\"; waypointEntOverride = \"producer\"; } }";
+        r.files["map/game/show"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("producer", "idAI2", at(400, 0)) +
+                                   entity("out", "idVolume_ShowGui_Leveltransition", at(-300, 0) + kBox + "targets = { num = 1; item[0] = \"to_west\"; }") +
+                                   entity("to_west", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/west/west\";");
+        r.story.newGame("game/show", "spot");
+        CHECK(r.enter());
+        if (taken) r.world->applyJob("jobs/letter", JobState::Accepted), r.world->jobs().giveNote("note/letter");
+        r.world->applyJob("jobs/car", JobState::Accepted), r.world->jobs().giveNote("note/car");
+        r.story.follow("jobs/car");
+        const Objective o = r.story.objective(*r.world);
+        CHECK(o.job == "jobs/car" && o.noteKey == "#car" && r.story.followed() == "jobs/car");
+        CHECK(!taken || (o.hasPlace && o.entity == r.world->find("producer")->id));
+        CHECK(taken || !o.hasPlace || o.entity == r.world->find("out")->id);
+    }
+}
+
+TEST(what_is_picked_inside_goes_before_what_the_place_is_about) {
+    Rig r;
+    r.files["map/game/town"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("done", "idTarget_Job", "jobDecl = \"jobs/drain\"; action = \"TARGETJOB_COMPLETED\";");
+    r.story.newGame("game/town", "spot");
+    r.files["job/jobs/drain"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; relevantMaps = { num = 1; item[0] = \"maps/game/game/town.map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#drain\"; } } } }";
+    r.files["job/jobs/main"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    r.files["jobnotes/note/main"] = "{ edit = { jobDeclReference = \"jobs/main\"; hudInformation = \"#main\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/drain", JobState::Accepted), r.world->applyJob("jobs/main", JobState::Accepted);
+    r.world->jobs().giveNote("note/main");
+    CHECK(r.story.objective(*r.world).job == "jobs/drain");
+    r.story.follow("jobs/main");
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
+    r.story.follow("");
+    CHECK(r.story.objective(*r.world).job == "jobs/drain");
+    // Picked before he came in here, the place comes first.
+    r.story.follow("jobs/main");
+    r.story.goTo("game/cellar", ""), CHECK(r.story.goThere());
+    r.story.goTo("game/town", ""), CHECK(r.story.goThere());
+    CHECK(r.story.followed() == "jobs/main" && r.story.objective(*r.world).job == "jobs/drain");
+}
+
 TEST(a_note_leads_to_what_gives_the_next_one) {
     Rig r;
     r.files["job/jobs/blast"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"cave_door_outside\"; } "

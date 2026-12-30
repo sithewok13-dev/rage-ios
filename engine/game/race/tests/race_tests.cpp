@@ -542,11 +542,11 @@ TEST(fuel_for_the_boost_comes_back_in_its_time) {
 
 // A job begins a race that no list has, up a road to a flag and back again, once.
 TEST(a_job_sends_the_player_to_a_race_there_and_back) {
-    const auto prepare = [](Track& t) {
+    const auto prepare = [](Track& t, bool asks = true, const char* par = "600000") {
         t.files["job/jobs/dare"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";
         t.files["race/races/ring/dare"] =
-            "{ edit = { raceDescription = \"d/dare\"; parTimeMS = 600000; numLaps = 1; specificKey = \"inventory/keys/dunebuster\";"
-            " raceRequirements = { num = 1; item[0] = { requirementType = \"REQ_TYPE_JOB_ACCEPTED_ONLY\"; jobDecl = \"jobs/dare\"; } }"
+            "{ edit = { raceDescription = \"d/dare\"; parTimeMS = " + std::string(par) + "; numLaps = 1; specificKey = \"inventory/keys/dunebuster\";"
+            + std::string(asks ? " raceRequirements = { num = 1; item[0] = { requirementType = \"REQ_TYPE_JOB_ACCEPTED_ONLY\"; jobDecl = \"jobs/dare\"; } }" : "") +
             " raceRewards = { num = 2; item[0] = { conditionType = \"REWARD_CONDITION_WIN\"; prizeType = \"RACE_PRIZE_READYTOTURNIN_JOB\"; jobDecl = \"jobs/dare\"; }"
             " item[1] = { conditionType = \"REWARD_CONDITION_FAILED\"; prizeType = \"RACE_PRIZE_FAIL_JOB\"; jobDecl = \"jobs/dare\"; } } } }";
         t.files["racedescription/d/dare"] =
@@ -580,9 +580,24 @@ TEST(a_job_sends_the_player_to_a_race_there_and_back) {
         dare();
         CHECK(t.story->leaving() && t.story->jobs().state("jobs/dare") == JobState::Accepted);
     }
-    for (const bool giveUp : {true, false}) {
+    // Who comes back with it under way has left the race, whatever became of it.
+    for (const JobState was : {JobState::Accepted, JobState::ReadyToTurnIn}) {
         Track t;
-        prepare(t);
+        prepare(t, false);
+        GameOptions o;
+        o.story = t.story.get();
+        t.assets.map = "game/home";
+        t.story->jobs().setState("jobs/dare", was, "game/home");
+        CHECK(t.start(entity("dare", "idTarget_StartRace", at(0, 500, 0) + "raceDecl = \"races/ring/dare\";"), o));
+        if (!t.game) return;
+        t.run(0.1);
+        CHECK(t.story->jobs().state("jobs/dare") == (was == JobState::Accepted ? JobState::Failed : was));
+    }
+    // Not every race says that it is only for who has the job.
+    for (const bool asks : {true, false}) for (const int how : {0, 1, 2}) {  // wins; gives up; is too slow, and tries again
+        const bool giveUp = how == 1;
+        Track t;
+        prepare(t, asks, how == 2 ? "1" : "600000");
         t.more = path("a", 0, 90) + gate("flag", 80) + gate("home", 5) +
                  entity("place", "idInfo", at(int(onRing(4).x), int(onRing(4).y), 0) + "spawnOrientation = { mat = { mat[0] = { x = 0; y = 1; z = 0; } mat[1] = { x = -1; y = 0; z = 0; } mat[2] = { x = 0; y = 0; z = 1; } } }\n") +
                  entity("encounter", "idVehicleRaceEncounter",
@@ -602,7 +617,17 @@ TEST(a_job_sends_the_player_to_a_race_there_and_back) {
             continue;
         }
         for (int i = 0; i < 90 * 60 && race->phase() == Race::State::Running; ++i) t.run(1 / 60.0);
-        CHECK(race->phase() == Race::State::Over && race->racers()[0].passed == 2 && t.story->jobs().state("jobs/dare") == JobState::ReadyToTurnIn);
+        CHECK(race->phase() == Race::State::Over && race->racers()[0].passed == 2 && t.story->jobs().state("jobs/dare") == (how == 2 ? JobState::Failed : JobState::ReadyToTurnIn));
+        if (how == 2) {
+            race->restart(*t.game);
+            CHECK(t.story->jobs().state("jobs/dare") == JobState::Accepted);  // or it could not be won any more
+            t.run(7);
+            CHECK(race->phase() == Race::State::Running && !t.story->leaving());
+            race->leave(*t.game);
+            t.run(0.1);
+            CHECK(t.story->jobs().state("jobs/dare") == JobState::Failed && t.story->leaving());
+            continue;
+        }
         // Once won it stays so, whatever is run again.
         t.story->raceOver("races/ring/dare", kNoPlace, &t.game->world());
         CHECK(t.story->jobs().state("jobs/dare") == JobState::ReadyToTurnIn);
