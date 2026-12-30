@@ -140,7 +140,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed), luckRng_.seed(options.seed * 2654435761u + 77);
     people_.reset(), car_.reset();
-    news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = 0, opened_.clear(), searched_.clear();
+    news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = saidNothing_ = newJobFor_ = 0, opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
     sinceSave_ = sinceSpare_ = 0, carLook_ = {};
     Story* const story = options.story;
@@ -331,6 +331,7 @@ void Game::placePlayer(Vec3 feet, float yaw) {
     ride_.clear();
     climbing_ = false, stepOver_ = {};
     world_->setTransform(world_->player(), feet, playerAxis());
+    if (options_.story) options_.story->movedAway();
 }
 
 // A barrier may come up just where the player stands, or a lift take him down along the wall that he leans over. Left in it, he would sooner or later be let out on either side,
@@ -1788,8 +1789,8 @@ void Game::useThings(const GameInput& in) {
     EntityId shut = kNoEntity;
     float shutBest = 0;
     for (const Entity& e : world_->entities()) {
+        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;  // nearly all of them
         const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
-        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;
         const char* const other = door || line ? nullptr : world_->promptOf(e);
         if (!door && !line && !other) continue;
         const Vec3 there = gripOf(e);
@@ -2828,8 +2829,13 @@ HudState Game::hud() const {
     for (const auto& p : parts_)
         if (std::string note = p->note(); !note.empty()) h.objective = std::move(note);
     h.prompt = prompt_, h.title = title_, h.text = text_;
-    h.fade = director_ ? view().fade : fade_;
+    // Whoever comes to a level sees it out of the black: the gun comes up, the picture gets sharp, and a film that begins
+    // at once does so a few steps later.
+    constexpr float kBlack = 0.35f, kArrives = 0.5f;
+    const float arrives = options_.story ? clampf((kBlack + kArrives - float(ticks_ - uint64_t(options_.clock) * kTicksPerSecond) * kStep) / kArrives, 0, 1) : 0;
+    h.fade = director_ ? view().fade : std::max(fade_, arrives);
     h.dead = !playerAlive();
+    h.seated = seated();
     h.complete = phase_ == Phase::Complete;
     h.kills = kills_;
     const auto name = [&](const std::string& item) { return itemName(item); };

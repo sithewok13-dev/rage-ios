@@ -1,6 +1,8 @@
 #include "engine/game/app/touch_layout.h"
 
 #include <algorithm>
+#include <cmath>
+#include <initializer_list>
 
 namespace rage::app {
 namespace {
@@ -11,11 +13,13 @@ struct Place {
 // In the order of TouchButton.
 constexpr Place kPlaces[kTouchButtons] = {
     {80, 58, 108}, {58, 52, 194},  {50, 146, 104}, {56, 36, 30},   {50, 114, 30}, {62, 196, 58}, {50, 136, 172}, {50, 208, 128}, {50, 196, 188},
-    {42, 262, 150}, {42, 128, 230}, {46, 262, 94},  {42, 262, 206}, {44, 262, 38}, {62, 146, 104}, {62, 126, 36}, {58, 52, 194}, {66, 58, 66},   {66, 150, 66},
+    {44, 262, 150}, {44, 128, 230}, {46, 262, 94},  {44, 262, 206}, {44, 262, 38}, {62, 146, 104}, {62, 126, 36}, {58, 52, 194}, {66, 58, 66},   {66, 150, 66},
 };
 constexpr float kMargin = 14;
 constexpr float kTextHeight = 80, kTextGap = 6;
 constexpr float kTopButtons = 60;  // that much is theirs
+constexpr float kFingertip = 44;
+constexpr double kHop = 0.35;      // seconds from one button to the next
 
 }  // namespace
 
@@ -32,6 +36,7 @@ bool shownTogether(TouchButton a, TouchButton b) {
 
 TouchLayout layTouch(const TouchArea& area, float size, bool leftHanded, float stickRadius) {
     TouchLayout l;
+    l.area = area, l.leftHanded = leftHanded, l.stickRadius = stickRadius;
     float wide = 0, high = 0;
     for (const Place& p : kPlaces) wide = std::max(wide, p.x + p.size / 2), high = std::max(high, p.y + p.size / 2);
     const float h = area.height - area.top - area.bottom - kMargin;
@@ -56,6 +61,96 @@ TouchLayout layTouch(const TouchArea& area, float size, bool leftHanded, float s
     const float stick = l.stick.x + (leftHanded ? -stickRadius : stickRadius);
     l.textFrom = (leftHanded ? free : stick) + kTextGap, l.textTo = (leftHanded ? stick : free) - kTextGap;
     return l;
+}
+
+TouchShown touchShown(const game::HudState& hud) {
+    TouchShown shown{};
+    const auto set = [&](std::initializer_list<TouchButton> all, bool on) {
+        for (const TouchButton b : all) shown[size_t(b)] = on;
+    };
+    using B = TouchButton;
+    // While he steers a bomb car the trigger sets it off.
+    const bool foot = !hud.rise.on && !hud.driving && !hud.offer && !hud.film && !hud.remote, gun = foot && !hud.fists;
+    const bool stands = foot && !hud.seated;
+    const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;
+    set({B::Fire}, foot || armed || (hud.remote && !hud.film));
+    set({B::Jump, B::Crouch}, stands);
+    set({B::Aim, B::Reload, B::Melee}, gun);
+    set({B::Use}, !hud.offer && !hud.rise.on && !hud.prompt.empty());
+    set({B::Heal}, drives ? hud.repairs > 0 && hud.vehicleHealth < hud.vehicleMaxHealth : foot && hud.bandages > 0 && hud.health < hud.maxHealth);
+    set({B::Weapon}, drives ? hud.vehicleWeapons > 1 : foot && hud.weapons > 1);
+    set({B::Throw}, (foot || drives) && hud.throwables > 0);
+    set({B::NextThrow}, (foot || drives) && hud.throwableKinds > 1);
+    set({B::Ammo}, gun && hud.ammoKinds > 1);
+    set({B::Scope}, gun && hud.scope && hud.scopeLevels > 1);
+    set({B::Gadget}, stands && hud.gadgets > 0);
+    set({B::Boost}, drives || (hud.remote && hud.remoteBoost && !hud.film));
+    set({B::Handbrake}, drives || (hud.remote && hud.remoteHandbrake && !hud.film));
+    set({B::Recover}, hud.driving && hud.stuck && !hud.film);
+    set({B::Accept, B::Decline}, hud.offer);
+    return shown;
+}
+
+int touchAt(const TouchLayout& layout, const TouchShown& shown, Vec2 p) {
+    int best = -1;
+    float least = 1e9f;
+    for (int i = 0; i < kTouchButtons; ++i) {
+        const TouchLayout::Spot& s = layout.button[i];
+        const float half = std::max(s.size, kFingertip) / 2;
+        const Vec2 d = p - s.middle;
+        if (!shown[size_t(i)] || std::fabs(d.x) > half || std::fabs(d.y) > half) continue;
+        if (const float off = length(d) - s.size / 2; off < least) least = off, best = i;
+    }
+    return best;
+}
+
+TextPlace besideButtons(const TouchLayout& l, const TouchShown& shown, TextPlace wanted, float top, float bottom) {
+    // As if the buttons were at the right.
+    const float width = l.area.width;
+    const auto turned = [&](float x) { return l.leftHanded ? width - x : x; };
+    float most = width;
+    for (int i = 0; i < kTouchButtons; ++i) {
+        const TouchLayout::Spot& s = l.button[i];
+        if (shown[size_t(i)] && s.middle.y + s.size / 2 > top && s.middle.y - s.size / 2 < bottom) most = std::min(most, turned(s.middle.x) - s.size / 2 - kTextGap);
+    }
+    float x = l.leftHanded ? width - wanted.x - wanted.width : wanted.x;
+    if (x + wanted.width <= most) return wanted;
+    float least = (l.leftHanded ? l.area.right : l.area.left) + kMargin;
+    if (l.stick.y - l.stickRadius < bottom && l.stick.y + l.stickRadius > top) least = std::max(least, turned(l.stick.x) + l.stickRadius + kTextGap);
+    x = std::max(most - wanted.width, least);
+    const float w = std::max(0.0f, std::min(wanted.width, most - x));
+    return {l.leftHanded ? width - x - w : x, w};
+}
+
+int TouchHolds::slot(TouchButton b) { return b == TouchButton::Aim ? 0 : b == TouchButton::Crouch ? 1 : b == TouchButton::Boost ? 2 : -1; }
+
+void TouchHolds::down(TouchButton b, double now) {
+    if (const int i = slot(b); i >= 0) holds_[i] = {};
+    if (b != TouchButton::Fire) return;
+    for (Hold& h : holds_) h.kept = now - h.left < kHop;
+}
+
+void TouchHolds::up(TouchButton b, double now) {
+    if (const int i = slot(b); i >= 0) holds_[i] = {now, false};
+    if (b != TouchButton::Fire) return;
+    // The next shot may be a press of its own.
+    for (Hold& h : holds_)
+        if (h.kept) h = {now, false};
+}
+
+void TouchHolds::stick(bool atEnd) {
+    // Only the push counts: who walks ahead all the time may still be on the way to the trigger.
+    if (atEnd && !atEnd_)
+        for (Hold& h : holds_)
+            if (!h.kept) h = {};
+    atEnd_ = atEnd;
+}
+
+bool TouchHolds::goesOn(TouchButton b, double now) const {
+    const int i = slot(b);
+    if (i < 0) return false;
+    // The boost costs something, so it does not go on over the gap.
+    return holds_[i].kept || (b != TouchButton::Boost && now - holds_[i].left < kHop);
 }
 
 }  // namespace rage::app

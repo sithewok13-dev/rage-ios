@@ -89,14 +89,14 @@ public:
         }
         // Where there are no settlers nobody else goes through the scenes.
         if (!game.people())
-            for (const Entity& e : world.entities())
-                if (SceneLogic* const s = isScene(e) ? sceneOf(world.get(e.id)) : nullptr) {
+            for (size_t i = 0; i < scenesOf(world).size(); ++i)
+                if (SceneLogic* const s = sceneOf(world.get(scenes_[i]))) {
                     s->setStaged();
-                    if (s->running()) s->perform(world, *world.get(e.id), this);
+                    if (s->running()) s->perform(world, *world.get(scenes_[i]), this);
                 }
         std::set<EntityId> acting;
-        for (const Entity& e : world.entities())
-            if (const SceneLogic* s = isScene(e) ? sceneOf(world.get(e.id)) : nullptr; s && s->running())
+        for (const EntityId id : scenesOf(world))
+            if (const SceneLogic* s = sceneOf(world.get(id)); s && s->running())
                 // Not its targets: those may be the spawners that brought them.
                 for (const std::string& name : s->actors())
                     if (const Entity* who = world.find(name)) acting.insert(who->id);
@@ -177,6 +177,15 @@ public:
     }
 
 private:
+    // The scenes among all that is there. Nothing leaves the list of the level's things, and what comes is at its end.
+    const std::vector<EntityId>& scenesOf(const World& world) {
+        for (; looked_ < world.entities().size(); ++looked_)
+            if (isScene(world.entities()[looked_])) scenes_.push_back(world.entities()[looked_].id);
+        return scenes_;
+    }
+    std::vector<EntityId> scenes_;
+    size_t looked_ = 0;
+
     struct Run {
         std::vector<SceneStep> steps;  // read again from the entity after loading
         uint32_t step = 0, ticks = 0;

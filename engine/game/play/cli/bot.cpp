@@ -327,7 +327,11 @@ GameInput Bot::reach(Vec3 thing) {
 }
 
 GameInput Bot::foe(const HudState& hud) {
-    if (!hud.foeOpen || hud.clip == 0) {
+    // Guesses: two and a half seconds before his eyes until he understands the glow, and shots at the rest half of the time.
+    const Vec3 at = hud.foeAt - game_.playerEye();
+    const bool green = habits.newcomer && glowSeen_ < 2.5f;
+    if (green && hud.foeOpen && std::fabs(std::remainder(std::atan2(at.y, at.x) - game_.view().yaw, 2 * kPi)) < 0.5f) glowSeen_ += kStep;
+    if ((!hud.foeOpen && !(green && std::fmod(time(), 5.0) < 2.5)) || hud.clip == 0) {
         if (!foeHome_) foeHome_ = game_.playerFeet();
         const bool left = int(time() / 2.5) % 2 == 0;
         const Vec3 away = hud.foeAt - *foeHome_, side = normalize(Vec3{-away.y, away.x, 0}, {0, 1, 0});
@@ -336,7 +340,7 @@ GameInput Bot::foe(const HudState& hud) {
         return in;
     }
     GameInput in;
-    const Vec3 d = hud.foeAt - game_.playerEye();
+    const Vec3 d = at + Vec3{0, 0, green ? 220.0f : 0};
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     trigger_ -= kStep;
     if (turnedTo(0.02f) && trigger_ <= 0) in.fire = true, trigger_ = 0.25f;
@@ -850,7 +854,8 @@ bool Bot::outflanks(GameInput& in, const Bandit& who) {
     const Vec3 feet = game_.playerFeet(), d = who.feet() - feet;
     const float away = flat(d), off = std::remainder(std::atan2(-d.y, -d.x) - who.yaw(), 2 * kPi);
     // Where he does not get round him in a while he shoots at the shield instead, which breaks in the end.
-    if (std::fabs(off) > Bandit::kShieldHalf + 0.05f) circled_ = 0;
+    // A newcomer does not go on for ever for the sake of a round now and then.
+    if (std::fabs(off) > Bandit::kShieldHalf + 0.05f) circled_ = habits.newcomer ? std::max(0.0f, circled_ - kStep) : 0;
     else if ((circled_ += kStep) > kCircles) {
         if (circled_ > 3 * kCircles) circled_ = 0;
         return false;

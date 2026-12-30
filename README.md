@@ -1,13 +1,22 @@
 # rage-ios
 
-An engine written from nothing in C++17 that plays the story of RAGE (2011) from your own copy of the game, on iPhone and iPad. Nothing of the game
-is in here, and nothing works without a copy.
+Serenity Now is an app for iPhone and iPad that plays RAGE, the game from 2011, from your own copy of it. The engine is written
+new, in C++17 and Metal. This repository has no files of the game, and the app comes without it: you need the version for
+Windows, for example from Steam. Not RAGE 2.
 
-- How it is built, where to begin reading, and how to build and test it on Linux: [docs/architecture.md](docs/architecture.md)
-- The app, and how to build it on a Mac: [apple/README.md](apple/README.md)
-- Which files of the game are needed, and how they get onto a device: [docs/own-copy.md](docs/own-copy.md)
-- The two films: [docs/films.md](docs/films.md). Flashing light: [docs/flashing.md](docs/flashing.md). Textures: [docs/textures.md](docs/textures.md)
-- The checks before a new version, for whoever has a copy: [docs/checks.md](docs/checks.md). All texts of ours: [docs/texts.md](docs/texts.md)
+- **What works, and what does not:** the app says it itself, under "Help", "What works so far" (`whatWorks()` in
+  `engine/game/app/guide.cpp`). In short: the story from the start to the end with its side jobs and races, by touch or with a
+  controller. A program that plays by itself has finished it; perhaps nobody has done so by hand yet. It was tried on one real
+  iPhone, and otherwise in simulators. There is no multiplayer.
+- **What you need:** an iPhone or iPad with iOS 15 or later (tried from 16.4 on) and about 15 GB of free space, or 10 GB for
+  the first part of the story. How the game gets onto the device is in the app under "Getting started".
+- **Building the app:** [apple/README.md](apple/README.md). It needs a Mac with Xcode.
+- **The code:** [docs/architecture.md](docs/architecture.md) tells how it is built, where to begin reading, and how to build and test
+  it on Linux. [docs/checks.md](docs/checks.md) has the checks that play the game before a new version.
+- **The two movies at the start and the end:** [docs/films.md](docs/films.md).
+- **Your data:** the app has no network code. It sends nothing; you can make a report and send it yourself.
+
+The project has nothing to do with the makers of the game.
 
 ## The pictures of menus and maps without the big page file
 

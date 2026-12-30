@@ -34,6 +34,8 @@ private:
     const void* carKind_ = nullptr;
     std::vector<std::pair<const void*, std::unique_ptr<VehicleSound>>> others_;  // of the nearest other vehicles
     uint64_t carsHeard_ = 0;
+    std::unique_ptr<VehicleSound> steered_;  // of what the player steers from afar
+    const void* steeredIs_ = nullptr;
     bool driving_ = false;
     Decl entities_;
     std::unordered_map<uint64_t, SoundHandle> voices_;  // people say one thing at a time

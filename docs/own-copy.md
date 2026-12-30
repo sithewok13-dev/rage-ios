@@ -1,6 +1,6 @@
 # Playing with your own copy: getting the files onto a device
 
-State of things and a plan. Sizes are those of the PC version from Steam, English voices.
+How it works, and what is not tried. Sizes are those of the PC version from Steam, English voices.
 
 ## What is needed
 
@@ -50,21 +50,20 @@ Yes, as there is nothing to compute. What the choice costs is far below what loa
 The phone cannot fetch the game from Steam: that takes the owner's sign-in and Steam's own program. The files have to come
 from a computer or a drive.
 
-## Steps from here
+## What there is in the app
 
-1. `rage_copy` for whoever has a computer. Done, apart from a trial on Windows and with a second installation.
-2. In the app, "Choose the game's folder" on the first panel (`GameImport.mm`): the system's folder picker, which reaches
+1. In the app, "Choose the game's folder" on the first panel (`GameImport.mm`): the system's folder picker, which reaches
    drives at the USB-C socket and shared folders, then the sizes, a question, and the copy with what is done and how long it
-   still takes. It can be stopped, and goes on later from the file it was at, also after the app ended. Written; the check in
-   the simulator opens the picker and copies a made-up game of a few bytes. Not tried yet: a real drive, a shared folder,
-   gigabytes, and leaving the app in the middle of it. The time that is told beforehand comes from reading the folder for a
+   still takes. It can be stopped, and goes on later from the file it was at, also after the app ended. The check in
+   the simulator opens the picker and copies a made-up game of a few bytes. No test of ours covers a real drive, a shared folder,
+   gigabytes, or leaving the app in the middle of it. The time that is told beforehand comes from reading the folder for a
    second; the check knows a full device, a wrong folder, and a copy that broke off and goes on (`first_start.h` has the texts).
-3. On the same panel, only the first part of the world to begin with (9.7 GB, 9.3 GB without the sewers), the rest later: "Copy more of the game" in the
+2. On the same panel, only the first part of the world to begin with (9.7 GB, 9.3 GB without the sewers), the rest later: "Copy more of the game" in the
    menu, or where the story leads to a place that is not there yet. The first part includes the race that the story asks for,
    which is kept with the tracks. The app recommends everything wherever there is room for it: with the first part alone
    the story stops after the first wasteland.
-4. Say which edition it is. Other editions may have other patches or languages; the tool lists what it finds, but only the
-   one above has been looked at.
+
+Other editions may have other patches or languages; the tool lists what it finds, but only the one above has been looked at.
 
 ## What people bring instead, and what the app does
 

@@ -317,6 +317,37 @@ TEST(a_car_is_steered_from_afar_and_set_off) {
     CHECK(r.logged("lost the car") == 1 && !r.hud().remote && r.hud().gadgets == 0);
 }
 
+TEST(a_bomb_car_has_a_boost_and_a_handbrake_if_the_data_gives_it_them) {
+    float speed[2] = {};
+    for (const bool has : {false, true}) {
+        Yard r;
+        VehicleSpec& spec = r.assets.bombCars["vehicle/car"]->spec;
+        if (has) spec.setBoost(3), spec.boostSpeed = 2;
+        for (WheelSpec& w : spec.wheels) w.handbrake = has && w.hub.x < 0;
+        CHECK(r.start(""));
+        r.game->give("vehicle/rcbombcontroller", 1);
+        r.run(0.2);
+        CHECK(!r.hud().seated && !r.hud().remoteBoost);
+        r.press(&GameInput::gadget);
+        CHECK(r.hud().remote && r.hud().remoteBoost == has && r.hud().remoteHandbrake == has);
+        GameInput in;
+        in.forward = 1, in.boost = true;
+        r.run(0.8, in);
+        speed[has] = r.hud().speed;
+        std::vector<VehicleEvent> heard;
+        CHECK(r.game->steered(heard) != nullptr);
+        CHECK(std::any_of(heard.begin(), heard.end(), [](const VehicleEvent& e) { return e.type == VehicleEvent::Type::BoostStarted; }) == has);
+        CHECK(r.game->steered(heard) && heard.empty());
+        CHECK((r.hud().boost < 1) == has);
+        in = {}, in.handbrake = true;
+        r.run(0.3, in);
+        CHECK(r.hud().remote && r.hud().speed < speed[has]);
+        r.press(&GameInput::fire);
+        CHECK(!r.game->steered(heard));
+    }
+    CHECK(speed[1] > speed[0] * 1.2f);
+}
+
 // As when he is sent elsewhere while it drives about.
 TEST(a_car_that_was_out_is_with_him_in_the_next_level) {
     Yard r;

@@ -42,8 +42,9 @@ protected:
         const RaceDef& r = e->race;
         a.title = clean(text_(r.kind)), a.text = clean(text_(r.description));
         a.facts.push_back({"Track", clean(text_(r.track)), Tone::Plain, ""});
-        if (r.type == RaceDef::Type::TimeTrial && r.par > 0) a.facts.push_back({"Time to beat, three laps", raceTime(r.par), Tone::Plain, ""});
-        if (r.opponents > 0) a.facts.push_back({"Against, three laps", std::to_string(r.opponents), Tone::Plain, ""});
+        const std::string far = r.type == RaceDef::Type::Rally ? "first to " + std::to_string(r.points) + " points" : r.laps == 1 ? "one lap" : r.laps == 3 ? "three laps" : std::to_string(r.laps) + " laps";
+        if (r.type == RaceDef::Type::TimeTrial && r.par > 0) a.facts.push_back({"Time to beat, " + far, raceTime(r.par), Tone::Plain, ""});
+        if (r.opponents > 0) a.facts.push_back({"Against, " + far, std::to_string(r.opponents), Tone::Plain, ""});
         for (int i = 0; i < 3; ++i)
             if (r.certificates[i] > 0) a.facts.push_back({ordinal(i + 1) + " place", certificates(r.certificates[i]), Tone::Good, ""});
         if (!r.ownVehicle) a.facts.push_back({"Vehicle", "From the sponsor", Tone::Plain, ""});

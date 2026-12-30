@@ -5,7 +5,7 @@
 namespace rage::game {
 namespace {
 
-constexpr uint64_t kVehicleOwner = 1ull << 42, kHumOwner = 1ull << 43;
+constexpr uint64_t kVehicleOwner = 1ull << 42, kHumOwner = 1ull << 43, kSteered = 1ull << 49;
 constexpr size_t kOthers = 3;
 constexpr uint64_t kOtherCars = 1ull << 48;  // owners of their sounds; not all of them are entities of the level
 
@@ -25,12 +25,12 @@ GameSound::GameSound(const GameAssets& assets, uint32_t sampleRate) : assets_(as
 }
 
 GameSound::~GameSound() {
-    car_.reset(), others_.clear();
+    car_.reset(), others_.clear(), steered_.reset(), steeredIs_ = nullptr;
     emitters_.reset();
 }
 
 void GameSound::begin(Game& game) {
-    car_.reset(), others_.clear();
+    car_.reset(), others_.clear(), steered_.reset(), steeredIs_ = nullptr;
     driving_ = false;
     system_->stopAll();
     voices_.clear(), hums_.clear(), riding_.clear();
@@ -187,6 +187,13 @@ void GameSound::update(float dt, Game& game) {
         it->second->update(c->vehicle, c->events, dt);
         c->events.clear();
     }
+    std::vector<VehicleEvent> happened;
+    const Vehicle* steered = game.steered(happened);
+    if (steered != steeredIs_) {
+        steered_.reset(), steeredIs_ = steered;
+        if (steered) steered_ = std::make_unique<VehicleSound>(*system_, steered->spec(), kSteered), steered_->enter(*steered);
+    }
+    if (steered) steered_->update(*steered, happened, dt);
     emitters_->update(dt);
     system_->update(dt);
 }

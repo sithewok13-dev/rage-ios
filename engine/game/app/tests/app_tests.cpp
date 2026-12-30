@@ -22,6 +22,7 @@
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/menu_layout.h"
+#include "engine/game/app/sentences.h"
 #include "engine/game/app/stuck.h"
 #include "engine/game/app/units.h"
 #include "engine/game/play/bandit_traits.h"
@@ -1576,6 +1577,149 @@ TEST(touch_buttons_fit_for_both_hands) {
     CHECK_NEAR(l.scale, 1, 1e-6);
     CHECK_NEAR(l.button[int(TouchButton::Fire)].middle.x, 956 - 62 - 14 - 58, 1e-3);
     CHECK_NEAR(l.button[int(TouchButton::Fire)].middle.y, 440 - 21 - 14 - 108, 1e-3);
+}
+
+TEST(what_is_on_the_glass_in_each_state) {
+    using B = TouchButton;
+    const auto count = [](const TouchShown& s) { return std::count(s.begin(), s.end(), true); };
+    const auto on = [](const TouchShown& s, B b) { return s[size_t(b)]; };
+    game::HudState foot;
+    foot.weapons = 2, foot.ammoKinds = 2, foot.throwables = 1, foot.throwableKinds = 2, foot.gadgets = 1, foot.bandages = 1, foot.health = 50, foot.prompt = "Open";
+    TouchShown s = touchShown(foot);
+    CHECK(count(s) == 13 && !on(s, B::Scope) && !on(s, B::Boost) && !on(s, B::Accept));
+    foot.scope = true, foot.scopeLevels = 2;
+    CHECK(on(touchShown(foot), B::Scope));
+    foot.fists = true;  // a mounted gun says so too
+    s = touchShown(foot);
+    CHECK(on(s, B::Fire) && on(s, B::Use) && !on(s, B::Aim) && !on(s, B::Reload) && !on(s, B::Scope));
+    foot.seated = true;
+    s = touchShown(foot);
+    CHECK(on(s, B::Fire) && on(s, B::Use) && on(s, B::Heal) && !on(s, B::Jump) && !on(s, B::Crouch) && !on(s, B::Gadget));
+    foot.seated = false;
+    game::HudState car = foot;
+    car.driving = true;
+    s = touchShown(car);
+    CHECK(on(s, B::Boost) && on(s, B::Handbrake) && on(s, B::Use) && on(s, B::Throw) && !on(s, B::Fire) && !on(s, B::Jump) && !on(s, B::Recover) && !on(s, B::Heal));
+    car.vehicleWeapons = 2, car.stuck = true, car.repairs = 1, car.vehicleHealth = 1, car.vehicleMaxHealth = 2;
+    s = touchShown(car);
+    CHECK(on(s, B::Fire) && on(s, B::Weapon) && on(s, B::Recover) && on(s, B::Heal));
+    game::HudState other = foot;
+    other.remote = true;
+    s = touchShown(other);
+    CHECK(count(s) == 2 && on(s, B::Fire) && on(s, B::Use));
+    other.remoteBoost = other.remoteHandbrake = true;
+    s = touchShown(other);
+    CHECK(count(s) == 4 && on(s, B::Boost) && on(s, B::Handbrake));
+    other = foot, other.offer = true;
+    s = touchShown(other);
+    CHECK(count(s) == 2 && on(s, B::Accept) && on(s, B::Decline));
+    other = foot, other.film = true;
+    CHECK(count(touchShown(other)) == 1);  // to skip it
+    other = foot, other.rise.on = true;
+    CHECK(count(touchShown(other)) == 0);
+}
+
+TEST(small_buttons_are_as_large_as_a_fingertip) {
+    TouchShown all{};
+    for (int i = 0; i < int(TouchButton::Boost); ++i) all[size_t(i)] = true;
+    for (const float size : {Settings::kSmallest, 1.0f, Settings::kLargest})
+        for (const bool left : {false, true}) {
+            const TouchLayout l = layTouch({667, 375, 0, 0, 0, 0}, size, left, 60);
+            for (int i = 0; i < int(TouchButton::Boost); ++i) {
+                const TouchLayout::Spot& b = l.button[i];
+                CHECK(size < 1 || b.size >= 44);
+                CHECK(touchAt(l, all, b.middle) == i);
+                // Alone it has all of its place.
+                TouchShown one{};
+                one[size_t(i)] = true;
+                CHECK(touchAt(l, one, b.middle + Vec2{21.5f, -21.5f}) == i);
+                CHECK(touchAt(l, one, b.middle + Vec2{std::max(b.size, 44.0f) / 2 + 1, 0}) == -1);
+            }
+        }
+    // Between two of them it is the nearer one.
+    const TouchLayout l = layTouch({667, 375, 0, 0, 0, 0}, Settings::kSmallest, false, 60);
+    const Vec2 a = l.button[int(TouchButton::NextThrow)].middle, b = l.button[int(TouchButton::Melee)].middle;
+    CHECK(touchAt(l, all, a + (b - a) * 0.4f) == int(TouchButton::NextThrow));
+    CHECK(touchAt(l, all, a + (b - a) * 0.6f) == int(TouchButton::Melee));
+    CHECK(touchAt(l, {}, a) == -1);
+}
+
+TEST(no_text_under_the_buttons) {
+    TouchShown all{};
+    for (int i = 0; i < int(TouchButton::Boost); ++i) all[size_t(i)] = true;
+    for (const TouchArea& area : {TouchArea{667, 375, 0, 0, 0, 0}, TouchArea{812, 375, 50, 0, 50, 21}, TouchArea{1366, 1024, 0, 24, 0, 20}})
+        for (const bool left : {false, true})
+            for (const TextPlace want : {TextPlace{area.width / 2 - 50, 100}, TextPlace{area.width / 2 - 160, 320}, TextPlace{area.width / 2 - 200, 400}})
+                for (float top = 60; top + 40 < area.height - 90; top += 10) {
+                    const TouchLayout l = layTouch(area, 1, left, 60);
+                    const TextPlace p = besideButtons(l, all, want, top, top + 40);
+                    bool there = false, before = false;
+                    for (int i = 0; i < int(TouchButton::Boost); ++i) {
+                        const TouchLayout::Spot& b = l.button[i];
+                        const float x = b.middle.x - b.size / 2, y = b.middle.y - b.size / 2;
+                        const bool beside = y < top + 40 && y + b.size > top;
+                        there |= beside && x < p.x + p.width && x + b.size > p.x;
+                        before |= beside && x < want.x + want.width + 6 && x + b.size + 6 > want.x;
+                    }
+                    CHECK(!there && p.width >= std::min(want.width, 180.0f) && p.x >= 0 && p.x + p.width <= area.width);
+                    if (!before) CHECK(p.x == want.x && p.width == want.width);
+                    // And not over the stick, once it had to move.
+                    if (before && std::fabs(top + 20 - l.stick.y) < 60) CHECK(std::fabs(p.x + p.width / 2 - l.stick.x) >= 60 + p.width / 2);
+                }
+}
+
+TEST(who_goes_on_to_the_trigger_keeps_what_he_held) {
+    using B = TouchButton;
+    for (const B b : {B::Aim, B::Crouch, B::Boost}) {
+        TouchHolds h;
+        CHECK(!h.goesOn(b, 0));
+        h.down(b, 1), h.up(b, 3);
+        CHECK(h.goesOn(b, 3.1) == (b != B::Boost));  // the gap
+        h.down(B::Fire, 3.2);
+        CHECK(h.goesOn(b, 3.3) && h.goesOn(b, 9));
+        h.up(B::Fire, 9);
+        h.down(B::Fire, 9.2);  // one shot after another
+        CHECK(h.goesOn(b, 9.3));
+        h.up(B::Fire, 9.4);
+        CHECK(!h.goesOn(b, 9.8));
+        h.down(B::Fire, 9.9);  // too late
+        CHECK(!h.goesOn(b, 10));
+        h.up(B::Fire, 10);
+        CHECK(!h.goesOn(b, 10.1));
+        // The button itself again: from now on it counts.
+        h.down(b, 11), h.up(b, 12), h.down(B::Fire, 12.1), h.down(b, 12.2);
+        CHECK(!h.goesOn(b, 12.3));
+        h.up(b, 13), h.clear();
+        CHECK(!h.goesOn(b, 13.1));
+    }
+    // Who runs has let go, but not who was at the end of the stick already.
+    for (const bool before : {false, true}) {
+        TouchHolds r;
+        r.stick(before);
+        r.down(B::Crouch, 1), r.up(B::Crouch, 2), r.stick(before);
+        CHECK(r.goesOn(B::Crouch, 2.1));
+        r.stick(true);
+        CHECK(r.goesOn(B::Crouch, 2.1) == before);
+        r.down(B::Fire, 2.2);
+        CHECK(r.goesOn(B::Crouch, 5) == before);
+        r.stick(false), r.stick(true);
+        CHECK(r.goesOn(B::Crouch, 5) == before);  // while he fires it stays
+    }
+    TouchHolds h;
+    h.down(B::Reload, 1), h.up(B::Reload, 1.1), h.down(B::Fire, 1.2);
+    CHECK(!h.goesOn(B::Reload, 1.3) && !h.goesOn(B::Aim, 1.3));
+}
+
+TEST(long_messages_end_with_a_sentence) {
+    const auto room = [](size_t n) { return [n](const std::string& s) { return s.size() <= n; }; };
+    const std::string text = "Go to Mr. Smith.\n\nHe is \"there.\" Take 3.5 of it! Is that all? Yes";
+    CHECK(wholeSentences(text, "More.", room(100)) == text);
+    CHECK(wholeSentences(text, "", room(17)) == "Go to Mr. Smith.");
+    CHECK(wholeSentences(text, "More.", room(22)) == "Go to Mr. Smith. More.");
+    CHECK(wholeSentences(text, "More.", room(33)) == "Go to Mr. Smith. He is \"there.\"");
+    CHECK(wholeSentences(text, "", room(50)) == "Go to Mr. Smith. He is \"there.\" Take 3.5 of it!");
+    CHECK(wholeSentences(text, "", room(5)) == text);
+    CHECK(wholeSentences("", "More.", room(5)).empty());
 }
 
 TEST(the_stick_changes_sides) {

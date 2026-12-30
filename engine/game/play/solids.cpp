@@ -787,16 +787,56 @@ bool LevelSolids::trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, Entity
     bool found = traceSegment(world_.model(), a, b, contents, hit);
     Aabb box;
     box.add(a), box.add(b);
-    for (const Item& i : items_) {
-        if (!i.present || !i.solid || !i.box.overlaps(box)) continue;
-        TraceHit h;
-        if (!traceSegment(i.shape->model, i.axis.toLocal(a - i.origin), i.axis.toLocal(b - i.origin), contents, h)) continue;
-        if (found && h.fraction >= hit.fraction) continue;
-        h.position = a + (b - a) * h.fraction;
-        h.normal = i.axis.toWorld(h.normal);
-        hit = h, found = true;
-        if (entity) *entity = i.entity;
-    }
+    for (const Item& i : items_)
+        if (traceItem(i, a, b, box, contents, found, hit)) {
+            found = true;
+            if (entity) *entity = i.entity;
+        }
+    return found;
+}
+
+// Whether the segment hits it, and before what was found so far.
+bool LevelSolids::traceItem(const Item& i, Vec3 a, Vec3 b, const Aabb& box, uint32_t contents, bool found, TraceHit& hit) {
+    if (!i.present || !i.solid || !i.box.overlaps(box)) return false;
+    TraceHit h;
+    if (!traceSegment(i.shape->model, i.axis.toLocal(a - i.origin), i.axis.toLocal(b - i.origin), contents, h)) return false;
+    if (found && h.fraction >= hit.fraction) return false;
+    h.position = a + (b - a) * h.fraction;
+    h.normal = i.axis.toWorld(h.normal);
+    hit = h;
+    return true;
+}
+
+void LevelSolids::around(const Aabb& box, Around& out) const {
+    out.box = box;
+    out.solid.gather(world_.solid(), box);
+    gather(world_.model(), box, kContentsSolid | kContentsMonsterClip, out.polygons);
+}
+
+void LevelSolids::things(const Aabb& box, std::vector<uint32_t>& out) const {
+    out.clear();
+    for (size_t i = 0; i < items_.size(); ++i)
+        if (items_[i].present && items_[i].solid && items_[i].box.overlaps(box)) out.push_back(uint32_t(i));
+}
+
+bool LevelSolids::deepest(const Around& level, const std::vector<uint32_t>& things, const Capsule& c, Vec3 feet, float tolerance, Contact& out) const {
+    bool found = deepestContact(level.solid, c, feet, tolerance, out);
+    if (things.empty()) return found;
+    const Aabb box = capsuleBox(c, feet, 0);
+    for (const uint32_t n : things)
+        if (const Item& i = items_[n]; i.box.overlaps(box))
+            nearPlaced(i.shape->stops(Mover::Character), i.origin, i.axis, c, feet, 0, [&](const Contact& k) {
+                if (k.depth > tolerance && (!found || k.depth > out.depth)) out = k, found = true;
+            });
+    return found;
+}
+
+bool LevelSolids::trace(const Around& level, const std::vector<uint32_t>& things, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit) const {
+    bool found = traceSegment(level.polygons, a, b, contents, hit);
+    if (things.empty()) return found;
+    Aabb box;
+    box.add(a), box.add(b);
+    for (const uint32_t n : things) found |= traceItem(items_[n], a, b, box, contents, found, hit);
     return found;
 }
 

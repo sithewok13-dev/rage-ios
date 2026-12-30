@@ -66,6 +66,7 @@ constexpr size_t kMegabyte = 1 << 20;
 constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages are given up
 constexpr bool kPagesComeBack = true;              // off: they stay few until the next level
 constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
+constexpr float kRunsFrom = 0.96f;                  // of the stick's way ahead
 constexpr double kLogEvery = 30;                   // seconds
 constexpr double kQuiet = 0.8;                     // seconds, see waitForPlayer
 
@@ -131,6 +132,7 @@ struct SavingTo {
     GameButtonsView* _gameButtons;
     ArmsView* _arms;
     BOOL _scoped;  // the picture is seen through a scope
+    BOOL _seated, _remote;  // see HudState
     UILabel* _hud;
     UIStackView* _topButtons;
     UIStackView* _actionButtons;
@@ -407,6 +409,11 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
             // The first of all, while somebody speaks.
             _preview.title.clear(), _preview.text.clear();
             _preview.hintTouch = "Your left thumb walks: put it down at the lower left and push. Your right thumb looks around.", _preview.hintPad = "The left stick walks. The right stick looks around.";
+            _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
+        } else if ([scene isEqualToString:@"long"]) {
+            // All at once, and each as long as they get.
+            _preview.text = "The game tells of a new job in as many words as this. It takes all of the lines there are.\n\nWhere to go first is said here, and whom to ask for there. Then comes what to look out for on the way, and what to bring back. Of all this only whole sentences are shown, as many as there is room for. The last one would tell who waits for it.";
+            _preview.prompt = "Take something that has quite a long name";
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
@@ -2489,7 +2496,7 @@ static uint64_t ownState(uint64_t* bytes) {
     }
     TouchInput& touch = [_controls input];
     Vec2 move = touch.move(), look = touch.takeLook();
-    [_gameButtons addTo:in];
+    [_gameButtons addTo:in stickAtEnd:move.y > kRunsFrom];
     look = look * _settings.lookScale(false, _aimingNow);
     const game::HudState::Rise rise = _hudPreview ? _preview.rise : _level->play->game().rising() ? _level->play->game().hud().rise : game::HudState::Rise();
     if (_controls.stickHidden != (_usingPad || rise.on)) _controls.stickHidden = _usingPad || rise.on;  // it would lie under an arrow
@@ -2555,7 +2562,13 @@ static uint64_t ownState(uint64_t* bytes) {
             if (_settings.aimHolds(true)) in.aim |= aim;
             else if (aim && !_padAimWasDown) _gameButtons.aiming = !_gameButtons.aiming, in.aim = _gameButtons.aiming;
             _padAimWasDown = aim;
-            if (!_padHeld) {
+            if (_padHeld) {
+                // meant for something else
+            } else if (_remote) {
+                in.boost |= a, in.handbrake |= x || b, in.use |= y;
+            } else if (_seated) {
+                in.use |= y;
+            } else {
                 in.reload |= x, in.use |= y;
                 if (_settings.crouchHolds()) in.crouch |= b;
                 else if (b && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
@@ -2590,7 +2603,7 @@ static uint64_t ownState(uint64_t* bytes) {
     in.right = clampf(move.x, -1, 1);
     in.forward = clampf(move.y, -1, 1);
     // On the glass the stick pushed all the way forward runs.
-    in.sprint = _sprinting || (!_usingPad && in.forward > 0.96f);
+    in.sprint = _sprinting || (!_usingPad && in.forward > kRunsFrom);
     in.yaw = look.x;
     in.pitch = look.y * _settings.pitchSign();
     in.heal |= _healQueued;
@@ -2822,10 +2835,10 @@ static uint64_t ownState(uint64_t* bytes) {
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
         moving = &play.frame();
-        [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
+        [_gameHud keepClearOf:_gameButtons.hidden ? nullptr : &[_gameButtons layout]];
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
-        _scoped = hud.scope;
+        _scoped = hud.scope, _seated = hud.seated, _remote = hud.remote;
         if (!_arms.hidden && (hud.dead || hud.driving || hud.film || hud.offer)) [_arms close];
         if (_level->campaign && playing) {
             if (!_level->campaign->keeps()) {
@@ -2848,7 +2861,7 @@ static uint64_t ownState(uint64_t* bytes) {
         _camera.update(dt, in, &_level->collision);
         cam.nearPlane = _level->tuning.nearPlane;
         if (_hudPreview) {
-            [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
+            [_gameHud keepClearOf:_gameButtons.hidden ? nullptr : &[_gameButtons layout]];
             [_gameHud show:_preview fovY:cam.fovY];
             [_gameButtons show:_preview];
         }
@@ -2990,7 +3003,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
         @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : PressLog.shared.text, @"cancelledBy" : PressLog.shared.why ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting), @"pausedBy" : @(app::pauseText(_pausedBy)),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
-        @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
+        @"keysLeft" : @(_script.size()), @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
         // What was asked for, what the system says, and what may be in the way of going dark.
         @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
         @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_usingPad) ],

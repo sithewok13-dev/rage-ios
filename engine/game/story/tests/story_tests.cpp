@@ -1178,6 +1178,47 @@ TEST(a_save_between_two_levels) {
     CHECK(b.enter(&problem) && problem.empty() && !b.world->layerOn("lay/new"));
 }
 
+// What the first version that people played wrote to disk, of the made-up campaign above: the job done in the cave, and not
+// yet told to Ann. Never write this anew: whoever has played with that version goes on with such a file.
+const char* const kFirstSave =
+    "5247535601000000c002000000000000437fd82016db362401000900000067616d652f6361766506000000236665746368777777777777d73fe803000000000000050000006d6f757468777777777777"
+    "d73f030000000e000000696e76656e746f72792f636f696e050000000d000000696e76656e746f72792f637570010000000c000000776561706f6e2f6b6e69666501000000010000000a000000737461"
+    "74652f62656c6c0300000001000000070000006c61792f6375700000000000000000030000000a0000006a6f62732f6665746368021f0000006a6f62732f737570706f72742f737570706f72745f6761"
+    "6d655f7374617274032a0000006a6f62732f77617374656c616e64312f68616761722f68696464656e2f74616c6b5f746f5f64616e5f3101000000000100000004000000746f776ec30000000200af37"
+    "2aa756cfaf9e859aba3800000000000000000200000000000000000000000000000001000000070000006c61792f6e657701000000070000006c61792f637570010000000400000000000000015e0000"
+    "00000000000000000000000000000000803f0000000000000000000000000000803f0000000000000000000000000000803fffffffff0100000080c1000080c10000000000008041000080410000c042"
+    "0000c8420000c8420000000000000100000000000000000000000000000000010000000300000063617203000000010203c3000000020033b5432c54a0b96227394a7700000000000000001400000000"
+    "000000000000000000000001000000070000006c61792f63757001000000070000006c61792f637570010000000200000000000000015e000000000000484200000000000000000000803f0000000000"
+    "000000000000000000803f0000000000000000000000000000803fffffffff0100000080c1000080c10000000000008041000080410000c0420000c8420000c842000000000000010000000000000000"
+    "0000000000000000";
+
+TEST(a_save_of_the_first_version_goes_on) {
+    std::vector<uint8_t> file, bytes;
+    for (const char* c = kFirstSave; *c; c += 2) file.push_back(uint8_t(std::stoi(std::string(c, 2), nullptr, 16)));
+    std::string error;
+    CHECK(unpackSave(file, bytes, error));
+    Rig r;
+    CHECK(r.story.load(bytes, error) && error.empty());
+    CHECK(r.story.map() == "game/cave" && r.story.spot() == "mouth");
+    CHECK(r.story.jobs().state(kJob) == JobState::ReadyToTurnIn && r.story.gameState("state/bell") == 3);
+    CHECK(r.story.count("weapon/knife") == 1 && r.story.count("inventory/cup") == 1 && r.story.count("inventory/coin") == 5);
+    CHECK((r.story.extras()["car"] == std::vector<uint8_t>{1, 2, 3}));
+    std::string problem;
+    CHECK(r.enter(&problem) && problem.empty());
+    CHECK(r.world->tick() == 20 && !r.world->find("cup") && r.world->layerOn("lay/cup"));  // as he left it, and not from the start
+    r.story.goTo("town", "spot_a");
+    r.story.leave(*r.world);
+    CHECK(r.enter());
+    CHECK(!r.world->find("knife"));
+    // Saved by this version now, and nothing is given twice.
+    CHECK(r.story.load(r.story.save(*r.world, 2000), error) && r.enter());
+    r.look({0, 0, 0}, 0);
+    r.steps(1);
+    r.people->use(*r.world);
+    r.steps(1);
+    CHECK(r.story.jobs().state(kJob) == JobState::Completed && r.story.count("inventory/coin") == 15 && r.story.count("inventory/cup") == 0);
+}
+
 TEST(damaged_saves_change_nothing) {
     Rig r;
     r.story.newGame("town", "spot_a");

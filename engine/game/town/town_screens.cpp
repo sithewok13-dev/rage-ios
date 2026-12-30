@@ -442,7 +442,7 @@ public:
         const float side = std::min(230.0f, body.w * 0.32f), foot = 52 + 12;
         const Box pays{body.right() - side, body.y, side, body.h - foot}, table{body.x, body.y, body.w - side - 14, body.h - foot};
         p.widgets.push_back(card("table", table)), p.widgets.push_back(card("pays", pays));
-        p.widgets.push_back(textAt("pays title", {pays.x + 14, pays.y + 8, side - 28, 24}, "All four down pays", 14, 1, Tone::Dim));
+        p.widgets.push_back(textAt("pays title", {pays.x + 14, pays.y + 8, side - 28, 24}, "Your bet back, plus", 14, 1, Tone::Dim));
         static constexpr const char* const after[] = {"after 1 roll", "after 2 rolls", "after 3 rolls"};
         const float line = std::min(40.0f, (pays.h - 40) / 3);
         for (int i = 0; i < Tombstones::kRolls; ++i) {
@@ -564,7 +564,7 @@ public:
         if (on) p.widgets.push_back(picture("knife", {first + step * game_.knife() - knife / 2, top, knife, knife}, "arrowtriangle.down.fill", Kind::Symbol, hurt_ > 0 ? Tone::Bad : good_ > 0 ? Tone::Good : Tone::Plain));
         std::string say;
         Tone tone = Tone::Plain;
-        if (phase == Phase::Betting) say = "Stab when the knife is above the marked space. Three strikes and you lose.";
+        if (phase == Phase::Betting) say = "Stab above the marked space, and in time. Three strikes in a round and you lose.";
         else if (phase == Phase::Warmup) say = count();
         else if (phase == Phase::Playing) say = std::to_string(Fillet::kStabs - game_.stabs()) + " to go";
         else if (phase == Phase::Choice) say = "Round won. The next one is faster and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
@@ -672,7 +672,7 @@ public:
         }
         std::string say;
         Tone tone = Tone::Plain;
-        if (phase == Phase::Betting) say = "Listen, then play the same. One wrong note and you lose your bet.";
+        if (phase == Phase::Betting) say = "Listen, then play the same. One wrong note, or too slow, and you lose your bet.";
         else if (phase == Phase::Listening) say = "Listen...";
         else if (phase == Phase::Playing) say = game_.left() < 0.4f ? "Hurry, your turn!" : "Your turn", tone = game_.left() < 0.4f ? Tone::Bad : Tone::Accent;
         else if (phase == Phase::Choice) say = "Round won. The next tune is longer and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
