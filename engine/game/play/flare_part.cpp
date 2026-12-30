@@ -61,7 +61,9 @@ class FlarePart : public GamePart {
         const Vec3 eye = g.playerEye();
         const GameView v = g.view();
         const Vec3 ahead = forwardFromAngles(v.yaw, v.pitch);
-        for (int tried = 0, i = 0; tried < kSightsPerStep && i < 48; ++i) {
+        // Each of them once: where there is only one, it was looked for three times along the same line.
+        const int all = int(std::min<size_t>(lamps_.size(), 48));
+        for (int tried = 0, i = 0; tried < kSightsPerStep && i < all; ++i) {
             Lamp& l = lamps_[next_ = (next_ + 1) % lamps_.size()];
             const Entity* e = g.world().get(l.id);
             l.seen = false;
