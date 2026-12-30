@@ -22,6 +22,7 @@
 
 #include "engine/formats/fx_decl.h"
 #include "engine/game/play/arrow_sway.h"
+#include "engine/game/play/aside.h"
 #include "engine/game/play/assets.h"
 #include "engine/game/play/allegiance.h"
 #include "engine/game/play/bandit.h"
@@ -337,7 +338,7 @@ public:
     const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
     const WayGuide& guide() const { return guide_; }
     bool wayLow() const;  // it goes on where one has to crouch
-    std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
+    std::vector<Vec3> carWay() const { return floorWay_->beyond(motion_.feet); }  // on from here, where only the bomb car gets through
     bool plunges(const std::vector<Vec3>& line) const;  // whether it falls deeper than anybody survives, with no ladder or lift there
     Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
@@ -1043,9 +1044,9 @@ private:
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;
-    FloorWay floorWay_;
+    Aside<FloorWay> floorWay_;
     int lost_ = 0;  // for so many steps it has looked while there was no arrow
-    LastStretch lastStretch_;
+    Aside<LastStretch> lastStretch_;
     std::vector<Vec3> overLand();
     bool straightOn();
     Vec3 straightTo_, notFrom_;  // the goal that it went straight to, and where that turned out not to be free

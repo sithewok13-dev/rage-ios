@@ -126,6 +126,7 @@ Game::~Game() {
 }
 
 bool Game::start(const GameOptions& options, std::string& error) {
+    floorWay_.reset(), lastStretch_.reset();  // they work on what was there before
     if (!assets_.settled()) return error = "The paths of the level are not there yet.", false;  // see GameAssets::settle
     options_ = options;
     world_.reset();
@@ -185,7 +186,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
-    floorWay_ = {}, lost_ = 0, lastStretch_ = {}, straight_ = notStraight_ = false;
+    lost_ = 0, straight_ = notStraight_ = false;
     solids_->collect(*world_, assets_.shapes);
     for (const Entity& e : world_->entities())
         if (openers_.untouched(*world_, e)) solids_->stay(e.id);

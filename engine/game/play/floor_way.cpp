@@ -57,9 +57,9 @@ uint64_t large(float x, float y) { return uint64_t(uint32_t(int(std::floor(x / k
 
 void FloorWay::list() {
     about_.clear();
-    const std::vector<LevelSolids::Standing>& all = things_->standing();
-    for (size_t i = 0; i < all.size(); ++i) {
-        const Aabb& b = all[i].box;
+    stood_ = things_->standing();
+    for (size_t i = 0; i < stood_.size(); ++i) {
+        const Aabb& b = stood_[i].box;
         if (!b.valid() || !(length(b.max - b.min) < 1e5f)) continue;
         for (float x = std::floor(b.min.x / kLarge) * kLarge; x <= b.max.x; x += kLarge)
             for (float y = std::floor(b.min.y / kLarge) * kLarge; y <= b.max.y; y += kLarge) about_[large(x, y)].push_back(uint32_t(i));
@@ -172,7 +172,7 @@ float FloorWay::cast(Vec3 from, Vec3 to, float* up, bool car) const {
         const auto it = about_.find(square);
         if (it != about_.end())
             for (const uint32_t i : it->second) {
-                const LevelSolids::Standing& s = things_->standing()[i];
+                const LevelSolids::Standing& s = stood_[i];
                 const Vec3 end = from + d * (best / l);
                 if (std::max(from.x, end.x) < s.box.min.x || std::min(from.x, end.x) > s.box.max.x || std::max(from.y, end.y) < s.box.min.y || std::min(from.y, end.y) > s.box.max.y ||
                     std::max(from.z, end.z) < s.box.min.z || std::min(from.z, end.z) > s.box.max.z)

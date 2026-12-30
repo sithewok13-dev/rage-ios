@@ -98,6 +98,7 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
+    "  --paced        a step every 1/60 second as in the app, so that what works beside the game has its time; tells at the end how long steps took\n"
     "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
     "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
     "  --sums-from SECONDS  the same at every step from then on\n"
@@ -769,6 +770,9 @@ public:
         flush();
     }
     double slow = 1e9;  // milliseconds; longer steps of appPicture are said
+    bool paced = false;
+    std::chrono::steady_clock::time_point stepAt{};
+    std::vector<float> stepTimes;  // of a paced run
     int broken = 0;
 
     // Where the player fell, what was left, and who was near.
@@ -1165,7 +1169,13 @@ public:
             for (const float v : {in.forward, in.right, in.yaw, in.pitch, in.throttle}) pressed = hashBytes(&v, sizeof v, pressed);
             for (const bool b : {in.fire, in.aim, in.jump, in.use, in.reload, in.heal, in.sprint, in.crouch, in.throwItem, in.melee}) pressed = hashBytes(&b, sizeof b, pressed);
         }
+        if (paced) {
+            stepAt = std::max(stepAt + std::chrono::microseconds(1000000 / kTicksPerSecond), std::chrono::steady_clock::now() - std::chrono::milliseconds(4));
+            std::this_thread::sleep_until(stepAt);
+        }
+        const auto stepped = std::chrono::steady_clock::now();
         game->step(in);
+        if (paced) stepTimes.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - stepped).count());
         if (doingsToo) {
             if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
             for (const std::string& d : doings.look(game->hud(), in, game->playerFeet(), 1.0f / kTicksPerSecond)) std::printf("%8.2f  doing: %s\n", time(), d.c_str()), did.push_back(d);
@@ -1828,6 +1838,7 @@ int main(int argc, char** argv) {
         else if (o == "--sums-from") s.sums = true, s.sumsFrom = std::atof(next());
         else if (o == "--asks") s.asks = true;
         else if (o == "--slow") s.slow = std::atof(next());
+        else if (o == "--paced") s.paced = true;
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
         else if (o == "--sounds") s.table = next();
@@ -5410,6 +5421,11 @@ int main(int argc, char** argv) {
     if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
     if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; of light alone, without what moves by itself, %.1f and %d; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.lightMost), s.lightSeconds, double(s.faintMost), s.faintSeconds);
     if (s.watcher) s.watcher->report();
+    if (std::vector<float>& t = s.stepTimes; !t.empty()) {
+        std::sort(t.begin(), t.end());
+        const auto at = [&](double part) { return double(t[size_t(part * double(t.size() - 1))]); };
+        std::printf("paced: half of the steps took up to %.2f ms, 9 of 10 up to %.2f, 99 of 100 up to %.2f, the longest %.1f\n", at(0.5), at(0.9), at(0.99), at(1));
+    }
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
     return failures ? 1 : 0;
 }
