@@ -76,7 +76,7 @@ int SoundEmitters::load(const Decl& entities) {
 }
 
 void SoundEmitters::clear() {
-    for (Emitter& e : emitters_) sounds_.stop(e.handle);
+    for (Emitter& e : emitters_) sounds_.stop(e.handle, 0.05f, "all stopped");
     emitters_.clear();
     byName_.clear();
 }
@@ -140,7 +140,7 @@ bool SoundEmitters::speak(std::string_view entity, const std::string& recording,
     if (!e || !e->active || !e->ownWords) return false;
     PlayOptions o = at(e->position);
     o.parms = &e->words, o.loudspeaker = true;
-    sounds_.stop(e->handle);
+    sounds_.stop(e->handle, 0.05f, "next line");
     sound = e->handle = sounds_.play(recording, o);
     return true;
 }

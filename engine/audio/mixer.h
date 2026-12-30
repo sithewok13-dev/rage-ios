@@ -5,6 +5,7 @@
 // belongs to the control thread while Free or Finished and to the audio thread while Playing.
 // Parameters are "latest value wins", so nothing can overflow while the audio device is stopped.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -62,6 +63,18 @@ public:
     void setEchoLevel(float level) { echo_.setLevel(level); }
     void setMasterGain(float gain) { master_.store(gain, std::memory_order_relaxed); }
 
+    // For the tools: the power that each voice had at both ears since the last clear(), before the limiter: all of it, and what
+    // is above some 400 Hz, which is what the loudspeaker of a phone gives and words are understood by. Only for who renders
+    // on the control thread.
+    struct Meter {
+        float power[kVoices] = {}, high[kVoices] = {};
+        float filter[kVoices][2][2] = {};
+        float peak = 0, limiter = 1;  // the most before the limiter, the least that it left
+        int chunks = 0;
+        void clear() { std::fill(power, power + kVoices, 0.0f), std::fill(high, high + kVoices, 0.0f), peak = 0, limiter = 1, chunks = 0; }
+    };
+    void setMeter(Meter* meter) { meter_ = meter; }
+
     // For meters and tests.
     float limiterGain() const { return shownLimiter_.load(std::memory_order_relaxed); }
     float peak() const { return peak_.load(std::memory_order_relaxed); }  // before limiting, last chunk
@@ -77,6 +90,7 @@ private:
 
     uint32_t rate_;
     std::vector<float> kernels_;
+    Meter* meter_ = nullptr;
     std::unique_ptr<Voice[]> voices_;
     std::atomic<float> master_{1.0f};
     std::atomic<float> shownLimiter_{1.0f};
