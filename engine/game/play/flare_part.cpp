@@ -14,6 +14,7 @@ constexpr float kFarthest = 10000;     // where nothing else is said; also what 
 constexpr float kWakes = 0.12f;        // seconds until one is there once it is in sight
 constexpr float kSunAway = 12000;      // nothing farther hides it: the sky begins somewhere there
 constexpr int kSightsPerStep = 3;
+constexpr uint8_t kSightEvery = 4;    // steps between two looks at the same one; it takes twice as long to come or go
 constexpr uint32_t kHides = kSightContents | kContentsShotClip;  // some rocks are marked as nothing but what stops bullets
 constexpr float kSeenAs = 1280.0f / 720;  // the parts are given for a picture of this shape
 
@@ -25,6 +26,7 @@ struct Lamp {
     Vec4 color{1, 1, 1, 1};
     bool sun = false;  // in a direction, not at a place
     bool seen = false;
+    uint8_t since = kSightEvery;  // steps since it was looked for
     float shown = 0;  // 0..1
 };
 
@@ -65,6 +67,7 @@ class FlarePart : public GamePart {
         const int all = int(std::min<size_t>(lamps_.size(), 48));
         for (int tried = 0, i = 0; tried < kSightsPerStep && i < all; ++i) {
             Lamp& l = lamps_[next_ = (next_ + 1) % lamps_.size()];
+            if (l.since < kSightEvery) continue;
             const Entity* e = g.world().get(l.id);
             l.seen = false;
             if (!e || !e->present()) continue;
@@ -73,9 +76,9 @@ class FlarePart : public GamePart {
             if ((!l.sun && away > reach(l)) || away < 1 || dot(d, ahead) < 0.3f * away) continue;
             TraceHit hit;
             l.seen = away < l.clear * 1.5f || !g.solids().trace(eye, eye + d * (1 - l.clear / away), kHides, hit);
-            ++tried;
+            ++tried, l.since = 0;
         }
-        for (Lamp& l : lamps_) l.shown = clampf(l.shown + (l.seen ? dt : -dt) / kWakes, 0, 1);
+        for (Lamp& l : lamps_) l.since = uint8_t(std::min<int>(l.since + 1, kSightEvery)), l.shown = clampf(l.shown + (l.seen ? dt : -dt) / kWakes, 0, 1);
         time_ += double(dt);
     }
 
