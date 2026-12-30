@@ -4617,11 +4617,14 @@ int main(int argc, char** argv) {
             through = at < todo.size() && todo[at] == "through" && ++at;
             GamePart* part = s.game->part("meteors");
             if (!part || !part->busy()) part = s.game->part("stanley");
-            for (Vec3 to; part && s.game->driving() && before(end) && part->goal(*s.game, to);)
+            for (Vec3 to; part && s.game->driving() && before(end) && part->goal(*s.game, to);) {
+                const double was = s.time();
                 driveTo(to, end, 60, [&] {
                     Vec3 now = to;
                     return !part->goal(*s.game, now) || length(now - to) > 1;
                 });
+                if (s.time() <= was) s.step({});  // he is there and does not have it yet: without this no time would ever pass
+            }
         } else if (c == "courier") {
             const double end = s.time() + double(number(300));
             const float grip = number(1700);
