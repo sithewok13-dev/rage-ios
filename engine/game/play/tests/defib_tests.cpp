@@ -21,7 +21,7 @@ struct Defib : Rig {
         run(0.1);
     }
     // Until it is over; `wrong` swipes first. False: it was a death.
-    bool follow(int wrong = 0, bool hold = true) {
+    bool follow(int wrong = 0, bool hold = true, bool one = false) {
         for (int i = 0; i < 1500 && rise().on; ++i) {
             const HudState::Rise r = rise();
             GameInput in;
@@ -29,7 +29,7 @@ struct Defib : Rig {
                 in.riseLeft = wrong > 0 ? uint8_t(r.left % 4 + 1) : r.left;
                 if (wrong-- <= 0) in.riseRight = r.right;
             }
-            in.riseHold = hold && r.holding;
+            (one ? in.riseHalf : in.riseHold) = hold && r.holding;
             run(1 / 60.0, in);
         }
         return game->playerAlive();
@@ -47,6 +47,10 @@ TEST(who_falls_can_get_up_again_where_he_lies) {
     CHECK(r.game->hud().defibs == 1 && !r.rise().on);
     r.fall();
     CHECK(!r.game->playerAlive() && r.rise().on && r.game->rising());
+    // Whoever has a controller is not told of thumbs.
+    const HudState told = r.game->hud();
+    CHECK(told.text.find("thumbs") != std::string::npos && told.text.find("stick") == std::string::npos);
+    CHECK(told.textPad.find("sticks") != std::string::npos && told.textPad.find("triggers") != std::string::npos && told.textPad.find("thumb") == std::string::npos);
     CHECK(r.follow());
     CHECK(!r.game->rising() && !r.rise().on && r.game->phase() == Game::Phase::Playing);
     uint64_t beats = 0, begun = 0, stopped = 0;
@@ -62,6 +66,21 @@ TEST(who_falls_can_get_up_again_where_he_lies) {
     CHECK(!r.rise().on && !r.game->playerAlive());
     r.run(5);
     CHECK(r.game->playerAlive());
+}
+
+// With one hand the arrows go one after the other anyway.
+TEST(who_has_only_one_hand_gets_up_too) {
+    double took[2];
+    for (const bool one : {false, true}) {
+        Defib r;
+        CHECK(r.start(kFoe));
+        r.run(0.2);
+        r.fall();
+        const double begun = r.game->seconds();
+        CHECK(r.follow(0, true, one));
+        took[one] = r.game->seconds() - begun;
+    }
+    CHECK(took[1] > took[0]);
 }
 
 TEST(the_shock_is_for_enemies_only) {

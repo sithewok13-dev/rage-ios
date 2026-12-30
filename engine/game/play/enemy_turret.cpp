@@ -158,6 +158,15 @@ public:
         if (mode_ != Mode::Watch) turnMode(g, Mode::Watch);
         sinceSeen_ = 1e9f, seen_ = 0;
     }
+    bool guards(const Game& g, Vec3 feet) const {
+        if (friend_ || dead_ || !works_) return false;
+        const Vec3 from = transformPoint(place_, pivot_ + Vec3{0, 0, 8});
+        const auto open = [&](float up) {
+            const Vec3 to = feet + Vec3{0, 0, up}, d = local(to) - pivot_;
+            return length(d) <= spec_.range && std::fabs(bearingOf(d).yaw) <= spec_.arc && g.solids().sees(from, to) && g.solids().shootsPast(from, to);
+        };
+        return open(45) || open(64);
+    }
     bool offers() const { return !dead_ && spec_.vulnerable && up_ > 0.25f; }
 
     // ---- Target.
@@ -452,6 +461,12 @@ public:
     void targets(Game& g, std::vector<Target*>& out) override {
         for (const auto& t : all_)
             if (const Entity* e = g.world().get(t->entity()); e && e->present() && t->offers()) out.push_back(t.get());
+    }
+    bool guards(Game& g, Vec3 feet) override {
+        return std::any_of(all_.begin(), all_.end(), [&](const auto& t) {
+            const Entity* e = g.world().get(t->entity());
+            return e && e->present() && t->guards(g, feet);
+        });
     }
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
         for (const auto& t : all_) t->draw(g, frame, ahead);

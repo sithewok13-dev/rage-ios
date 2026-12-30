@@ -22,6 +22,38 @@ TEST(inflate_stored_and_fixed_blocks) {
     CHECK(inflateRaw(fixed, sizeof fixed, out, 12) == InflateResult::Ok && !std::memcmp(out, "abcabcabcabc", 12));
 }
 
+// The quick way writes ahead of where it is, but never behind the end, wherever the longest reference lies.
+TEST(inflate_stays_within_its_output) {
+    int wrong = 0, over = 0;
+    for (int letters = 40; letters < 340; ++letters)
+        for (int after = 0; after < 24; ++after) {
+            std::vector<uint8_t> in, want;
+            int bits = 0;
+            const auto put = [&](uint32_t v, int n) {  // lowest first
+                for (int i = 0; i < n; ++i, ++bits) {
+                    if (bits % 8 == 0) in.push_back(0);
+                    in.back() = uint8_t(in.back() | (v >> i & 1) << (bits % 8));
+                }
+            };
+            const auto code = [&](uint32_t v, int n) {  // highest first
+                for (int i = n; i-- > 0;) put(v >> i, 1);
+            };
+            const auto letter = [&](int c) { code(uint32_t(0x30 + c), 8), want.push_back(uint8_t(c)); };
+            put(1, 1), put(1, 2);  // the last block, with the fixed codes
+            for (int i = 0; i < letters; ++i) letter(i * 7 & 127);
+            code(0xc0 + 285 - 280, 8), code(9, 5), put(7, 3);  // 258 bytes from 32 before
+            for (int i = 0; i < 258; ++i) want.push_back(want[want.size() - 32]);
+            for (int i = 0; i < after; ++i) letter(i);
+            code(0, 7);
+            in.resize(in.size() + 32);
+            std::vector<uint8_t> out(want.size() + 32, 0xee);
+            wrong += inflateRaw(in.data(), in.size(), out.data(), want.size()) != InflateResult::Ok || std::memcmp(out.data(), want.data(), want.size()) != 0;
+            for (size_t i = want.size(); i < out.size(); ++i) over += out[i] != 0xee;
+        }
+    CHECK(wrong == 0);
+    CHECK(over == 0);
+}
+
 // inflateRaw has a quick way for the middle of the data, inflateStream has none: they must agree on everything.
 TEST(inflate_is_the_same_both_ways) {
     uint32_t seed = 9;

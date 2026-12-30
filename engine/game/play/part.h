@@ -45,6 +45,8 @@ public:
 
     // What of it can be hit now. Asked for in every step, after step(); the pointers have to last until the next.
     virtual void targets(Game&, std::vector<Target*>&) {}
+    // Whether something of it that waits for the player would fire at him there, also what is still folded away.
+    virtual bool guards(Game&, Vec3 /*feet*/) { return false; }
     // Something went off in the level. Its targets in reach have been struck already; this is for whatever else minds.
     virtual void blast(Game&, const ProjectileDef&, Vec3 /*at*/, EntityId /*by*/) {}
 
@@ -88,6 +90,7 @@ public:
     // Something would hurt the player in his vehicle. True: the vehicle has taken it.
     virtual bool shield(Game&, float /*amount*/, Vec3 /*from*/, EntityId /*by*/) { return false; }
     virtual bool busy() { return false; }      // not a moment for saving
+    virtual bool startsOver() { return false; }  // but whoever has to leave may, and does it anew when he comes back
     virtual bool fighting() { return false; }  // the same, unless the player has to leave
     virtual bool wakes() { return false; }  // the player is dead, and this part will bring him back
     virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's

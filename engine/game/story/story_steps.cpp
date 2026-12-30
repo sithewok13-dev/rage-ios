@@ -41,7 +41,6 @@ const std::vector<StoryStep>& storySteps() {
             {"gate", out, "player_start_wellspring", {{message, taken}}, {}},
             {"mayor", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{spring + "hidden/entrance_guard", done}, {spring + "hidden/entrance_open", done}, {message, ready}}, {}},
             {"end", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{message, done}}, {}},
-            {"prison", "game/wasteland1/prison", "player_start_from_wasteland", {{message, done}}, {}},
             {"clothes", town, foot, {{clothes, taken}}, {}},
             {"garage", town, foot, {{clothes, done}, {garage, taken}}, {{"playerarmor/wastelander", 1}}},
             {"arming", town, foot, {{mick, done}, {garage, done}, {arming, taken}}, {}},
@@ -84,6 +83,7 @@ const std::vector<StoryStep>& storySteps() {
             {"doctor_toxin", "game/wasteland1/scientist", "player_start_from_wasteland", {}, {{"inventory/jobitems/well_toxin", 1}}},
             {"darts", town, foot, {{spring + "deadlydelivery", done}, {spring + "secretdelivery", taken}}, {{"inventory/jobitems/mindcontroldarts", 1}, {"ammo/crossbow/controller", 6}}},
             {"rescue", out, "player_start_wellspring_vehicle", {{spring + "secretdelivery", done}, {rescue, taken}}, {{"inventory/jobitems/keys/authority_access_card", 1}}},
+            {"prison", "game/wasteland1/prison", "player_start_from_wasteland", {}, {}},
             // The resistance: the captain is free, his drive from the Ark, the data from the Dead City, and away in the airship.
             {"captain", town, foot, {{well, done}, {rescue, ready}}, {}},
             {"drive", out, "player_start_wellspring_vehicle", {{rescue, done}, {drive, taken}}, {}},
@@ -150,7 +150,16 @@ bool startAtStep(Story& story, DeclLibrary& decls, const std::string& name) {
     std::vector<std::pair<std::string, JobState>> jobs;
     for (size_t i = 0; i <= last; ++i)
         if (i == last || !all[i].beside) jobs.insert(jobs.end(), all[i].jobs.begin(), all[i].jobs.end());
-    story.startAt(all[last].map, all[last].spot, jobs, jobs.empty() ? std::set<std::string>() : layersAfter(decls, jobs.back().first, jobs.back().second));
+    std::set<std::string> layers = jobs.empty() ? std::set<std::string>() : layersAfter(decls, jobs.back().first, jobs.back().second);
+    // The lists of the last jobs are those of somebody who has won the best car. Nobody has here, so whoever has it still waits.
+    const auto state = [&](const std::string& job) {
+        JobState s = JobState::None;
+        for (const auto& [name, to] : jobs)
+            if (name == "jobs/wasteland2/subwaytown/" + job) s = to;
+        return s;
+    };
+    if (state("infiltratethepowerplant") != JobState::None && state("starkys_challenge2") != JobState::Completed) layers.insert("lay/job/subway/subway_starky");
+    story.startAt(all[last].map, all[last].spot, jobs, layers);
     for (size_t i = 0; i <= last; ++i)
         for (const auto& [item, n] : all[i].items)
             // What a job asked for is gone again when it is over.
