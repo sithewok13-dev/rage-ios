@@ -854,7 +854,8 @@ bool Bot::outflanks(GameInput& in, const Bandit& who) {
     const Vec3 feet = game_.playerFeet(), d = who.feet() - feet;
     const float away = flat(d), off = std::remainder(std::atan2(-d.y, -d.x) - who.yaw(), 2 * kPi);
     // Where he does not get round him in a while he shoots at the shield instead, which breaks in the end.
-    if (std::fabs(off) > Bandit::kShieldHalf + 0.05f) circled_ = 0;
+    // A newcomer does not go on for ever for the sake of a round now and then.
+    if (std::fabs(off) > Bandit::kShieldHalf + 0.05f) circled_ = habits.newcomer ? std::max(0.0f, circled_ - kStep) : 0;
     else if ((circled_ += kStep) > kCircles) {
         if (circled_ > 3 * kCircles) circled_ = 0;
         return false;
