@@ -804,7 +804,10 @@ static const NSTimeInterval kPatience = 90;
 - (void)testRaceAfterRace {
     NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
     XCTSkipIf(!game, @"without the made up game");
-    [self launch:@[ @"-RageTestGame", game ]];
+    // In a folder of its own: what it leaves in Slot 1 would have the next test asked whether it is sure.
+    NSString* const mine = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtPath:mine withIntermediateDirectories:YES attributes:nil error:nil]);
+    [self launch:@[ @"-RageTestGame", game, @"-RageTestDocuments", mine ]];
     [self pressAway:[self rowOf:@"New game"]];
     [self pressAway:[self rowOf:@"Slot 1"]];
     [[self rowOf:@"Play the opening"] tap];
@@ -856,6 +859,7 @@ static const NSTimeInterval kPatience = 90;
     [self waitFor:@"ownGame" toBe:@YES];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertEqualObjects([self status][@"level"], own);
+    [NSFileManager.defaultManager removeItemAtPath:mine error:nil];
 }
 
 // Where somebody stands in the made-up game, and that he does not go on walking: no thumb may stay held.
