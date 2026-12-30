@@ -89,7 +89,7 @@ public:
     std::string note() override { return note_; }
     bool hurries() const override { return !shower_; }
     bool busy() override { return self_ != kNoEntity; }
-    bool startsOver() override { return true; }  // see begin
+    bool mayLeave() override { return true; }  // it starts over, see begin
 
     // In a row the next one, wherever it is by now; of a shower the nearest that has come down.
     bool goal(Game& g, Vec3& to) override {

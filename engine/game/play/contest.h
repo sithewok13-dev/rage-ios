@@ -1,6 +1,7 @@
 // How a contest goes: its rounds, what each brings, and what is shown about it. Without a level or a picture; who tells
 // it what happens is contest_part.cpp.
 #pragma once
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <string>
@@ -8,6 +9,7 @@
 
 #include "engine/core/math.h"
 #include "engine/game/town/screen.h"
+#include "engine/game/world/state_io.h"
 
 namespace rage::game {
 
@@ -41,6 +43,7 @@ public:
     const std::vector<Round>& rounds() const { return rounds_; }
     int planned() const { return planned_; }  // rounds in all; 0: unknown
     int total() const;
+    void io(StateIo& io);  // for saving
     // One line for the display while it is running, empty when not.
     std::string line(const std::function<std::string(const std::string&)>& text) const;
 
@@ -62,6 +65,8 @@ public:
     // The next one for somebody who stands there; null: none now. What he has passed is behind him.
     const Vec3* next(Vec3 feet, int roundsOver);
     bool done() const { return next_ >= places_.size(); }
+    size_t passed() const { return next_; }
+    void goOnAfter(size_t passed) { next_ = std::min(passed, places_.size()); }  // for somebody who has come so far before
 
 private:
     std::vector<Place> places_;

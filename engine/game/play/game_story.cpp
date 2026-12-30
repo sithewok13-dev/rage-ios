@@ -389,7 +389,7 @@ const char* Game::unsettled(bool leaves) const {
     if (!leaves && std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return "something flies";
     if (options_.story && options_.story->leaving()) return "leaving";
     for (const auto& p : parts_)
-        if (p->failing() || (p->busy() && !(leaves && p->startsOver()))) return p->name();
+        if (p->failing() || (p->busy() && !(leaves && p->mayLeave()))) return p->name();
     if (driving()) return carStands() || (leaves && stoodLast()) ? nullptr : "the vehicle is off the ground";
     return (motion_.grounded && ride_.empty()) || (leaves && stoodLast()) ? nullptr : "in the air";
 }
