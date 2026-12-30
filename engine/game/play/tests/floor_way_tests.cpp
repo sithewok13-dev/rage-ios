@@ -194,6 +194,20 @@ TEST(who_stands_behind_a_counter_is_not_reached_through_the_wall_behind_him) {
     }
 }
 
+TEST(who_sits_against_something_solid_is_reached_from_where_he_is_seen) {
+    // What he leans on goes round his chest, but not as high as his head: from close by no place looks as if it were his.
+    Ground g({{{-900, -900, -50}, {900, 900, 0}}, {{-20, -20, 40}, {20, 20, 60}}});
+    g.way.seek(g.world, {0, 0, 0}, {}, {}, FloorWay::To::Near);
+    CHECK(g.way.size() == 0 && g.way.seeking());
+    for (int i = 0; i < 2000 && g.way.seeking(); ++i) g.way.step({-700, 0, 0}, 600);
+    CHECK(lengthOf(g.way.way({-700, 0, 0})) > 250);
+    // And where there is no floor at all it comes to an end.
+    Ground none({{{5000, 5000, -50}, {5100, 5100, 0}}});
+    none.way.seek(none.world, {0, 0, 0}, {}, {}, FloorWay::To::Near);
+    for (int i = 0; i < 20 && none.way.seeking(); ++i) none.way.step({-700, 0, 0}, 600);
+    CHECK(!none.way.seeking() && none.way.way({-700, 0, 0}).empty());
+}
+
 TEST(a_long_drop_is_only_taken_downwards) {
     Ground g({{{-600, -600, -50}, {0, 600, 0}}, {{0, -600, -50}, {600, 600, 500}}});
     const Vec3 low{-300, 0, 0}, high{300, 0, 500};

@@ -299,6 +299,21 @@ TEST(a_level_saved_with_a_part_of_its_script_goes_on_with_all_of_it) {
     }
 }
 
+TEST(what_waits_for_somebody_who_is_gone_does_not_keep_the_level_busy) {
+    Rig r;
+    useLevelScript(r.world, "float n; boolean more = true; void search( entity a, entity b ) { while ( more ) { n = n + 1; $guard.action_StartAnim( \"look\", true, true ); } n = -1; }\nvoid enough( entity a, entity b ) { more = false; }\n");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + relay("one", "search") + relay("two", "enough")));
+    r.world.activateByName("one", kNoEntity);
+    r.steps(3);
+    const double once = scriptGlobal(r.world, "n").number;
+    CHECK(once > 100);
+    r.steps(120);
+    CHECK(scriptGlobal(r.world, "n").number < 7 * once);
+    r.world.activateByName("two", kNoEntity);
+    r.steps(40);
+    CHECK(scriptGlobal(r.world, "n").number == -1);
+}
+
 TEST(what_a_job_brings_while_nobody_is_there_has_its_object) {
     const std::string script = "object charge { float ready; void init(); boolean use( entity actor, float state ); };\n"
                                "void charge::init() { ready = 1; }\nboolean charge::use( entity actor, float state ) { ready = 2; return true; }\n";

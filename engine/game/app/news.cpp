@@ -10,6 +10,7 @@ const std::vector<News>& news() {
              "Saves made in the power plant long after its boss can be loaded again.",
              "People no longer talk over each other in Subway Town, and subtitles go when the voice does.",
              "A skipped movie no longer cuts off what is said after it.",
+             "After loading, machines, loudspeakers and music sound as they did before.",
          }},
         {1899,
          "December 30, 2026",
