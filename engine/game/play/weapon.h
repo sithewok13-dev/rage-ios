@@ -156,7 +156,7 @@ public:
     int reserve() const { return reserve_; }
     void addAmmo(int n) { reserve_ += std::max(0, n); }
     void setReserve(int n) { reserve_ = std::max(0, n); }
-    void busy(float seconds) { wait_ = std::max(wait_, seconds), queued_ = false; }  // nothing happens for so long
+    void busy(float seconds) { wait_ = std::max(wait_, seconds), queued_ = asked_ = false; }  // nothing happens for so long
     void ready() { wait_ = 0; }
     bool bursting() const { return left_ > 0; }
     bool firstShot() const { return first_; }  // of a pull
@@ -183,6 +183,7 @@ private:
     size_t scope_ = 0;
     ReloadTimes times_;
     bool held_ = false, queued_ = false, loaded_ = false, waits_ = false;  // loaded_: only closing the gun is left
+    bool asked_ = false;                   // for a reload, in the pause after a shot
     bool counted_ = false, first_ = true;  // what the reload puts in is in; the shot is the first of its pull
 };
 
