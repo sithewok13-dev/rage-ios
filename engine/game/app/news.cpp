@@ -5,6 +5,14 @@ namespace rage::app {
 const std::vector<News>& news() {
     static const std::vector<News> kNews = {
         {0,
+         "December 31, 2026",
+         {
+             "Ground far away gets sharp while you stand still. Some of it stayed blurred before.",
+             "The Ghosts in the well do not know that you are coming until one of them sees you.",
+             "Fewer short hitches, most of all in the first seconds after loading.",
+             "New page in Help: Notices, with whose game this is and whose code is in here.",
+         }},
+        {2008,
          "December 30, 2026",
          {
              "Boost and fire at the same time: slide from the boost button to the fire button.",
