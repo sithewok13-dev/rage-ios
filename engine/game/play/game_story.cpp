@@ -1074,18 +1074,17 @@ void Game::findWay() {
                         if (std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return FloorWay::crosses(way[i - 1], way[i], b); })) return false;
                     return true;
                 };
-                constexpr int kAsked = 4;  // each half second
-                if (past() || lengthSq(asideTo_ - wayTo_) > 1 || (aside_ && length(*aside_ - motion_.feet) < kBody * 2)) aside_.reset(), asideTo_ = wayTo_;
-                if (!past()) {
-                    bool leads = false;
-                    for (int n = 0; n < kAsked && !leads; ++n) {
-                        const std::optional<Vec3> at = aside_ ? aside_ : stepsAside();
-                        aside_.reset();
-                        if (!at) continue;
-                        planPast({}, &*at);
-                        if (leads = past(); leads) aside_ = at, guide_.begin(motion_.feet, {*at}, ground);
-                    }
-                    if (!leads) plan();
+                constexpr int kForgets = 30 * 60;  // ticks. Something may have opened by then
+                const bool other = lengthSq(asideTo_ - wayTo_) > 1, leadsPast = past();
+                if (leadsPast || other || (aside_ && length(*aside_ - motion_.feet) < kBody * 2)) aside_.reset(), asideTo_ = wayTo_;
+                if (other || length(asideFrom_ - motion_.feet) > kBody * 2 || ticks_ - asideSince_ > kForgets) asideTried_ = 0, asideFrom_ = motion_.feet, asideSince_ = ticks_;
+                if (!leadsPast) {
+                    // Each takes a whole search, so it is one each time, and none again that led nowhere.
+                    const std::optional<Vec3> at = aside_ ? aside_ : stepsAside();
+                    aside_.reset();
+                    if (at) planPast({}, &*at);
+                    if (at && past()) aside_ = at, guide_.begin(motion_.feet, {*at}, ground);
+                    else plan();
                 }
             }
             if (car) shutForCar(line);
@@ -1666,16 +1665,22 @@ EntityId Game::blockedBy(const std::vector<Vec3>& line) {
 std::optional<Vec3> Game::stepsAside() {
     constexpr int kWays = 8;
     constexpr float kFar[] = {150, 300, 450};
-    const int n = asideNext_++ % (kWays * int(std::size(kFar)));
-    const float a = float(n % kWays) * 2 * kPi / kWays;
-    Vec3 at = motion_.feet + Vec3{std::cos(a), std::sin(a), 0} * kFar[n / kWays];
-    TraceHit hit;
-    float z = at.z;
-    for (const float up : {30.0f, 60.0f})
-        if (solids_->trace(motion_.feet + Vec3{0, 0, up}, at + Vec3{0, 0, up}, kContentsSolid | kContentsPlayerClip, hit)) return std::nullopt;
-    if (!treadAt(at, z) || std::fabs(z - at.z) > 40) return std::nullopt;
-    at.z = z;
-    return at;
+    constexpr int kAll = kWays * int(std::size(kFar));
+    for (int i = 0; i < kAll; ++i) {
+        const int n = asideNext_++ % kAll;
+        if (asideTried_ & 1u << n) continue;
+        asideTried_ |= 1u << n;
+        const float a = float(n % kWays) * 2 * kPi / kWays;
+        Vec3 at = motion_.feet + Vec3{std::cos(a), std::sin(a), 0} * kFar[n / kWays];
+        TraceHit hit;
+        float z = at.z;
+        bool free = true;
+        for (const float up : {30.0f, 60.0f}) free = free && !solids_->trace(motion_.feet + Vec3{0, 0, up}, at + Vec3{0, 0, up}, kContentsSolid | kContentsPlayerClip, hit);
+        if (!free || !treadAt(at, z) || std::fabs(z - at.z) > 40) continue;
+        at.z = z;
+        return at;
+    }
+    return std::nullopt;
 }
 
 // What carries the player on: ziplines, one way, and the lift that hangs on a chain.

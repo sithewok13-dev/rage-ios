@@ -740,6 +740,9 @@ private:
     void lastGrinder();                 // and for the lock before him
     std::optional<Vec3> aside_;         // a few steps from here, from where the paths know a way round what is shut
     Vec3 asideTo_;
+    Vec3 asideFrom_;                    // where he stood when these were asked about, a bit for each
+    uint32_t asideTried_ = 0;
+    uint64_t asideSince_ = 0;
     int asideNext_ = 0;
     std::optional<Vec3> stepsAside();   // the next place to ask about
     EntityId grindsAt_ = kNoEntity;     // the one that the arrow led to
