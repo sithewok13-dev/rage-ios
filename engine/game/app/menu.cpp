@@ -625,9 +625,10 @@ void Menu::build() {
         add(heading("By touch, in a vehicle"));
         add(text("The stick", "Forward: drive. Back: brake and reverse. Left and right: steer."));
         add(text("Crosshair, two arrows", "Fire, next weapon, if your vehicle has weapons"));
-        add(text("Lightning bolt, exclamation mark, hand", "Boost, handbrake, get out"));
+        add(text("Lightning bolt, exclamation mark, hand", "Boost, handbrake, get out. From the bolt straight to the crosshair: the boost goes on while you fire."));
         add(text("Slanted arrow, two round arrows", "Use the chosen item, such as a mine or a shield; choose another one"));
         add(text("First-aid kit, round arrow in a circle", "Repair, back on the wheels"));
+        add(text("A bomb car", "It drives in the same way. The crosshair sets it off."));
         add(heading("Controller, on foot"));
         pad("Left stick, right stick", "Move, look. Press the left one to run, the right one for a melee attack.");
         pad("[RT], [LT]", "Fire, aim");

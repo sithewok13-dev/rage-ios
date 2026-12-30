@@ -172,6 +172,7 @@ public:
     Vehicle vehicle;
     ChaseCamera camera;
     float health = 12, signal = 1, playerYaw = 0;
+    std::vector<VehicleEvent> events;  // for the sound
     bool off = false;  // it is about to go off
 
     EntityId entity() const override { return kNoEntity; }
@@ -298,12 +299,20 @@ public:
         view_.eye = c.eye, view_.yaw = c.yaw, view_.pitch = c.pitch, view_.fovY = c.fovY;
         return &view_;
     }
+    const Vehicle* steered(std::vector<VehicleEvent>& happened) override {
+        if (!remote_) return nullptr;
+        happened = std::exchange(remote_->events, {});
+        return &remote_->vehicle;
+    }
+
     void hud(const Game&, HudState& h) override {
         h.gadget = shownName_, h.gadgets = shownCount_, h.stronger = boostLeft_;
         if (reach_ && h.prompt.empty()) h.prompt = "Pick it up";
         if (!remote_) return;
         h.remote = true, h.signal = remote_->signal, h.prompt = "Blow it up";
-        h.speed = std::fabs(remote_->vehicle.speed()) / 39.37f * 3.6f;
+        h.speed = std::fabs(remote_->vehicle.speed()) / 39.37f * 3.6f, h.boost = remote_->vehicle.boostLeft();
+        h.remoteBoost = remote_->spec.boostLevel > 0;
+        h.remoteHandbrake = std::any_of(remote_->spec.wheels.begin(), remote_->spec.wheels.end(), [](const auto& w) { return w.handbrake; });
         h.fade = std::max(h.fade, 0.75f * (1 - remote_->signal));
     }
 
@@ -655,10 +664,12 @@ private:
         g.solids().near(r.vehicle.position(), 500, r.ground.placed);
         DriveInput d = driveFromStick({clampf(in.right, -1, 1), clampf(in.forward, -1, 1)});
         if (in.throttle != 0) d.throttle = clampf(in.throttle, -1, 1), d.steer = clampf(in.right, -1, 1);
-        d.engine = true, d.handbrake = in.handbrake;
+        d.engine = true, d.handbrake = in.handbrake, d.boost = in.boost;
         r.vehicle.step(d);
-        for (const VehicleEvent& e : r.vehicle.takeEvents())
+        for (const VehicleEvent& e : r.vehicle.takeEvents()) {
             if (e.type == VehicleEvent::Type::Recovered) r.camera.reset(r.vehicle);
+            if (r.events.size() < 64) r.events.push_back(e);  // nobody may listen
+        }
         r.camera.step(r.vehicle, {in.yaw, in.pitch});
         const float away = length(r.vehicle.position() - g.playerFeet());
         r.signal = 1 - clampf((away - (r.def.range - r.def.noise)) / std::max(1.0f, r.def.noise), 0, 1);

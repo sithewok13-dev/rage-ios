@@ -469,6 +469,12 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, _app.staticTexts[@"objective"].frame));
         XCUIElement* distance = _app.staticTexts[@"distance"];
         if (distance.exists && distance.label.length) XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, distance.frame));
+
+        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"long" ]]];
+        XCTAssertTrue([message waitForExistenceWithTimeout:kPatience]);
+        [self screenshot:[look stringByAppendingString:@"long"]];
+        for (NSString* text in @[ @"message", @"speech", @"prompt" ]) [self checkClear:_app.staticTexts[text]];
+        XCTAssertTrue([message.label hasPrefix:@"The game tells"] && [message.label hasSuffix:@"."] && ![message.label containsString:@"The last one"], @"%@", message.label);
     }
 
     [self openMenu];
@@ -633,6 +639,8 @@ static const NSTimeInterval kPatience = 90;
     [self pressAway:help];
     XCUIElement* const feedback = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send a report'"]].firstMatch;
     [self press:feedback for:_app.alerts.firstMatch];
+    // Between the dialog and the sheet the menu is free for a moment too: only when no key is left is it over.
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return [[self statusNow][@"keysLeft"] isEqual:@0]; }]);
     XCTAssertTrue([self within:kPatience comes:^BOOL { return !self->_app.alerts.firstMatch.exists && feedback.isHittable; }]);
     [self screenshot:@"look-pad-help"];
     // What each button on the glass is for. On a tablet the menu ends above the lower fifth.
@@ -916,10 +924,11 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertTrue([line hasPrefix:beginning], @"%@", line);
     };
     __block std::vector<double> last = [self middleOfTheScreen];
+    __block NSDate* since = [NSDate date];
     XCTAssertTrue([self within:kPatience comes:^BOOL {
         const BOOL still = [[self statusNow][@"pagesWaiting"] intValue] == 0 && [self changedSince:last] == 0;
-        if (!still) last = [self middleOfTheScreen];
-        return still;
+        if (!still) last = [self middleOfTheScreen], since = [NSDate date];
+        return -since.timeIntervalSinceNow > 5;  // far off the finer pages come last, after a moment without any
     }], @"the picture never comes to rest");
     const std::vector<double> first = last;
     const std::vector<double>* const before = &first;

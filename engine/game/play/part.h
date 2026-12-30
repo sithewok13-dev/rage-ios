@@ -97,6 +97,8 @@ public:
     virtual bool mayLeave() { return false; }  // busy, but whoever has to leave may
     virtual bool fighting() { return false; }  // the same, unless the player has to leave
     virtual bool wakes() { return false; }  // the player is dead, and this part will bring him back
+    // What the player steers from afar, to be heard, and what happened to it since the last call.
+    virtual const Vehicle* steered(std::vector<VehicleEvent>& /*happened*/) { return nullptr; }
     virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's
 
     virtual void state(StateIo&) {}  // for saving, and when the level is left; reading what is no good must do no harm

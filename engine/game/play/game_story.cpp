@@ -2556,18 +2556,36 @@ void Game::warnOfMissing() {
     }
 }
 
+constexpr float kSaidAll = 0.6f;  // seconds; between two sentences it is quiet for a moment
+constexpr float kJobWaits = 60;
+
 void Game::tellNews() {
     warnOfMissing();
     using Kind = Notice::Kind;
     bool things = false, money = true;
-    for (const Notice& n : options_.story->takeNotices()) {
+    // What a new job is about waits until whoever gave it has said all, as there may be no room for both.
+    saidNothing_ = people_ && !people_->subtitle().text.empty() ? 0 : saidNothing_ + kStep;
+    // The words may begin a moment after the job, and while another message is still up.
+    const bool later = newJobFor_ < kSaidAll || ((saidNothing_ < kSaidAll || messageFor_ > 0 || !news_.empty()) && newJobFor_ < kJobWaits);
+    const float waited = std::exchange(newJobFor_, 0);
+    std::set<std::string> waiting;
+    for (Notice& n : options_.story->takeNotices()) {
+        if ((n.kind == Kind::JobAccepted && later) || (n.kind == Kind::JobReady && waiting.count(n.decl))) {
+            waiting.insert(n.decl);
+            if (waited <= 0 && newJobFor_ <= 0) sound("ui/event/job_updated", playerEye());
+            newJobFor_ = waited + kStep;
+            options_.story->tellLater(std::move(n));
+            continue;
+        }
+        if (const JobState s = world_->jobs().state(n.decl); n.kind == Kind::JobAccepted && s != JobState::Accepted && s != JobState::ReadyToTurnIn) continue;  // over in the meantime
         const std::string name = n.key.empty() ? "" : assets_.strings.get(n.key);
         switch (n.kind) {
         case Kind::JobAccepted:
             news_.push_back({name, assets_.strings.get(world_->jobs().jobSummary(n.decl)), 7});
+            log("tells of " + n.decl);
             // Rather now than at the door.
             if (const std::string& why = lacking(n.decl); !why.empty()) warned_.insert(why), news_.push_back({name, why, 9}), log("says " + why);
-            sound("ui/event/job_updated", playerEye());
+            if (waited <= 0) sound("ui/event/job_updated", playerEye());
             break;
         case Kind::JobReady:
             news_.push_back({"Ready to hand in", name, 6});

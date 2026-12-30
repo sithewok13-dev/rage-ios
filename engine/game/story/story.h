@@ -147,6 +147,7 @@ public:
     // a level there is no world.
     void raceOver(const std::string& race, int place, World* world = nullptr);
     std::vector<Notice> takeNotices() { return std::exchange(notices_, {}); }
+    void tellLater(Notice n) { notices_.push_back(std::move(n)); }  // of those just taken: also after a load, or in the next level
     Objective objective(World& world);
     // Nothing leads to that way out but through this door, which nobody can open: another one is shown as long as that is so.
     // Without a door: no way leads back up to it from where the player has got to.
