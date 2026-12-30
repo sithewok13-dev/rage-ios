@@ -823,6 +823,17 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (differs) m.woundedName = m.meshName + " " + skin->second;
         else m.woundedMaterials.clear();
     }
+    // Nobody of these is kept, only what was read for them.
+    if (!out.race) {
+        JobLog jobs(*out.decls);
+        World level(*out.decls, jobs);
+        PeopleSources sources = peopleFromGame(game, out.clips, *out.decls, nullptr);
+        sources.model = [&](const std::string& def) {
+            const CharacterModel* m = out.model(def);
+            return m ? &m->model : nullptr;
+        };
+        if (level.load(out.entities, map, out.volumes, WorldOptions(), ignored)) readPeople(level, std::move(sources), *out.decls);
+    }
     out.loadTimes = timeOf("things of the game", secondsSince(begun)) + ", " + timeOf("solids", solidsTook) + " beside them, " + timeOf("waited", solidsWaited) + " for those";
     if (!out.model(kHands)) return error = map + ": the player's hands could not be read", false;
     return true;

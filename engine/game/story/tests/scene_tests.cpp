@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <string>
 
 #include "engine/game/story/people.h"
@@ -1316,6 +1317,27 @@ TEST(how_people_sit_and_stand_from_the_start) {
     r.people->sendTo(r.world->find("chair")->id, "hands_relaxed/lean");
     r.seconds(5);
     CHECK(pose("other") == "hands_relaxed/lean" && pose("leans") == "hands_relaxed/idle4");
+}
+
+// What people begin with is read before the game starts, and changes nothing in the level.
+TEST(what_people_begin_with_is_read_beforehand) {
+    Rig r(entity("ben", "idAI2", at(300, 0) + "aiEditable = { behaviors = { decl = \"behaviors/settlers/calm\"; } } aiConstants = { animation = { animWebs = { num = 1; animWebs[0] = \"w\"; } } } renderModelInfo = { model = \"guys/ben.md6\"; }"));
+    r.files["animweb/w"] = "{ subWebs { subWeb \"hands_relaxed\" {\nnode \"idle\" { blendTrees { tree { anims { alias {\nname \"idle\"\nwrap WRAP_REPEAT\n} } } } edges { } }\n} } }";
+    r.bodies = true;
+    CHECK(r.enter());
+    std::set<std::string> clips;
+    static const AnimatedModel none;
+    PeopleSources s;
+    s.model = [](const std::string&) { return &none; };
+    s.clip = [&](const auto&, const std::string& name) { return clips.insert(name).second, std::make_shared<const AnimClip>(); };
+    const std::vector<uint8_t> before = r.world->saveState();
+    readPeople(*r.world, s, r.decls);
+    CHECK(clips.count("idle"));
+    CHECK(r.world->saveState() == before);
+    r.files.clear();  // the web is there already
+    r.seconds(0.1);
+    CHECK(r.people->find(r.world->find("ben")->id)->pose() == "hands_relaxed/idle");
+    readPeople(*r.world, PeopleSources(), r.decls);  // without anything to read from
 }
 
 // A tool is a model without joints, and the body says where it goes.
