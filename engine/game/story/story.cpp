@@ -1628,7 +1628,8 @@ std::vector<Entrance> Story::entrances() const {
 
 void Story::forgetEntrances() { extras_.erase(kEntered); }
 
-std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes) {
+std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes, bool* over) {
+    if (over) *over = false;
     StateIo io(bytes);
     SaveInfo info;
     bool newer = false;
@@ -1637,7 +1638,9 @@ std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes) {
     DeclLibrary none;
     Story story(none);
     story.state(io);
-    return io.failed() ? std::vector<Entrance>() : story.entrances();
+    if (io.failed()) return {};
+    if (over) *over = story.jobs_.state(kLastJob) == JobState::Completed;
+    return story.entrances();
 }
 
 bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {

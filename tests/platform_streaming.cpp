@@ -265,6 +265,19 @@ TEST(etc2_blocks_are_the_same_as_ever) {
     CHECK(rgb == 0x2195b436f0c595e2ull && alpha == 0x3e5d4b34e3216fa3ull);
 }
 
+// The sum is what a decoder by somebody else (texture2ddecoder 1.0.6) makes of the same blocks: all five kinds, and alpha.
+TEST(etc2_is_read_as_others_read_it) {
+    uint32_t r = 1;
+    uint64_t sum = 0xcbf29ce484222325ull;
+    for (uint32_t n = 0; n < 50000; ++n) {
+        uint8_t block[16], out[64];
+        for (uint8_t& b : block) r = r * 1664525 + 1013904223, b = uint8_t(r >> 16);
+        decodeEtc2Rgba(block, out);
+        for (uint8_t v : out) sum = (sum ^ v) * 0x100000001b3ull;
+    }
+    CHECK(sum == 0x3ba62898fac25b00ull);
+}
+
 TEST(streamer_loads_what_the_view_needs) {
     std::shared_ptr<FakePages> source;
     Client c(floorScene(32, 64, &source), size_t(64) << 20);

@@ -5,6 +5,8 @@
 #include <set>
 
 #include "engine/game/play/part.h"
+#include "engine/game/play/deeds.h"
+#include "engine/game/race/race_defs.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/story/story.h"
 #include "engine/game/town/crafting.h"
@@ -54,6 +56,7 @@ constexpr const char *kFirstJob = "jobs/wasteland1/hagar/quell_bandit_threat", *
 constexpr float kFromTable = 300, kStillNear = 3000;
 // Some jobs go away for good with the story, and nobody says so. Told are those that pay with a weapon or a recipe, in this order.
 constexpr const char* kLastCall = "own/last_call/";
+constexpr const char* kLabCard = "inventory/collectorcard/regime_mutant";
 constexpr const char* kLetter = "jobs/wasteland1/hagar/dans_message";
 constexpr struct {
     const char *job, *pay, *what, *pays;
@@ -61,6 +64,12 @@ constexpr struct {
     {"jobs/wasteland1/outrigger/repair_radio_tower", "weapon/regimeshotgun", "repair the radio tower", "shotgun"},
     {"jobs/wasteland1/outrigger/signaling_the_guard_tower", "inventory/recipes/adrenaline_health_pack", "signal the guard tower", "recipe"},
 };
+// Who says yes to the flight to the second town is on it, and when he is back the rival in the first has no race for him
+// any more. No shop has what that brings. So he hears of it when he has what the one who offers the flight waits for.
+constexpr const char *kFlight = "jobs/wasteland1/wellspring/traveltosubwaytown", *kBeforeFlight = "jobs/wasteland1/wellspring/retrieveresearchdata",
+                     *kFirstCountry = "wasteland1", *kFirstTown = "wellspring", *kRival = "jobs/wasteland1/wellspring/starkys_challenge", *kRivalAfter = "jobs/wasteland1/wellspring/cuprinoneeded";
+// And the second town has no more races and no more banjo once the way through the blockade is open.
+constexpr const char *kBridge = "jobs/wasteland2/subwaytown/assault_the_bridge", *kSong = "RAGE_STAT_MINIGAME_TWITCH_HARDEST_SONG_COMPLETE";
 // And for who does not get on at all.
 constexpr const char* kEasierHint = "own/easier";
 // Nobody says how to walk and to drive, nor what to do in the Ark: there is no job yet, and no arrow. For who stands still.
@@ -400,12 +409,42 @@ private:
         }
     }
 
+    // The same for what is lost later on.
+    void endsLater(Game& g) {
+        if (!g.story() || Race::of(g) || quiet_ < kQuiet || !g.calm()) return;
+        const JobLog& jobs = g.world().jobs();
+        Hint h;
+        h.seconds = 16;
+        const JobState race = jobs.state(kRival), data = jobs.state(kBeforeFlight);
+        const std::string level = g.assets().map.substr(g.assets().map.rfind('/') + 1);
+        if ((data == JobState::ReadyToTurnIn || data == JobState::Completed) && jobs.state(kFlight) == JobState::None && (level == kFirstCountry || level == kFirstTown) &&
+            jobs.state(kRivalAfter) == JobState::Completed && race != JobState::Completed) {
+            h.name = kLastCall + std::string("starky");
+            h.touch = race == JobState::ReadyToTurnIn ? "Get your prize from Starky in Wellspring before you leave for Subway Town. After that it is lost."
+                                                      : "Starky in Wellspring still wants to race you, for a ram for your Cuprino. That race is gone once you leave for Subway Town, where the story goes on next.";
+        } else if (jobs.state(kBridge) == JobState::Accepted) {
+            Deeds* const d = g.deeds();
+            const std::vector<RaceEntry> races = raceList(*g.assets().decls, *g.story(), {"circuit5", "circuit6"});
+            const bool race = std::any_of(races.begin(), races.end(), [&](const RaceEntry& r) { return !d || d->count("won/" + r.race.name) == 0; });
+            const bool song = !d || d->count(kSong) == 0;
+            const bool card = g.inventory().count(kLabCard) == 0;  // carts stand in the door of the laboratory then
+            if (!race && !song && !card) return;
+            const std::string when = " once both generators at the blockade are destroyed.";
+            h.name = kLastCall + std::string("blockade");
+            if (race || song) h.touch = std::string(race && song ? "The races and Strum" : race ? "The races" : "Strum") + " in Subway Town will be closed" + when + " If you want to win there, do it first.";
+            if (card) h.touch += race || song ? " And a collector card in the laboratory of the Resistance will be out of reach." : "A collector card in the laboratory of the Resistance will be out of reach" + when;
+        }
+        h.pad = h.touch;
+        want(g, std::move(h));
+    }
+
     // What no level speaks of.
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
         if (!self || !self->actor || !g.playerAlive() || g.phase() != Game::Phase::Playing) return;
         setsOut(g);
         endsSoon(g);
+        endsLater(g);
         leavesThings(g);
         if (g.driving()) {
             if (Race::of(g)) want(g, kRaceHint);

@@ -42,6 +42,14 @@ inline PhonePlayer waryPlayer() {
     return p;
 }
 
+// Who aims badly: slower to see and to press, wide of the mark, and without the help of the app (--habit clumsy).
+inline PhonePlayer clumsyPlayer() {
+    PhonePlayer p;
+    p.firstError = radians(9.0f), p.bestError = radians(2.5f), p.walkingError = radians(4.5f), p.steadies = 0.9f;
+    p.lag = 0.14f, p.reacts = 0.7f, p.feels = 1.2f, p.fires = radians(6.0f), p.assist = 0;
+    return p;
+}
+
 // Turns the view as a thumb does: not at once, no faster than it can, and a little too far.
 class LookThumb {
 public:

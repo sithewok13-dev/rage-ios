@@ -59,6 +59,7 @@ constexpr float kMostCover = 2.5f;  // pictures full of smoke and blood from exp
 constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
+constexpr float kBackFromGuns = 2500;  // so far back at most, rather than to wake up before a gun. Guess
 constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun. Guess
 constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
@@ -133,7 +134,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), shotLights_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = farBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
+    walls_.clear(), blockers_.clear(), grindsAt_ = wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, noBombCar_ = 0, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -186,7 +187,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
-    lost_ = 0, straight_ = notStraight_ = false;
+    lost_ = 0, noWayFor_ = unreached_ = noGrinder_ = 0, wayAsked_ = false, straight_ = notStraight_ = false;
     solids_->collect(*world_, assets_.shapes);
     for (const Entity& e : world_->entities())
         if (openers_.untouched(*world_, e)) solids_->stay(e.id);
@@ -214,7 +215,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     pitch_ = kick_ = kickYaw_ = kickHold_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = inRow_ = abyss_ = sameAbyss_ = 0, stirred_ = false, landed_ = -10, earlier_.clear();
-    fall_ = {}, wedged_ = {}, niche_ = {}, offLift_ = {}, begins_ = true;
+    fall_ = {}, wedged_ = {}, niche_ = {}, lid_ = {}, offLift_ = {}, begins_ = true;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
     kills_ = 0;
@@ -288,6 +289,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (story) world_->setTransform(world_->player(), motion_.feet, playerAxis());
     checkpoint();
     arriveByCar();
+    carFollows();
     if (car_) {
         if (!car_->driven) fetchCar();
         // Who comes out of a door finds it ready to leave; who loads a game finds it as it was, if it can get away.
@@ -376,6 +378,82 @@ bool Game::treadAt(Vec3 at, float& height) const {
 }
 
 // Where the way that the arrow leads is out of there. The start of the level may be behind a gate that has shut for good.
+// He dropped into the hollow below a lift while that was up, and it came down again. Its lever may be up there, and nothing else leads out.
+void Game::stepLid(float wish) {
+    constexpr int kAcross = 9, kDecks = 6;
+    constexpr float kTries = 25, kHigh = 250, kAside = 60;  // seconds; from his feet to where one stands on it. Guesses
+    Lid& l = lid_;
+    // Who crouches may be on the way out through a low gap.
+    if (crouching_ || length(motion_.feet - l.at) > kPitWide) return void((l.at = motion_.feet, l.tried = 0, l.room.drop()));
+    if (l.room.state() != PitSearch::State::Searching) {
+        if (wish < 0.5f || !motion_.grounded || (l.tried += kStep) < kTries) return;
+        l.tried = 0, l.lift = kNoEntity;
+        if (foughtHere() || world_->get(solids_->under(tuning_.capsule, motion_.feet))) return;
+        const auto called = [&](const Entity& e) {
+            const auto& ways = world_->passages();
+            const auto& all = world_->entities();
+            return std::any_of(ways.begin(), ways.end(), [&](const World::Passage& p) { return p.floor == e.id; }) ||
+                   std::any_of(all.begin(), all.end(), [&](const Entity& by) { return by.className == "idMover" && std::any_of(by.targets.begin(), by.targets.end(), [&](const std::string& t) { return sameName(t, e.name); }); });
+        };
+        for (const Entity& e : world_->entities()) {
+            const Aabb box = e.className == "idMover" && e.present() ? solids_->boxOf(e.id) : Aabb();
+            const Vec3 f = motion_.feet;
+            if (box.valid() && f.x > box.min.x - kAside && f.x < box.max.x + kAside && f.y > box.min.y - kAside && f.y < box.max.y + kAside && box.max.z > f.z + 30 && box.min.z < f.z + kHigh && called(e)) l.lift = e.id;
+        }
+        if (l.lift == kNoEntity) return;
+        l.from = world_->get(l.lift)->origin;
+        l.room.begin(motion_.feet, true, false);
+    }
+    // As wide as he is, for a line gets out between the lift and the edge of its shaft, and only where he can stand: who would know that
+    // he has to crawl. What does not fit is given as too high for him.
+    const Capsule c{tuning_.capsule.radius, kStandHeight};
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
+    const auto trace = [&](Vec3 a, Vec3 b, TraceHit& hit) {
+        const Vec3 d = b - a, flat{d.x, d.y, 0};
+        const float r = 0.7f * tuning_.capsule.radius;
+        const bool upright = lengthSq(flat) < 1;
+        const Vec3 side = upright ? Vec3{r, 0, 0} : normalize(Vec3{-d.y, d.x, 0}) * r;
+        bool any = solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit);
+        for (const Vec3 by : {side, side * -1.0f, Vec3{0, r, 0}, Vec3{0, -r, 0}}) {
+            if (!upright && by.x == 0 && side.x != 0) break;
+            TraceHit beside;
+            if (!solids_->trace(a + by, b + by, kContentsSolid | kContentsPlayerClip, beside) || (any && beside.fraction >= hit.fraction)) continue;
+            hit = beside, hit.position -= by, any = true;
+        }
+        Contact in;
+        if (any && upright && b.z < a.z && solid.deepest(c, hit.position + Vec3{0, 0, 2}, 3, in)) hit.position.z = a.z + 1000;
+        return any;
+    };
+    if (l.room.step(trace) != PitSearch::State::Pit) return;
+    const PitSearch room = std::exchange(l.room, {});
+    const Entity* const lift = world_->get(l.lift);
+    if (!lift || !lift->present() || length(lift->origin - l.from) > 1 || !room.has(motion_.feet)) return;
+    for (const Ladder& way : solids_->ladders())
+        if (room.has(way.foot) || room.has(way.landing)) return;
+    const Aabb box = solids_->boxOf(l.lift);
+    const Vec3 size = box.extent();
+    Vec3 best;
+    float least = FLT_MAX;
+    for (int i = 0; i < kAcross * kAcross; ++i) {
+        Vec3 from{box.min.x + size.x * (float(i % kAcross) + 0.5f) / kAcross, box.min.y + size.y * (float(i / kAcross) + 0.5f) / kAcross, box.max.z + 5};
+        TraceHit hit;
+        for (int k = 0; k < kDecks && solids_->trace(from, {from.x, from.y, std::max(box.min.z, motion_.feet.z) - 5}, kContentsSolid | kContentsPlayerClip, hit); ++k) {
+            const Vec3 at = hit.position + Vec3{0, 0, 1};
+            from.z = hit.position.z - 5;
+            Contact in;
+            const float far = length(at - motion_.feet);
+            if (hit.normal.z < 0.7f || at.z < motion_.feet.z + 30 || at.z > motion_.feet.z + kHigh || far >= least || room.has(at) || solid.deepest(c, at, 1, in) || solids_->under(c, at) != l.lift) continue;
+            best = at, least = far;
+        }
+    }
+    if (least == FLT_MAX) return;
+    safePlace_ = best, safeYaw_ = yaw_, safeOn_ = l.lift, safeLocal_ = lift->axis.toLocal(best - lift->origin);
+    earlier_.clear(), lately_.clear(), staysShut_.forget();
+    placePlayer(best, yaw_);
+    fade_ = 1;
+    log("shut in under a lift that came down: put onto it");
+}
+
 bool Game::onwards(Aabb pit) {
     pit.min -= Vec3{40, 40, 200}, pit.max += Vec3{40, 40, 60};
     const std::vector<Vec3>& way = guide_.line();
@@ -705,6 +783,40 @@ std::vector<Vec3> Game::roadNear(Vec3 feet, float far, float apart) const {
     return places;
 }
 
+// What has shut may be the only way for the paths, too, and then the arrow ends before it.
+bool Game::backBehindShut() {
+    constexpr float kNear = 200, kEnds = 300, kThin = 60, kLow = 60;
+    const std::vector<Vec3>& way = guide_.line();
+    if (!wayAsked_ || (way.size() > 1 && length(way.back() - wayTo_) < kEnds)) return false;
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
+    const Vec3 feet = motion_.feet;
+    for (const Entity& e : world_->entities()) {
+        const Aabb box = e.present() && (e.className == "idMover" || e.className == "idDynamicEntity" || doorOf(world_->get(e.id))) ? solids_->boxOf(e.id) : Aabb();
+        const Vec3 size = box.extent(), mid = box.center();
+        if (!box.valid() || std::min(size.x, size.y) > kThin || size.z < kLow || box.min.z > feet.z + kLow || box.max.z < feet.z + kLow) continue;
+        const bool alongX = size.x < size.y;  // the way through it
+        const float to = alongX ? mid.x - feet.x : mid.y - feet.y, aside = alongX ? feet.y : feet.x;
+        if (std::fabs(to) > kNear || aside < (alongX ? box.min.y : box.min.x) - kNear || aside > (alongX ? box.max.y : box.max.x) + kNear) continue;
+        const Vec3 on = alongX ? Vec3{to > 0 ? 1.0f : -1.0f, 0, 0} : Vec3{0, to > 0 ? 1.0f : -1.0f, 0};
+        if (!shutFromBeyond(e.id, mid, on) && !shownBeyond(e.id, mid, on) && !shutsAfterHim(e.id, mid, on)) continue;
+        for (const float far : {60.0f, 90.0f, 120.0f, 160.0f}) {
+            Vec3 p = Vec3{mid.x, mid.y, std::max(box.min.z, feet.z)} + on * far;
+            const float was = p.z;
+            Contact in;
+            if (!treadAt(p, p.z) || std::fabs(p.z - was) > 100) continue;
+            p.z += 1;
+            if (inFire(p) || solid.deepest({tuning_.capsule.radius, kStandHeight}, p, 3, in)) continue;
+            safePlace_ = p, safeYaw_ = std::atan2(on.y, on.x), safeOn_ = kNoEntity;
+            earlier_.clear(), lately_.clear(), staysShut_.forget();
+            placePlayer(safePlace_, safeYaw_);
+            fade_ = 1;
+            log("shut out of where he has been: put behind it");
+            return true;
+        }
+    }
+    return false;
+}
+
 void Game::stepShutOut(float wish) {
     constexpr float kTries = 60, kNear = 300, kAhead = 600, kThrough = 300;
     if (length(motion_.feet - shutAt_) > kNear) return void((shutAt_ = motion_.feet, shutFor_ = 0));
@@ -741,6 +853,7 @@ void Game::stepShutOut(float wish) {
         }
         gone += length(d);
     }
+    if (since < 0) backBehindShut();
 }
 
 // He stands in a room all of whose doors are locked, and nothing that he has or finds there opens one. An older save may
@@ -879,6 +992,24 @@ bool Game::underGuns() const {
         // From its outside: it may be solid itself.
         return far < kGunSees && (far <= t->radius() || solids_->sees(at + way * (t->radius() / far), eye));
     });
+}
+
+// By those that lie folded away as well, or have only got their power since.
+bool Game::guarded(Vec3 feet) {
+    return std::any_of(parts_.begin(), parts_.end(), [&](const auto& p) { return p->guards(*this, feet); });
+}
+// To the last place out of their sight, unless that is far back.
+void Game::leaveGuardedPlace() {
+    if (!guarded(safePlace_)) return;
+    const std::vector<SafePlace> all = earlier_;
+    const SafePlace bad{safePlace_, safeLocal_, safeOn_, safeYaw_};
+    const auto good = [&](const SafePlace& p) { return lengthSq(p.at - bad.at) < kBackFromGuns * kBackFromGuns && !guarded(p.at); };
+    while (std::any_of(earlier_.begin(), earlier_.end(), good)) {
+        leaveDeadlyPlace();
+        if (good({safePlace_, safeLocal_, safeOn_, safeYaw_})) return log("not before the gun again");
+    }
+    earlier_ = all, safePlace_ = bad.at, safeLocal_ = bad.local, safeOn_ = bad.on, safeYaw_ = bad.yaw;
+    log("wakes before a gun: nowhere else to go");
 }
 
 // Whether that, or what hangs on it, now stands across the way from here to where the player would wake up.
@@ -1079,6 +1210,8 @@ void Game::step(const GameInput& input) {
         if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
     };
     // Also who has fallen: back on his feet he would be below, and the lift gone.
+    if (!driving()) carStood_.known = false;
+    else if (carStands()) carStood_ = {car_->vehicle.position(), car_->vehicle.yaw(), true};
     if (motion_.grounded && !driving() && !seat_ && ride_.empty()) {
         const size_t others = stands.size();
         standsOn(nullptr, tuning_.capsule, motion_.feet);
@@ -1134,10 +1267,10 @@ void Game::step(const GameInput& input) {
 
     // A quiet moment is a good one to come back to.
     calmFor_ = fighting || spared() || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
-    if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
+    if ((calmFor_ > kCalm && !underGuns() && !guarded(motion_.feet) && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
-    if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
-    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_)), stepShutIn(length(wish_)), stepLedge(length(wish_));
+    if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !guarded(motion_.feet) && !atAnEdge()) checkpoint();
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepLid(length(wish_)), stepHall(length(wish_)), stepWedged(length(wish_)), stepNiche(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_)), stepShutIn(length(wish_)), stepLedge(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
@@ -1866,12 +1999,31 @@ bool Game::wakeOn(EntityId lift) {
 void Game::leaveDeadlyPlace(bool astray) {
     deadlyPlace_ = 0;
     const Vec3 bad = safePlace_;
+    // Nor to before a door that has locked behind him since: he would never get here again.
+    std::vector<Aabb> locked;
+    for (const FloorWay::Shut& door : earlier_.empty() || assets_.nav.empty() ? std::vector<FloorWay::Shut>() : locksOnTheWay().shut) locked.push_back(door.box);
+    NavScratch search;
+    const auto lockedOut = [&](Vec3 from) {
+        NavOptions how;
+        how.maxDrop = 320, how.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+        NavPath path;
+        if (locked.empty() || !assets_.nav.findPath(from, bad, how, search, path) || !path.complete) return false;  // nothing is known about it
+        how.obstacles = locked.data(), how.obstacleCount = locked.size();
+        return !assets_.nav.findPath(from, bad, how, search, path) || !path.complete;
+    };
+    const auto goTo = [&](const SafePlace& p) { safePlace_ = p.at, safeYaw_ = p.yaw, safeOn_ = p.on, safeLocal_ = p.local, log("nowhere to stand there"); };
+    std::optional<SafePlace> before;
     while (!earlier_.empty()) {
         const SafePlace p = earlier_.back();
         earlier_.pop_back();
         if (lengthSq(p.at - bad) < kEarlier * kEarlier) continue;
-        safePlace_ = p.at, safeYaw_ = p.yaw, safeOn_ = p.on, safeLocal_ = p.local;
-        return log("nowhere to stand there");
+        if (!lockedOut(p.at)) return goTo(p);
+        if (!before) before = p;
+    }
+    if (before) {
+        // Where he dies without a step of his own even that is better.
+        if (astray) return goTo(*before);
+        return log("stays where it is deadly: all before it is locked");
     }
     const Entity* start = nullptr;
     for (const Entity& e : world_->entities())
@@ -2013,6 +2165,7 @@ void Game::respawn() {
         if (safeOn_ == kNoEntity && safePlace_.z > box.max.z + kDeep && wakeOn(lift)) break;
     }
     for (size_t n = earlier_.size() + 1; n > 0 && (!floorThere() || filled()); --n) leaveDeadlyPlace();
+    leaveGuardedPlace();
     if (const Entity* on = world_->get(safeOn_); on && on->present()) {
         safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
         // Not below its floor, from where it may be the only way up.

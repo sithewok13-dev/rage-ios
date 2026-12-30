@@ -92,6 +92,7 @@ private:
     struct Mark {
         float yaw = 0, age = 0, strength = 1;
         Force force = Force::Light;
+        float edgeAge = 0;  // of the red it brings to the edge there
     };
     struct Range {
         float low = 0, high = 0;
@@ -155,7 +156,7 @@ private:
     float wound_ = 0;     // how badly he is hurt; follows his health
     float blur_ = 0, blurRate_ = 0, twice_ = 0, twiceRate_ = 0;
     float flush_ = 0;     // red at the edges after a hit, going
-    float sincePain_ = 1e9f, beat_ = 0, dubIn_ = 0, pulse_ = 0, time_ = 0, drained_ = 0;
+    float sincePain_ = 1e9f, sinceEdge_ = 1e9f, beat_ = 0, dubIn_ = 0, pulse_ = 0, time_ = 0, drained_ = 0;
     float worldDb_ = 0;
     int wanted_ = -1;     // the pain to be heard
     bool shown_ = true, alive_ = true;

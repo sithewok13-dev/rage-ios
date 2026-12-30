@@ -116,7 +116,7 @@ public:
     bool carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) const;
 
     // Where somebody standing at `feet` is taken by a lift or the like that came up against him in the last follow(). False
-    // if none did, or if there is no room there.
+    // if none did, or if there is no room there. From under one that comes down: to beside it, unless it is to do him harm.
     // `pressed`: what comes down on somebody who has no room to give way.
     bool pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, EntityId* pressed = nullptr) const;
 
@@ -182,6 +182,7 @@ private:
         Aabb box;  // in the world
         bool present = false, blocksPaths = false, solid = true, moves = false, still = false, seeksEnds = false, piece = false, changed = false, deck = false, rests = false, stays = false;
         bool pushes = false;  // takes along who is in its way; others go through him
+        bool crushes = false;  // and hurts who cannot give way
         bool moved = false;  // in the last step, from here:
         Vec3 oldOrigin;
         Axis oldAxis;
@@ -196,6 +197,8 @@ private:
     void lay(Item& i);  // what lies where in the world, from its origin and axis
 
     const SolidWorld& world_;
+    bool besideOf(const Item& i, Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const;
+    bool walled(Mover mover, const Capsule& c, Vec3 a, Vec3 b) const;
     std::vector<Item> items_;
     bool appeared_ = false;
     bool listed_ = false;  // the lists below are up to date but for what changes

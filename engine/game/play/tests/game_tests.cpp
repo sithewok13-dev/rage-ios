@@ -554,8 +554,9 @@ TEST(one_can_leave_in_the_middle_of_a_fight) {
     CHECK(r.start(entity("guy", "idAI2", at(800, 0, 0) + facing(-1, 0) + "health = 60;" + carries("weapon/rifle")), o));
     r.run(3);
     CHECK(r.bandit("guy").fighting() && !r.game->calm() && r.game->canLeave());
+    // With little health too: Game::store sees to it that he can go on from there.
     r.game->world().get(r.game->world().player())->actor->health = 20;
-    CHECK(!r.game->canLeave());
+    CHECK(r.game->canLeave());
 }
 
 TEST(a_shot_calls_bandits_and_clubs_need_reach) {
@@ -958,6 +959,31 @@ TEST(who_is_down_there_with_an_enemy_is_put_back_up_too) {
         r.game->world().setHidden(r.game->world().find("box")->id, true);
         for (int i = 0; i < 400 && !r.logged("nothing leads out of there"); ++i) r.run(0.1, forward());
         CHECK(r.logged("nothing leads out of there") == 1 && r.game->playerFeet().z > -10);
+    }
+}
+
+// A lift came down over the hollow he had dropped into, and its lever is up there. He might crawl out by a low gap, but who would know. Not
+// where no lever moves it, nor where he can walk out.
+TEST(who_is_shut_in_under_a_lift_is_put_onto_it) {
+    enum { Lid, NoLever, WayOut, Crouches };
+    for (const int how : {Lid, NoLever, WayOut, Crouches}) {
+        Rig r;
+        const float low = how == WayOut ? -40.f : -90.f;  // the ceiling of the way out
+        r.assets.solids.build(boxes({{{-2000, -2000, -20}, {500, 2000, 0}}, {{1300, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
+                                     {{400, -300, -160}, {2000, 300, -140}}, {{480, -170, -140}, {500, 170, -20}}, {{480, 150, -140}, {820, 170, -20}}, {{480, -170, -140}, {820, -150, -20}},
+                                     {{800, -170, low}, {820, 170, 0}}, {{820, -170, -140}, {1300, -150, 0}}, {{820, 150, -140}, {1300, 170, 0}}}));
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/deck" ? makeShape(boxes({{{-145, -145, -10}, {145, 145, 0}}})) : was(name); };
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1)) + entity("lift", "idMover", at(650, 0, 0) + "clipModelInfo = { clipModelName = \"test/deck\"; }") +
+                      (how == NoLever ? std::string() : entity("lever", "idMover", at(300, 0, 50) + "targets = { num = 1; item[0] = \"lift\"; }"))));
+        r.run(3);
+        r.game->placePlayer({650, 0, -139}, 0);
+        GameInput in = forward();
+        in.crouch = how == Crouches;
+        bool shut = false;
+        for (int i = 0; i < 90; ++i) r.run(0.5, in), shut |= r.logged("put onto it") > 0;
+        CHECK(shut == (how == Lid));
+        if (how == Lid) CHECK(r.logged("put onto it") == 1);
     }
 }
 

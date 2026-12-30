@@ -55,7 +55,7 @@ TEST(meteors_in_a_row_are_collected_before_the_time_is_up) {
     r.run(0.1);
     CHECK(!r.game->part("meteors")->busy());
     r.begin();
-    CHECK(r.game->part("meteors")->busy());
+    CHECK(r.game->part("meteors")->busy() && !r.game->calm() && r.game->canLeave());  // it starts over then
     Vec3 to;
     CHECK(r.game->part("meteors")->goal(*r.game, to) && std::fabs(to.x - 1000) < 1);
     r.stand(1000);
