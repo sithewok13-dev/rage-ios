@@ -367,6 +367,14 @@ TEST(who_sells_what_somebody_asks_for_later_is_told) {
     jobs.restore({{"jobs/wasteland1/wellspring/findingfeltrite", JobState::Completed}}, {});
     s->press("inventory/ingredients/wire");
     CHECK(!s->page(kPhone).find("note"));
+
+    // The same for a flower that one job asks for: nothing brings back the few that grow.
+    files["job/jobs/wasteland2/subwaytown/comet_bloom"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/ingredients/wire\"; } } } }";
+    DeclLibrary both = library(files);
+    const auto f = makeShopScreen(both, jobs, merchant(), bag.purse(), show, "");
+    f->page(kPhone), f->press("sell"), f->page(kPhone), f->press("inventory/ingredients/wire");
+    p = f->page(kPhone);
+    CHECK(p.find("note") && p.find("note")->text == "Someone may ask you for one of these later");
 }
 
 TEST(town_shop_screen) {
