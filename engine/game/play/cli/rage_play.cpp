@@ -445,13 +445,12 @@ public:
         if (!spares || !campaign || !campaign->keeps() || game->leaving() || !game->takeSpareWish()) return;
         const auto t = std::chrono::steady_clock::now();
         const std::vector<uint8_t> packed = campaign->pack(*game);
-        slowestSpare = std::max(slowestSpare, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
+        spareTook.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
         if (std::string error; !campaign->writeSudden(packed, error)) std::printf("FAILED to save: %s\n", error.c_str()), ++broken;
-        unspared = 0, ++spared;
+        unspared = 0;
     }
     bool spares = true;
-    size_t spared = 0;
-    double slowestSpare = 0;
+    std::vector<double> spareTook;  // milliseconds
     bool save(std::string& error) {
         const auto since = [t = std::chrono::steady_clock::now()] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); };
         const std::vector<uint8_t> packed = campaign->pack(*game);
@@ -487,7 +486,9 @@ public:
         note("  without the save for that", unsaved);
     }
     void printLosses() const {
-        std::printf("LOSS %zu saves for a sudden end, slowest %.1f ms to pack\n", spared, slowestSpare);
+        std::vector<double> took = spareTook;
+        std::sort(took.begin(), took.end());
+        if (!took.empty()) std::printf("LOSS %zu saves for a sudden end: %.1f ms to pack, one in a hundred more than %.1f, at most %.1f\n", took.size(), took[took.size() / 2], took[took.size() * 99 / 100], took.back());
         for (const auto& [what, l] : lost) std::printf("LOSS %-44s %8zu steps, %6zu of them more than 30 s, %6zu more than a minute, longest %4.0f s in %s\n", what.c_str(), l.steps, l.much, l.more, double(l.longest) / kTicksPerSecond, l.where.c_str());
     }
 
