@@ -357,7 +357,8 @@ void Senses::draw(ScreenEffects& out, Vec3 eye, float yaw, float pitch, float fo
             if (m.force >= Force::Medium) {
                 ScreenPicture& spike = add(Kind::Spike, ring_, ramp_, std::min(0.95f, left * 1.1f));
                 const float high = m.force == Force::Heavy ? 0.13f : 0.09f;
-                spike.half = {high * 0.7f, high}, spike.shift = {0, -r - high * 0.9f}, spike.turn = -m.yaw;
+                // Its picture is a flame with a hard edge below: that lies on the arc, and it goes out away from the middle.
+                spike.half = {high * 0.7f, high}, spike.shift = {0, 0.03f - r - high}, spike.turn = -m.yaw, spike.rect = {0, 1, 1, -1};
             }
             if (border_ == kNone || m.edgeAge >= kMarkTime) continue;
             const float e = 1 - m.edgeAge / kMarkTime;

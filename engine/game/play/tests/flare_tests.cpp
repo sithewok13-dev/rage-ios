@@ -25,7 +25,9 @@ TEST(a_lamp_in_sight_flares) {
     scene.meshes.push_back(m);
     r.assets.particles.addMark("glare"), r.assets.particles.bind(scene);
     const auto lamp = [](const char* name, const std::string& where, const std::string& more = "declFlare = \"lamp\";\n") { return entity(name, "idLensFlare", where + more); };
-    CHECK(r.start(lamp("on", at(600, 60, 90)) + lamp("off", at(600, -60, 90), "declFlare = \"lamp\"; startOff = true;\n") + lamp("walled", at(2500, 0, 90)) + lamp("behind", at(-600, 0, 90)) +
+    // A rock that is marked only as what stops bullets hides one like any wall.
+    r.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{2000, -5000, 0}, {2050, 5000, 500}}, {{400, 200, 0}, {420, 400, 500}, kContentsShotClip}}));
+    CHECK(r.start(lamp("rock", at(600, 400, 90)) + lamp("on", at(600, 60, 90)) + lamp("off", at(600, -60, 90), "declFlare = \"lamp\"; startOff = true;\n") + lamp("walled", at(2500, 0, 90)) + lamp("behind", at(-600, 0, 90)) +
                   lamp("nothing", at(500, 0, 90), "declFlare = \"unknown\";\n") + lamp("sun", at(-80, -400, 3104), "declFlare = \"sunflare\";\n") +
                   entity("light", "idLight", "lightType = \"LIGHT_PARALLEL\"; lightCenter = { x = 0; y = 100; z = 100; }\n")));
     std::vector<Sprite> seen;
