@@ -982,6 +982,10 @@ private:
     } shutIn_;
     bool olderDoors_ = false;  // this level was saved when one still walked through locked doors
     void stepShutIn(float wish);
+    // What a search for whether he is caught may trace in this step: nothing in those in which the arrow looks for its way, which
+    // take long enough. Not less in the others, for in a wide hall he would wait much longer to be let out.
+    bool arrowLooks() const { return ticks_ % 30 == 1; }
+    int tracesNow() const { return arrowLooks() ? 0 : kTracesPerStep; }
     // Outdoors on a ledge or in a hollow that nothing leads up from, and below it only what kills: back to the road.
     struct Ledge {
         Vec3 at;

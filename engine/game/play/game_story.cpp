@@ -537,7 +537,7 @@ void Game::stepStory(const GameInput& in) {
     // A lift takes it along.
     if (Vec3 by; car_ && solids_->lifts(car_->vehicle.middle(), by)) car_->vehicle.shift(by);
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav, outSearch_.toPlaces() ? kTracesAtAnEdge : kTracesPerStep);
-    const bool looks = ticks_ % 30 == 1;
+    const bool looks = arrowLooks();
     seekRounds();
     if (ticks_ % 30 == 16 && askAside_) std::exchange(askAside_, nullptr)();
     if (looks) askAside_ = nullptr, findCar(), findWay(), holdArrow(), watchArrow(), missWay(), lastGrinder(), stepParked();
