@@ -2,6 +2,7 @@
 // whirlwind that a mover carries about. Asked for anew in every step, so it is there after loading as well.
 #include "engine/game/play/part.h"
 #include "engine/game/world/entities.h"
+#include "engine/game/world/script_machine.h"
 
 namespace rage::game {
 namespace {
@@ -20,7 +21,7 @@ struct Moves {
     EntityId id = kNoEntity;
     std::string starts, goes, stops;
     bool startsOn = false, goesOn = false;
-    MoverLogic::Phase was = MoverLogic::Phase::Still;
+    MovePhase was = MovePhase::Still;
     bool known = false;  // what it did a step ago
 };
 
@@ -56,10 +57,12 @@ class HumPart : public GamePart {
         }
         for (Moves& m : moves_) {
             Entity* const e = g.world().get(m.id);
+            if (!e || !e->active) continue;
+            using Phase = MovePhase;
             const MoverLogic* const mover = moverOf(e);
-            if (!mover) continue;
-            using Phase = MoverLogic::Phase;
-            const Phase is = mover->phase(g.world()), was = m.known ? m.was : is;
+            Phase is = mover ? mover->phase(g.world()) : Phase::Still;
+            if (is == Phase::Still) is = scriptMovePhase(g.world(), m.id);
+            const Phase was = m.known ? m.was : is;
             m.was = is, m.known = true;
             if (is == Phase::Still && was == Phase::Still) continue;
             const auto once = [&](const std::string& s) {

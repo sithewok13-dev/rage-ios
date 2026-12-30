@@ -69,3 +69,18 @@ TEST(a_mover_is_heard_as_it_starts_goes_and_slows_down) {
     r.run(0.5);
     CHECK(r.game->hums().empty() && r.heard() == "out ");
 }
+
+TEST(what_a_script_moves_is_heard_too) {
+    Humming r;
+    r.assets.script = "object whirl { void onTrigger( entity a ); };\nvoid whirl::onTrigger( entity a ) { self.time( 4 ); self.accelTime( 1 ); self.decelTime( 1 ); self.move( DIR_UP, 100 ); }\n";
+    CHECK(r.start(entity("world", "idWorldspawn", "") + entity("storm", "idMover", at(600, 0, 0) + "scriptObject = { type = \"whirl\"; } sndAccel = \"whirl\"; sndMove = \"whirl\"; sndDecel = \"out\";")));
+    r.run(0.5);
+    CHECK(r.game->hums().empty());
+    r.game->world().activateByName("storm", r.game->world().player());
+    r.run(0.2);
+    CHECK(r.hums("whirl") == 1);
+    r.run(2.5);
+    CHECK(r.hums("whirl") == 1 && r.heard().empty());
+    r.run(0.7);
+    CHECK(r.game->hums().empty() && r.heard() == "out ");
+}
