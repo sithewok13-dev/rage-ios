@@ -159,6 +159,8 @@ const char* kUsage =
     "                 nofists (does not strike when nothing is left to fire)\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
+    "  --shuts-within FAR  with --falls-behind: how near that is, 1500 units if not given; a script may shut a door far behind him\n"
+    "  --keep-shuts FOLDER  with --falls-behind: a save each from before that fall and from after it, to go on from\n"
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
@@ -1022,6 +1024,17 @@ public:
     // --falls-behind: once for each thing of a level that shuts near him he falls soon after, until he is back at some earlier
     // place. Whatever that is, he must get on from there.
     bool fallsBehind = false;
+    float shutsWithin = 1500;   // see --shuts-within
+    std::string shutSaves;      // see --keep-shuts
+    size_t shutSaved = 0;
+    void keepShut(const char* when) {
+        if (shutSaves.empty() || !campaign) return;
+        const std::string name = shutSaves + "/" + std::to_string(++shutSaved) + "_" + shutBy + "_" + when + ".save";
+        const std::vector<uint8_t> packed = campaign->pack(*game);
+        std::FILE* const f = std::fopen(name.c_str(), "wb");
+        if (!f || std::fwrite(packed.data(), 1, packed.size(), f) != packed.size()) std::printf("FAILED to write %s\n", name.c_str()), ++broken;
+        if (f) std::fclose(f);
+    }
     double robbed = 0;  // seconds, see --robbed
     std::map<std::string, std::set<std::string>> shutOnce;  // by level
     std::set<std::string> shutOut;                          // levels that he was sent out of because he fell
@@ -1040,13 +1053,16 @@ public:
         const auto shuts = [&](EntityId id, Vec3 at) {
             now.insert(id);
             const Entity* const e = w.get(id);
-            if (!e || shutIn != &w || shutNow.count(id) || !shutBy.empty() || shutOut.count(assets.map) || length(at - game->playerFeet()) > 1500 || !shutOnce[assets.map].insert(e->name).second) return;
+            if (!e || shutIn != &w || shutNow.count(id) || !shutBy.empty() || shutOut.count(assets.map) || length(at - game->playerFeet()) > shutsWithin || !shutOnce[assets.map].insert(e->name).second) return;
             shutBy = e->name, shutWhen = time() + 3, shutFalls = 0;
         };
         for (const Aabb& b : game->solids().obstacles(Mover::Player))
             if (const EntityId id = game->solids().ownerOf(b); id != kNoEntity) shuts(id, (b.min + b.max) * 0.5f);
         for (const Entity& e : w.entities())
             if (const auto* const d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->state() == DoorLogic::State::Closed) shuts(e.id, e.origin);
+        // What appears, as the door of the Ark does behind him, may be neither.
+        for (const Entity& e : w.entities())
+            if (e.present() && !e.actor && !now.count(e.id) && e.className != "idMover" && game->solids().boxOf(e.id).valid()) shuts(e.id, e.origin);
         // A fall in a show loses it: once is enough there, or it would never be won.
         if (shutIn && shutIn != &w && shutFalls > 0 && shutLast < 15) shutOut.insert(shutMap);
         if (shutIn != &w) shutBy.clear(), shutFalls = 0;
@@ -1055,8 +1071,10 @@ public:
         const Vec3 feet = game->playerFeet();
         if (shutFalls > 0 && (length(feet - fellThere) > 60 || shutFalls > 4)) {
             std::printf("%8.2f  %s shut: fell at %.0f %.0f %.0f, back at %.0f %.0f %.0f\n", time(), shutBy.c_str(), double(fellThere.x), double(fellThere.y), double(fellThere.z), double(feet.x), double(feet.y), double(feet.z));
+            keepShut("back");
             return shutBy.clear();
         }
+        if (shutFalls == 0) keepShut("there");
         ++shutFalls, fellThere = feet, shutLast = 0;
         game->world().damage(w.player(), 1e6f, kNoEntity);
     }
@@ -2065,6 +2083,8 @@ int main(int argc, char** argv) {
         else if (o == "--knows-shields") s.knowsShields = true;
         else if (o == "--ledger") s.ledger = true;
         else if (o == "--falls-behind") s.fallsBehind = true;
+        else if (o == "--shuts-within" && i + 1 < argc) s.shutsWithin = float(std::atof(argv[++i]));
+        else if (o == "--keep-shuts" && i + 1 < argc) s.shutSaves = argv[++i];
         else if (o == "--robbed") s.robbed = std::max(1.0, std::atof(next()));
         else if (o == "--deeds") {
             s.deedsFile = next();
