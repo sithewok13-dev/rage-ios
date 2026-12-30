@@ -2544,7 +2544,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
         facing = f, best = i;
     }
     // Somebody behind the counter must not keep the player from what lies on it.
-    const Person* p = people_ && people_->usable() != kNoEntity ? people_->find(people_->usable()) : nullptr;
+    Person* p = people_ && people_->usable() != kNoEntity ? people_->find(people_->usable()) : nullptr;
     if (p && (best == pickups_.size() || facingTo(p->head(), 1) > facing)) {
         useTarget_ = p->entity();
         prompt_ = p->talking() ? "Continue" : !p->name().empty() ? "Talk to " + p->name() : "Talk";

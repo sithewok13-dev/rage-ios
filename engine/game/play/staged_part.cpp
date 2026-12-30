@@ -124,7 +124,7 @@ class StagedPart : public GamePart {
                 c.turning = 0;
                 continue;
             }
-            const Person* const face = g.people() ? g.people()->find(c.at) : nullptr;
+            Person* const face = g.people() ? g.people()->find(c.at) : nullptr;
             const Vec3 d = (face ? face->head() : c.place) - g.playerEye();
             if (d.x * d.x + d.y * d.y < 1) continue;
             const float most = kFastest / kTicksPerSecond, ease = kEases / kTicksPerSecond;

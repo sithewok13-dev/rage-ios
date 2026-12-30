@@ -83,7 +83,7 @@ public:
     Vec3 feet() const { return feet_; }
     float yaw() const { return yaw_; }                    // of the entity
     float facing() const { return yaw_ + clipYaw_; }      // where the body looks
-    Vec3 head() const;  // the eyes, where they are now
+    Vec3 head();  // the eyes, where they are now
     bool talking() const { return speaking_; }
     bool walking() const { return !route_.empty(); }
     bool acting() const { return acting_; }               // in a scene
@@ -274,7 +274,7 @@ public:
 private:
     friend class Person;
     std::shared_ptr<const AnimWeb> web(const std::string& name);
-    void cue(const Person& p, const std::string& sample);
+    void cue(Person& p, const std::string& sample);
     void playScenes(World& world);
     void nextOnBoard(World& world, const std::string& after);
     // What scenes changed about somebody for good; it is kept in the save, by map.
