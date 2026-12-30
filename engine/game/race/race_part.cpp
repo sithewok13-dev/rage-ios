@@ -153,7 +153,7 @@ public:
         state_ = State::Left;
         screen_.reset();
         // Whoever gives up what a job is about has lost it; it may be offered again.
-        if (!over_ && !race_.during.empty()) g.story()->raceOver(race_.name, kNoPlace, &g.world());
+        if (!over_ && (!race_.during.empty() || !race_.atStake.empty())) g.story()->raceOver(race_.name, kNoPlace, &g.world());
         g.hush(kAnnouncer);
         g.story()->endVisit();
         g.log("the race is left");
@@ -170,7 +170,7 @@ public:
         if (state_ == State::Left) {
             if (problem_ && g.story() && !g.story()->leaving()) {
                 g.tell("This race does not work");
-                if (!race_.during.empty()) g.story()->raceOver(race_.name, kNoPlace, &g.world());
+                if (!race_.during.empty() || !race_.atStake.empty()) g.story()->raceOver(race_.name, kNoPlace, &g.world());
                 g.story()->endVisit();
             }
             return;
