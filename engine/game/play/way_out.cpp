@@ -248,12 +248,12 @@ void VainTries::giveUp(Vec3 corner, uint64_t now) { corner_ = corner, until_ = n
 
 void WayOutSearch::begin(Vec3 from, Vec3 goal, std::vector<Vec3> line, Fits fits, Traces placed) {
     line_ = std::move(line), fits_ = std::move(fits), placed_ = std::move(placed);
-    goal_ = goal, cell_ = kCell, guided_ = leaps_ = false, places_.clear(), leads_ = {};
+    goal_ = goal, cell_ = kCell, guided_ = leaps_ = false, shift_ = 0, places_.clear(), leads_ = {};
     start(from);
 }
 
 void WayOutSearch::onto(Vec3 from, std::vector<Vec3> places, std::function<bool(Vec3)> leads, Fits fits, bool leaps, bool far) {
-    cell_ = far ? kFarCell : kCell;
+    cell_ = far ? kFarCell : kCell, shift_ = 0;
     line_.clear(), placed_ = {}, fits_ = std::move(fits), places_ = std::move(places), leads_ = std::move(leads);
     guided_ = true, leaps_ = leaps, dropped_ = places_.empty();
     start(from);
@@ -271,6 +271,11 @@ WayOutSearch::State WayOutSearch::step(const BcmModel& solid, const NavMesh& nav
     stood_ = true;
     while (state_ == State::Searching && spent < most) {
         if (open_.empty() || tried_.size() >= kMostWays) {
+            // The gap that leads out may lie between two squares, and who leans on a railing is always as far from it.
+            if (open_.empty() && toPlaces() && !dropped_ && !far() && !leaps_ && shift_ < 3) {
+                ++shift_, start(Vec3(cells_[0].at));
+                continue;
+            }
             // Once more, now first toward the line: it may be too far for a search to all sides. Not at once, as that
             // easily ends just behind what is in the way, from where the line leads him back.
             if (guided_ || line_.size() < 3) return state_ = State::None;
@@ -436,6 +441,7 @@ void WayOutSearch::spread(const BcmModel& solid, size_t n, int& spent) {
         const auto it = known_.find(key);
         if (it != known_.end() && (cells_[it->second].done || cells_[it->second].cost <= cost)) continue;
         Vec3 p = it != known_.end() ? cells_[it->second].at : at + Vec3{float(dx[i]) * cell_, float(dy[i]) * cell_, 0};
+        if (n == 0 && it == known_.end()) p.x += shift_ & 1 ? cell_ / 2 : 0, p.y += shift_ & 2 ? cell_ / 2 : 0;
         spent += 2;
         if (it == known_.end()) {
             TraceHit hit;
