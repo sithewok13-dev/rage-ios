@@ -25,8 +25,8 @@ struct FxPart {
     std::vector<std::string> tags;   // where on the thing; none: where it is
     bool allTags = false;            // else any one of them
     bool follows = false;            // the thing, as it moves
-    Vec3 offset;
-    float size = 0;                  // of a mark, 0: as declared
+    Vec3 offset, turn;               // turn: pitch, yaw and roll in degrees
+    float size = 0;                  // of a mark, 0: as declared; of a model, how many times its own
     Vec4 color{1, 1, 1, 1};
 
     // One of these, by what is set.

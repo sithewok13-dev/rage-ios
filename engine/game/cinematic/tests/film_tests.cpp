@@ -118,6 +118,7 @@ struct Set : Rig {
     Set() {
         const float half = std::sqrt(0.5f);
         clips["fly"] = makeClip("fly", 61, {0, 0, 100}, {60, 0, 100});
+        clips["dark"] = makeClip("dark", 61, {0, 0, 100}, {60, 0, 100});
         clips["roll"] = makeClip("roll", 31, {0, 0, 100}, {0, 0, 100}, {half, 0, 0, half});  // a quarter turn about x
         clips["idle"] = makeClip("idle", 2, {0, 0, 0}, {0, 0, 0});
         clips["walk"] = makeClip("walk", 31, {0, 0, 0}, {30, 0, 0});
@@ -131,7 +132,8 @@ struct Set : Rig {
         camera->model.def.events = {{"fly",
                                      {happening("ae_trigger", 60, {"last"}), happening("ae_trigger", 0, {"first"}), happening("ae_trigger", 20, {"middle"}),
                                       happening("ae_cameraFade", 30, {"( 0 0 0 )", "1.0", "0.5"}), happening("ae_cameraLerpToFOV", 0, {"60", "1000"}),
-                                      happening("ae_cameraTeleportClientToViewPos", 58), happening("ae_sound", 5, {"engine"})}}};
+                                      happening("ae_cameraTeleportClientToViewPos", 58), happening("ae_sound", 5, {"engine"})}},
+                                    {"dark", {happening("ae_cameraFade", 0, {"( 0 0 0 )", "1.0", "0"}), happening("ae_cameraFade", 15, {"( 0 0 0 )", "0.0", "0.25"})}}};
         auto man = puppet("test/man.md6", "head");
         man->model.def.events = {{"walk", {happening("ae_trigger", 0, {"steps"}), happening("ae_trigger", 15, {"steps"}), happening("ae_trigger", 30, {"steps"}), happening("ae_sound", 10, {"creak"})}}};
         files["animweb/test/web"] = "{ subWebs { subWeb \"a\" {\n" + node("idle", "idle", true, edge("walk", 0, false, 0)) + node("walk", "walk", false, edge("end", 10, true, 10)) + node("end", "end", true) + "} } }";
@@ -220,6 +222,20 @@ TEST(ramps_go_on_from_where_they_are) {
     CHECK(near(r.at(11.5), 0.75f));
     r.go(0.25f, 12, 0);
     CHECK(near(r.at(0), 0.25f));
+}
+
+TEST(a_film_that_begins_in_the_black_is_black_from_its_first_picture_on) {
+    Set s;
+    CHECK(s.start(Set::camera("film", "dark")));
+    s.run(0.2);
+    s.set("film");
+    for (int i = 0; i < 20; ++i) {
+        s.run(1 / 60.0);
+        CHECK(!s.game->hud().film || s.game->hud().fade == 1);
+    }
+    CHECK(s.game->hud().film);
+    s.run(0.6);
+    CHECK(s.game->hud().film && s.game->hud().fade == 0);
 }
 
 TEST(a_film_from_start_to_end) {

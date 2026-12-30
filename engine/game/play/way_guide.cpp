@@ -108,7 +108,7 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
     if (locked && !inTheWay_.empty()) rounds.push_back({&shut, 0.0f});
     if (!locked && !rounds.back().first->empty()) rounds.push_back({rounds.back().first, kOpens});
     const uint32_t moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
-    NavPath path;
+    NavPath path, open;
     if (locked) {
         // With no more in the way than these doors, and over anything: where that does not lead, nothing below does, and
         // to find that out takes longest.
@@ -116,9 +116,10 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
         options.snapDistance = kSnap;
         options.moves = moves;
         options.obstacles = shut.data(), options.obstacleCount = shut.size();
-        if (!nav.findPath(from, to, options, scratch_, path) && !nearGoal(path, to)) return false;
-        path = {};
+        if (!nav.findPath(from, to, options, scratch_, open) && !nearGoal(open, to)) return false;
     }
+    // Where it does not climb, it is also the best without climbing, and the search for that would take as long once more.
+    const bool climbs = std::any_of(open.points.begin(), open.points.end(), [](const NavPoint& p) { return p.move == NavMove::BarrierUp; });
     bool there = false, close = false;
     for (int over = 0; over < (once ? 1 : 2) && !there; ++over)
         for (const auto& [closed, opens] : rounds) {
@@ -127,7 +128,9 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
             options.moves = moves & ~(over ? 0 : navMoveBit(NavMove::BarrierUp));
             options.obstacles = closed->data(), options.obstacleCount = closed->size(), options.throughObstacle = opens;
             NavPath found;
-            there = nav.findPath(from, to, options, scratch_, found) && found.complete;
+            if (open.complete && (closed == &shut || inTheWay_.empty()) && (over || !climbs)) found = open;
+            else nav.findPath(from, to, options, scratch_, found);
+            there = found.complete;
             bool falls = false;
             for (size_t i = 1; there && i < found.points.size(); ++i) falls |= found.points[i].move == NavMove::Drop && found.points[i - 1].position.z - found.points[i].position.z > kDeep;
             if (falls) {

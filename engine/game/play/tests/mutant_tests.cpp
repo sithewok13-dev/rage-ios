@@ -1,6 +1,7 @@
 // Tests of mutants: how they get over things, into a level and at the player, and of bodies that fall. All made up:
 // a skeleton with the names of the game's own, clips that only move its root, and decls with the fields that count.
 #include <cstring>
+#include <random>
 
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/ragdoll.h"
@@ -752,6 +753,81 @@ TEST(bodies_come_to_rest_on_the_floor) {
     CHECK(height(drop(r, {-500, 0, 300}, {50, 0, 0})) < 26);
     const Ragdoll over = drop(r, {-1505, 650, 151}, {250, 0, 0});
     CHECK(over.lowest() < 3);
+}
+
+// What a ball knows of its surroundings answers just as the whole level does.
+TEST(near_a_body_the_level_is_the_same) {
+    std::mt19937 rng(7);
+    const auto any = [&](float a, float b) { return a + (b - a) * float(rng() % 10000) * 1e-4f; };
+    std::vector<Box> blocks;
+    for (int i = 0; i < 60; ++i) {
+        const Vec3 p{any(-200, 200), any(-200, 200), any(-20, 60)};
+        blocks.push_back({p, p + Vec3{any(4, 60), any(4, 60), any(2, 40)}, i % 3 ? uint32_t(kContentsSolid) : uint32_t(kContentsMonsterClip)});
+    }
+    Rig r(blocks);
+    CHECK(r.start(""));
+    const LevelSolids& all = r.game->solids();
+    const LevelSolids::Query solid(all, Mover::Character, kNoEntity, false, false);
+    int hits = 0, touches = 0;
+    for (int i = 0; i < 300; ++i) {
+        const Vec3 at{any(-200, 200), any(-200, 200), any(-10, 90)};
+        LevelSolids::Around near;
+        std::vector<uint32_t> things;
+        const Aabb box{at - Vec3{20, 20, 20}, at + Vec3{20, 20, 20}};
+        all.around(box, near), all.things(box, things);
+        for (int k = 0; k < 20; ++k) {
+            const Vec3 a = at + Vec3{any(-20, 20), any(-20, 20), any(-20, 20)}, b = at + Vec3{any(-20, 20), any(-20, 20), any(-20, 20)};
+            for (const uint32_t what : {uint32_t(kContentsSolid), uint32_t(kContentsMonsterClip)}) {
+                TraceHit h, n;
+                const bool found = all.trace(a, b, what, h);
+                CHECK(all.trace(near, things, a, b, what, n) == found);
+                CHECK(!found || (h.fraction == n.fraction && lengthSq(h.position - n.position) == 0 && lengthSq(h.normal - n.normal) == 0));
+                hits += found;
+            }
+            const Vec3 feet = at + Vec3{any(-14, 14), any(-14, 14), any(-19, 7)};
+            Contact c, d;
+            const bool in = solid.deepest({6, 12}, feet, 0.01f, c);
+            CHECK(all.deepest(near, things, {6, 12}, feet, 0.01f, d) == in);
+            CHECK(!in || (c.depth == d.depth && lengthSq(c.normal - d.normal) == 0));
+            touches += in;
+        }
+    }
+    CHECK(hits > 500 && touches > 500);
+}
+
+// A foot between two edges may shake for ever without getting anywhere.
+TEST(bodies_do_not_tremble_for_long) {
+    std::mt19937 rng(28);
+    const auto any = [&](float a, float b) { return a + (b - a) * float(rng() % 10000) * 1e-4f; };
+    std::vector<Box> rubble;
+    for (int i = 0; i < 250; ++i) {
+        const Vec3 p{any(-300, 300), any(-300, 300), -5};
+        rubble.push_back({p, p + Vec3{any(6, 40), any(6, 40), any(8, 35)}});
+    }
+    Rig r(rubble);
+    CHECK(r.start(""));
+    const Skeleton s = person();
+    std::vector<JointMatrix> stand;
+    modelMatrices(s, s.bind, stand);
+    int longest = 0;
+    for (int i = 0; i < 60; ++i) {
+        const Vec3 feet{any(-250, 250), any(-250, 250), 40}, push{any(-150, 150), any(-150, 150), any(0, 200)};
+        std::vector<JointMatrix> joints = stand;
+        const JointMatrix place = toMatrix(RigidTransform{axisAngle({0, 0, 1}, any(-3, 3)), feet});
+        for (JointMatrix& j : joints) j = place * j;
+        Ragdoll d;
+        CHECK(d.start(s, joints, [&](int) { return push; }, feet + Vec3{0, 0, 40}, r.game->solids()));
+        std::vector<Ragdoll::Ball> then = d.balls();
+        for (int step = 0, stays = 0; step < 60 * 8 && !d.resting(); ++step) {
+            d.step(1 / 60.0f, r.game->solids());
+            bool away = false;
+            for (size_t b = 0; b < then.size(); ++b) away |= length(d.balls()[b].at - then[b].at) > 1;
+            if (away) then = d.balls(), stays = 0;
+            longest = std::max(longest, ++stays);
+        }
+        CHECK(d.resting());
+    }
+    CHECK(longest < 60);
 }
 
 TEST(bodies_do_not_stick_in_walls) {

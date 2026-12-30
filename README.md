@@ -1,5 +1,21 @@
 # rage-ios
 
+Serenity Now is an app for iPhone and iPad that plays RAGE, the game from 2011, from your own copy of it. The engine is written
+new, in C++17 and Metal. This repository has no files of the game, and the app comes without it: you need the version for
+Windows, for example from Steam. Not RAGE 2.
+
+- **What works, and what does not:** the app says it itself, under "Help", "What works so far" (`whatWorks()` in
+  `engine/game/app/guide.cpp`). In short: the story from the start to the end with its side jobs and races, by touch or with a
+  controller. A program that plays by itself has finished it; perhaps nobody has done so by hand yet. It was tried on one real
+  iPhone, and otherwise in simulators. There is no multiplayer.
+- **What you need:** an iPhone or iPad with iOS 15 or later (tried from 16.4 on) and about 15 GB of free space, or 10 GB for
+  the first part of the story. How the game gets onto the device is in the app under "Getting started".
+- **Building the app:** [apple/README.md](apple/README.md). It needs a Mac with Xcode.
+- **The two movies at the start and the end:** [docs/films.md](docs/films.md).
+- **Your data:** the app has no network code. It sends nothing; you can make a report and send it yourself.
+
+The project has nothing to do with the makers of the game.
+
 ## The pictures of menus and maps without the big page file
 
 The card table, the maps and the menus take their pictures from `virtualtextures/_vmtr.pages`, which is large. On a device

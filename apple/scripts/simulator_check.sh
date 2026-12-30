@@ -151,6 +151,24 @@ for how in signal exception; do
 done
 cat "$out"/log-*.txt
 
+if [ -n "${PLAYABLE:-}" ]; then
+  echo "== the made-up level twenty times: the memory in use does not climb"
+  mkdir -p "$docs/again"
+  (
+    docs="$docs/again"
+    launch -RageTestGame "$PLAYABLE" -RageTestDocuments "$docs" -RageTestLoads 20
+    wait_for "$docs/status.json" 60
+    for _ in $(seq 100); do
+      python3 -c 'import json, sys; sys.exit(len(json.load(open(sys.argv[1]))["loads"]) < 20)' "$docs/status.json" && break
+      sleep 1
+    done
+    # The first ones fill what is kept on purpose. After that ten more may make a difference of 10 MB, no more.
+    check 'len(s["loads"]) == 20 and s["level"] != "Test level" and sum(s["loads"][15:]) / 5 - sum(s["loads"][5:10]) / 5 < 10 and not s["gpuError"]'
+  )
+  xcrun simctl terminate "$udid" $bundle || true
+  rm -rf "$docs/again"
+fi
+
 echo "== comparing with the software renderer"
 while read -r name pos yaw pitch extra <&3; do
   launch -RageAutoStart YES -RageCapture YES -RagePose "$pos,$yaw,$pitch" $([ "$extra" = effects ] && echo "-RageEffects YES") $([ "$extra" = screen ] && echo "-RageScreen YES") $([ "$extra" = blasts ] && echo "-RageBlasts YES") $([ "$extra" = air ] && echo "-RageAir YES")

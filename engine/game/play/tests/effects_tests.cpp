@@ -152,6 +152,41 @@ TEST(a_script_starts_and_ends_an_fx) {
     CHECK(drawn(r) == 0);
 }
 
+TEST(a_model_that_is_part_of_an_fx_comes_and_goes) {
+    Rig r;
+    constexpr uint32_t kGlobe = 77;
+    r.assets.props["models/globe.lwo"] = kGlobe;
+    r.assets.effectDecls.add("test/globe", fx("{\n FXVersion 1\n {\n duration 4.0\n fadeIn 1.0\n fadeOut 1.0\n looping 1\n offset 0.0, 0.0, 10.0\n rotOffset 0.0, 90.0, 0.0\n size 2.0\n model \"models/globe.lwo\"\n }\n"
+                                           " {\n looping 1\n model \"models/nowhere.lwo\"\n }\n}"));
+    CHECK(r.start(entity("globe", "idEntityFx", at(300, 0, 60) + "startOff = true; fxEffect = \"test/globe\";\n")));
+    const auto shown = [&](Mat4* where = nullptr) {
+        DynamicFrame frame;
+        r.game->draw(frame);
+        for (const DynamicInstance& i : frame.world) {
+            CHECK(i.mesh != kNone);
+            if (i.mesh != kGlobe) continue;
+            if (where) *where = i.transform;
+            return i.tint.w;
+        }
+        return 0.0f;
+    };
+    const auto toggle = [&] { r.game->world().activateByName("globe", r.game->world().player()); };
+    r.run(1);
+    CHECK(shown() == 0);
+    toggle(), r.run(0.5);
+    CHECK_NEAR(double(shown()), 0.5, 0.05);
+    r.run(9);
+    Mat4 m;
+    CHECK(shown(&m) == 1);
+    const Vec3 middle = transformPoint(m, {0, 0, 0}), ahead = transformPoint(m, {1, 0, 0}) - middle;
+    CHECK_NEAR(double(length(middle - Vec3{300, 0, 70})), 0, 0.1);
+    CHECK_NEAR(double(length(ahead - Vec3{0, 2, 0})), 0, 0.01);  // twice as large, and turned
+    toggle(), r.run(0.5);
+    CHECK_NEAR(double(shown()), 0.5, 0.05);
+    r.run(1);
+    CHECK(shown() == 0);
+}
+
 TEST(a_rocket_leaves_smoke_behind_and_takes_its_fire_along) {
     Rig r;
     puffs(r, "test/fire"), puffs(r, "test/smoke");

@@ -365,6 +365,13 @@ TEST(a_pit_is_what_nobody_gets_out_of) {
     CHECK(!pit({{{-2000, -2000, -20}, {2000, 2000, 0}}}, {0, 0, 0}));
     // A ledge that one can drop from is none, though what is below may be.
     CHECK(!pit({{{-100, -100, -20}, {100, 100, 0}}, {{-2000, -2000, -900}, {2000, 2000, -880}}}, {0, 0, 0}));
+    // Nobody falls through the crack between the floor and the walls, unless it is as wide as he is.
+    const auto cracked = [](float wide) {
+        const float w = 124 + wide;
+        return std::vector<Box>{{{-124, -124, -20}, {124, 124, 0}}, {{-w - 20, -w, -20}, {-w, w, 300}}, {{w, -w, -20}, {w + 20, w, 300}}, {{-w, -w - 20, -20}, {w, -w, 300}}, {{-w, w, -20}, {w, w + 20, 300}}, {{-2000, -2000, -900}, {2000, 2000, -880}}};
+    };
+    CHECK(pit(cracked(9), {0, 0, 0}));
+    CHECK(!pit(cracked(60), {0, 0, 0}));
 }
 
 // The bottom of a level is large, and still nothing leads out of it; or a door does.

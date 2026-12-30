@@ -136,6 +136,9 @@ struct Aabb {
         return min.x <= b.max.x && max.x >= b.min.x && min.y <= b.max.y && max.y >= b.min.y &&
                min.z <= b.max.z && max.z >= b.min.z;
     }
+    bool holds(const Aabb& b) const {  // all of it
+        return min.x <= b.min.x && max.x >= b.max.x && min.y <= b.min.y && max.y >= b.max.y && min.z <= b.min.z && max.z >= b.max.z;
+    }
 };
 inline Aabb transformAabb(const Mat4& a, const Aabb& b) {
     if (!b.valid()) return b;

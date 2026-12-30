@@ -61,75 +61,79 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 117: The game is on this device, but one of its main files is not complete. Most likely the copy stopped too early.  If it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: the app copies the damaged files again.
 - 118: The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.  Wait until that is done, then check again. If it was already done, you can repair the game.
 - 119: What was found:
-- 123: There is a folder for the game on this device, but the game is not in it. It must have the folder “base” inside, with the file “gameresources.resources”.
-- 124: If you are copying it by hand, wait until that is done, then choose “Check again”. Or choose the game's folder on the drive or the computer, and the app copies it.
-- 129: check again
-- 129: choose the folder again
-- 130: You need RAGE from 2011 for Windows, for example from Steam.
-- 131: Then copy the folder “RAGE” from that computer. Steam keeps it in “steamapps”, then “common”.
-- 134: belongs to a game for a PlayStation or an Xbox. The app cannot read that version.
-- 135: This is RAGE 2. The app plays only the first game, RAGE.
-- 137: The files from the folder “base” are here, but not the folder itself. The app needs the whole folder “RAGE”, with “base” in it.
-- 138: Copy the whole folder “RAGE” again. Or make a new folder “base” in the Files app, and move all these files into it.
-- 138: Choose the folder around it. If there is none, copy the whole folder “RAGE” from the computer again.
-- 139: is not finished. It is still downloading, or the download stopped too early.  Wait until it is done, then
-- 141: is a zip file, but RAGE is not in it.  Make a zip of the whole folder “RAGE”, or copy that folder as it is. The folders “base” and “virtualtextures” must be inside. Then
-- 142: is a zip file, but the app cannot use it:
-- 142: .  Then
-- 143: is a zip file, but it is not complete. It is still being copied or downloaded, or that stopped too early.  Wait until it is done. If it was already done, copy or download it again. Then
-- 144: If the game is in
-- 144: , unpack it on a computer first.
-- 144: Then copy the folder “RAGE” that comes out of it.
-- 145: is a copy of a disc. The game on it has to be installed first, on a Windows computer.
-- 146: is a program that installs something on a Windows computer. It is not the game itself.  Install RAGE on that computer first.
-- 147: is only a link to the game. The game itself is in another folder on the computer.  In Steam: right-click RAGE, Manage, Browse local files. Copy the folder “RAGE” that opens.
-- 148: looks like the game for the Mac. The app cannot read that version.
-- 148: “Getting started” in the menu says how to get it with a Mac.
-- 150: The program of the game is here, but not its files: they are in the folder “base”, and that is missing or not complete.  If the game is still being copied or downloaded, wait until that is done, then
-- 150: . Otherwise repair it on the computer.
-- 151: RAGE is not here.
-- 151: belongs to another game or program.
-- 151: Its folder is called “RAGE”, and it has a folder “base” in it.
-- 157: file of the game is
-- 157: files of the game are
-- 157: not on this device yet
-- 158: . It is
-- 158: . They are
-- 158: still in iCloud or another online storage.  In the Files app, touch and hold the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there, then check again.
-- 159: Until it is copied, this takes twice the space of the game. From a drive it takes that space only once.
-- 163: so far. Keep the app open. When everything is here, the app continues by itself.
-- 167: This is a version of RAGE without the places of the story, perhaps a demo. The app needs the whole game.  You need RAGE from 2011 for Windows, for example from Steam.
-- 172: The folder “virtualtextures” is missing, or it is empty. It has all the pictures of the game, and without it you see only gray.  It is next to “base” in the folder “RAGE” on the computer.
-- 173: Copy it to the same place here.
-- 173: Copy the whole folder “RAGE”, then check again.
-- 174: The files that end in “.pages” are in the folder “
-- 174: ”. They belong in a folder called “virtualtextures”, next to “base”.
-- 175: Move them there in the Files app.
-- 175: Move them there, or copy the whole folder “RAGE” again. Then check again.
-- 181: The game is unpacked.
-- 181: The zip file “
-- 181: zip files are
-- 181: still in the app's folder and
-- 182: There is also 1 file
-- 182: There are also
-- 182: that the app did not unpack.
-- 183: The app does not need
-- 183: anymore. If you do not need
-- 183: either, the app can delete
-- 183: . This cannot be undone.
-- 190: The zip and the unpacked game must fit on this device at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.
-- 195: The app cannot reach the folder with the game anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then choose “Try again”.
-- 196: What is already copied stays. If it still does not work, open the folder in the Files app once, or choose it again here.
-- 200: The drive or the computer has not answered for
-- 200: seconds. Make sure that it is connected and awake.  The copy goes on by itself as soon as it answers. If you stop it, what is already here stays.
-- 220: There is no more free space on this
-- 220: . Large apps and videos are listed in the Settings app under General,
-- 220: Storage. Delete what you do not need, then choose “Try again”: the app says how much is still missing.
-- 221: What is already copied stays, and the copy continues from there.
-- 223: The zip file is damaged, so not everything in it could be unpacked. Make the zip or download it again, and put it in the same place. Then choose “Try again”.  What was unpacked is fine and stays. The app did not change the zip file.
-- 225: Everything else that could be read is copied and stays, but not this. Choose “Try again”. If it stops here once more, the file on the drive or the computer is damaged. Then copy the game there again, or repair it.
-- 227: What was copied so far stays, and the copy continues from there. Choose “Try again”.
-- 229: What happened:
+- 120: The game is on this device, but one of its main files is not complete. Most likely the copy stopped too early.  If it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: the app copies the damaged files again.
+- 121: The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.  Wait until that is done, then check again. If it was already done, you can repair the game.
+- 122: What was found:
+- 126: There is a folder for the game on this device, but the game is not in it. It must have the folder “base” inside, with the file “gameresources.resources”.
+- 127: If you are copying it by hand, wait until that is done, then choose “Check again”. Or choose the game's folder on the drive or the computer, and the app copies it.
+- 132: check again
+- 132: choose the folder again
+- 133: You need RAGE from 2011 for Windows, for example from Steam.
+- 134: Then copy the folder “RAGE” from that computer. Steam keeps it in “steamapps”, then “common”.
+- 137: belongs to a game for a PlayStation or an Xbox. The app cannot read that version.
+- 138: This is RAGE 2. The app plays only the first game, RAGE.
+- 140: The files from the folder “base” are here, but not the folder itself. The app needs the whole folder “RAGE”, with “base” in it.
+- 141: Copy the whole folder “RAGE” again. Or make a new folder “base” in the Files app, and move all these files into it.
+- 141: Choose the folder around it. If there is none, copy the whole folder “RAGE” from the computer again.
+- 142: is not finished. It is still downloading, or the download stopped too early.  Wait until it is done, then
+- 144: is a zip file, but RAGE is not in it.  Make a zip of the whole folder “RAGE”, or copy that folder as it is. The folders “base” and “virtualtextures” must be inside. Then
+- 145: is a zip file, but the app cannot use it:
+- 145: .  Then
+- 146: is a zip file, but it is not complete. It is still being copied or downloaded, or that stopped too early.  Wait until it is done. If it was already done, copy or download it again. Then
+- 147: If the game is in
+- 147: , unpack it on a computer first.
+- 147: Then copy the folder “RAGE” that comes out of it.
+- 148: is a copy of a disc. The game on it has to be installed first, on a Windows computer.
+- 149: is a program that installs something on a Windows computer. It is not the game itself.  Install RAGE on that computer first.
+- 150: is only a link to the game. The game itself is in another folder on the computer.  In Steam: right-click RAGE, Manage, Browse local files. Copy the folder “RAGE” that opens.
+- 151: looks like the game for the Mac. The app cannot read that version.
+- 151: “Getting started” in the menu says how to get it with a Mac.
+- 153: The program of the game is here, but not its files: they are in the folder “base”, and that is missing or not complete.  If the game is still being copied or downloaded, wait until that is done, then
+- 153: . Otherwise repair it on the computer.
+- 154: RAGE is not here.
+- 154: belongs to another game or program.
+- 154: Its folder is called “RAGE”, and it has a folder “base” in it.
+- 160: file of the game is
+- 160: files of the game are
+- 160: not on this device yet
+- 161: . It is
+- 161: . They are
+- 161: still in iCloud or another online storage.  In the Files app, touch and hold the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there, then check again.
+- 162: Until it is copied, this takes twice the space of the game. From a drive it takes that space only once.
+- 166: so far. Keep the app open. When everything is here, the app continues by itself.
+- 170: This is a version of RAGE without the places of the story, perhaps a demo. The app needs the whole game.  You need RAGE from 2011 for Windows, for example from Steam.
+- 175: The folder “virtualtextures” is missing, or it is empty. It has all the pictures of the game, and without it you see only gray.  It is next to “base” in the folder “RAGE” on the computer.
+- 176: Copy it to the same place here.
+- 176: Copy the whole folder “RAGE”, then check again.
+- 177: The files that end in “.pages” are in the folder “
+- 177: ”. They belong in a folder called “virtualtextures”, next to “base”.
+- 178: Move them there in the Files app.
+- 178: Move them there, or copy the whole folder “RAGE” again. Then check again.
+- 184: The game is unpacked.
+- 184: The zip file “
+- 184: zip files are
+- 184: still in the app's folder and
+- 185: There is also 1 file
+- 185: There are also
+- 185: that the app did not unpack.
+- 186: The app does not need
+- 186: anymore. If you do not need
+- 186: either, the app can delete
+- 186: . This cannot be undone.
+- 193: The zip and the unpacked game must fit on this device at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.
+- 198: The app cannot reach the folder with the game anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then choose “Try again”.
+- 199: What is already copied stays. If it still does not work, open the folder in the Files app once, or choose it again here.
+- 203: The drive or the computer has not answered for
+- 203: seconds. Make sure that it is connected and awake.  The copy goes on by itself as soon as it answers. If you stop it, what is already here stays.
+- 223: There is no more free space on this
+- 223: . Large apps and videos are listed in the Settings app under General,
+- 223: Storage. Delete what you do not need, then choose “Try again”: the app says how much is still missing.
+- 224: What is already copied stays, and the copy continues from there.
+- 226: The zip file is damaged, so not everything in it could be unpacked. Make the zip or download it again, and put it in the same place. Then choose “Try again”.  What was unpacked is fine and stays. The app did not change the zip file.
+- 228: Everything else that could be read is copied and stays, but not this. Choose “Try again”. If it stops here once more, the file on the drive or the computer is damaged. Then copy the game there again, or repair it.
+- 230: What was copied so far stays, and the copy continues from there. Choose “Try again”.
+- 232: What happened:
+- 188: Put the new one in the same place. Everything else in this one is unpacked, and the zip file was not changed.
 
 **engine/formats/zip_unpack.cpp**
 
@@ -304,63 +308,66 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 1987: The app ended before it could save
 - 1988: You can go on from %@. That may be in the middle of a fight. With your last save you lose %@ more of playing time.
 - 1983: Go on from (and the time of day)
-- 1991: Last save
-- 2016: Could not load the saved game
-- 2017: OK
-- 2034: Could not load this place
-- 2035: Send a report
-- 2036: OK
-- 2052: The place "
-- 2052: " is not in this copy of the game.
-- 2070: This cannot start
-- 2070: It needs files that are missing from your copy of the game.
-- 2071: OK
-- 2094: The place "
-- 2094: " is not in this copy of the game.
-- 2105: That was it. Nothing from this is saved.
-- 2106: Play again
-- 2107: Try something else
-- 2108: Back to my game
-- 2109: To the menu
-- 2163: Could not save
-- 2164: OK
-- 2190: Some files are missing
-- 2191: Without these files, parts of this place have a plain color. To add them, choose “Copy more of the game” in the menu.
-- 2192: Play
-- 2198: First weapon
-- 2198: Rounds
-- 2198: Other rounds
-- 2198: Second weapon
-- 2198: Bolts
-- 2198: To throw
-- 2198: Grenades
-- 2198: Wingsticks
-- 2198: To use
-- 2198: Bandages
-- 2198: Sentry Turret
-- 2238: Test level
-- 2238: Test level
-- 2354: Could not load this place
-- 2355: Send a report
-- 2356: OK
-- 2412: Could not start this place
-- 2433: You keep dying here
-- 2434: If you cannot get any further from the last save, go back to where you entered “%@”. You lose what you did and picked up since then: %@ of playing time.  In the menu you can also go back further, or change the difficulty.
-- 2436: Try again
-- 2437: Go back
-- 2438: Menu
-- 2454: Job complete
-- 2455: Enemies killed: %d. Time: %d min %d s.
-- 2457: Keep exploring
-- 2459: Play again
-- 2460: Choose a place
-- 2634: Walk
-- 2634: Fly
-- 2635: Up
-- 2635: Jump
-- 2933: %.0f fps   frame %.1f ms   gpu %.1f ms %@ %zu of %zu parts, %.1fk triangles
-- 2936: %.0f fps   worst frame %.0f ms   cpu %.1f ms   gpu %.1f ms %@, at most %.0f MB
-- 2945: Saved
+- 1984: Last save
+- 1962: Could not load the saved game
+- 1963: OK
+- 1979: Could not load this place
+- 1980: Send a report
+- 1981: OK
+- 1997: The place "
+- 1997: " is not in this copy of the game.
+- 2015: This cannot start
+- 2015: It needs files that are missing from your copy of the game.
+- 2016: OK
+- 2039: The place "
+- 2039: " is not in this copy of the game.
+- 2050: That was it. Nothing from this is saved.
+- 2051: Play again
+- 2052: Try something else
+- 2053: Back to my game
+- 2054: To the menu
+- 2089: Could not save
+- 2090: OK
+- 2115: Some files are missing
+- 2116: Without these files, parts of this place have a plain color. To add them, choose “Copy more of the game” in the menu.
+- 2117: Play
+- 2123: First weapon
+- 2123: Rounds
+- 2123: Other rounds
+- 2123: Second weapon
+- 2123: Bolts
+- 2123: To throw
+- 2123: Grenades
+- 2123: Wingsticks
+- 2123: To use
+- 2123: Bandages
+- 2123: Sentry Turret
+- 2163: Test level
+- 2165: Test level
+- 2274: Could not load this place
+- 2275: Send a report
+- 2276: OK
+- 2332: Could not start this place
+- 2352: You keep dying here
+- 2353: If you cannot get any further from the last save, go back to where you entered “%@”. You lose what you did and picked up since then: %@ of playing time.  In the menu you can also go back further, or change the difficulty.
+- 2355: Try again
+- 2356: Go back
+- 2357: Menu
+- 2373: Job complete
+- 2374: Enemies killed: %d. Time: %d min %d s.
+- 2376: Keep exploring
+- 2378: Play again
+- 2379: Choose a place
+- 2553: Walk
+- 2553: Fly
+- 2554: Up
+- 2554: Jump
+- 2851: %.0f fps   frame %.1f ms   gpu %.1f ms %@ %zu of %zu parts, %.1fk triangles
+- 2854: %.0f fps   worst frame %.0f ms   cpu %.1f ms   gpu %.1f ms %@, at most %.0f MB
+- 2863: Saved
+- 749: Room for pages cut from %zu to %zu MB, %@, %zu MB free before
+- 1160: Unpacking %lu of %lu
+- 1372: Name of a Level
 
 ## The menu, with settings and help
 
@@ -374,470 +381,488 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 80: Inventory
 - 81: Settings
 - 82: Game
-- 139: Back to where you came into “
-- 141: What you did and picked up since then is undone:
-- 141: of playing time.
-- 142: Your last save is kept among the earlier saves.
-- 142: Go back
-- 180: Next question
-- 181: Done
-- 187: Paused: a call, an alarm or Siri
-- 188: Paused: headphones disconnected
-- 189: Paused: controller disconnected
-- 196: Copy a report
-- 198: App version, device, your place in the game, what you did last and the log, but not who you are
-- 199: Copied
-- 216: Paused
-- 219: Resume
-- 222: Continue
-- 224: . The last save cannot be used, so this is the one before.
-- 228: New in this version
-- 229: The app was updated. Your saved games are still here
-- 233: Start the race over
-- 234: Leave the race
-- 235: Leave the race?
-- 235: Leave the race? You go back to where you started it.
-- 235: Leave
-- 238: Save now
-- 238: In
-- 238: . The game also saves by itself.
-- 238: You cannot save during a fight or in the air. Try again when things are quiet.
-- 240: Saving
-- 241: Saved
-- 242: Go back to the last save
-- 244: Go back to the last save?
-- 244: Go back
-- 248: Stuck? Back to the start of this place
-- 248: Stuck? Back to the place before
-- 253: Go back further
-- 254: To the place before this one, or to an earlier save
-- 254: If you are stuck: earlier saves of this game
-- 257: Start over
-- 259: Back to my game
-- 262: Start over
-- 263: Start this place over?
-- 263: Start over
-- 266: New game
-- 268: Saved games
-- 271: Try something
-- 272: A race, a TV show or a card game. Your saved games stay as they are
-- 274: Choose a place
-- 278: Copy more of the game
-- 279: Your job leads to a place that is not on this device yet:
-- 280: Some files are not on this device yet
-- 281: One place is not on this device yet
-- 282: places are not on this device yet
-- 285: Add your game files
-- 285: Choose the folder, or look for it again
-- 286: Getting started
-- 287: What you need and how to get it onto this device
-- 291: Achievements
-- 295: Help
-- 296: Files
-- 300: Jobs
-- 302: Next
-- 305: Active
-- 308: Done
-- 312: Hand it in
-- 313: The arrow points there
-- 317: No jobs yet
-- 317: People who need help will offer you jobs.
-- 321: Map
-- 323: There is no map of this place
-- 326: Inventory
-- 327: Workbench
-- 327: Make things from the parts you find
-- 340: in your hands
-- 343: Nothing yet
-- 347: Settings
-- 348: Controls
-- 349: Sound and text
-- 350: Graphics
-- 351: Difficulty
-- 354: Controls
-- 358: Look speed
-- 358: By touch
-- 359: Controller look speed
-- 359: With the right stick
-- 360: Speed while aiming
-- 360: Compared with look speed
-- 361: Invert up and down
-- 362: Aim assist
-- 362: Off
-- 362: Slight
-- 362: Normal
-- 362: Strong
-- 362: Shots that barely miss still hit
-- 363: Left-handed
-- 363: Move with your right thumb. The buttons are on the left
-- 364: Button size
-- 365: Aiming
-- 365: Default
-- 365: Hold
-- 365: Tap
-- 365: Default: tap the button on the screen, hold it on a controller
-- 366: Crouching
-- 366: Tap
-- 366: Hold
-- 367: Vibration
-- 367: Of the controller
-- 367: Of the phone, or of the controller
-- 371: Sound and text
-- 375: Music
-- 376: Sound effects
-- 377: Voices
-- 378: Echo
-- 379: Subtitles
-- 387: Game language
-- 388: Voices and text. It changes when the next place is loaded. This menu stays in English
-- 390: Hints
-- 390: Tells you which button to press when you first need it
-- 392: Text size
-- 392: Automatic
-- 392: Normal
-- 392: Large
-- 392: Largest
-- 393: Subtitles, hints, messages, and these menus. Automatic: as in the settings of your
-- 394: Speed and distance
-- 394: Automatic
-- 395: Automatic:
-- 395: , as in your region
-- 399: Graphics
-- 401: Brightness
-- 402: More makes dark places easier to see, in daylight for example. 100% is how the makers of the game set it
-- 411: Frames per second
-- 411: 30 saves battery and keeps the device cooler
-- 412: Resolution
-- 412: Automatic
-- 412: Full
-- 412: High
-- 412: Medium
-- 412: Low
-- 413: Automatic: as sharp as your device can do smoothly
-- 414: Visual effects
-- 414: Low
-- 414: Medium
-- 414: High
-- 415: Smoke, fire, bullet marks, shadows and colors. Choose Low if the device gets hot
-- 416: Smoke and fire in the world
-- 416: Everything that burns, smokes or drips all the time. Off is faster
-- 417: Skip what walls hide
-- 417: Automatic
-- 417: On
-- 417: Off
-- 418: It looks the same. Automatic chooses what is faster on this device
-- 419: Damage effects
-- 419: When you are hurt: red edges, blood, blur and a heartbeat. 0% is fastest
-- 420: Camera shake
-- 420: Only a little, as Reduce Motion is on in the Settings app
-- 420: The picture shakes when something explodes or hits you
-- 421: Reduce flashing
-- 421: Automatic
-- 421: On
-- 421: Off
-- 422: Lamps, shots and explosions flash less. Automatic follows Reduce Motion and Dim Flashing Lights in the Settings app: now
-- 423: Gore
-- 423: Explosions and heavy hits tear bodies apart, as in the original. Off: they only fall
-- 424: Show the frame rate
-- 425: Fix glass and smoke
-- 426: Turn this on only if glass, light or smoke look wrong. It is slower. After you turn it off, restart the app
-- 432: Choose a difficulty to begin
-- 432: Difficulty
-- 443: Start a new game in
-- 443: ? The game there is kept among the earlier saves.
-- 443: New game
-- 434: Play the opening
-- 434: Five minutes. When off, you start at the first settlement.
-- 435: For the story. Enemies do little damage.
-- 435: Right for a first game. You can change it at any time.
-- 436: Hits hurt much more, and enemies shoot more often.
-- 436: For experts. Every mistake costs you dearly.
-- 446: Help after many deaths
-- 446: If you die in the same place again and again: more ammo and bandages, later weaker enemies
-- 447: Damage changes right away. Enemies change when they next appear.
-- 453: New game: choose a slot
-- 453: Saved games
-- 457: Empty
-- 457: It cannot be read:
-- 458: Playing
-- 462: A slot keeps one game, and it saves by itself. Three people can each have their own.
-- 471: The last save cannot be used:
-- 471: This is the one before.
-- 472: Empty
-- 473: It cannot be read
-- 474: Play this one
-- 476: Go back to the last save?
-- 476: Leave this game and play the one in
-- 476: Go back
-- 476: Play it
-- 481: Save the game here
-- 481: You cannot save during a fight or in the air. Try again when things are quiet.
-- 483: Saving
-- 484: Saved
-- 485: Save over the game in
-- 485: Save
-- 488: Delete
-- 488: Not while you play it.
-- 490: Delete the game in
-- 490: and its earlier saves?
-- 490: Delete
-- 494: Places you entered
-- 498: Earlier saves
-- 502: Go back to this save? Your last save is kept among the earlier saves.
-- 502: Go back
-- 509: Places
-- 512: Not fully on this device yet: it will look gray
-- 515: Test level (built in)
-- 519: Try something
-- 522: Not on this device yet. Choose “Copy more of the game” in the menu. Its file is
-- 525: Leave your game? It cannot be saved right now. You can go back to its last save.
-- 525: Leave
-- 527: Your game cannot be saved right now. Try again when things are quiet. Nothing that happens here is saved.
-- 527: Your game is saved first. Nothing that happens here is saved. To return, choose “Back to my game” in the menu.
-- 527: Nothing that happens here is saved. Your saved games stay as they are.
-- 530: Not on this device yet
-- 532: Choose the game's folder
-- 532: On the drive or the computer. Only what is missing is copied. Your saved games stay
-- 532: Not now: your game cannot be saved. Try again when things are quiet
-- 534: To copy by hand, open the Files app, then
-- 534: , then the game's folder. Put the files in the same places as on the computer.
-- 540: Only part of this file is here. Copy it again
-- 543: Your job leads there
-- 544: The first part of the game
-- 545: The rest of the game
-- 546: Not needed, but better with them
-- 550: Achievements
-- 561: Done
-- 561: Not done yet
-- 568: Credits
-- 575: What works so far
-- 575: Getting started
-- 581: New in this version
-- 583: Version
-- 583: This version,
-- 588: Help
-- 589: Copied
-- 589: Copy it
-- 590: Something is wrong?
-- 594: Tell us in your own words
-- 597: Send a report
-- 597: The same as a file, with a few words from you. You choose where to send it
-- 598: Good to know
-- 599: New in this version
-- 600: Updating
-- 600: Install a new version over this one. Do not delete the app first: that also deletes your saved games and the game files.
-- 601: What works so far
-- 602: Getting started
-- 604: Played the original?
-- 605: Help us with a few questions
-- 607: Show measurements
-- 607: For experts: speed and memory, shown over the game
-- 610: Check the files again
-- 612: Credits
-- 613: Files
-- 615: Playing with one hand
-- 615: One hand is enough. Easy is the best choice for that.
-- 616: By touch, on foot
-- 617: Left thumb, right thumb
-- 617: Walk, look around. Push the stick all the way forward to run.
-- 618: Crosshair, magnifying glass
-- 618: Fire, aim
-- 619: Arrow up, arrow down
-- 619: Jump, crouch
-- 620: Round arrow, hand
-- 620: Reload; use what is in front of you: doors, people, vehicles
-- 621: Two arrows
-- 621: Next weapon. Hold it to choose one.
-- 622: Slanted arrow, two round arrows
-- 622: Throw, choose what to throw
-- 623: First-aid kit, pointing hand
-- 623: Bandage, melee attack
-- 624: Stack, plus and minus, tools
-- 624: Next ammo, look closer while aiming, use the last gadget again
-- 625: By touch, in a vehicle
-- 626: The stick
-- 626: Forward: drive. Back: brake and reverse. Left and right: steer.
-- 627: Crosshair, two arrows
-- 627: Fire, next weapon, if your vehicle has weapons
-- 628: Lightning bolt, exclamation mark, hand
-- 628: Boost, handbrake, get out
-- 629: Slanted arrow, two round arrows
-- 629: Use the chosen item, such as a mine or a shield; choose another one
-- 630: First-aid kit, round arrow in a circle
-- 630: Repair, back on the wheels
-- 631: Controller, on foot
-- 632: Left stick, right stick
-- 632: Move, look. Press the left one to run, the right one for a melee attack.
-- 633: [RT], [LT]
-- 633: Fire, aim
-- 634: Jump, crouch, reload, use
-- 635: [RB], [LB]
-- 635: Next weapon, throw. Hold [RB] to choose a weapon, something to throw or a gadget, with the D-pad or the right stick.
-- 636: D-pad
-- 636: Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.
-- 637: Controller, in a vehicle
-- 638: [RT], [LT]
-- 638: Drive; brake and reverse
-- 639: [A], [B] or [X], [Y]
-- 639: Boost, handbrake, get out
-- 640: [RB], [LB]
-- 640: Fire, next weapon
-- 641: D-pad
-- 641: Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.
-- 642: Controller, anywhere
-- 643: [Menu], [Options]
-- 643: This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.
-- 647: Played the original?
-- 650: Does this play like the RAGE you remember?
-- 650: Your answers stay on this device. Nothing is sent by itself: they are added when you choose “Send a report”.
-- 653: Start
-- 653: Continue
-- 654: 1 question
-- 655: . More come as you play
-- 659: That was all. Thank you!
-- 659: Thank you! No more questions for now
-- 659: More come as you play.
-- 662: Send a report
-- 662: It includes your answers, the app version, your device and the log, but not who you are. You choose where to send it
-- 663: Your answers
-- 669: Delete my answers
-- 670: Delete all your answers?
-- 670: Delete
-- 691: Your answer:
-- 694: Change your comment
-- 694: Add a comment, if you like
-- 696: Change my answer
-- 700: Are you sure?
-- 705: Cancel
+- 138: Back to where you came into “
+- 140: What you did and picked up since then is undone:
+- 140: of playing time.
+- 141: Your last save is kept among the earlier saves.
+- 141: Go back
+- 154: Next question
+- 155: Done
+- 161: Paused: a call, an alarm or Siri
+- 162: Paused: headphones disconnected
+- 163: Paused: controller disconnected
+- 170: Copy a report
+- 172: App version, device, your place in the game, what you did last and the log, but not who you are
+- 173: Copied
+- 183: Paused
+- 186: Resume
+- 189: Continue
+- 191: . The last save cannot be used, so this is the one before.
+- 194: New in this version
+- 195: The app was updated. Your saved games are still here
+- 199: Start the race over
+- 200: Leave the race
+- 201: Leave the race?
+- 201: Leave the race? You go back to where you started it.
+- 201: Leave
+- 204: Save now
+- 204: In
+- 204: . The game also saves by itself.
+- 204: You cannot save right now, for example in a fight or in the air. Try again when things are quiet.
+- 206: Saving
+- 207: Saved
+- 208: Go back to the last save
+- 210: Go back to the last save?
+- 210: Go back
+- 214: Stuck? Back to the start of this place
+- 214: Stuck? Back to the place before
+- 219: Go back further
+- 220: To the place before this one, or to an earlier save
+- 220: If you are stuck: earlier saves of this game
+- 223: Start over
+- 225: Back to my game
+- 229: Start over
+- 230: Start this place over?
+- 230: Start over
+- 233: New game
+- 235: Saved games
+- 238: Try something
+- 239: A race, a TV show or a card game. Your saved games stay as they are
+- 241: Choose a place
+- 241: Only to look around, outside the story. In the Ghost hideout you can also fight. Your saved games stay as they are
+- 245: Copy more of the game
+- 246: Your job leads to a place that is not on this device yet:
+- 247: Some files are not on this device yet
+- 248: One place is not on this device yet
+- 249: places are not on this device yet
+- 252: Add your game files
+- 252: Choose the folder, or look for it again
+- 253: Getting started
+- 254: What you need and how to get it onto this device
+- 258: Achievements
+- 262: Help
+- 263: Files
+- 267: Jobs
+- 269: Next
+- 272: Active
+- 273: Done
+- 276: Hand it in
+- 277: The arrow points there
+- 281: No jobs yet
+- 281: People who need help will offer you jobs.
+- 285: Map
+- 287: There is no map of this place
+- 290: Inventory
+- 291: Workbench
+- 291: Make things from the parts you find
+- 296: in your hands
+- 299: Nothing yet
+- 303: Settings
+- 304: Controls
+- 305: Sound and text
+- 306: Graphics
+- 307: Difficulty
+- 310: Controls
+- 314: Look speed
+- 314: By touch
+- 315: Controller look speed
+- 315: With the right stick
+- 316: Speed while aiming
+- 316: Compared with look speed
+- 317: Invert up and down
+- 318: Aim assist
+- 318: Off
+- 318: Slight
+- 318: Normal
+- 318: Strong
+- 318: Shots that barely miss still hit
+- 319: Left-handed
+- 319: Move with your right thumb. The buttons are on the left
+- 320: Button size
+- 321: Aiming
+- 321: Default
+- 321: Hold
+- 321: Tap
+- 321: Default: tap the button on the screen, hold it on a controller
+- 322: Crouching
+- 322: Tap
+- 322: Hold
+- 323: Vibration
+- 323: Of the controller
+- 323: Of the phone, or of the controller
+- 327: Sound and text
+- 331: Music
+- 332: Sound effects
+- 333: Voices
+- 334: Echo
+- 335: Subtitles
+- 343: Game language
+- 344: Voices and text. It changes when the next place is loaded. This menu stays in English
+- 346: Hints
+- 346: Tells you which button to press when you first need it
+- 348: Text size
+- 348: Automatic
+- 348: Normal
+- 348: Large
+- 348: Largest
+- 349: Subtitles, hints, messages, and these menus. Automatic: as in the settings of your
+- 350: Speed and distance
+- 350: Automatic
+- 351: Automatic:
+- 351: , as in your region
+- 355: Graphics
+- 357: Brightness
+- 358: More makes dark places easier to see, in daylight for example. 100% is how the makers of the game set it
+- 367: Frames per second
+- 367: 30 saves battery and keeps the device cooler
+- 368: Resolution
+- 368: Automatic
+- 368: Full
+- 368: High
+- 368: Medium
+- 368: Low
+- 369: Automatic: as sharp as your device can do smoothly
+- 370: Visual effects
+- 370: Low
+- 370: Medium
+- 370: High
+- 371: Smoke, fire, bullet marks, shadows and colors. Choose Low if the device gets hot
+- 372: Smoke and fire in the world
+- 372: Everything that burns, smokes or drips all the time. Off is faster
+- 373: Skip what walls hide
+- 373: Automatic
+- 373: On
+- 373: Off
+- 374: It looks the same. Automatic chooses what is faster on this device
+- 375: Damage effects
+- 375: When you are hurt: red edges, blood, blur and a heartbeat. 0% is fastest
+- 376: Camera shake
+- 376: Only a little, as Reduce Motion is on in the Settings app
+- 376: The picture shakes when something explodes or hits you
+- 377: Reduce flashing
+- 377: Automatic
+- 377: On
+- 377: Off
+- 378: Lamps, shots and explosions flash less. Automatic follows Reduce Motion and Dim Flashing Lights in the Settings app: now
+- 379: Gore
+- 379: Explosions and heavy hits tear bodies apart, as in the original. Off: they only fall
+- 380: Show the frame rate
+- 381: Fix glass and smoke
+- 382: Turn this on only if glass, light or smoke look wrong. It is slower. After you turn it off, restart the app
+- 388: Choose a difficulty to begin
+- 388: Difficulty
+- 394: Start a new game in
+- 394: ? The game there is kept among the earlier saves.
+- 394: New game
+- 397: Play the opening
+- 397: Four minutes. When off, you start at the first settlement.
+- 397: For the story. Enemies do little damage.
+- 397: Right for a first game. You can change it at any time.
+- 397: Hits hurt much more, and enemies shoot more often.
+- 397: For experts. Every mistake costs you dearly.
+- 398: Help after many deaths
+- 398: After three deaths in a row in the same place you get more ammo and bandages. After five you also take less damage
+- 399: Damage changes right away. Enemies change when they next appear.
+- 405: New game: choose a slot
+- 405: Saved games
+- 409: Empty
+- 409: It cannot be read:
+- 410: Playing
+- 414: A slot keeps one game, and it saves by itself. Three people can each have their own.
+- 422: The last save cannot be used:
+- 422: This is the one before.
+- 423: Empty
+- 424: It cannot be read
+- 425: Play this one
+- 427: Go back to the last save?
+- 427: Leave this game and play the one in
+- 427: Go back
+- 427: Play it
+- 430: Save the game here
+- 430: You cannot save right now, for example in a fight or in the air. Try again when things are quiet.
+- 432: Saving
+- 433: Saved
+- 434: Save over the game in
+- 434: Save
+- 437: Delete
+- 437: Not while you play it.
+- 439: Delete the game in
+- 439: and its earlier saves?
+- 439: Delete
+- 443: Places you entered
+- 447: Earlier saves
+- 451: Go back to this save? Your last save is kept among the earlier saves.
+- 451: Go back
+- 458: Places
+- 461: Not fully on this device yet: it will look gray
+- 464: Test level (built in)
+- 468: Try something
+- 471: Not on this device yet. Choose “Copy more of the game” in the menu. Its file is
+- 474: Leave your game? It cannot be saved right now. You can go back to its last save.
+- 474: Leave
+- 476: Your game cannot be saved right now. Try again when things are quiet. Nothing that happens here is saved.
+- 476: Your game is saved first. Nothing that happens here is saved. To return, choose “Back to my game” in the menu.
+- 476: Nothing that happens here is saved. Your saved games stay as they are.
+- 479: Not on this device yet
+- 481: Choose the game's folder
+- 481: On the drive or the computer. Only what is missing is copied. Your saved games stay
+- 481: Not now: your game cannot be saved. Try again when things are quiet
+- 483: To copy by hand, open the Files app, then
+- 483: , then the game's folder. Put the files in the same places as on the computer.
+- 489: Only part of this file is here. Copy it again
+- 492: Your job leads there
+- 493: The first part of the game
+- 494: The rest of the game
+- 495: Not needed, but better with them
+- 499: Achievements
+- 510: Done
+- 510: Not done yet
+- 517: Credits
+- 524: What works so far
+- 524: Getting started
+- 530: New in this version
+- 532: Version
+- 532: This version,
+- 537: Help
+- 538: Copied
+- 538: Copy it
+- 539: Something is wrong?
+- 543: Tell us in your own words
+- 546: Send a report
+- 546: The same as a file, with a few words from you. You choose where to send it
+- 547: Good to know
+- 548: New in this version
+- 549: Updating
+- 549: Install a new version over this one. Do not delete the app first: that also deletes your saved games and the game files.
+- 550: What works so far
+- 551: Getting started
+- 553: Played the original?
+- 554: Help us with a few questions
+- 556: Show measurements
+- 556: For experts: speed and memory, shown over the game
+- 559: Check the files again
+- 561: Credits
+- 562: Files
+- 564: Playing with one hand
+- 564: One hand is enough. Easy is the best choice for that.
+- 565: By touch, on foot
+- 566: Left thumb, right thumb
+- 566: Pause button, bag
+- 566: At the top: this menu, your inventory
+- 566: Check mark, cross
+- 566: Accept a job that someone offers you, or decline it
+- 566: Walk, look around. Push the stick all the way forward to run.
+- 567: Crosshair, magnifying glass
+- 567: Fire, aim
+- 568: Arrow up, arrow down
+- 568: Jump, crouch
+- 569: Round arrow, hand
+- 569: Reload; use what is in front of you: doors, people, vehicles
+- 570: Two arrows
+- 570: Next weapon. Hold it to choose one.
+- 571: Slanted arrow, two round arrows
+- 571: Throw, choose what to throw
+- 572: First-aid kit, pointing hand
+- 572: Bandage, melee attack
+- 573: Stack, plus and minus, tools
+- 573: Next ammo, look closer while aiming, use the last gadget again
+- 574: By touch, in a vehicle
+- 575: The stick
+- 575: Forward: drive. Back: brake and reverse. Left and right: steer.
+- 576: Crosshair, two arrows
+- 576: Fire, next weapon, if your vehicle has weapons
+- 577: Lightning bolt, exclamation mark, hand
+- 577: Boost, handbrake, get out
+- 578: Slanted arrow, two round arrows
+- 578: Use the chosen item, such as a mine or a shield; choose another one
+- 579: First-aid kit, round arrow in a circle
+- 579: Repair, back on the wheels
+- 580: Controller, on foot
+- 581: Left stick, right stick
+- 581: Move, look. Press the left one to run, the right one for a melee attack.
+- 582: [RT], [LT]
+- 582: Fire, aim
+- 583: Jump, crouch, reload, use
+- 584: [RB], [LB]
+- 584: Next weapon, throw. Hold [RB] to choose a weapon, something to throw or a gadget, with the D-pad or the right stick.
+- 585: D-pad
+- 585: Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.
+- 586: Controller, in a vehicle
+- 587: [RT], [LT]
+- 587: Drive; brake and reverse
+- 588: [A], [B] or [X], [Y]
+- 588: Boost, handbrake, get out
+- 589: [RB], [LB]
+- 589: Fire, next weapon
+- 590: D-pad
+- 590: Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.
+- 590: A bomb car
+- 590: Drive with the left stick. [A] is its boost, [B] or [X] the handbrake. [RT] sets it off.
+- 591: Controller, anywhere
+- 592: [Menu], [Options]
+- 592: This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.
+- 592: When someone offers you a job: accept, decline
+- 596: Played the original?
+- 599: Does this play like the RAGE you remember?
+- 599: Your answers stay on this device. Nothing is sent by itself: they are added when you choose “Send a report”.
+- 602: Start
+- 602: Continue
+- 603: 1 question
+- 604: . More come as you play
+- 608: That was all. Thank you!
+- 608: Thank you! No more questions for now
+- 608: More come as you play.
+- 611: Send a report
+- 611: It includes your answers, the app version, your device and the log, but not who you are. You choose where to send it
+- 612: Your answers
+- 618: Delete my answers
+- 619: Delete all your answers?
+- 619: Delete
+- 640: Your answer:
+- 643: Change your comment
+- 643: Add a comment, if you like
+- 645: Change my answer
+- 649: Are you sure?
+- 654: Cancel
+- 147: This game was saved by a newer version of the app. This one may not know everything in it, so update the app first if you can.
+- 161: See the end again
+- 470: From a newer version of the app
+- 470: This one may not know everything in it.
+- 630: Boost, handbrake, get out. From the bolt straight to the crosshair: the boost goes on while you fire.
+- 633: It drives in the same way. The crosshair sets it off.
 
 **engine/game/app/menu_facts.cpp**
 
-- 23: Weapons
-- 23: To throw
-- 23: To use
-- 23: Ammo
-- 23: Parts
-- 23: Recipes
-- 23: Collector cards
-- 23: Everything else
-- 23: To throw
-- 23: To use
-- 116: Part of
-- 116: That part is gray
+- 22: Weapons
+- 22: To throw
+- 22: To use
+- 22: Ammo
+- 22: Parts
+- 22: Recipes
+- 22: Collector cards
+- 22: Everything else
+- 70: To throw
+- 70: To use
+- 110: Part of
+- 110: That part is gray
+- 109: People, things and menus
+- 110: Nobody is heard talking
+- 110: They have no pictures
 
 ## Getting started, and What works so far
 
 **engine/game/app/guide.cpp**
 
 - 9: In short
-- 10: From Steam on Windows, with a USB drive
-- 11: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
-- 12: 2. Copy the folder that opens, “RAGE”, to the drive (format: exFAT).
-- 13: 3. Plug it in here; a Lightning port needs an adapter with power. “Add your game files”, “Choose the game's folder”.
-- 14: 4. Open “RAGE” on the drive and tap “Open” at the top.
-- 15: 5. Wait for the copy, often 5 to 10 minutes. Then: “New game”.
-- 16: What you need
-- 17: Nothing leaves this
-- 17: The app never sends anything by itself, and it does not need the internet.
-- 18: Your own copy of RAGE
-- 18: The game from 2011, for Windows, for example from Steam. Not RAGE 2. This app,
-- 18: , comes without the game.
-- 19: Free space
-- 19: About 15 GB for everything, or 10 GB for only the first part of the story. The computer needs about 23 GB for the game.
-- 20: On the computer
-- 21: Windows
-- 21: Install RAGE with Steam. Then, in Steam, right-click RAGE and choose Manage, then Browse local files. The folder that opens is the one you need. It has a folder “base” in it.
-- 22: Mac
-- 22: Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, Valve's free tool SteamCMD can download the Windows version with your own account. We have not tried this way ourselves.
-- 23: Copy it to this
-- 24: With a drive
-- 24: Copy the folder “RAGE” to a USB drive (format: exFAT) and plug it into this
-- 24: . Here, choose “Add your game files”, then “Choose the game's folder”, open the folder “RAGE” on the drive and tap “Open” at the top. The app takes only what it needs.
-- 24: If its port is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
-- 25: From a shared folder
-- 25: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive.
-- 26: As a zip
-- 26: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: on a drive, choose the folder that the zip is in. Or put the zip into the app's folder: in the Files app, open
-- 26: . Then you need free space for both the zip and the game. Unpack other kinds, such as 7z or rar, on the computer.
-- 27: With a cable
-- 27: Connect this
-- 27: to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this
-- 27: , then Files, and drag the folder “RAGE” onto
-- 27: , which is this app. This copies everything, about 23 GB. The app notices when it is done.
-- 28: With the Files app
-- 28: However the folder gets to this
-- 28: : you can also put it into
-- 28: , yourself. The folders “base” and “virtualtextures” must be inside it. The app notices when it is there.
-- 29: While it copies
-- 29: Keep the app open and this
-- 29: awake; it says how long it takes. As a rough idea, 10 GB takes about 5 minutes from a drive or by cable and 15 to 20 minutes over a slow network. If it stops, start it again: it continues where it left off.
-- 30: If something is missing
-- 31: “This folder cannot be used”
-- 31: Choose the folder “RAGE” itself, the one that has “base” in it, and wait until Steam has downloaded the whole game.
-- 32: The files are in iCloud
-- 32: In the Files app, touch and hold the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there.
-- 33: “This copy of the game is not complete”
-- 33: In Steam, right-click RAGE and choose Properties, then Installed Files, then Verify integrity of game files. Then copy again. Files that are already here are not copied twice.
-- 34: The game is in the wrong language
-- 34: In Steam, right-click RAGE, choose Properties, then Language, and pick another one. Wait for the download, then copy again.
-- 35: A place is gray
-- 35: Its pictures are not here yet. “Copy more of the game” in the menu lists every place that is missing, with its file.
-- 36: Something else
-- 36: Choose “Copy a report” under “Help”, and paste it
-- 37: The first steps
-- 38: By touch
-- 38: Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, a button with a hand appears. “Help” in the menu explains every button.
-- 39: With a controller
-- 39: It works for the whole game and its menus: connect it in the Settings app under Bluetooth, and “Help” in the menu explains every button. Only what belongs to iOS is made for touch: choosing the folder, writing a comment and sharing a report. The button that goes back closes these windows.
-- 40: Where to go
-- 40: The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows.
-- 41: Saving
-- 41: The game saves by itself. You can keep three separate games.
-- 42: Can't get any further?
-- 42: In the menu, choose “Stuck? Back to the start of this place”. You lose what you did since you got there. The menu asks first, and shows how much playing time that is.
-- 43: Still stuck?
-- 43: “Go back further” in the menu takes you to the place before, or to an earlier save. Your last save is kept there too.
-- 44: Too hard?
-- 44: Settings, Difficulty. You can change it at any time.
-- 45: Tips
-- 46: The shotgun
-- 46: No shop sells it. You get it only as a reward for the radio tower job, from the Outrigger settlement.
-- 47: What shops show
-- 47: Some ammo and upgrades appear only when you own the weapon. Others are always there, so check before you buy. You can sell ammo for weapons that you do not have.
-- 48: Before the prison
-- 48: Stock up on ammo and bandages in Wellspring. There is no shop in the prison.
-- 49: Short of money?
-- 49: Many side jobs pay 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
-- 50: Armored enemies
-- 50: Keep Feltrite and AV2x rounds, Pulse Shot and Fat Mammas for them. They do twice the damage to armor.
-- 51: Energy cores
-- 51: Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds.
-- 57: Works
-- 58: The story
-- 58: From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so.
-- 59: Everything else
-- 59: Side jobs, job boards, the sewers, races, the garage, shops, the workbench, Mutant Bash TV, and the card, dice, knife and banjo games.
-- 60: Achievements
-- 60: Our test player has reached all 44. They stay in this app: there is no Game Center.
-- 61: Playing
-- 61: By touch or with a controller. Keyboard and mouse do not work in the game. The game saves by itself, and you can keep three separate games.
-- 62: Not yet, or different
-- 63: Multiplayer
-- 63: Not included. Only the story for one player.
-- 64: The Scorchers
-- 64: We have not tried this add-on. The sewers, which came separately, work.
-- 65: Languages
-- 65: People speak the language of your copy of the game. The menus of this app are in English only. We have tried only the English version of the game.
-- 66: Older devices
-- 66: The app needs iOS 15 or later. We have tried it from iOS 16.4 on, but only in a simulator on a computer.
-- 67: Long sessions
-- 67: We have tried only one real iPhone so far. If yours gets hot or slow, choose lower effects in the settings, under Graphics.
-- 68: The two movies
-- 68: The movies at the start and the end play only if you convert them on a computer first.
-- 69: Other versions
-- 69: We tried it with the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try.
-- 70: Feel
-- 70: Some rules are not written in the game's files, so we had to guess them. If something feels wrong, tell us: “Help”, then “Copy a report”.
+- 9: From Steam on Windows, with a USB drive
+- 9: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
+- 9: 2. Copy the folder that opens, “RAGE”, to the drive. It needs about 23 GB of free space.
+- 9: 3. Plug it in here; a Lightning port needs an adapter with power. “Add your game files”, “Choose the game's folder”.
+- 9: 4. Open “RAGE” on the drive and tap “Open” at the top.
+- 9: 5. Keep the app open until the copy is done; it says how long that takes. Then tap “New game”.
+- 9: What you need
+- 10: Nothing leaves this
+- 10: The app never sends anything by itself, and it does not need the internet.
+- 11: Your own copy of RAGE
+- 11: The game from 2011, for Windows, for example from Steam. Not RAGE 2. This app,
+- 11: , comes without the game.
+- 12: Free space
+- 12: About 15 GB for everything, or 10 GB for only the first part of the story. The computer needs about 23 GB for the game.
+- 13: On the computer
+- 14: Windows
+- 14: Install RAGE with Steam. Then, in Steam, right-click RAGE and choose Manage, then Browse local files. The folder that opens is the one you need. It has a folder “base” in it.
+- 15: Mac
+- 15: Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, Valve's free tool SteamCMD can download the Windows version with your own account. We have not tried this way ourselves.
+- 16: Copy it to this
+- 17: With a drive
+- 17: Copy the folder “RAGE” to a USB drive with about 23 GB of free space, and plug it into this
+- 17: . Most drives work as they are. If this
+- 17: does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”, open the folder “RAGE” on the drive and tap “Open” at the top. The app takes only what it needs.
+- 17: If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
+- 18: From a shared folder
+- 18: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive.
+- 19: As a zip
+- 19: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: on a drive, choose the folder that the zip is in. Or put the zip into the app's folder: in the Files app, open
+- 19: . Then you need free space for both the zip and the game, up to about 40 GB. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device.
+- 20: With a cable
+- 20: Connect this
+- 20: to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this
+- 20: , then Files, and drag the folder “RAGE” onto
+- 20: , which is this app. This copies everything, so you need about 23 GB of free space here. The app notices when it is done.
+- 21: With the Files app
+- 21: However the folder gets to this
+- 21: : you can also put it into
+- 21: , yourself. The folders “base” and “virtualtextures” must be inside it. The app notices when it is there.
+- 21: While it copies
+- 21: Keep the app open and this
+- 21: awake; it says how long it takes. We expect 5 to 10 minutes from a fast drive, and half an hour or more from a slow one or over a network. If it stops, start it again: it continues where it left off.
+- 22: If something is missing
+- 23: “This folder cannot be used”
+- 23: Choose the folder “RAGE” itself, the one that has “base” in it, and wait until Steam has downloaded the whole game.
+- 24: The files are in iCloud
+- 24: In the Files app, touch and hold the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there.
+- 25: “This copy of the game is not complete”
+- 25: In Steam, right-click RAGE and choose Properties, then Installed Files, then Verify integrity of game files. Then copy again. Files that are already here are not copied twice.
+- 26: The game is in the wrong language
+- 26: In Steam, right-click RAGE, choose Properties, then Language, and pick another one. Wait for the download, then copy again. If people still speak the old language, choose the new one in the menu: Settings, Sound and text, Game language.
+- 27: A place is gray
+- 27: Its pictures are not here yet. “Copy more of the game” in the menu lists every missing place and its file, and copies them from your drive or computer.
+- 28: Something else
+- 28: Choose “Copy a report” under “Help”, and paste it
+- 29: The first steps
+- 30: By touch
+- 30: Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, a button with a hand appears. “Help” in the menu explains every button.
+- 31: With a controller
+- 31: It works for the whole game and its menus: connect it in the Settings app under Bluetooth, and “Help” in the menu explains every button. Only what belongs to iOS is made for touch: choosing the folder, writing a comment and sharing a report. The button that goes back closes these windows.
+- 32: Where to go
+- 32: The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows.
+- 33: Saving
+- 33: The game saves by itself. You can keep three separate games.
+- 34: Can't get any further?
+- 34: In the menu, choose “Stuck? Back to the start of this place”. You lose what you did since you got there. The menu asks first, and shows how much playing time that is.
+- 35: Still stuck?
+- 35: “Go back further” in the menu takes you to the place before, or to an earlier save. Your last save is kept there too.
+- 36: Too hard?
+- 36: Settings, Difficulty. You can change it at any time.
+- 37: Tips
+- 38: The shotgun
+- 38: No shop sells it. It is the reward for repairing the radio tower, a job from the Outrigger settlement.
+- 39: What shops show
+- 39: Some ammo and upgrades appear only when you own the weapon. Others are always there, so check before you buy. You can sell ammo for weapons that you do not have.
+- 40: Before the prison
+- 40: Stock up on ammo and bandages in Wellspring. There is no shop in the prison.
+- 41: Short of money?
+- 41: Many side jobs pay 100 to 200 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
+- 42: Armored enemies
+- 42: Keep Feltrite and AV2x rounds, Pulse Shot and Fat Mammas for them. They do twice the damage to armor.
+- 43: Energy cores
+- 43: Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds.
+- 49: Works
+- 50: The story
+- 50: From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so.
+- 51: Beside the story
+- 51: Side jobs, job boards, the sewers, races, the garage, shops, the workbench, Mutant Bash TV, and the card, dice, knife and banjo games.
+- 52: Achievements
+- 52: Our test player has reached all 44. They stay in this app: there is no Game Center.
+- 53: Playing
+- 53: By touch or with a controller. We have not tried a real controller yet, only a simulated one. Keyboard and mouse do not work in the game. The game saves by itself, and you can keep three separate games.
+- 54: Not yet, or different
+- 55: Multiplayer
+- 55: Not included. Only the story for one player.
+- 56: The Scorchers
+- 56: We have not tried this add-on. The sewers, which came separately, work.
+- 57: Languages
+- 57: People speak the language of your copy of the game. The menus of this app are in English only. We have tried only the English version of the game.
+- 58: Older devices
+- 58: The app needs iOS 15 or later. We have tried it from iOS 16.4 on, but only in a simulator on a computer.
+- 59: Long sessions
+- 59: We have tried only one real iPhone so far, and no real iPad. If yours gets hot or slow, lower “Visual effects” in the settings, under Graphics.
+- 60: The two movies
+- 60: The movies at the start and the end play only if you convert them on a computer first. Without them the game starts and ends without a movie, and nothing else is missing.
+- 61: Other versions
+- 61: We tried it with the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try.
+- 62: Feel
+- 62: Some rules are not written in the game's files, so we had to guess them. If something feels wrong, tell us: “Help”, then “Copy a report”.
 
 ## News (yours)
 
@@ -1125,7 +1150,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 11: Press the left stick to run.
 - 12: While you fire, drag the same finger to look around.
 - 12: Hold [RB] to choose a weapon, something to throw or a gadget.
-- 13: Tap the cross to use a bandage. It appears when you are hurt.
+- 13: Tap the first-aid kit to use a bandage. It appears when you are hurt.
 - 13: Press D-pad up to use a bandage.
 - 14: The game saves by itself, and you can save in the menu, too.
 - 15: The arrow at the top points to what comes next. The menu has a map of the wasteland.
@@ -1133,7 +1158,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 16: [Options] opens your inventory. Next to it are your jobs and the map.
 - 17: Several weapons take more than one kind of ammo.
 - 17: Several weapons take more than one kind of ammo. D-pad left changes it.
-- 18: Flipped over? Tap the round arrow to put your vehicle back on its wheels.
+- 18: Flipped over? Tap the round arrow in a circle to put your vehicle back on its wheels.
 - 18: Flipped over? Press D-pad up to put your vehicle back on its wheels.
 
 ## Hints while playing
@@ -1285,26 +1310,28 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/play/game_story.cpp**
 
-- 127: walked through doors
-- 185: You have
-- 599: Talk to
-- 1045: You were stuck there. You are out again.
-- 2573: Ready to hand in
-- 2577: Job complete
-- 2580: Job failed
-- 2618: Continue
-- 2618: Talk to
-- 2618: Talk
-- 2618: Continue
-- 2639: Take
-- 2639: Take
-- 2660: The key is missing
-- 2663: Turn it over and drive
-- 2663: Drive
-- 2913: Your vehicle was out of reach. It is now on the road nearby.
-- 2977: Vehicles cannot get through here. Get off and walk
-- 3023: There is no room to get off here
-- 3107: Get off
+- 117: walked through doors
+- 174: You have
+- 541: Talk to
+- 959: You were stuck there. You are out again.
+- 2358: Ready to hand in
+- 2362: Job complete
+- 2365: Job failed
+- 2403: Continue
+- 2403: Talk to
+- 2403: Talk
+- 2417: Continue
+- 2424: Take
+- 2424: Take
+- 2445: The key is missing
+- 2448: Turn it over and drive
+- 2448: Drive
+- 2662: Your vehicle was out of reach. It is now on the road nearby.
+- 2726: Vehicles cannot get through here. Get off and walk
+- 2772: There is no room to get off here
+- 2856: Get off
+- 2345: No way on from here?
+- 2345: The menu has “Stuck? Back to the start of this place”.
 
 **engine/game/play/level_part.cpp**
 
@@ -1439,6 +1466,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 417: Defibrillator %d%%
 - 426: [A]: accept     [B]: decline
 - 445: You died
+- 310: More in the menu, under “Jobs”.
 
 **engine/game/opening/opening_classes.cpp**
 
@@ -1574,7 +1602,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 24: Races
 - 27: There are no races for you now.
 - 44: Track
-- 45: Time to beat, three laps
+- 45: Time to beat, three laps (or: first to 50 points)
 - 46: Against, three laps
 - 49: Vehicle
 - 49: From the sponsor
@@ -1624,11 +1652,13 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 - 34: Ammo
 - 34: AmmoCount
-- 110: Win
-- 110: more certificates first
-- 111: Not open to you yet
-- 112: You need a buggy for this
-- 112: You need a better vehicle for this
+- 106: Win
+- 106: more certificates first
+- 107: Not open to you yet
+- 108: You need a buggy for this
+- 108: You need a better vehicle for this
+- 113: You need rocket launchers for this
+- 113: Your vehicle needs other weapons for this
 
 **engine/game/race/race_part.cpp**
 
@@ -1705,60 +1735,60 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 354: You cannot carry more
 - 356: Make
 - 356: Make
-- 410: Less
-- 411: More
-- 413: Your bet
-- 416: Not enough money
-- 438: Tombstones
-- 445: pays title
-- 445: All four down pays
-- 446: after 1 roll
-- 446: after 2 rolls
-- 446: after 3 rolls
-- 463: Mutant
-- 470: Each crosshair kills one mutant. Get all four before they reach the sheriff.
-- 473: All four are down. You get
-- 474: They got the sheriff. You lost your
-- 475: still coming. Roll
-- 475: of 3.
-- 476: Roll 1 of 3.
-- 479: Play
-- 479: Play again
-- 480: Throw
-- 480: Rolling
-- 480: Roll
-- 533: Five Finger Fillet
-- 541: Round
-- 545: Lost
-- 545: Now
-- 567: Stab when the knife is above the marked space. Three strikes and you lose.
-- 570: Round won. The next one is faster and raises it to
-- 571: You take
-- 572: Three strikes. You lost your bet.
-- 577: Keep playing
-- 578: Take
-- 581: Stab
-- 586: Play
-- 586: Play again
-- 595: Go!
-- 595: Go!
-- 652: Strum
-- 658: Round
-- 660: Lost
-- 660: Now
-- 675: Listen, then play the same. One wrong note and you lose your bet.
-- 676: Listen...
-- 677: Hurry, your turn!
-- 677: Your turn
-- 678: Round won. The next tune is longer and raises it to
-- 679: You take
-- 680: Too slow. You lost your bet.
-- 680: That was number
-- 680: . You lost your bet.
-- 685: Keep playing
-- 686: Take
-- 689: Play
-- 689: Play again
+- 409: Less
+- 410: More
+- 412: Your bet
+- 415: Not enough money
+- 437: Tombstones
+- 444: pays title
+- 444: Your bet back, plus
+- 445: after 1 roll
+- 445: after 2 rolls
+- 445: after 3 rolls
+- 462: Mutant
+- 469: Each crosshair kills one mutant. Get all four before they reach the sheriff.
+- 472: All four are down. You get
+- 473: They got the sheriff. You lost your
+- 474: still coming. Roll
+- 474: of 3.
+- 475: Roll 1 of 3.
+- 478: Play
+- 478: Play again
+- 479: Throw
+- 479: Rolling
+- 479: Roll
+- 531: Five Finger Fillet
+- 539: Round
+- 543: Lost
+- 543: Now
+- 565: Stab above the marked space, and in time. Three strikes in a round and you lose.
+- 568: Round won. The next one is faster and raises it to
+- 569: You take
+- 570: Three strikes. You lost your bet.
+- 575: Keep playing
+- 576: Take
+- 579: Stab
+- 584: Play
+- 584: Play again
+- 593: Go!
+- 611: Go!
+- 649: Strum
+- 655: Round
+- 657: Lost
+- 657: Now
+- 672: Listen, then play the same. One wrong note, or too slow, and you lose your bet.
+- 673: Listen...
+- 674: Hurry, your turn!
+- 674: Your turn
+- 675: Round won. The next tune is longer and raises it to
+- 676: You take
+- 677: Too slow. You lost your bet.
+- 677: That was number
+- 677: . You lost your bet.
+- 682: Keep playing
+- 683: Take
+- 686: Play
+- 686: Play again
 
 **engine/game/town/screen.cpp**
 

@@ -16,10 +16,9 @@ The app has to stay open for that and needs as much free room as is in the large
 in between it goes on where it was, and a zip goes only when all of it is there with the right checksums.
 Level readers plug in through `engine/scene/level_provider.h`.
 
-Controls: drag on the left half to move, on the right half to look. The buttons switch between
-walking and flying, jump or go up and down, and pause. Game controller: left stick
-moves, right stick looks, A jumps (or rises), B descends, Y switches walking and flying, right
-trigger runs, Menu pauses.
+The controls of the game are below. In a level that is only looked at, such as the built-in test level: drag on the left half to
+move, on the right half to look. The buttons switch between walking and flying, jump or go up and down, and pause. Game controller:
+left stick moves, right stick looks, A jumps (or rises), B descends, Y switches walking and flying, right trigger runs, Menu pauses.
 
 The pause button opens the menu: go on, save, start or change games, the jobs, a map of the wasteland (drag, pinch, tap
 twice), what is carried, the achievements, and the settings: look speed for touch, controller and aiming, invert, aim assist, left-handed
@@ -29,7 +28,7 @@ D-pad or left stick to move and to change a setting, A to choose, B to go back, 
 the right stick to scroll or move the map, Menu to go on playing. What is in the menu and how one moves through it is in
 `engine/game/app`, with tests; `MenuView.mm` only shows it.
 
-"New game" plays the story from its first settlement on: people to talk to, jobs, driving, and ways from level to
+"New game" plays the story from the opening on, or from the first settlement with "Play the opening" off: people to talk to, jobs, driving, and ways from level to
 level. The game saves by itself, whenever something worth keeping has happened and it is quiet, and when the app
 goes to the background. There is room for three games: `Rage saved game.dat`, which is slot 1 and where earlier versions
 saved, `Rage saved game 2.dat` and `Rage saved game 3.dat`, next to the game folder. "Continue" goes on with the latest
@@ -96,8 +95,16 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageStatus YES` | keep `Documents/status.json` up to date |
 | `-RageEffects YES` | smoke, blood, fire and a pond in the test level |
 | `-RageScreen YES` | in the test level, all that can lie on the finished picture: red edges, marks of hits, blood and water on the lens, blur |
+| `-RageBlasts YES`, `-RageAir YES` | in the test level, explosions, or dust and haze in the air |
+| `-RageTestDocuments PATH` | this folder takes the place of the app's own in the Files app |
+| `-RageTestRoom BYTES` | as if the device had only so much free space; a path instead of a number is a file with the number in it |
+| `-RageTestBreak YES` | copying breaks off half way, as if the drive were pulled out |
+| `-RageTestWatch YES` | with a test folder, still look by itself for a game that is copied in by hand |
+| `-RageTestStuck YES`, `-RageTestNotHere FILE` | show the panel for somebody who is stuck, or the one for a place whose file is missing |
+| `-RageTestSound WHAT` | play a test sound, for the checks of what interrupts it |
 | `-RageTestFolder PATH` | "Choose the game's folder" takes this one without asking |
 | `-RageTestGame PATH` | this is the game's folder on the device |
+| `-RageTestLoads 20` | with it, begins so many new games one after the other and notes the memory in use after each |
 | `-RageTestVoiceOver YES` | the button for skipping a film stays, as with VoiceOver or Switch Control |
 | `-RageEndTold nothing` | a bad end of the last time is told as if it were the first of its kind |
 | `-RageTestSlow YES` or `0.03` | copying takes three seconds, or so many, for each file or megabyte |
@@ -113,5 +120,5 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestRings YES` | somebody is calling as the first level starts: the system refuses the sound once, and the game waits in its menu |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |
 | `-RagePadKeys down,accept` | press its keys, one after the other; see `playScript` |
-| `-RageHudScene drive`, `hint`, `walk`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, with one while somebody speaks, in a conversation, for a job, or to get up again |
+| `-RageHudScene drive`, `hint`, `walk`, `long`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, with one while somebody speaks, with a long message, in a conversation, for a job, or to get up again |
 | `-RageLeftHanded YES` | with it, the buttons on the left, whatever the settings say |

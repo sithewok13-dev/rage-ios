@@ -1005,6 +1005,28 @@ TEST(nobody_stays_at_the_bottom_of_a_shaft) {
     }
 }
 
+// Nor does a gap in the wall help over a roof that is a little higher than he jumps.
+TEST(what_nobody_can_climb_to_leads_out_of_no_hall) {
+    for (const float high : {72.f, 40.f}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-2000, -5000, -120}, {5000, 5000, -100}}, {{500, -300, 580}, {800, 300, 600}}, {{0, -820, -100}, {20, 820, 1000}}, {{1620, -600, -100}, {1640, 820, 1000}}, {{0, -820, -100}, {1640, -800, 1000}}, {{0, 800, -100}, {1640, 820, 1000}},
+                                     {{1100, -800, -100}, {1620, 800, high - 100}}}));
+        r.assets.nav = floorTo(-900, 300);  // of another hall, as low as this one
+        CHECK(r.start(entity("start", "idPlayerStart", at(650, 0, 601))));
+        r.game->placePlayer({650, 0, 601}, 0);
+        r.run(6);
+        r.run(2.5, forward());
+        CHECK(r.game->playerFeet().z < 0);
+        for (int n = 0; n < 16; ++n) {
+            GameInput in = forward();
+            in.yaw = 2;
+            r.run(1.2, in);
+        }
+        r.run(90);  // it is looked at twice, a little at each step
+        CHECK(r.logged("nothing leads out of that hall") == int(high > 64) && (r.game->playerFeet().z > 550) == (high > 64));
+    }
+}
+
 // Nor does he go back to the start of the level from there who fell off something just too high to climb: he was on that before.
 TEST(out_of_a_shaft_to_where_he_was_even_if_that_is_not_far_up) {
     Rig r;

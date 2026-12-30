@@ -34,6 +34,7 @@ constexpr float kFastestRide = 3000, kRideEnds = 250, kSlowestRide = 150;       
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walking about in one place, and how far on from there
 constexpr float kDeepHall = 400, kHallWide = 3000, kTriesInHall = 15, kTriesInHallAtAll = 60;  // the same for a hall. Guess
+constexpr float kFarFromFloor = 300;  // of the paths: nobody is meant to be there. Guess
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kWedgeWide = 90, kTriesInGap = 8, kNiche = 250, kTriesInNiche = 40;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
@@ -139,7 +140,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed), luckRng_.seed(options.seed * 2654435761u + 77);
     people_.reset(), car_.reset();
-    news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = 0, opened_.clear(), searched_.clear();
+    news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = saidNothing_ = newJobFor_ = 0, opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
     sinceSave_ = sinceSpare_ = 0, carLook_ = {};
     Story* const story = options.story;
@@ -330,6 +331,7 @@ void Game::placePlayer(Vec3 feet, float yaw) {
     ride_.clear();
     climbing_ = false, stepOver_ = {};
     world_->setTransform(world_->player(), feet, playerAxis());
+    if (options_.story) options_.story->movedAway();
 }
 
 // A barrier may come up just where the player stands, or a lift take him down along the wall that he leans over. Left in it, he would sooner or later be let out on either side,
@@ -592,7 +594,7 @@ void Game::stepHall(float wish) {
     if (!assets_.roads.empty() || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
     if (length(motion_.feet - h.at) > kHallWide) {
         if (!underTheLevel()) return void(h.asks = false);
-        h.at = motion_.feet, h.pit.drop();
+        h.at = motion_.feet, h.pit.drop(), h.again = false;
     }
     if (h.pit.state() != PitSearch::State::Searching) {
         if (wish < 0.5f || !motion_.grounded || (h.tried += kStep) < (h.known ? kTriesInHall : kTriesInHallAtAll)) return;
@@ -605,8 +607,12 @@ void Game::stepHall(float wish) {
         h.pit.begin(motion_.feet, true);
     }
     if (h.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
+    const bool caught = h.pit.state() == PitSearch::State::Pit && nothingHelps(h.pit.reached(), 90);
+    // The search leaps somewhat higher than he does, and so onto roofs that he never gets to. Where nobody is meant to walk
+    // it is made once more with leaps like his.
+    if (!caught && !h.again && !assets_.nav.empty() && !assets_.nav.nearest(motion_.feet, kFarFromFloor)) return h.again = true, h.pit.begin(motion_.feet, true, false, 3000);
     h.asks = false;
-    if (h.pit.state() != PitSearch::State::Pit || !nothingHelps(h.pit.reached(), 90)) return;
+    if (!caught) return;
     outOfHall(h.pit.reached(), "nothing leads out of that hall: back up");
 }
 
@@ -1783,8 +1789,8 @@ void Game::useThings(const GameInput& in) {
     EntityId shut = kNoEntity;
     float shutBest = 0;
     for (const Entity& e : world_->entities()) {
+        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;  // nearly all of them
         const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
-        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;
         const char* const other = door || line ? nullptr : world_->promptOf(e);
         if (!door && !line && !other) continue;
         const Vec3 there = gripOf(e);
@@ -2823,8 +2829,13 @@ HudState Game::hud() const {
     for (const auto& p : parts_)
         if (std::string note = p->note(); !note.empty()) h.objective = std::move(note);
     h.prompt = prompt_, h.title = title_, h.text = text_;
-    h.fade = director_ ? view().fade : fade_;
+    // Whoever comes to a level sees it out of the black: the gun comes up, the picture gets sharp, and a film that begins
+    // at once does so a few steps later.
+    constexpr float kBlack = 0.35f, kArrives = 0.5f;
+    const float arrives = options_.story ? clampf((kBlack + kArrives - float(ticks_ - uint64_t(options_.clock) * kTicksPerSecond) * kStep) / kArrives, 0, 1) : 0;
+    h.fade = director_ ? view().fade : std::max(fade_, arrives);
     h.dead = !playerAlive();
+    h.seated = seated();
     h.complete = phase_ == Phase::Complete;
     h.kills = kills_;
     const auto name = [&](const std::string& item) { return itemName(item); };

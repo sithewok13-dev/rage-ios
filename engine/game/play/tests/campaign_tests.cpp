@@ -407,6 +407,15 @@ TEST(the_arrow_leads_to_the_way_out_that_he_gets_to) {
     CHECK(pointed() == w.find("near")->id);
     t.rig.run(25);
     CHECK(pointed() == w.find("other")->id && t.game().hud().way && t.game().guide().known());
+    // Not for good: he may have been in a pit, and get up out of it or be put beside it.
+    t.campaign.story().exitIsBarred(w.find("near")->id, kNoEntity, {0, 0, -100});
+    CHECK(pointed() == w.find("near")->id);
+    t.campaign.story().exitIsBarred(w.find("near")->id, kNoEntity, t.game().playerFeet());
+    CHECK(pointed() == w.find("other")->id);
+    t.game().placePlayer({700, -300, 1}, 0);
+    CHECK(pointed() == w.find("near")->id);
+    t.rig.run(5);
+    CHECK(pointed() == w.find("near")->id);
 }
 
 // The core of a field stands behind it, and can be shot from this side, over a wall that nobody gets over.
@@ -2768,6 +2777,21 @@ TEST(a_story_that_waits_for_its_files_keeps_saying_so) {
         CHECK(t.reload());
         t.rig.run(3);
         CHECK(t.campaign.story().leaving() && !told());
+    }
+}
+
+// Every arrival, by a door or out of a saved game, is seen out of the black.
+TEST(one_comes_to_a_level_out_of_the_black) {
+    Trip t;
+    CHECK(t.enter());
+    for (int i = 0; i < 2; ++i) {
+        t.rig.run(0.1);
+        CHECK(t.game().hud().fade == 1);
+        t.rig.run(0.5);
+        CHECK_NEAR(t.game().hud().fade, 0.5, 0.1);
+        t.rig.run(0.35);
+        CHECK(t.game().hud().fade == 0);
+        CHECK(t.reload());
     }
 }
 
