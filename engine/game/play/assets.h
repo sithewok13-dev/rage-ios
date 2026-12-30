@@ -43,7 +43,14 @@ void addParticles(const GameData& game, DeclLibrary& decls, ParticleLibrary& out
 // Appends them with their materials and textures. Call before the scene goes to the renderer.
 EffectMeshes addEffects(Scene& scene);
 
+// What the game has to know of a sound that something sets off once.
+struct SoundNature {
+    bool loops = false;
+    std::string channel;
+};
+
 struct GameAssets {
+    std::function<SoundNature(const std::string&)> nature;  // for tests; empty: as the sounds of the game say
     std::string map;           // "game/wasteland1/ghost_hideout"
     std::string playerStart;   // empty: the level's default
     std::string entities;      // text of the .entities file

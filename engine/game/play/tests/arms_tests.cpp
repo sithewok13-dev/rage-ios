@@ -111,6 +111,29 @@ TEST(tapping_an_empty_gun_does_not_put_off_the_reload) {
     CHECK(dry >= 3 && !g.reloading());
 }
 
+// The button is up again long before a slow gun is ready, and the shorter the pictures the shorter the tap.
+TEST(a_tap_on_reload_right_after_a_shot_counts) {
+    WeaponDef d;
+    d.clipSize = 6, d.interval = 0.8f;
+    for (const bool goesOn : {false, true}) {
+        Gun g;
+        g.equip(d, 6, 12, 1.0f);
+        int started = 0, fired = 0;
+        for (int i = 0; i < 60; ++i) {
+            // Whoever pulls again after it would rather shoot.
+            const Gun::Result r = g.step(1 / 60.0f, i == 0 || (goesOn && i == 20), i == 10, false);
+            started += r.reloadStarted, fired += r.fired;
+        }
+        CHECK(started == (goesOn ? 0 : 1) && fired == (goesOn ? 2 : 1));
+    }
+    // Not when nothing is missing, nor with the next gun.
+    Gun g;
+    g.equip(d, 5, 12, 1.0f);
+    g.step(1 / 60.0f, true, false, false), g.step(1 / 60.0f, false, true, false);
+    g.busy(0.5f);
+    for (int i = 0; i < 90; ++i) CHECK(!g.step(1 / 60.0f, false, false, false).reloadStarted);
+}
+
 TEST(scopes_come_closer_in_steps) {
     Rig r;
     arms(r);

@@ -172,10 +172,12 @@ std::shared_ptr<SoundSample> SoundLibrary::request(std::string_view name) {
         if (known) return sample;
         if (options_.background) queue_.push_back(sample);
     }
-    if (options_.background)
+    if (!options_.background)
+        load(*sample);
+    else if (thread_.joinable())
         wake_.notify_one();
     else
-        load(*sample);
+        thread_ = std::thread([this] { run(); });
     return sample;
 }
 
@@ -231,6 +233,18 @@ void SoundLibrary::run() {
 void SoundLibrary::waitForLoads() {
     std::unique_lock<std::mutex> lock(mutex_);
     idle_.wait(lock, [this] { return queue_.empty() && !busy_; });
+}
+
+void SoundLibrary::rest() {
+    if (!thread_.joinable()) return;
+    waitForLoads();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        quit_ = true;
+    }
+    wake_.notify_all();
+    thread_.join();
+    quit_ = false;
 }
 
 size_t SoundLibrary::bytesLoaded() const {

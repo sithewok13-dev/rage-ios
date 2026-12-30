@@ -43,7 +43,7 @@ public:
             if (on ? c.sound.find("music/maps/") != std::string::npos : self->id == music_) {
                 // One that plays from the start has something else to end.
                 if (!self->fields.boolean("waitForTrigger")) hush(game, *self);
-                music_ = on ? self->id : kNoEntity;
+                music_ = on ? self->id : kNoEntity, musicBy_ = on ? self->name : std::string();
                 musicOf_ = on ? c.sound : std::string(), musicLoops_ = c.loop, musicFaded_ = false;
                 return game.levelMusic(c.sound, c.loop);
             }
@@ -53,6 +53,7 @@ public:
         } else if (after(e.text, "script sound ", channel)) {
             // What was on that channel makes way by itself. On "any" nothing has to.
             c.channel = channel == "any" ? "" : channel;
+            c.lasts = true;
             c.sound.empty() ? stop(game, c) : start(game, c);
             if (!c.sound.empty() && c.positioned) follow(*self);
         } else if (after(e.text, "script fade ", channel)) {
@@ -84,6 +85,22 @@ public:
             if (e.text == "script light") l.on = e.value > 0;
             else if (std::sscanf(e.text2.c_str(), "%f %f %f", &l.colour.x, &l.colour.y, &l.colour.z) == 3) l.on = true;
         }
+    }
+
+    // Who has the music, or it could not be switched off after a load.
+    void begin(Game& game) override {
+        const Entity* e = musicBy_.empty() ? nullptr : game.world().find(musicBy_);
+        if (!e) return musicOf_.clear();
+        music_ = e->id;
+    }
+    void state(StateIo& io) override {
+        uint8_t version = 1;
+        io.io(version);
+        if (version != 1) return io.fail();
+        std::string by = musicBy_, of = musicOf_;
+        bool loops = musicLoops_, faded = musicFaded_;
+        io.io(by), io.io(of), io.io(loops), io.io(faded);
+        if (!io.failed()) musicBy_ = by, musicOf_ = of, musicLoops_ = loops, musicFaded_ = faded;
     }
 
     // Sounds go along with what they are fixed to.
@@ -161,7 +178,7 @@ private:
 
     std::map<EntityId, Lamp> lamps_;
     EntityId music_ = kNoEntity;  // the loudspeaker that has the music of the level
-    std::string musicOf_;
+    std::string musicOf_, musicBy_;
     bool musicLoops_ = false, musicFaded_ = false;
     std::vector<std::pair<EntityId, Vec3>> speakers_, sounding_;  // that can move, and where they were last
     bool looked_ = false;

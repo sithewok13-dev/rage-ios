@@ -76,7 +76,7 @@ int SoundEmitters::load(const Decl& entities) {
 }
 
 void SoundEmitters::clear() {
-    for (Emitter& e : emitters_) sounds_.stop(e.handle);
+    for (Emitter& e : emitters_) sounds_.stop(e.handle, 0.05f, "all stopped");
     emitters_.clear();
     byName_.clear();
 }
@@ -99,7 +99,8 @@ void SoundEmitters::setActiveLayers(const std::function<bool(std::string_view)>&
 void SoundEmitters::start(Emitter& e) {
     e.running = !e.waitForTrigger;
     // Repeating sounds are spread out, or all of them would play at once when the level starts.
-    e.countdown = e.wait > 0 ? e.wait * sounds_.random().unit() : 0;
+    // What goes on and on has nothing to repeat, and would only be lacking for a while.
+    e.countdown = e.wait > 0 && !e.parms.has(SoundParms::Looping) ? e.wait * sounds_.random().unit() : 0;
 }
 
 void SoundEmitters::play(Emitter& e) {
@@ -140,7 +141,7 @@ bool SoundEmitters::speak(std::string_view entity, const std::string& recording,
     if (!e || !e->active || !e->ownWords) return false;
     PlayOptions o = at(e->position);
     o.parms = &e->words, o.loudspeaker = true;
-    sounds_.stop(e->handle);
+    sounds_.stop(e->handle, 0.05f, "next line");
     sound = e->handle = sounds_.play(recording, o);
     return true;
 }

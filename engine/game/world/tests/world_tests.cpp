@@ -740,6 +740,30 @@ TEST(a_saved_world_goes_on_as_it_would_have) {
     }
 }
 
+// Whatever a level asks for in hours, a save of it is one that can be gone on with.
+TEST(a_save_has_few_random_numbers_to_run_through) {
+    constexpr size_t kAt = 2 + 8 + 4;  // behind the version, the level and the seed
+    const std::string level = entity("start", "idPlayerStart", "");
+    Rig a;
+    CHECK(a.load(level));
+    a.world.spawnPlayer();
+    for (int n = 0; n < 5000000; ++n) a.world.random(0, 1);
+    std::vector<uint8_t> state = a.world.saveState();
+    uint64_t draws = 0;
+    for (size_t i = 0; i < 8; ++i) draws |= uint64_t(state[kAt + i]) << (8 * i);
+    CHECK(draws > 0 && draws < 5000000);
+    WorldOptions o;
+    o.state = &state, o.resume = true;
+    Rig b;
+    CHECK(b.load(level, o) && b.world.stateProblem().empty());
+    for (int n = 0; n < 20; ++n) CHECK(a.world.random(0, 1) == b.world.random(0, 1));
+    // One from before, with ever so many.
+    draws = 1ull << 33;
+    for (size_t i = 0; i < 8; ++i) state[kAt + i] = uint8_t(draws >> (8 * i));
+    Rig c;
+    CHECK(c.load(level, o) && c.world.stateProblem().empty());
+}
+
 // A class that nothing knew when the game was saved.
 TEST(a_save_from_before_a_class_had_a_behaviour_loads) {
     struct Six : EntityLogic {

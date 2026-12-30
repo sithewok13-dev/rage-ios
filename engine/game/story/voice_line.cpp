@@ -110,7 +110,20 @@ bool parseVoiceTrack(const std::vector<uint8_t>& file, std::string_view language
     return true;
 }
 
+void fitToRecording(VoiceLine& line, float recording) {
+    constexpr float kUsual = 1;  // what most are longer by is less
+    if (!(recording > 0) || line.seconds <= recording + kUsual) return;
+    float words = 0;
+    for (const VoiceLine::Word& w : line.words) words = std::max(words, w.start + w.seconds);
+    line.shown = recording + 0.5f * kUsual;
+    if (words <= recording + kUsual) return;
+    line.seconds = line.shown;
+    line.words.clear();  // when each is said is not known any more
+    line.visemes.erase(std::remove_if(line.visemes.begin(), line.visemes.end(), [&](const VoiceLine::Viseme& v) { return v.start >= recording; }), line.visemes.end());
+}
+
 std::string subtitlePart(const std::string& text, const VoiceLine& line, float in) {
+    if (line.shown > 0 && in > line.shown) return {};
     constexpr int kMost = 110;  // letters; those of Japanese count twice
     // Where one may stop reading, better and worse: after a sentence, a part of one, a word, anywhere.
     struct Stop {

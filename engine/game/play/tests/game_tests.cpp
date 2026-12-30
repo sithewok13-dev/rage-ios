@@ -926,6 +926,19 @@ TEST(short_taps_count_at_any_frame_rate) {
     CHECK_NEAR(r.game->yaw(), 0.1, 1e-5);
 }
 
+TEST(slow_motion_is_as_slow_at_any_frame_rate) {
+    for (const float pace : {0.35f, 0.3f, 0.9f}) {
+        for (const float rate : {30.0f, 60.0f, 120.0f}) {
+            Rig r;
+            CHECK(r.start(""));
+            r.game->pace(pace);
+            const uint64_t from = r.game->ticks();
+            for (int i = 0; i < int(rate) * 4; ++i) r.game->update(1 / rate, {});
+            CHECK_NEAR(float(r.game->ticks() - from), 240 * pace, 1.5f);
+        }
+    }
+}
+
 TEST(the_same_seed_plays_the_same) {
     Vec3 where[2];
     float health[2];

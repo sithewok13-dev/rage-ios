@@ -75,8 +75,73 @@ SoundSystem::SoundSystem(SoundLibrary& library, Mixer& mixer, Limits limits)
 }
 
 SoundSystem::~SoundSystem() {
-    for (auto& s : sounds_)
+    for (auto& s : sounds_) {
+        if (s->life && s->life->end.empty()) s->life->end = "all stopped";
+        if (s->life) endLife(*s);
         if (s->voice >= 0) mixer_.discard(s->voice);
+    }
+}
+
+void SoundSystem::nothingFor(std::string_view name, uint64_t owner, const char* why) {
+    if (!witness_) return;
+    Life l;
+    l.name = name, l.owner = owner, l.asked = l.ended = clock_, l.end = why;
+    witness_(l);
+}
+
+void SoundSystem::endLife(Instance& s) {
+    Life& l = *s.life;
+    l.ended = clock_, l.at = s.position;
+    if (s.voice >= 0) s.frame = mixer_.playFrame(s.voice);
+    if (l.end.empty()) l.end = "over";
+    if (l.end == "over") l.done = l.length;
+    else if (s.sample && s.sample->state() == SoundSample::State::Ready) l.done = std::min(l.length, s.frame / s.sample->clip()->sampleRate / std::max(0.01, double(s.speed * s.userSpeed)));
+    // A breath and the room after the last word are no loss.
+    if (l.group == SoundGroup::Voice && l.end != "over" && l.done + 0.1 < l.length && s.sample && s.sample->state() == SoundSample::State::Ready) {
+        const AudioClip& clip = *s.sample->clip();
+        std::vector<double> power;
+        int16_t block[AudioClip::kFramesPerBlock * 2];
+        for (uint32_t b = 0; b < clip.blockCount(); ++b) {
+            clip.decodeBlock(b, block);
+            double sum = 0;
+            for (uint32_t i = 0; i < AudioClip::kFramesPerBlock * clip.channels; ++i) sum += double(block[i]) * block[i];
+            power.push_back(sum);
+        }
+        const double most = power.empty() ? 0 : *std::max_element(power.begin(), power.end()), each = l.length / double(std::max<size_t>(1, power.size()));
+        for (size_t b = size_t(l.done / std::max(each, 1e-6)); b < power.size(); ++b) l.lost += power[b] > 0.003 * most ? each : 0;
+    }
+    if (witness_) witness_(l);
+}
+
+void SoundSystem::measured(const Mixer::Meter& m, double seconds) {
+    if (!witness_ || !m.chunks) return;
+    double all = 0;
+    const auto high = [&](const Instance& s) { return s.voice >= 0 && !s.ended ? double(m.high[s.voice]) / m.chunks : 0; };
+    for (const auto& s : sounds_) all += high(*s);
+    const auto same = [](const Instance& a, const Instance& b) { return a.decl == b.decl && std::fabs(a.life->asked - b.life->asked) < 0.05; };  // out of several loudspeakers
+    for (const auto& s : sounds_) {
+        if (!s->life || s->parms.group != SoundGroup::Voice) continue;
+        const double own = high(*s);
+        double rest = all - own;
+        for (const auto& o : sounds_)
+            if (o != s && o->life && same(*s, *o)) rest -= high(*o);
+        s->loudestWord = std::max(s->loudestWord, float(own));
+        // Between the words there is nothing to be understood.
+        if (!(own > double(s->loudestWord) * 0.01) || !(own > 1e-10)) continue;
+        Life& l = *s->life;
+        l.words += seconds, l.power += own * seconds;
+        const Instance* most = nullptr;
+        for (const auto& o : sounds_) {
+            if (o == s || !(high(*o) > 0) || (o->life && same(*s, *o))) continue;
+            if (!most || high(*o) > high(*most)) most = o.get();
+            if (o->parms.group == SoundGroup::Voice && !o->shout && high(*o) > own * 0.1) l.with[o->decl->name] += seconds;
+        }
+        double loudest = 0;
+        for (const auto& [name, t] : l.with) loudest = std::max(loudest, t);
+        l.beside = loudest;
+        if (own >= rest) l.clear += seconds;
+        else if (most) l.under[most->decl->name] += seconds;
+    }
 }
 
 SoundSystem::Instance* SoundSystem::get(SoundHandle sound) {
@@ -155,10 +220,10 @@ bool SoundSystem::chooseSample(Instance& s) {
     return s.sample != nullptr;
 }
 
-std::vector<std::pair<std::string, Vec3>> SoundSystem::loops() const {
+std::vector<std::pair<std::string, Vec3>> SoundSystem::loops(bool everywhere) const {
     std::vector<std::pair<std::string, Vec3>> all;
     for (const auto& s : sounds_)
-        if (s->looping && !s->global && !s->ended && !s->stopping) all.push_back({s->decl->name, s->position});
+        if (s->looping && (everywhere || !s->global) && !s->ended && !s->stopping) all.push_back({s->decl->name, s->position});
     return all;
 }
 
@@ -170,9 +235,10 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     std::shared_ptr<const SoundDecl> decl = library_.find(name);
     Fate* const fate = report_ ? &(*report_)[decl ? decl->name : std::string(name)] : nullptr;
     if (fate) ++fate->asked, fate->unknown += !decl;
-    if (!decl) return 0;
+    if (!decl) return nothingFor(name, o.owner, "no such sound"), 0;
     if (int(sounds_.size()) >= limits_.active) {
         if (fate) ++fate->refused;
+        nothingFor(decl->name, o.owner, "too many sounds");
         return 0;
     }
     if (fate) {
@@ -199,9 +265,17 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     s->task = o.task && s->parms.group == SoundGroup::Voice;
     s->shout = s->parms.group == SoundGroup::Voice && decl->name.find("/ai/") != std::string::npos;
 
+    if (witness_) {
+        s->life = std::make_unique<Life>();
+        Life& l = *s->life;
+        l.name = decl->name, l.channel = s->channel, l.group = s->parms.group, l.owner = s->owner, l.looping = s->looping, l.positioned = !s->global, l.at = s->position;
+        l.shout = s->shout, l.task = s->task, l.loudspeaker = s->loudspeaker, l.asked = clock_, l.away1 = nearness(s->parms, o.positioned, o.position);
+    }
+
     if (!s->looping) {
         if (suspended_ || (!s->global && length(s->position - listener_.position) >= s->parms.maxDistance)) {
             if (fate) ++fate->far;
+            if (s->life) s->life->end = "too far", s->life->ended = clock_, witness_(*s->life);
             return 0;
         }
         // Of too many the one that is heard least makes room; of equals the oldest.
@@ -215,15 +289,18 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
                 return other->handle;
             if (++copies == 1 || levelOf(*other) < 0.7f * levelOf(*least)) least = other.get();
         }
-        if (copies >= limits_.sameSound) stop(least->handle, 0.03f);
+        if (copies >= limits_.sameSound) stop(least->handle, 0.03f, "copies");
     }
-    if (s->owner && !s->channel.empty()) stopOwner(s->owner, s->channel, 0.03f);
+    if (s->owner && !s->channel.empty())
+        for (size_t i = 0; i < sounds_.size(); ++i)
+            if (sounds_[i]->owner == s->owner && sounds_[i]->channel == s->channel) stop(sounds_[i]->handle, 0.03f, "channel");
     // Animations can ask twice for the same loop.
     if (s->owner && s->looping)
         for (size_t i = 0; i < sounds_.size(); ++i)
-            if (sounds_[i]->owner == s->owner && sounds_[i]->looping && sounds_[i]->decl == decl) stop(sounds_[i]->handle, 0.03f);
+            if (sounds_[i]->owner == s->owner && sounds_[i]->looping && sounds_[i]->decl == decl) stop(sounds_[i]->handle, 0.03f, "again");
 
     s->handle = ++lastHandle_;
+    if (s->life) s->life->handle = s->handle;
     if (!decl->before.empty() && decl->before != decl->name) {
         PlayOptions b = o;
         b.parms = nullptr;
@@ -254,13 +331,14 @@ void SoundSystem::dropVoice(Instance& s, float fade) {
     s.voice = -1;
 }
 
-void SoundSystem::stop(SoundHandle sound, float fade) {
+void SoundSystem::stop(SoundHandle sound, float fade, const char* why) {
     Instance* s = get(sound);
     if (!s || s->stopping) return;
     dropVoice(*s, s->paused ? 0.0f : std::max(fade, 0.005f));
     s->stopping = s->ended = true;
     s->after.clear();
-    if (s->waitFor) stop(s->waitFor, fade);
+    if (s->life && s->life->end.empty()) s->life->end = why;
+    if (s->waitFor) stop(s->waitFor, fade, why);
 }
 
 void SoundSystem::stopOwner(uint64_t owner, std::string_view channel, float fade) {
@@ -292,7 +370,7 @@ std::vector<SoundSystem::Loop> SoundSystem::owned() const {
 }
 
 void SoundSystem::stopAll(float fade) {
-    for (size_t i = 0; i < sounds_.size(); ++i) stop(sounds_[i]->handle, fade);
+    for (size_t i = 0; i < sounds_.size(); ++i) stop(sounds_[i]->handle, fade, "all stopped");
 }
 
 void SoundSystem::setPosition(SoundHandle sound, Vec3 position) {
@@ -395,6 +473,7 @@ void SoundSystem::makeWayForSpeech(size_t mixed, float seconds) {
 
 void SoundSystem::update(float seconds) {
     seconds = clampf(seconds, 0, 1);
+    clock_ += double(seconds);
     mixer_.collect();
 
     order_.clear();
@@ -432,6 +511,7 @@ void SoundSystem::update(float seconds) {
         if (state == SoundSample::State::Failed) {
             s.ended = true;
             if (report_) ++(*report_)[s.decl->name].broken;
+            if (s.life) s.life->end = "cannot be read";
         }
         if (state != SoundSample::State::Ready) continue;
         if (s.waitFor && playing(s.waitFor)) continue;
@@ -439,6 +519,7 @@ void SoundSystem::update(float seconds) {
         if (!s.started) {
             s.started = true;
             const AudioClip& clip = *s.sample->clip();
+            if (s.life) s.life->sample = s.sample->name(), s.life->length = double(clip.frames) / clip.sampleRate / std::max(0.01, double(s.speed * s.userSpeed));
             // Equal loops next to each other would otherwise sound like one.
             if (s.looping && !clip.hasIntro() && !s.parms.has(SoundParms::NoRandomOffset) &&
                 !s.parms.has(SoundParms::Sequential))
@@ -450,6 +531,7 @@ void SoundSystem::update(float seconds) {
         if (s.level > kInaudible) {
             order_.push_back(&s);
         } else {
+            if (s.life) s.life->away += double(frameSeconds);
             dropVoice(s, 0.05f);
             if (s.looping && !s.global && length(s.position - listener_.position) > s.parms.maxDistance * 1.2f) {
                 s.sample = nullptr;  // far away: the library may drop the recording
@@ -477,6 +559,13 @@ void SoundSystem::update(float seconds) {
         Fate& fate = (*report_)[order_[i]->decl->name];
         (i < mixed ? fate.seconds : fate.crowded) += double(seconds);
         if (i < mixed) fate.loudest = std::max(fate.loudest, 20 * std::log10(std::max(order_[i]->level, 1e-5f)) + powerOf(*order_[i]->sample->clip()));
+    }
+    for (size_t i = 0; witness_ && i < order_.size(); ++i) {
+        Instance& s = *order_[i];
+        if (!s.life || s.paused) continue;
+        (i < mixed ? s.life->heard : s.life->crowded) += double(seconds);
+        if (i < mixed && s.life->began < 0) s.life->began = clock_;
+        if (i < mixed) s.life->level = std::max(s.life->level, 20 * std::log10(std::max(s.level, 1e-5f)) + powerOf(*s.sample->clip()));
     }
     stats_ = {int(count), int(order_.size()), 0};
     for (size_t i = 0; i < mixed; ++i) {
@@ -512,6 +601,7 @@ void SoundSystem::update(float seconds) {
                                  [&](const std::unique_ptr<Instance>& s) {
                                      if (!s->ended) return false;
                                      dropVoice(*s, 0.05f);
+                                     if (s->life) endLife(*s);
                                      byHandle_.erase(s->handle);
                                      return true;
                                  }),

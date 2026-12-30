@@ -20,7 +20,18 @@ what they write is made from it: keep it out of the repository.
    With `killed 80` before any other commands they are what goes on until then. Look at the lines with `ENDS`: `WRONG` is a
    fault, and after `MORE` stands what he has more of than when it was saved. A wingstick that was on its way back is one of
    these, rightly.
-6. **No step that takes too long:** the whole game as in 3 with `OPTIONS="--person --damage 0.6 --files --most-links 300000"`. No
+6. **The same with pictures and without:** `engine/game/play/cli/same.sh RAGE_PLAY GAMEDIR SAVES`, with a folder of some 25
+   saves from all over the game; a minute and a half on four cores. It names the first step and the things that are not the
+   same. With `B="--draws --pictures"` also the materials are loaded. With `A="--frames 60" B="--frames uneven"` (or 30, 15,
+   120) it shows whether the game depends on how many pictures a phone makes. Whatever could not be compared counts as a fault.
+7. **What an ear makes of it:** `--heard FILE` with any of these (with `whole_game.sh` in `OPTIONS`, the path in full) writes down
+   what became of every sound: when, where, how loud after everything, and for spoken lines how long they were above all the
+   rest. `engine/game/play/cli/heard.py FILE...` lists what somebody would notice: lines that never sound, are cut, talked over
+   or drowned, loops left on, sounds that are lacking, moments that are too loud, subtitles that do not go with the voice.
+   `heard.py --against OLD NEW` compares two versions. Much of what it lists is the game's own doing or the player's: look at
+   the script before anything is mended. A line counts as heard when it is above the rest where a phone still sounds; that
+   threshold is chosen, not measured.
+8. **No step that takes too long:** the whole game as in 3 with `OPTIONS="--person --damage 0.6 --files --most-links 300000"`. No
    line may hold `HITCH`. It counts the links of the paths that one step looks at for the arrow, not the time, and so it does
    not matter what else the machine does. Up to 280000 have been seen in the large half of the Dead City; the fault that made
    the game stutter before a shut gate took 455000. That one also shows by standing still there for 20 seconds with

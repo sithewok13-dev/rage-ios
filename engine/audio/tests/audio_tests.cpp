@@ -856,6 +856,12 @@ TEST(library_cache_and_missing_recordings) {
     const auto missing = library.request("gone");
     library.waitForLoads();
     CHECK(missing->state() == SoundSample::State::Failed && library.lastError() == "gone: none");
+    // Without its thread it goes on as before once something is asked for.
+    source->clips["late"] = sine(1, 1, 0.1);
+    for (int i = 0; i < 2; ++i) library.rest();
+    const auto late = library.request("late");
+    library.waitForLoads();
+    CHECK(late->state() == SoundSample::State::Ready);
 }
 
 TEST(emitters_of_a_level) {
@@ -864,7 +870,7 @@ TEST(emitters_of_a_level) {
     std::string error;
     CHECK(d.parse("Version 3\n"
                   "entity { entityDef hum { class = \"idSound\"; edit = { spawnPosition = { x = 90; y = 0; z = 0; }"
-                  " soundShader = \"loop\"; } } }\n"
+                  " soundShader = \"loop\"; wait = 100; } } }\n"
                   "entity { layers { \"day\" } entityDef bird { class = \"idSound\"; edit = { soundShader = \"tone.wav\";"
                   " wait = 1; random = 0.5; } } }\n"
                   "entity { entityDef bell { class = \"idSound\"; edit = { soundShader = \"tone.wav\";"
@@ -934,6 +940,55 @@ TEST(a_report_says_what_became_of_each_sound) {
     CHECK(fates["nothing"].asked == 1 && fates["nothing"].unknown == 1 && fates["nothing"].seconds == 0);
     CHECK(fates["shot"].far == 1 && fates["shot"].unknown == 0 && fates["shot"].seconds == 0);
     CHECK(fates["loop"].asked == 1 && fates["loop"].seconds > 0.3 && fates["loop"].loudest > -60 && fates["loop"].loudest <= 0);
+}
+
+TEST(a_witness_hears_how_well_words_are_heard) {
+    std::vector<SoundSystem::Life> lives;  // before the sounds: what still plays at the end is told as well
+    World w;
+    Mixer::Meter meter;
+    w.mixer.setMeter(&meter);
+    w.source->clips["words.wav"] = sine(1500, 4000, 0.3);  // 4 s of 1000 Hz
+    w.source->clips["hum.wav"] = sine(1500, 240, 0.9);     // 60 Hz: loud, but in nobody's way
+    w.source->clips["hiss.wav"] = sine(1500, 8000, 0.9);   // 2000 Hz
+    for (const char* const n : {"words", "more", "hum", "hiss"})
+        w.source->decls[std::string("sound ") + n] = std::string("{ edit = { parms = { minDistance = 100; maxDistance = 1000;") + (*n == 'h' ? "" : " groups = \"SSG_VO\";") + " } soundFiles = { num = 1; item[0] = \"" + (n[0] == 'm' ? "words" : n) + ".wav\"; } } }";
+    w.sounds.setWitness([&](const SoundSystem::Life& l) { lives.push_back(l); });
+    const auto run = [&](double seconds) {
+        for (int i = 0; i < int(seconds * 100 + 0.5); ++i) w.run(0.01), w.sounds.measured(meter, 0.01), meter.clear();
+    };
+    w.sounds.setListener({0, 0, 0}, 0, 0);
+    w.sounds.play("nothing");
+    w.sounds.play("words", at({5000, 0, 0}));
+    CHECK(lives.size() == 2 && lives[0].end == "no such sound" && lives[1].end == "too far");
+    const SoundHandle first = w.sounds.play("words", at({50, 0, 0}));
+    w.sounds.play("hum", at({50, 0, 0}));
+    run(1);
+    w.sounds.play("hiss", at({50, 0, 0}));
+    run(1);
+    w.sounds.stop(first, 0.05f, "next line");
+    run(0.2);
+    CHECK(lives.size() == 3);
+    const SoundSystem::Life& l = lives.back();
+    CHECK(l.end == "next line" && l.name == "words" && l.group == SoundGroup::Voice);
+    CHECK_NEAR(l.length, 4, 0.01);
+    CHECK_NEAR(l.done, 2, 0.1);
+    CHECK_NEAR(l.lost, 2, 0.1);
+    CHECK_NEAR(l.words, 2, 0.1);
+    CHECK_NEAR(l.clear, 1, 0.1);
+    CHECK(l.under.count("hiss") == 1 && l.under.count("hum") == 0 && l.with.empty());
+    // The same out of two loudspeakers is no noise; somebody else is.
+    lives.clear();
+    w.sounds.stopAll();
+    run(0.2);
+    lives.clear();
+    PlayOptions here = at({50, 0, 0}), there = at({-60, 200, 0});
+    here.loudspeaker = there.loudspeaker = true;
+    w.sounds.play("words", here), w.sounds.play("words", there);
+    run(2);
+    w.sounds.play("more", at({50, 0, 0}));
+    run(2.2);
+    CHECK(lives.size() == 2);
+    for (const SoundSystem::Life& two : lives) CHECK(two.end == "over" && two.beside > 1.5 && two.beside < 2.2 && two.lost == 0);
 }
 
 TEST(loudspeakers_say_what_they_are_told) {

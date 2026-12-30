@@ -79,16 +79,19 @@ void GameSound::play(const SoundCue& c, Game& game) {
     case SoundCue::Kind::Voice: {
         const auto [it, fresh] = lines_.try_emplace(c.sound);
         if (fresh) it->second = library_->voiceOverSamples(c.sound);
-        if (it->second.empty()) break;
+        if (it->second.empty()) {
+            system_->nothingFor(c.sound, c.owner, "no recordings");
+            break;
+        }
         SoundHandle& speaking = voices_[c.owner];
-        system_->stop(speaking);
+        system_->stop(speaking, 0.05f, "next line");
         // Not the same line twice in a row.
         speaking = system_->play(it->second[(turn_ += 1 + uint32_t(c.owner) % 3) % it->second.size()], o);
         break;
     }
     case SoundCue::Kind::Speech: {
         SoundHandle& speaking = voices_[c.owner];
-        system_->stop(speaking);
+        system_->stop(speaking, 0.05f, c.sound.empty() ? "silenced" : "next line");
         speaking = 0;
         if (c.sound.empty()) break;
         // A loudspeaker has a reach of its own; many are heard everywhere.
@@ -100,6 +103,7 @@ void GameSound::play(const SoundCue& c, Game& game) {
     case SoundCue::Kind::Announce: {
         const std::vector<std::string> recordings = library_->find(c.sound) ? std::vector<std::string>{c.sound} : library_->voiceOverSamples(c.sound);
         if (!recordings.empty()) emitters_->say(c.channel, recordings[++turn_ % recordings.size()]);
+        else system_->nothingFor(c.sound, c.owner, "no recordings");
         break;
     }
     case SoundCue::Kind::EmitterStart: emitters_->trigger(c.sound); break;
