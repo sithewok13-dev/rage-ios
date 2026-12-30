@@ -16,7 +16,9 @@ Windows, for example from Steam. Not RAGE 2.
 - **The two movies at the start and the end:** [docs/films.md](docs/films.md).
 - **Your data:** the app has no network code. It sends nothing; you can make a report and send it yourself.
 
-The project has nothing to do with the makers of the game.
+This is not a product of id Software, Bethesda Softworks, ZeniMax Media or Microsoft, and none of them endorses it. RAGE is a
+trademark of its owner. To play, you need your own copy of the game. The notices for the work of others are in
+[THIRD_PARTY.md](THIRD_PARTY.md), and in the app under "Help", "Notices".
 
 ## The pictures of menus and maps without the big page file
 

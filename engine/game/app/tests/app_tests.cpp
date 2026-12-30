@@ -1,6 +1,7 @@
 // The parts of the app around the game: settings, menu, saved games, touch layout, haptics.
 #include <unistd.h>
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -18,6 +19,7 @@
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
 #include "engine/game/app/news.h"
+#include "engine/game/app/notices.h"
 #include "engine/game/app/loading.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/menu_facts.h"
@@ -1086,6 +1088,43 @@ TEST(a_display_that_can_do_more_offers_more) {
     CHECK(m.rows()[size_t(find(m, "Frames per second"))].value == "120");
 }
 
+// Who passes on the app has to pass on these notices with it.
+TEST(notices_of_others_are_in_the_app) {
+    const auto words = [](std::string_view s) {
+        std::string all = " ";
+        for (const char c : s)
+            if (std::isalnum(uint8_t(c))) all += char(std::tolower(uint8_t(c)));
+            else if (all.back() != ' ') all += ' ';
+        return all;
+    };
+    const auto read = [](const char* name) {
+        std::ifstream in(std::string(RAGE_SOURCE_DIR) + "/" + name);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    CHECK(!read("THIRD_PARTY.md").empty() && noticesFile() == read("THIRD_PARTY.md"));
+    MenuFacts f = playing();
+    Menu m;
+    m.open(f, {}, MenuPage::Help);
+    press(m, "Notices");
+    CHECK(m.page() == MenuPage::Notices && m.title() == "Notices" && !m.rows()[0].focusable());
+    std::string page;
+    for (const MenuRow& r : m.rows()) {
+        CHECK(!r.title.empty() && r.title.size() < 1000 && r.title[0] != '#');
+        page += r.title + "\n";
+    }
+    const std::string said = words(page);
+    // As the sources have them, from the first word to the last.
+    const auto has = [&](const std::string& source, const char* from, const char* to) {
+        const size_t i = source.find(from), n = i == source.npos ? i : source.find(to, i);
+        CHECK(n != source.npos && n > i + 1000);
+        return n != source.npos && said.find(words(source.substr(i, n - i))) != said.npos;
+    };
+    CHECK(has(read("engine/formats/vt.cpp"), "Copyright (c) Microsoft", "#include"));
+    CHECK(has(read("engine/render/preview/third_party/stb_image_write.h"), "Copyright (c) 2017", "-----"));
+    for (const char* who : {"id Software", "Bethesda Softworks", "ZeniMax Media", "Microsoft", "none of them endorses it", "trademark of its owner", "your own copy"}) CHECK(page.find(who) != page.npos);
+    CHECK(page.find("This file") == page.npos);
+}
+
 TEST(news_are_short_and_told_once) {
     CHECK(!news().empty() && !newsKey().empty());
     for (size_t i = 0; i < news().size(); ++i) {
@@ -1326,7 +1365,7 @@ TEST(something_can_be_tried_beside_the_game) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Works, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Works, MenuPage::Notices, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
         f.tryOuts = {{"A race", "Three laps", ""}, {"A show", "Rounds", "virtualtextures/show.pages"}};
