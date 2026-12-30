@@ -45,6 +45,7 @@
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/leaps.h"
 #include "engine/game/play/cli/things.h"
+#include "engine/game/play/cli/revisit.h"
 #include "engine/game/play/cli/twins.h"
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/cli/gun_table.h"
@@ -92,6 +93,8 @@ const char* kUsage =
     "  --twins-quick           whenever the app would save on its way to the background, also in a fight, and the other one is no\n"
     "                          new process but loads in this one\n"
     "  --twins-do COMMANDS     what both of them do, in one word: \"close census wait 25\"\n"
+    "  --revisit DIR  each time the jobs or their notes have changed, a copy of him leaves the level and comes back to where he last\n"
+    "                 came in: is the task the same, and does a note that has had its turn come again within a minute?\n"
     "  --losses       at the end: how much would be lost if the app was put away and ended, over all moments, and by what keeps\n"
     "                 it from saving\n"
     "  --stop         at the first failure\n"
@@ -1826,6 +1829,7 @@ int main(int argc, char** argv) {
     std::string saveFile;
 #ifdef __linux__
     Twins twins;
+    Revisit revisit;
 #endif
     bool stop = false;
     int i = 3;
@@ -1851,6 +1855,7 @@ int main(int argc, char** argv) {
         else if (o == "--save") saveFile = next();
 #ifdef __linux__
         else if (o == "--twins") twins.dir = next(), s.neverLoads = true;
+        else if (o == "--revisit") revisit.dir = next();
         else if (o == "--twins-every") twins.every = std::atof(next());
         else if (o == "--twins-from") twins.from = std::atof(next());
         else if (o == "--twins-until") twins.until = std::atof(next());
@@ -2437,6 +2442,14 @@ int main(int argc, char** argv) {
         if (std::string why; !writeSaveFile(own, s.campaign->pack(*s.game), why)) return void(std::fprintf(stderr, "%s\n", why.c_str()));
         if (twins.part(s.gameDir, own, s.campaign->map(), s.deeds.text(), saveFile)) throw Parted();
     };
+    if (revisit.on() && s.campaign) {
+        std::error_code ec;
+        std::filesystem::create_directories(revisit.dir, ec);
+        s.eachStep = [&] {
+            if (s.steps % (kTicksPerSecond / 2) != 0 || !revisit.on()) return;
+            if (revisit.look(*s.game, saveFile)) twins.plan = {"comeback", "2", "try", "arrow", "60"}, throw Parted();
+        };
+    }
 #endif
 #ifdef __linux__
     for (bool over = false; !over;) try {
@@ -2449,6 +2462,23 @@ int main(int argc, char** argv) {
         if (c == "arrow") since.clear(), diedBefore = s.deaths;
         if (c == "travel" || c == "visitmap") since.clear();
         if (c == "arrow" || !since.empty()) since.push_back({begun, 0});
+#ifdef __linux__
+        if (c == "comeback") {
+            // Out and in again, as by the way he came. The level between is not loaded.
+            Story& story = s.campaign->story();
+            const std::string home = s.campaign->map(), spot = story.spot();
+            story.goTo(isOpenCountry(home) ? "game/wasteland1/wellspring" : "game/wasteland1/wasteland1", "");
+            s.campaign->leave(*s.game);
+            story.goTo(home, spot);
+            if (!story.goThere() || !s.begin(error, false)) return std::fprintf(stderr, "comeback: %s\n", error.c_str()), 1;
+            run(number(2), {});
+            revisit.compare(*s.game, "back");
+            s.eachStep = [&] {
+                if (s.steps % (kTicksPerSecond / 2) == 0 && s.game->story() && !s.game->leaving()) revisit.fresh(Revisit::read(*s.game), "on the way");
+            };
+            continue;
+        }
+#endif
         if (c == "wait") {
             run(number(1), {});
         } else if (c == "move") {
@@ -5556,7 +5586,7 @@ int main(int argc, char** argv) {
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
 #ifdef __linux__
     // The threads of the one it was copied from are not there to be waited for.
-    if (twins.copied()) std::fflush(nullptr), ::_exit(failures ? 1 : 0);
+    if (twins.copied() || revisit.copied()) std::fflush(nullptr), ::_exit(failures ? 1 : 0);
 #endif
     return failures ? 1 : 0;
 }
