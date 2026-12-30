@@ -263,6 +263,8 @@ const char* kUsage =
     "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
     "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
     "                              with --memory the system wants some back at the worst moments\n"
+    "  racewild RACE [RATE]        that race by somebody who does anything at any moment: drives badly or backwards, is blown up around\n"
+    "                              the finish, begins again, gives up, puts the app away. Says what it does not pay, or pays twice\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -1868,7 +1870,7 @@ int main(int argc, char** argv) {
     }
 #endif
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || (c == "racelife" && s.memory > 0);
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
     if (s.level.compare(0, 4, "try:") == 0) {
@@ -4667,7 +4669,7 @@ int main(int argc, char** argv) {
             printBagTable(*s.game);
         } else if (c == "carguntable") {
             printCarGunTable(*s.assets.decls);
-        } else if (c == "racelife") {
+        } else if (c == "racelife" || c == "racewild") {
             const std::string name = word();
             RaceLife life;
             life.rate = clampf(number(60), 20, 240), life.seed = s.options.seed * 7919u + uint32_t(at);
@@ -4697,7 +4699,7 @@ int main(int argc, char** argv) {
                 if (!s.begin(error, !travels && !anew && c.map() == was && c.fits(s.assets))) wrong("cannot begin " + c.map() + ": " + error), std::exit(4);
                 return true;
             };
-            life.play(host, name);
+            c == "racewild" ? life.wild(host, name) : life.play(host, name);
             failures += std::exchange(s.broken, 0);
             s.printMemory("after " + name);
         } else if (c == "fiddle") {

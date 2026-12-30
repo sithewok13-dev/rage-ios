@@ -1,6 +1,7 @@
 #include "engine/game/play/cli/race_life.h"
 
 #include <cmath>
+#include <map>
 #include <random>
 
 #include "engine/game/race/race_part.h"
@@ -64,7 +65,123 @@ public:
         return true;
     }
 
+    bool wild(const std::string& name) {
+        name_ = name, home_ = g().assets().map;
+        if (!readRace(*g().assets().decls, name, def_)) return wrong("there is no such race"), false;
+        due_ = certificates();
+        std::map<std::string, int> had;
+        for (const RaceDef::Prize& p : def_.prizes) had[p.item] = g().story()->count(p.item);
+        const bool drove = g().driving();
+        const Vec3 from = g().playerFeet();
+        if (!enter()) return false;
+        host_.menu(rng_() % 4 ? "travel" : "travel anew");
+        if (!there("at first")) return true;
+        did_ = "enters";
+        // From some moment on he really wants to get there, so that most are seen to their end.
+        const float patience = rng_() % 4 ? roll(5, 90) : 1e9f, end = patience < 1e9f ? 1500 : roll(20, 400);
+        const bool blown = rng_() % 2 == 0;
+        float next = roll(0.1f, 12), turn = 0, blowAt = -1, t = 0;
+        int way = 0, overs = 0;
+        State was = State::Waiting;
+        GameInput in;
+        while (race()) {
+            const State now = race()->phase();
+            if (now == State::Over && was == State::Running) came();
+            if (now == State::Over && was != State::Over) ++overs, next = t + (rng_() % 2 ? roll(0, 8) : 30);
+            was = now;
+            if (g().leaving()) break;
+            if (t > end) {
+                did_ += ", gives up";
+                race()->leave(g());
+                break;
+            }
+            if (now == State::Over && t > patience && rng_() % 200 == 0) {
+                // Or he goes before the result is there.
+                if (rng_() % 3 == 0) run(roll(0, 6));
+                if (certificates() != due_) wrong("has " + std::to_string(certificates()) + " certificates and not " + std::to_string(due_) + " after: " + did_), due_ = certificates();
+                if (g().screen()) did_ += ", go", press("go");
+                else did_ += ", leaves", race()->leave(g());
+                break;
+            }
+            if (Screen* s = g().screen(); s && rng_() % 60 == 0) did_ += ", again", s->page({874, 402}), s->press("again");
+            if ((turn -= dt_) <= 0) turn = roll(1, 9), way = t > patience ? 0 : int(rng_() % 6);
+            race()->selfDriving(way < 2, t > patience ? 1.02f : roll(0.4f, 1.1f));
+            in = {};
+            if (way == 2) in.throttle = 1, in.right = roll(-1, 1), in.boost = rng_() % 3 == 0, in.handbrake = rng_() % 9 == 0;
+            if (way == 3) in.throttle = -1, in.right = roll(-1, 1);
+            if (way == 4) in.forward = roll(-1, 1), in.right = roll(-1, 1), in.recover = rng_() % 200 == 0;
+            in.fire = rng_() % 3 == 0, in.throwItem = rng_() % 30 == 0, in.heal = rng_() % 90 == 0, in.nextWeapon = rng_() % 90 == 0;
+            // Around the finish.
+            const Race::Racer& me = race()->racers()[0];
+            const bool last = def_.type != RaceDef::Type::Rally && me.passed + 1 >= def_.laps * int(race()->course().gates.size());
+            if (blown && now == State::Running && blowAt < 0 && last && race()->course().line.length() - me.along < roll(0, 900)) blowAt = t + roll(0, 1.5f);
+            if (blowAt >= 0 && t >= blowAt) blowAt = 1e9f, blow();
+            if (blowAt >= 0 && blowAt < 1e9f && rng_() % 30 == 0) next = t;
+            step(in), t += dt_;
+            if (t < next) continue;
+            const bool over = now == State::Over;
+            next = t + (t > patience && !over ? roll(15, 120) : rng_() % 3 ? roll(0.02f, 25) : roll(0, 0.5f));
+            anything(t > patience && !over);
+            if (!race() && g().assets().map == home_) break;  // it was over, and the app came back at home
+            if (!race()) return wrong("no race any more after: " + did_), true;
+            was = race()->phase() == State::Over ? was : race()->phase();
+        }
+        host_.say("wild: " + did_ + "; " + std::to_string(int(t)) + " s, over " + std::to_string(overs) + " times");
+        if (g().assets().map != home_ && !home("after: " + did_)) return true;
+        if (certificates() != due_) wrong("at home with " + std::to_string(certificates()) + " certificates and not " + std::to_string(due_) + " after: " + did_);
+        if (def_.homeMap.empty() && (g().driving() != drove || length(g().playerFeet() - from) > 400)) {
+            const Vec3 p = g().playerFeet();
+            wrong("home at " + std::to_string(int(p.x)) + " " + std::to_string(int(p.y)) + " " + std::to_string(int(p.z)) + (g().driving() ? " driving" : " on foot") + ", from " + std::to_string(int(from.x)) + " " +
+                  std::to_string(int(from.y)) + " " + std::to_string(int(from.z)) + (drove ? " driving" : " on foot") + " after: " + did_);
+        }
+        for (const RaceDef::Prize& p : def_.prizes)
+            if (const int n = g().story()->count(p.item); n > std::max(1, had[p.item])) wrong("has the prize " + p.item + " " + std::to_string(n) + " times");
+        return true;
+    }
+
 private:
+    int due_ = 0;
+    std::string did_;
+
+    // The race has just ended: what it pays.
+    void came() {
+        const int place = race()->racers()[0].place;
+        if (place >= 1 && place <= 3) due_ += def_.certificates[place - 1];
+        did_ += ", comes in " + std::to_string(place) + ".";
+        if (certificates() != due_) wrong("has " + std::to_string(certificates()) + " certificates and not " + std::to_string(due_) + " at the finish after: " + did_), due_ = certificates();
+    }
+    void blow() {
+        did_ += ", blown up";
+        ProjectileDef bang;
+        bang.name = "wreck", bang.blast = 1e6f, bang.blastRadius = 300;
+        g().explode(bang, g().car()->vehicle.position() + Vec3{0, 0, 40}, kNoEntity);
+    }
+    void step(const GameInput& in) {
+        const bool late = rng_() % 40 == 0;
+        host_.picture(late ? 3 * dt_ : dt_, in);
+        const Vec3 p = g().playerFeet();
+        if (!std::isfinite(p.x + p.y + p.z)) wrong("the player is nowhere after: " + did_);
+        else if (length(p) > 1e6f) wrong("the player is far out after: " + did_);
+    }
+    void anything(bool hurry) {
+        // Whoever wants to get there no longer begins again.
+        switch (hurry && rng_() % 5 ? rng_() % 2 : rng_() % (hurry ? 5 : 8)) {
+            case 0: did_ += ", menu", menu(roll(0.05f, 2)); break;
+            case 1: did_ += ", warned", warn(); break;
+            case 2: did_ += ", away", host_.menu("away"); break;
+            case 3:
+                did_ += ", away behind the menu", menu(0.1f), host_.menu("away");
+                if (rng_() % 2) menu(0.1f), host_.menu("away");
+                break;
+            case 4: did_ += ", blown up?", blow(); break;
+            case 5: did_ += ", last save", host_.menu("last"); break;
+            case 6: did_ += ", begins again", menu(0.1f), race()->restart(g()); break;
+            default:
+                did_ += ", stops and leaves", race()->selfDriving(false), menu(0.1f), race()->leave(g());
+                if (rng_() % 2) run(0.05f);
+        }
+    }
+
     Game& g() { return host_.game(); }
     Race* race() { return Race::of(g()); }
     float roll(float lo, float hi) { return lo + (hi - lo) * float(rng_() >> 8) / float(1 << 24); }
@@ -165,6 +282,7 @@ private:
 
 }  // namespace
 
+bool RaceLife::wild(const Host& host, const std::string& race) const { return Evening(host, rate, seed).wild(race); }
 bool RaceLife::play(const Host& host, const std::string& race) const { return Evening(host, rate, seed).play(race); }
 
 }  // namespace rage::game
