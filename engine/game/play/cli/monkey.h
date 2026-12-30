@@ -20,7 +20,8 @@ public:
         // One picture of the app: `dt` seconds go by with that input. 0: the app stands still behind its menu, and only draws.
         std::function<void(float dt, const GameInput& in)> picture;
         // "save", "last": on from the last save, "anew": the same with the app started again, "entrance": back to where the
-        // level was entered, "travel": into the next one, "picture": one is drawn. False if there is no such thing now.
+        // level was entered, "travel": into the next one, "picture": one is drawn,
+        // "another slot": saves there and plays on there, "new game": begun in some slot. False if there is no such thing now.
         std::function<bool(const std::string& what)> menu;
         std::function<void(const std::string&)> say;
     };

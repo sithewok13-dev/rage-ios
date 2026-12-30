@@ -14,7 +14,11 @@ namespace rage::game {
 class FallReport {
 public:
     // Before a step of the game.
-    void before(Game& g) { health_ = healthOf(g), hits_ = 0; }
+    void before(Game& g) {
+        // The clock starts again with each level, and nobody of the last one had a hand in it.
+        if (const double now = time(g); now < seen_) last_.clear(), trail_.clear(), woke_ = now, wokeAt_ = g.playerFeet();
+        seen_ = time(g), health_ = healthOf(g), hits_ = 0;
+    }
     // A line of its log.
     void hear(Game& g, const std::string& line) {
         const size_t at = line.find("Damaged player1 by ");
@@ -88,7 +92,7 @@ private:
     float health_ = 0;
     int hits_ = 0;
     bool alive_ = true;
-    double woke_ = 0;
+    double woke_ = 0, seen_ = 0;
     Vec3 wokeAt_;
 };
 

@@ -45,6 +45,7 @@
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/leaps.h"
 #include "engine/game/play/cli/things.h"
+#include "engine/game/play/cli/sudden_ends.h"
 #include "engine/game/play/cli/revisit.h"
 #include "engine/game/play/cli/twins.h"
 #include "engine/game/play/cli/on_foot.h"
@@ -99,6 +100,8 @@ const char* kUsage =
     "  --losses       at the end: how much would be lost if the app was put away and ended, over all moments, and by what keeps\n"
     "                 it from saving\n"
     "  --no-spares    without the saves for an end without warning\n"
+    "  --ends DIR     with continue: goes on in that folder of saves as the app does after an end without warning, with either answer,\n"
+    "                 and compares with what was written down there when it saved; see killed\n"
     "  --stop         at the first failure\n"
     "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
@@ -300,6 +303,8 @@ const char* kUsage =
     "  trigger ENTITY              as if the level set it off\n"
     "  tear ENTITY PART            a deadly hit there that may tear it off: head, left_lower_arm, ... or all\n"
     "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
+    "  killed [SECONDS] [in STATE] what follows goes on until this program is killed, at some moment within that time. Needs --ends\n"
+    "                              STATE: menu, race, dead, screen, film, drives, zipline, air, fight or leaving\n"
     "  monkey [SECONDS] [wild]     random thumbs on everything, the menu, saving and loading in between, as the app does it; then sees\n"
     "                              whether the player can still get on. wild: also beside anything in the level. Needs --save, a copy\n"
     "  commute                     by every way out of the level and back in, the same way: can he move each time?\n"
@@ -464,13 +469,22 @@ public:
 
     // The other one, for an end without warning.
     void saveSpare() {
-        if (!spares || !campaign || !campaign->keeps() || game->leaving() || !game->takeSpareWish()) return;
+        if (!spares || !campaign || !campaign->keeps() || game->leaving() || !(game->takeSpareWish() || wantsSpare())) return;
         const auto t = std::chrono::steady_clock::now();
         const std::vector<uint8_t> packed = campaign->pack(*game);
         spareTook.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
         if (std::string error; !campaign->writeSudden(packed, error)) std::printf("FAILED to save: %s\n", error.c_str()), ++broken;
+#ifdef __linux__
+        ends.wrote("sudden", *game, *campaign);
+#endif
         unspared = 0;
     }
+#ifdef __linux__
+    SuddenEnds ends;
+    bool wantsSpare() const { return ends.wantsSudden(*game); }
+#else
+    bool wantsSpare() const { return false; }
+#endif
     bool spares = true;
     std::vector<double> spareTook;  // milliseconds
     bool save(std::string& error) {
@@ -478,6 +492,9 @@ public:
         const std::vector<uint8_t> packed = campaign->pack(*game);
         const double pack = since();  // the app does the rest beside the game
         if (!campaign->write(packed, error)) return false;
+#ifdef __linux__
+        ends.wrote("last", *game, *campaign);
+#endif
         slowestPack = std::max(slowestPack, pack), slowestSave = std::max(slowestSave, since());
         unsaved = unspared = 0;
         return ++saves, true;
@@ -837,7 +854,11 @@ public:
         game->picture(), game->hud();
         if (seen += dt; dt > 0) morePages();
         if (std::string error; campaign && campaign->keeps() && dt > 0 && !game->leaving() && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str()), ++broken;
+        if (dt > 0) saveSpare();
         flush();
+#ifdef __linux__
+        ends.step(*game, double(dt), level);
+#endif
     }
     double slow = 1e9;  // milliseconds; longer steps of appPicture are said
     bool paced = false;
@@ -1305,6 +1326,9 @@ public:
         if (campaign && !campaign->keeps() && tryWatch.step(*game) && !tryOver) tryOver = true, std::printf("%8.2f  what was tried is over\n", time());
         if (campaign && game->takeSaveWish() && !has("doors") && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
         if (!has("doors")) saveSpare();
+#ifdef __linux__
+        ends.step(*game, 1.0 / kTicksPerSecond, level);
+#endif
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
             if (log && sound->room() != room) {
@@ -1901,6 +1925,9 @@ int main(int argc, char** argv) {
             if (how != "never" && how != "often") return std::fprintf(stderr, "--loads never, or --loads often\n"), 2;
             s.neverLoads = how == "never", s.loadsOften = how == "often";
         }
+#ifdef __linux__
+        else if (o == "--ends") s.ends.folder = next();
+#endif
         else if (o == "--losses") s.losses = true;
         else if (o == "--no-spares") s.spares = false;
         else if (o == "--stop") stop = true;
@@ -1983,12 +2010,25 @@ int main(int argc, char** argv) {
         s.campaign->setSaveFile(saveFile);
     } else if (const bool step = s.level.compare(0, 5, "step:") == 0; step || s.level == "new" || s.level == "continue") {
         s.campaign = std::make_shared<Campaign>();
-        if (!s.campaign->open(s.gameDir, saveFile, error) || (s.level == "continue" && !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+        bool on = s.campaign->open(s.gameDir, saveFile, error);
+#ifdef __linux__
+        const bool asked = !s.ends.folder.empty();
+        if (asked && s.level != "continue") return std::fprintf(stderr, "--ends: only to continue\n"), 2;
+        if (asked) s.ends.begin(s.options.seed);
+        if (on && asked) on = s.ends.goOn(*s.campaign, error), saveFile = s.campaign->saveFile();
+        if (!on && asked) std::printf("ENDS WRONG refused: %s\n", error.c_str());
+#else
+        const bool asked = false;
+#endif
+        if (!on || (s.level == "continue" && !asked && !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
         if (step && !s.campaign->startAt(s.level.substr(5))) return std::fprintf(stderr, "no such step\n"), 1;
     }
     if (s.has("clumsy")) s.options.aimAssist = clumsyPlayer().assist;
     if (s.has("nodefib")) s.defib = "not";
     if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+#ifdef __linux__
+    if (!s.ends.folder.empty()) s.ends.compare(*s.game, *s.campaign);
+#endif
     if (s.has("doors") && !s.save(error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     int failures = 0, oncemore = 0;
     std::shared_ptr<Campaign> own = s.campaign && s.campaign->keeps() ? s.campaign : nullptr;  // where the app goes back to from what is only tried
@@ -4783,6 +4823,14 @@ int main(int argc, char** argv) {
             if (!s.game->failed()) {
                 if (!trying) fail("restart: nothing failed");
             } else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, s.campaign->fits(s.assets))) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
+        } else if (c == "killed") {
+#ifdef __linux__
+            if (s.ends.folder.empty()) return std::fprintf(stderr, "killed: only with --ends\n"), 2;
+            {
+                const double seconds = double(number(120));
+                s.ends.arm(seconds, at + 1 < todo.size() && todo[at] == "in" ? (++at, word()) : "");
+            }
+#endif
         } else if (c == "monkey" || c == "commute") {
             // For so many seconds; "wild": also beside things that it did not walk to.
             const double seconds = c == "monkey" ? double(number(60)) : 0;
@@ -4801,12 +4849,40 @@ int main(int argc, char** argv) {
             host.menu = [&](const std::string& what) {
                 Campaign& c = *s.campaign;
                 if (what == "picture") return s.shot("monkey"), s.pictures;
+#ifdef __linux__
+                if (what == "another slot" || what == "new game") {
+                    // As the app does it, see saveTo: and newCampaign: there.
+                    if (s.ends.folder.empty() || !s.ends.armed) return false;
+                    const int to = int(s.ends.pick(app::kSaveSlots));
+                    const std::string before = c.saveFile(), file = app::slotFile(s.ends.folder, to);
+                    std::printf("ENDS %s in slot %d, was in %d\n", what.c_str(), to, s.ends.slot);
+                    if (what == "another slot") {
+                        if (!s.game->calm()) return false;
+                        const std::vector<Entrance> entrances = c.story().entrances();
+                        if (!c.write(c.pack(*s.game), error, file)) return broke("cannot save there"), false;
+                        s.ends.wrote("last", *s.game, c, to);
+                        if (file != before) copyEntrances(before, file, entrances), deleteSudden(before);
+                        c.setSaveFile(saveFile = file), s.ends.useSlot(to);
+                        return true;
+                    }
+                    if (s.game->canLeave() && !s.save(error)) broke("cannot save");
+                    c.setSaveFile(saveFile = file), s.ends.useSlot(to);
+                    c.newGame(s.ends.pick(2) ? Campaign::Beginning::Ark : Campaign::Beginning::Hagar);
+                    s.forget();
+                    if (!s.begin(error, false)) broke("cannot begin " + c.map()), std::exit(4);
+                    return true;
+                }
+#endif
                 if (what == "save") return s.save(error) || (broke("cannot save"), false);
                 const std::string was = c.map();
                 if (what == "travel") {
                     if (s.piles) s.printMemory("before " + c.map());
                     c.leave(*s.game);
                     if (!c.write(c.pack(), error)) broke("cannot save on the way");
+#ifdef __linux__
+                    // What there is now is what came along; where he stands is for the next level to say.
+                    s.ends.travelled(*s.game, c, s.level);
+#endif
                 } else if (what == "entrance") {
                     const std::vector<std::string> files = c.entranceFiles();
                     SaveInfo info;
@@ -4859,6 +4935,9 @@ int main(int argc, char** argv) {
                 if (travels) {
                     c.leave(*s.game);
                     if (!c.write(c.pack(), error)) return wrong("cannot save on the way: " + error), false;
+#ifdef __linux__
+                    s.ends.travelled(*s.game, c, s.level);
+#endif
                 } else if (what == "away" && s.game->canLeave() && !s.save(error)) return wrong("cannot save: " + error), false;
                 if ((!travels || anew) && !c.resume(error)) return wrong("cannot go on from the save: " + error), false;
                 if (anew) s.forget();
