@@ -33,6 +33,7 @@
 #include <string_view>
 #include <vector>
 
+#include "engine/game/world/script_motion.h"
 #include "engine/game/world/script_program.h"
 #include "engine/game/world/world.h"
 
@@ -51,6 +52,7 @@ std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_vi
 std::vector<std::string> scriptComplaints(World& world);
 // Whether a mover is on its way because a script wants it.
 bool scriptMoves(World& world, EntityId mover);
+MovePhase scriptMovePhase(World& world, EntityId mover);  // of what ends or goes on evenly
 // The value of a global variable, or of a member of the object on an entity.
 ScriptValue scriptGlobal(World& world, const std::string& name);
 ScriptValue scriptMember(World& world, EntityId entity, const std::string& name);

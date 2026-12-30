@@ -12,6 +12,7 @@ constexpr float kTightens = 0.35f;     // seconds until the cable bears him, and
 constexpr float kPixel = 1.0f / 900;   // of the height of the picture; the game does not know how fine it is
 constexpr float kGripWithin = 6000;
 constexpr float kGripReaches = -54;    // its lowest point, in the model
+constexpr uint64_t kHumKey = 0x5a49500000000000ull;
 
 struct Line {
     EntityId id = kNoEntity;
@@ -23,6 +24,8 @@ struct Line {
     float along = 0, alongBefore = 0;  // share of the way that the grip has covered
     float rest = 0;                    // seconds since it was let go
     float waits = 2;                   // before it runs back
+    std::string down;                  // what is heard while it runs, louder the faster it is
+    float quiet = 0, loud = 0, slow = 0, fast = 1;  // decibels at these speeds
 };
 
 class ZiplinePart : public GamePart {
@@ -44,6 +47,10 @@ class ZiplinePart : public GamePart {
             }
             const float scale = float(e.fields.number("renderModelInfo.scale.z", 1));
             l.waits = clampf(float(e.fields.number("ziplineTimings.waitTime", 2000)) / 1000, 0, 60);
+            const auto of = [&](const char* key, double otherwise) { return clampf(float(e.fields.number(std::string("ziplineSounds.") + key, otherwise)), -60, 5000); };
+            l.down = e.fields.text("ziplineSounds.sndMoveDown");
+            l.quiet = std::min(0.0f, of("sndMoveMinVolume", 0)), l.loud = std::min(0.0f, of("sndMoveMaxVolume", 0));
+            l.slow = of("sndMoveMinVolumeSpeed", 0), l.fast = std::max(l.slow + 1, of("sndMoveMaxVolumeSpeed", 1));
             l.scale = std::isfinite(scale) ? clampf(scale, 0.05f, 5) : 1;
             lines_.push_back(std::move(l));
         }
@@ -57,6 +64,8 @@ class ZiplinePart : public GamePart {
             l.weight = clampf(l.weight + (ridden ? dt : -dt) / kTightens, 0, 1);
             if (ridden) l.along = nearest(l, g.playerFeet()), l.rest = 0;
             else if (l.along > 0 && (l.rest += dt) > l.waits) l.along = std::max(0.0f, l.along - dt / l.zip.returnSeconds);
+            // The way back is a matter of milliseconds in the data: nobody would hear that.
+            if (ridden && !l.down.empty()) g.hum(kHumKey + uint64_t(l.id), l.down, g.playerEye(), l.quiet + (l.loud - l.quiet) * clampf((g.rideSpeed() - l.slow) / (l.fast - l.slow), 0, 1), 0);
         }
     }
 

@@ -327,7 +327,7 @@ TEST(a_zipline_does_not_end_before_a_railing) {
 TEST(a_ride_is_no_longer_heard_however_it_ended) {
     for (const bool dies : {false, true}) {
         Rig r;
-        CHECK(r.start(entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"way\"; } ziplineSounds = { sndStart = \"start\"; sndMoveDown = \"down\"; }") +
+        CHECK(r.start(entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"way\"; } ziplineSounds = { sndStart = \"start\"; sndMoveDown = \"down\"; sndMoveMinVolume = -20; sndMoveMaxVolumeSpeed = 500; }") +
                       entity("way", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 130; y = 0; z = 180; } item[1] = { x = 690; y = 0; z = 180; } }")));
         GameInput use;
         use.use = true;
@@ -337,18 +337,20 @@ TEST(a_ride_is_no_longer_heard_however_it_ended) {
         std::map<std::string, uint64_t> heard;
         const auto listen = [&] {
             for (const SoundCue& c : r.game->takeSounds()) {
-                if (c.kind == SoundCue::Kind::Play && (c.sound == "start" || c.sound == "down")) heard[c.sound] = c.owner;
+                if (c.kind == SoundCue::Kind::Play && c.sound == "start") heard[c.sound] = c.owner;
                 if (c.kind != SoundCue::Kind::Stop || !c.channel.empty()) continue;
                 for (auto it = heard.begin(); it != heard.end();) it = it->second == c.owner ? heard.erase(it) : std::next(it);
             }
         };
         listen();
-        CHECK(heard.size() == 2 && heard["start"] && heard["down"]);
+        CHECK(heard.size() == 1 && heard["start"]);
+        // The faster, the louder.
+        CHECK(r.game->hums().size() == 1 && *r.game->hums()[0].sound == "down" && r.game->hums()[0].volume < -10 && r.game->hums()[0].volume > -20);
         if (dies) r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
         r.run(dies ? 0.1 : 4);
         CHECK(!r.game->riding());
         listen();
-        CHECK(heard.empty());
+        CHECK(heard.empty() && r.game->hums().empty());
     }
 }
 

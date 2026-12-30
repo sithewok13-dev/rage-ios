@@ -1185,6 +1185,12 @@ bool scriptMoves(World& world, EntityId mover) {
     return motion && (motion->moving() || motion->turning());
 }
 
+MovePhase scriptMovePhase(World& world, EntityId mover) {
+    const Machine* m = machineOf(world);
+    const ScriptMotion* motion = m ? m->motion(mover) : nullptr;
+    return motion ? motion->phase(world) : MovePhase::Still;
+}
+
 ScriptValue scriptGlobal(World& world, const std::string& name) {
     if (Machine* m = machineOf(world))
         for (size_t i = 0; i < m->program().globals().size() && i < m->globals().size(); ++i)

@@ -48,6 +48,14 @@ float easedPart(float t, float total, float accelerate, float decelerate) {
     return top * (t - a / 2);
 }
 
+MovePhase movePhase(uint64_t ticks, uint64_t total, float accelerate, float decelerate) {
+    ticks = std::min(ticks, total);
+    // Both get shorter where there is no time for them.
+    const float per = float(kTicksPerSecond), share = per * std::min(1.0f, float(total) / std::max(1.0f, (accelerate + decelerate) * per));
+    if (float(ticks) < accelerate * share) return MovePhase::SpeedingUp;
+    return float(total - ticks) < decelerate * share ? MovePhase::SlowingDown : MovePhase::Steady;
+}
+
 // All of them are cubic and begin and end at their first and last point.
 std::vector<Vec3> splinePoints(const Entity& spline) {
     std::vector<Vec3> c;
@@ -176,6 +184,13 @@ Vec3 ScriptMotion::turned(float t) const {
     case Turn::None: break;
     }
     return {};
+}
+
+MovePhase ScriptMotion::phase(const World& world) const {
+    if (way_ == Way::Line || way_ == Way::Spline) return movePhase(world.tick() - moveStart_, moveTicks_, moveUp_, moveDown_);
+    if (turn_ == Turn::Once) return movePhase(world.tick() - turnStart_, turnTicks_, turnUp_, turnDown_);
+    if (turn_ == Turn::Endless) return float(world.tick() - turnStart_) < turnUp_ * float(kTicksPerSecond) ? MovePhase::SpeedingUp : MovePhase::Steady;
+    return MovePhase::Still;
 }
 
 void ScriptMotion::setAngles(World& world, Entity& self, Vec3 a) {
