@@ -10,6 +10,7 @@ const std::vector<News>& news() {
              "If you lose or leave a race for a job, you can take it again, and Race again counts for the job too.",
              "If you die in your car, the enemy cars go back to where they came from, and you get more time to get away.",
              "The arrow leads the right way for more side jobs.",
+             "Large vehicles are solid all round, and rivals no longer drive the same race each time.",
          }},
         {1842,
          "December 30, 2026",
