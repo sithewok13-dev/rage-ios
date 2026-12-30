@@ -1109,7 +1109,12 @@ Objective Story::nextGoal(World& world) {
         // Without a mark he is where the job is from: "jobs/land/town/name" is one of the level "game/land/town".
         const bool again = !ready && isChallenge(*job);
         const bool unmarked = (ready || again) && job->names(marks).empty();
-        const auto from = [&](const std::string& map) { return lowerName(o.job).compare(0, map.size() + 1, "jobs" + map.substr(std::min<size_t>(4, map.size())) + "/") == 0; };
+        // But whoever is sent back to him after losing it says better which level that is.
+        const std::string back = levelOf(job->text("edit.jobAutoTransitionInfo.failSpawnInfo.mapName"));
+        const auto from = [&](const std::string& map) {
+            if (!back.empty()) return map == back;
+            return lowerName(o.job).compare(0, map.size() + 1, "jobs" + map.substr(std::min<size_t>(4, map.size())) + "/") == 0;
+        };
         if (isOpenCountry(map_) && !unmarked) return o;
         const auto to = [&](const Entity* e) {
             if (!there(e)) return false;

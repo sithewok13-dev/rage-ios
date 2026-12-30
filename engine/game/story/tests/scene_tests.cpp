@@ -892,6 +892,10 @@ TEST(a_job_that_is_done_leads_to_whom_it_names_without_a_mark) {
         };
         CHECK(to("jobs/wild/inn/lap") == (here ? "bob" : "inn"));
         CHECK(to("jobs/wild/camp/lap") == (here ? "bob" : "wild"));
+        // Where one is put after losing it, there he is, whatever the job is called.
+        r.files["job/jobs/wild/camp/show"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#bob\"; jobAutoTransitionInfo = { failSpawnInfo = { mapName = \"game/wild/inn.map\"; } } } }";
+        r.world->applyJob("jobs/wild/camp/show", JobState::ReadyToTurnIn);
+        CHECK(to("jobs/wild/camp/show") == (here ? "bob" : "inn"));
     }
 }
 
