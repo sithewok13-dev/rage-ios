@@ -856,6 +856,12 @@ TEST(library_cache_and_missing_recordings) {
     const auto missing = library.request("gone");
     library.waitForLoads();
     CHECK(missing->state() == SoundSample::State::Failed && library.lastError() == "gone: none");
+    // Without its thread it goes on as before once something is asked for.
+    source->clips["late"] = sine(1, 1, 0.1);
+    for (int i = 0; i < 2; ++i) library.rest();
+    const auto late = library.request("late");
+    library.waitForLoads();
+    CHECK(late->state() == SoundSample::State::Ready);
 }
 
 TEST(emitters_of_a_level) {
@@ -864,7 +870,7 @@ TEST(emitters_of_a_level) {
     std::string error;
     CHECK(d.parse("Version 3\n"
                   "entity { entityDef hum { class = \"idSound\"; edit = { spawnPosition = { x = 90; y = 0; z = 0; }"
-                  " soundShader = \"loop\"; } } }\n"
+                  " soundShader = \"loop\"; wait = 100; } } }\n"
                   "entity { layers { \"day\" } entityDef bird { class = \"idSound\"; edit = { soundShader = \"tone.wav\";"
                   " wait = 1; random = 0.5; } } }\n"
                   "entity { entityDef bell { class = \"idSound\"; edit = { soundShader = \"tone.wav\";"

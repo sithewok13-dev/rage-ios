@@ -865,6 +865,34 @@ TEST(what_was_picked_leads_out_also_where_all_doors_lead_into_the_town) {
     r.world->applyJob("jobs/bounty", JobState::ReadyToTurnIn);
     r.story.follow("jobs/bounty");
     CHECK(r.story.objective(*r.world).entity == r.world->find("out")->id);
+    // So does one that only sends to somebody in there.
+    r.files["job/jobs/visit"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#brick\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_far\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } } }";
+    r.world->applyJob("jobs/visit", JobState::Accepted);
+    r.story.follow("jobs/visit");
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/visit" && o.entity == r.world->find("out")->id);
+}
+
+TEST(where_the_way_out_has_shut_behind_him_what_is_left_to_do_here_comes_first) {
+    Rig r;
+    r.files["job/jobs/plant"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/plant\"; } } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";
+    r.files["jobnotes/note/plant"] = "{ edit = { jobDeclReference = \"jobs/plant\"; hudInformation = \"#plant\"; waypointEntOverride = \"lever\"; } }";
+    r.files["job/jobs/visit"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#brick\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_far\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } } }";
+    r.files["map/game/works"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("lever", "idMover", at(400, 0)) + entity("tube", "idMover", at(-100, 0)) +
+                                entity("out", "idVolume_ShowGui_Leveltransition", at(-300, 0) + kBox + "targets = { num = 1; item[0] = \"to_land\"; }") +
+                                entity("to_land", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/west/west\";");
+    r.story.newGame("game/works", "spot");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/plant", JobState::Accepted);
+    r.world->applyJob("jobs/visit", JobState::Accepted);
+    r.story.follow("jobs/visit");
+    const EntityId out = r.world->find("out")->id, tube = r.world->find("tube")->id, lever = r.world->find("lever")->id;
+    CHECK(r.story.objective(*r.world).entity == out);
+    r.story.exitIsBarred(out, tube, r.world->get(tube)->origin);
+    CHECK(r.story.objective(*r.world).entity == lever && r.story.objective(*r.world).job == "jobs/plant");
+    // Once it has moved he goes where he wanted to.
+    r.world->get(tube)->origin.y += 80;
+    CHECK(r.story.objective(*r.world).entity == out && r.story.objective(*r.world).job == "jobs/visit");
 }
 
 TEST(what_is_picked_inside_goes_before_what_the_place_is_about) {

@@ -56,7 +56,7 @@ public:
     static bool crosses(Vec3 from, Vec3 to, const Aabb& box);
     static bool meets(Vec3 from, Vec3 to, const Shut& s, bool car);
 
-    bool seeking() const { return world_ && (!queue_.empty() || (to_ != To::ByCar && (leapt_ < cells_.size() || crawled_ < cells_.size()) && cells_.size() <= kMostCells)); }
+    bool seeking() const { return world_ && (!queue_.empty() || (cells_.empty() && to_ == To::Near && wide_ < 3) || (to_ != To::ByCar && (leapt_ < cells_.size() || crawled_ < cells_.size()) && cells_.size() <= kMostCells)); }
     size_t size() const { return cells_.size(); }
 
 private:
@@ -70,6 +70,7 @@ private:
         bool low;  // only crouching
     };
     void begin(float around, bool seen);  // where the way may end: near the goal, or only what sees it
+    void widen();  // further off, once nothing is left to look at
     // What the level is like, whatever the goal: the floors of a piece of a column, and whether one gets from one to another.
     struct Spot {
         float z;

@@ -1,6 +1,7 @@
 // Riding along with a camera of the level, and what scripts want to be heard.
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/story/story.h"
 
 using namespace rage;
 using namespace rage::game;
@@ -46,6 +47,70 @@ TEST(a_ride_that_stands_still_ends) {
     const Vec3 stood = r.game->playerFeet();
     r.run(1, forward());
     CHECK(length(r.game->playerFeet() - stood) > 50);
+}
+
+// Set off once by a script, a gate or a switch, and never asked for again: a load must not make it quiet, and what was
+// switched off must not begin again.
+TEST(what_goes_on_and_on_is_heard_after_a_load_too) {
+    Rig r;
+    r.assets.map = "game/one";
+    r.assets.nature = [](const std::string& s) { return SoundNature{s.find("loop") != std::string::npos, "motor"}; };
+    CHECK(r.start(""));
+    const std::string looping = "parms = { soundShaderFlags = \"SSF_LOOPING\"; }";
+    const auto speaker = [&](const char* name, bool waits) { return entity(name, "idSound", at(900, 0, 0) + "soundShader = \"fan_loop\"; " + (waits ? "waitForTrigger = true; " : "") + looping); };
+    r.assets.entities += speaker("fan", false) + speaker("siren", true) + speaker("radio", true) + speaker("band", true) + entity("gate", "idInfo", at(300, 0, 0)) + entity("mill", "idInfo", at(400, 0, 0)) + entity("shut", "idInfo", at(500, 0, 0));
+    Story story(*r.assets.decls);
+    GameOptions options;
+    std::string error;
+    options.story = &story;
+    const auto enter = [&] {
+        story.goTo("game/one", "");
+        if (r.game->story()) r.game->store(), story.leave(r.game->world());
+        else story.goThere();
+        r.game = std::make_unique<Game>(r.assets);
+        return r.game->start(options, error);
+    };
+    CHECK(enter());
+    r.run(0.1);
+    const auto emit = [&](Event::Type type, const char* who, const char* what, const char* with = "", float value = 0) {
+        World& w = r.game->world();
+        w.emit(type, w.find(who)->id, w.player(), what, with, value);
+        r.run(1 / 60.0);
+    };
+    emit(Event::Type::DoorSound, "gate", "gate_loop"), emit(Event::Type::DoorSound, "shut", "shut_loop"), emit(Event::Type::DoorSound, "shut", "shut_end");
+    emit(Event::Type::Signal, "mill", "script sound body", "mill_loop"), emit(Event::Type::Signal, "mill", "script sound voice", "creak");
+    emit(Event::Type::Signal, "mill", "script fade body", "2", -6);
+    r.game->world().activateByName("fan", r.game->world().player()), r.game->world().activateByName("siren", r.game->world().player());
+    emit(Event::Type::Signal, "radio", "speaker on", "song_loop", 1);
+    emit(Event::Type::Signal, "band", "speaker on", "music/maps/a/level_loop", 1);
+    r.game->takeSounds();
+    // And again from there: it must not get lost the second time.
+    for (int round = 0; round < 2; ++round) {
+        CHECK(enter() && enter());  // also before anything has happened there
+        r.run(1 / 60.0);
+        const std::vector<SoundCue> all = r.game->takeSounds();
+        const auto count = [&](SoundCue::Kind kind, const std::string& sound) { return std::count_if(all.begin(), all.end(), [&](const SoundCue& c) { return c.kind == kind && c.sound == sound; }); };
+        using Kind = SoundCue::Kind;
+        const auto last = [&](const std::string& speaker) {
+            Kind k = Kind::Move;
+            for (const SoundCue& c : all)
+                if (c.sound == speaker) k = c.kind;
+            return k;
+        };
+        CHECK(count(Kind::Play, "gate_loop") == 1 && count(Kind::Play, "mill_loop") == 1 && count(Kind::Play, "shut_loop") == 0 && count(Kind::Play, "creak") == 0);
+        for (const SoundCue& c : all) {
+            if (c.sound == "gate_loop") CHECK(c.owner == uint64_t(r.game->world().find("gate")->id) && c.positioned && c.position.x == 300);
+            if (c.kind == Kind::Fade) CHECK(c.volumeDb == -6 && c.channel == "body");
+        }
+        CHECK(last("fan") == Kind::EmitterStop && last("siren") == Kind::EmitterStart);
+        CHECK(count(Kind::Speaker, "song_loop") == 1 && count(Kind::Play, "music/maps/a/level_loop") == 1);
+        r.run(0.1), r.game->takeSounds();
+    }
+    // What was switched off can be switched on again, and who has the music can still end it.
+    r.game->world().activateByName("fan", r.game->world().player());
+    emit(Event::Type::Signal, "band", "speaker off", "");
+    const std::vector<SoundCue> then = r.game->takeSounds();
+    CHECK(std::any_of(then.begin(), then.end(), [](const SoundCue& c) { return c.kind == SoundCue::Kind::EmitterStart && c.sound == "fan"; }) && r.game->music().empty());
 }
 
 TEST(what_a_script_wants_to_be_heard_is) {

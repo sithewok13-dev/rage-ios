@@ -31,6 +31,7 @@ public:
     virtual bool contest() const { return false; }  // where one is to win or lose without what helps elsewhere
     virtual float eases(Game&) { return 1; }  // of that: what is left of the harm done to the player
     virtual void event(Game&, const Event&) {}  // after Game has dealt with it
+    virtual void heard(Game&, const SoundCue&) {}  // whatever is to be heard, once
 
     // A cinematic is to start. True: this part shows it, has a view() from now on, and calls World::finishCinematic at
     // the end. If no part wants it, Game passes over it behind a black picture.
@@ -117,6 +118,7 @@ std::unique_ptr<GamePart> makeControlPart();     // weapon_control.cpp
 std::unique_ptr<GamePart> makeRcBasePart();      // rcbase_part.cpp
 std::unique_ptr<GamePart> makeScreenPart();  // screen_part.cpp
 std::unique_ptr<GamePart> makeRidePart();    // ride_part.cpp
+std::unique_ptr<GamePart> makeLastingPart();  // lasting_part.cpp
 std::unique_ptr<GamePart> makeScriptPart();  // script_part.cpp
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
 std::unique_ptr<GamePart> makeEndingPart();      // ending.cpp

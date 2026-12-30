@@ -282,6 +282,9 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
 
     // A pull during the pause after a shot counts, one during a reload does not.
     const bool pulled = trigger && !held_;
+    // The same goes for the button that reloads, unless he goes on shooting.
+    if (reload && (wait_ > 0 || left_ > 0) && !reloading()) asked_ = true;
+    if (pulled) asked_ = false;
     // What is left of a burst comes whatever the finger does.
     if (left_ > 0 && (more_ -= dt) <= 0) {
         --left_, more_ += gap_, first_ = false;
@@ -346,16 +349,16 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
         if (clip_ > 0) {
             --clip_;
             heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);
-            r.fired = first_ = true;
+            r.fired = first_ = true, asked_ = false;
             if (def_.roundsPerPull > 1) left_ = std::min(def_.roundsPerPull - 1, clip_), more_ = gap_ = std::max(def_.burstGap, 0.01f);
             else if (def_.burstShots > 1) gap_ = def_.burstGap > 0 ? def_.burstGap : def_.burstSeconds / float(def_.burstShots), left_ = def_.burstShots - 1, more_ = gap_, wait_ = std::max(wait_, def_.burstSeconds);
         } else if (reserve_ <= 0 && (pulled || !def_.automatic)) {
             r.dry = true;
         }
     }
-    if (((reload && clip_ < def_.clipSize) || clip_ == 0) && reserve_ > 0 && wait_ <= 0) {
+    if ((((reload || asked_) && clip_ < def_.clipSize) || clip_ == 0) && reserve_ > 0 && wait_ <= 0) {
         reload_ = times_.load;
-        loaded_ = counted_ = false;
+        loaded_ = counted_ = asked_ = false;
         r.reloadStarted = true;
     }
     return r;
