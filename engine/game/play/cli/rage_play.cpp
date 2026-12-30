@@ -111,6 +111,8 @@ const char* kUsage =
     "  --paced        a step every 1/60 second as in the app, so that what works beside the game has its time; tells at the end how long steps took\n"
     "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
     "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
+    "                 With RAGE_KEPT=PATH what would be saved is written to PATH0, PATH1 and so on, to find what differs\n"
+    "  --draws        after every step all is asked for that a picture would show, as in the app, but no picture is made\n"
     "  --sums-from SECONDS  the same at every step from then on\n"
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
@@ -679,9 +681,14 @@ public:
             // When somebody played is not how.
             auto& extras = campaign->story().extras();
             const auto entrances = extras.extract("entrances");
+            // The screens in the level are only there with its pictures.
+            std::map<std::string, std::vector<uint8_t>> shown;
+            for (auto e = extras.lower_bound("part consoles "); e != extras.end() && e->first.compare(0, 14, "part consoles ") == 0;) shown.insert(extras.extract(e++));
             const std::vector<uint8_t> all = campaign->story().save(game->world(), 0);
             if (!entrances.empty()) extras.insert_or_assign(entrances.key(), entrances.mapped());
+            extras.merge(shown);
             kept = hashBytes(all.data(), all.size());
+            if (const char* to = std::getenv("RAGE_KEPT")) std::ofstream(std::string(to) + std::to_string(summed++), std::ios::binary).write(reinterpret_cast<const char*>(all.data()), std::streamsize(all.size()));
         } else {
             const std::vector<uint8_t> all = game->world().saveState();
             kept = hashBytes(all.data(), all.size());
@@ -1320,6 +1327,7 @@ public:
             const std::vector<SoundCue> cues = game->takeSounds();
             if (told) tell(cues);
         }
+        if (draws) game->draw(frame);
         if (sums && (steps % size_t(kTicksPerSecond) == 0 || time() >= sumsFrom)) addUp();
         if (flashes) measureFlashes();
         if (filmEvery > 0 && time() >= nextFilm) {
@@ -1552,7 +1560,8 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
-    bool sums = false;  // see addUp
+    bool sums = false, draws = false;  // see addUp
+    size_t summed = 0;
     double sumsFrom = 1e9;
     uint64_t pressed = 0;
     bool asks = false;  // see askAll
@@ -1945,6 +1954,7 @@ int main(int argc, char** argv) {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
         }
+        else if (o == "--draws") s.draws = true;
         else if (o == "--sums") s.sums = true;
         else if (o == "--sums-from") s.sums = true, s.sumsFrom = std::atof(next());
         else if (o == "--asks") s.asks = true;
@@ -2113,7 +2123,11 @@ int main(int argc, char** argv) {
         const double begun = s.time();
         double turned = begun;
         elsewhere = false, getOff.reset();
-        Vehicle& v = s.game->car()->vehicle;
+        auto* const mine = s.game->car();
+        if (!mine) return;
+        Vehicle& v = mine->vehicle;
+        // Whoever falls, or comes to another level, may have another one after a step, or none; `v` is gone by then.
+        const auto kept = [&] { return s.game->car() == mine; };
         std::vector<RoadPoint> way;
         const auto plan = [&] {
             way = s.assets.roads.route(v.position(), p, until ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::Drive);
@@ -2160,7 +2174,9 @@ int main(int argc, char** argv) {
             if (length(v.position() - here) > (until ? 900 : 350)) here = v.position(), hereSince = s.time();
             if (stuck > (until ? 1.5 : 4) || s.time() - hereSince > (until ? 4.5 : 15)) in.recover = true, stuck = 0, ++helped, hereSince = s.time();
             s.step(in);
-            if (!s.game->driving() && v.spec().throwsDriver && s.game->playerAlive() && remount()) ++thrown, plan(), thumb.restart(), planned = since = hereSince = s.time();
+            if (!kept()) break;
+            if (!s.game->driving() && v.spec().throwsDriver && s.game->playerAlive() && remount() && kept()) ++thrown, plan(), thumb.restart(), planned = since = hereSince = s.time();
+            if (!kept()) break;
             // The marks on the ground are found anew all the time, so who has strayed gets others.
             if (thumb.off > 350 && s.time() - planned > 3) plan(), thumb.restart(), planned = s.time();
             top = std::max(top, s.game->hud().speed);
@@ -2178,7 +2194,7 @@ int main(int argc, char** argv) {
             else if (away < 3000 && s.time() - since > 2 * patience && helped > 0) break;  // a gate too narrow for how it drives
         }
         GameInput brake;
-        for (int n = 0; n < 240 && !until && s.game->driving() && std::fabs(v.speed()) > 40; ++n) brake.forward = v.speed() > 0 ? -1.0f : 1.0f, s.step(brake);
+        for (int n = 0; n < 240 && !until && kept() && s.game->driving() && std::fabs(v.speed()) > 40; ++n) brake.forward = v.speed() > 0 ? -1.0f : 1.0f, s.step(brake);
         std::printf("%8.2f  drove to %.0f %.0f for %.0f s, up to %.0f km/h, put back %d times%s\n", s.time(), double(p.x), double(p.y), s.time() - begun, double(top), helped, thrown ? (", thrown off " + std::to_string(thrown)).c_str() : "");
     };
     // Full speed ahead, up to `speed`; slower round the place that is only on the way.
@@ -3353,16 +3369,16 @@ int main(int argc, char** argv) {
                 EntityId who = kNoEntity;
                 float best = 500;
                 for (const Entity& e : s.game->world().entities())
-                    if (const Person* p = e.present() ? people->find(e.id) : nullptr)
+                    if (Person* p = e.present() ? people->find(e.id) : nullptr)
                         if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = e.id;
                 for (int n = 0; who != kNoEntity && n < 300 && people->usable() == kNoEntity && people->find(who); ++n) s.step(best > 260 ? s.bot->look(people->find(who)->head()) : s.bot->meet(people->find(who)->head()));
             }
             // Who greets from the side has to be faced as well.
             if (people && people->usable() == kNoEntity && !people->offer()) {
-                const Person* who = nullptr;
+                Person* who = nullptr;
                 float best = 260;
                 for (const Entity& e : s.game->world().entities())
-                    if (const Person* p = e.present() ? people->find(e.id) : nullptr)
+                    if (Person* p = e.present() ? people->find(e.id) : nullptr)
                         if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = p;
                 for (int n = 0; who && n < 60 && people->usable() == kNoEntity; ++n) s.step(s.bot->look(who->head()));
             }
@@ -4685,6 +4701,7 @@ int main(int argc, char** argv) {
             }
             if (c != "walk") {
                 driveTo(p, end, 60);
+                if (!s.game->car()) continue;
                 const Vec3 at = s.game->car()->vehicle.position();
                 if (getOff) std::printf("%8.2f  no road for vehicles to %s: the rest from (%.0f %.0f %.0f) is on foot\n", s.time(), name.c_str(), double(getOff->x), double(getOff->y), double(getOff->z)), p = *getOff;
                 if (c == "drive" && length(Vec3{at.x - p.x, at.y - p.y, 0}) > 700) fail("drive " + name + ": did not arrive"), s.state();
