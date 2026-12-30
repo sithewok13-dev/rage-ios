@@ -319,6 +319,7 @@ jobs:
               -only-testing:RageUITests/RageUITests/testTryingInTheMadeUpGame \
               -only-testing:RageUITests/RageUITests/testWelcomeToAStranger > "$device.log" 2>&1 ||
               { echo "$device failed"; grep -E "error:|Executed" "$device.log" | tail -20; tail -20 "$device.log"; failed=1; }
+            grep -E "^Test Case .*(passed|failed|skipped)" "$device.log" || true  # one left out must be seen in a green job too
             # What the tests had to say, and what the app wrote itself: the only witnesses once the simulator is gone.
             if [ -e "looks/$device/notes.txt" ]; then echo "== notes of $device"; cat "looks/$device/notes.txt"; fi
             docs="$(xcrun simctl get_app_container "$id" com.chihuahua2.rage data)/Documents" || docs=
