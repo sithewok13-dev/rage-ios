@@ -2170,7 +2170,7 @@ void Game::rise(float share, float peace) {
     if (playerAlive() || !self || !self->actor) return;
     self->actor->dead = false;
     self->actor->health = std::max(1.0f, self->actor->maxHealth * clampf(share, 0, 1));
-    rising(false, 1);
+    rising(false, 1), helpedUp_ = true;
     phase_ = complete_ ? Phase::Complete : Phase::Playing;
     deadFor_ = 0, hurt_ = 0, sinceHurt_ = 0, healing_ = 0, fade_ = 0, deadlyPlace_ = 0;
     sparedFor_ = std::max(sparedFor_, peace);
@@ -2179,7 +2179,7 @@ void Game::rise(float share, float peace) {
 
 void Game::respawn() {
     Entity* self = world_->get(world_->player());
-    self->actor->dead = false;
+    self->actor->dead = false, helpedUp_ = false;
     self->actor->health = self->actor->maxHealth;
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         Entity* e = world_->get(b->entity());
