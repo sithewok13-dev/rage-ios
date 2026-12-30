@@ -13,11 +13,13 @@ static NSString* text(const std::string& s) {
 }
 
 // Over sand and clouds white letters need something dark round them. It is shaped like the letters, so it hides little of
-// the game, and it is made only when they change.
+// the game, and it is made only when they change, and once for each text.
 @interface HudText : UILabel
 - (void)takeHalo;
 - (void)updateHalo;
 @end
+
+constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
 
 @implementation HudText {
     CALayer* _halo;
@@ -30,6 +32,18 @@ static NSString* text(const std::string& s) {
     self.shadowColor = nil;
     _halo = [CALayer layer];
     [self.superview.layer insertSublayer:_halo below:self.layer];
+}
+
+// Empties itself as well when memory is short.
++ (NSCache<NSString*, UIImage*>*)halos {
+    static NSCache<NSString*, UIImage*>* all;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        all = [NSCache new];
+        all.countLimit = 200, all.totalCostLimit = 4 << 20;
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:nil usingBlock:^(NSNotification*) { [all removeAllObjects]; }];
+    });
+    return all;
 }
 
 - (void)updateHalo {
@@ -47,13 +61,30 @@ static NSString* text(const std::string& s) {
 }
 
 - (UIImage*)haloOf:(CGSize)size reach:(CGFloat)reach {
-    // It is soft: it needs no more pixels than that.
+    NSString* shape = _haloText;
+    // A clock runs in tenths. All digits are as wide as an 8, and the edge of that does for them. In large ones it would show.
+    if (self.font.pointSize < 22) shape = [shape stringByReplacingOccurrencesOfString:@"[0-9]" withString:@"8" options:NSRegularExpressionSearch range:NSMakeRange(0, shape.length)];
+    // Each label has its own weight and place for the lines.
+    NSString* const key = [NSString stringWithFormat:@"%@ %g %g %g %@", self.accessibilityIdentifier, double(self.font.pointSize), double(size.width), double(size.height), shape];
+    NSCache<NSString*, UIImage*>* const made = [HudText halos];
+    if (UIImage* const image = [made objectForKey:key]) return image;
+    UIImage* const image = [self haloOf:size reach:reach shape:shape];
+    [made setObject:image forKey:key cost:NSUInteger(size.width * size.height * kHaloScale * kHaloScale * 4)];
+    return image;
+}
+
+- (UIImage*)haloOf:(CGSize)size reach:(CGFloat)reach shape:(NSString*)shape {
     UIGraphicsImageRendererFormat* const format = [UIGraphicsImageRendererFormat preferredFormat];
-    format.scale = 1.5, format.opaque = NO;
+    format.scale = kHaloScale, format.opaque = NO, format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
     UIGraphicsImageRenderer* const renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    // As this one would draw it.
+    UILabel* const pen = [[UILabel alloc] initWithFrame:self.bounds];
+    pen.font = self.font, pen.textColor = UIColor.whiteColor, pen.textAlignment = self.textAlignment, pen.numberOfLines = self.numberOfLines;
+    pen.adjustsFontSizeToFitWidth = self.adjustsFontSizeToFitWidth, pen.minimumScaleFactor = self.minimumScaleFactor;
+    pen.text = shape;
     UIImage* const letters = [renderer imageWithActions:^(UIGraphicsImageRendererContext* c) {
         CGContextTranslateCTM(c.CGContext, reach, reach);
-        [super drawTextInRect:self.bounds];
+        [pen drawTextInRect:pen.bounds];
     }];
     return [renderer imageWithActions:^(UIGraphicsImageRendererContext*) {
         [letters drawAtPoint:CGPointZero];
@@ -64,7 +95,6 @@ static NSString* text(const std::string& s) {
                 const CGFloat turn = 2 * M_PI * i / ring.count;
                 [letters drawAtPoint:CGPointMake(ring.radius * std::cos(turn), ring.radius * std::sin(turn)) blendMode:kCGBlendModeNormal alpha:ring.strength];
             }
-        // Whatever color they have: all of it black.
         [UIColor.blackColor setFill];
         UIRectFillUsingBlendMode(CGRectMake(0, 0, size.width, size.height), kCGBlendModeSourceIn);
     }];
