@@ -67,6 +67,7 @@ public:
         bool runs = false;       // past everybody, unless somebody has to die before it goes on
         bool stands = false;     // where he is, as long as he shoots, and never hides
         bool empties = false;    // keeps the trigger down at whoever he sees, wherever he looks, until nothing is left in it
+        bool newcomer = false;   // has never met a great enemy: shoots at its middle until he has noticed what glows
     } habits;
     bool savesEmps = false;  // for what fires by itself
     bool mustFight = true;       // for who runs: nothing leads on
@@ -171,6 +172,7 @@ private:
     Vec3 view_;
     float seek_ = 0, viewFor_ = 0;
     std::optional<Vec3> foeHome_;
+    float glowSeen_ = 0;  // seconds that a newcomer has had a weak spot before his eyes
     float offYaw_ = 0, offPitch_ = 0;  // what was left to turn by
 
     std::optional<PhonePlayer> person_;
