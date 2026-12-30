@@ -467,7 +467,6 @@ public:
     // `damage` before what the place it hit makes of it.
     void strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds = kHarmHealth, const std::string& decl = {});  // decl: of the damage, for how it throws the dead
     // The HarmKinds of what is striking somebody just now, for whoever is told of it.
-    uint32_t harmKinds() const { return harmKinds_; }
     // The machines that can be hit; see part.h.
     const std::vector<Target*>& targets() const { return targets_; }
     struct TargetHit {
@@ -804,7 +803,6 @@ private:
     GamePart* seat_ = nullptr;      // where the player sits; null: nowhere
     std::vector<Target*> targets_;
     std::vector<Hum> hums_;
-    uint32_t harmKinds_ = kHarmHealth;
     bool places_ = true, calm_ = false;
     CalmGlow calmGlow_;
     void drawAll(DynamicFrame& frame);

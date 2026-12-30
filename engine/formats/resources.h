@@ -49,8 +49,6 @@ struct StreamPiece {
 };
 
 struct ResourceEntry {
-    static constexpr uint32_t kNoId = 0xffffffffu;
-
     uint32_t id = 0;            // see MapResources; entries of one resource share an id
     std::string_view type;      // "model", "material", "file", ...
     std::string_view name;      // the name other resources use

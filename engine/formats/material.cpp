@@ -506,21 +506,6 @@ SurfaceState surfaceState(const MaterialDecl& m, const RenderProgSet& progs) {
     return r;
 }
 
-bool locatePage(float vs, float vt, int pagesWide, int level, PageAddress& out) {
-    if (pagesWide <= 0 || level < 0 || level > 30 || (pagesWide >> level) == 0 || !std::isfinite(vs) || !std::isfinite(vt))
-        return false;
-    int wide = pagesWide >> level;
-    auto axis = [wide](float v, int& page, float& pixel) {
-        float p = std::min(std::max(v, 0.0f), 1.0f) * float(wide);
-        page = std::min(int(p), wide - 1);
-        pixel = float(kPageBorder) + (p - float(page)) * float(kPagePayload);
-    };
-    out.level = level;
-    axis(vs, out.x, out.px);
-    axis(vt, out.y, out.py);
-    return true;
-}
-
 // They are counted along the mesh, not over the world: of the pools that are much longer than wide, one is given five times as
 // many along it as across, and so its waves are as long as wide. The third is the foam's: most waters with a picture of it
 // twice as large have half as many there.

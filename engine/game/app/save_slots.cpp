@@ -80,12 +80,6 @@ int latestSlot(const SaveSlots& slots, int last) {
     return best;
 }
 
-int freeSlot(const SaveSlots& slots) {
-    for (int i = 0; i < kSaveSlots; ++i)
-        if (!slots[size_t(i)].there) return i;
-    return -1;
-}
-
 bool deleteSlot(const std::string& folder, int slot, std::string& error) {
     std::error_code ec, none;
     const std::string file = slotFile(folder, slot);

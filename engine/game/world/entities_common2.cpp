@@ -113,7 +113,7 @@ class RandomRelayLogic : public EntityLogic {
     bool done_ = false;
 };
 
-// idVolume: a place that others ask about, see actorsIn.
+// idVolume: a place that others ask about.
 class VolumeLogic : public EntityLogic {
     void spawn(World& world, Entity& self) override { world.useClip(self); }
 };
@@ -209,24 +209,6 @@ std::vector<std::string> orderedTriggers(const Entity& e) {
         if (std::string to = parms.empty() ? "" : parms[0]->text("strVal"); !to.empty()) out.push_back(to[0] == '$' ? to.substr(1) : to);
     }
     return out;
-}
-
-std::vector<EntityId> actorsIn(World& world, const Entity& volume) {
-    std::vector<EntityId> in;
-    if (!volume.active || !volume.clip) return in;
-    for (const Entity& e : world.entities()) {
-        if (!e.present() || !e.actor) continue;
-        const Aabb box{e.actor->box.min + e.origin, e.actor->box.max + e.origin};
-        if (volume.clipBounds.overlaps(box) && volume.clip->touches(volume.origin, volume.axis, box)) in.push_back(e.id);
-    }
-    return in;
-}
-
-int removeAiIn(World& world, const Entity& volume) {
-    int n = 0;
-    for (const EntityId id : actorsIn(world, volume))
-        if (world.get(id)->actor->kind == ActorKind::Ai) world.remove(id), ++n;
-    return n;
 }
 
 // ---- Things that break.

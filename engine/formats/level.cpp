@@ -98,7 +98,6 @@ std::string areaModelPath(const std::string& map, int area) {
 std::string skyModelPath(const std::string& map) { return "maps/" + map + "/_combo/sky.bmodel"; }
 std::string worldCollisionPath(const std::string& map) { return "maps/" + map + "/_combo/world.bcm"; }
 std::string worldCollisionStreamPath(const std::string& map) { return "maps/" + map + "/_combo/world.tbcm"; }
-std::string mapResourcesPath(const std::string& map) { return "generated/buildgame/" + map + ".mapresources"; }
 
 const DeclNode* entityField(const DeclNode* parent, std::string_view name) {
     if (!parent) return nullptr;

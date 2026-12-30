@@ -222,20 +222,20 @@ TEST(three_games_next_to_each_other) {
     game::Campaign c;
     std::string error;
     SaveSlots slots = readSlots(folder.path);
-    CHECK(latestSlot(slots) == -1 && freeSlot(slots) == 0);
+    CHECK(latestSlot(slots) == -1);
     // One that an earlier version of the app has saved.
     c.open(rig.assets.decls, folder.path + "/Rage saved game.dat");
     c.story().give("thing/first", 1);
     CHECK(c.write(c.story().save(1000), error));
     slots = readSlots(folder.path);
-    CHECK(slots[0].good && slots[0].info.savedAt == 1000 && !slots[1].there && latestSlot(slots) == 0 && freeSlot(slots) == 1);
+    CHECK(slots[0].good && slots[0].info.savedAt == 1000 && !slots[1].there && latestSlot(slots) == 0);
     // Another game in the third.
     c.setSaveFile(slotFile(folder.path, 2));
     c.newGame();
     c.story().give("thing/third", 3);
     CHECK(c.write(c.story().save(2000), error));
     slots = readSlots(folder.path);
-    CHECK(latestSlot(slots) == 2 && slots[0].good && slots[2].good && freeSlot(slots) == 1);
+    CHECK(latestSlot(slots) == 2 && slots[0].good && slots[2].good);
     // Each is still itself.
     c.setSaveFile(slotFile(folder.path, 0));
     CHECK(c.resume(error) && c.story().count("thing/first") == 1 && c.story().count("thing/third") == 0);
@@ -244,7 +244,7 @@ TEST(three_games_next_to_each_other) {
     // One that cannot be read is told, not taken for empty, and put aside when something else is saved there.
     std::ofstream(slotFile(folder.path, 1)) << "nonsense";
     slots = readSlots(folder.path);
-    CHECK(slots[1].there && !slots[1].good && !slots[1].problem.empty() && freeSlot(slots) == -1 && latestSlot(slots) == 2);
+    CHECK(slots[1].there && !slots[1].good && !slots[1].problem.empty() && latestSlot(slots) == 2);
     c.setSaveFile(slotFile(folder.path, 1));
     CHECK(!c.resume(error) && c.write(c.story().save(3000), error));
     CHECK(std::filesystem::exists(folder.path + "/Rage saved game 2 (old).dat") && latestSlot(readSlots(folder.path)) == 1);
