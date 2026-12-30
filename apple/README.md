@@ -104,6 +104,7 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestSound WHAT` | play a test sound, for the checks of what interrupts it |
 | `-RageTestFolder PATH` | "Choose the game's folder" takes this one without asking |
 | `-RageTestGame PATH` | this is the game's folder on the device |
+| `-RageTestLoads 20` | with it, begins so many new games one after the other and notes the memory in use after each |
 | `-RageTestVoiceOver YES` | the button for skipping a film stays, as with VoiceOver or Switch Control |
 | `-RageEndTold nothing` | a bad end of the last time is told as if it were the first of its kind |
 | `-RageTestSlow YES` or `0.03` | copying takes three seconds, or so many, for each file or megabyte |

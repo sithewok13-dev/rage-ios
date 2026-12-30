@@ -935,6 +935,7 @@ private:
         Vec3 at;
         float tried = 0;
         bool known = false, asks = false;
+        bool again = false;  // the search is the second one, with leaps like his
         PitSearch pit;
     } hall_;
     void stepHall(float wish);

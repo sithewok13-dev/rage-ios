@@ -245,6 +245,8 @@ struct SavingTo {
     NSString* _pagesSeen;              // what the simulator's GPU reads out of them
     CFTimeInterval _warned;            // when the system wanted memory back
     float _happensIn;
+    int _loadsLeft, _loadsWait;           // see loadAgain
+    NSMutableArray<NSNumber*>* _loads;    // MB in use after each
     GCVirtualController* _virtualPad;
     BOOL _unasked;               // the menu is open, and not because the player wanted it
     app::Pause _pausedBy;        // what the menu says of that
@@ -375,6 +377,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _autoWalk = [args doubleForKey:@"RageWalk"];
     for (NSString* what in [[args stringForKey:@"RageTestHappens"] componentsSeparatedByString:@","]) _happens.push_back(what.UTF8String);
     _happened = @"";
+    _loadsLeft = int([args integerForKey:@"RageTestLoads"]), _loads = [NSMutableArray array];
     for (NSString* key in [[args stringForKey:@"RagePadKeys"] componentsSeparatedByString:@","]) _script.push_back(key.UTF8String);
     _scriptWait = 2;
     if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
@@ -1677,6 +1680,13 @@ static uint64_t ownState(uint64_t* bytes) {
     }
 }
 
+// Several MB, also in the menu that showed it. Whoever looks at it again waits a moment.
+- (void)forgetMap {
+    if (_mapOf.empty()) return;
+    _mapOf.clear(), _areaMap = {}, _areaImage = nil;
+    [_menuView setMapImage:nil map:_areaMap marks:app::MapMarks()];
+}
+
 // The map is read when it is first looked at.
 - (void)menuTurned {
     if (_menuView.menu.page() != app::MenuPage::Map || ![self mission]) return;
@@ -2253,6 +2263,8 @@ static uint64_t ownState(uint64_t* bytes) {
     if (entry && left && (left < kRoomForTwo || _renderer->blockFormats() == BlockFormats::None) && _level) {
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
+        [_townView forgetPictures];
+        [self forgetMap];
     }
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
     const int kept = before ? 1 : 0;
@@ -2368,6 +2380,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)enterLevel:(std::shared_ptr<Level>)level {
     [_townView show:nullptr pad:nil dt:0];  // what it showed belongs to the level before
     _inTown = NO;
+    if (level != _level) [_townView forgetPictures];
     _level = level;
     _resolution.reset(), _extras.reset();
     [self updateResolution];
@@ -2378,7 +2391,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _endShown = _endFilmed = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset(), _doings.reset(), _doingsKept.clear();
     _healQueued = NO;
-    if (!level->play || level->play->map() != _mapOf) _mapOf.clear(), _areaMap = {}, _areaImage = nil;  // several MB; whoever looks at it again waits a moment
+    if (!level->play || level->play->map() != _mapOf) [self forgetMap];
     if (level->play) {
         __weak GameViewController* weak = self;
         level->play->onSoundLost(^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; });
@@ -2901,6 +2914,7 @@ static uint64_t ownState(uint64_t* bytes) {
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages:left];
         else if (kPagesComeBack) [self takePagesBack:left at:CACurrentMediaTime()];
         if (counts) [self watchRun];
+        if (_loadsLeft > 0) [self loadAgain];
         [self updateSleep];
         if (now - _watchTime > 4) _watchTime = now, [self watchFolder];
         if (playing) [self logFrames:now];
@@ -2909,6 +2923,19 @@ static uint64_t ownState(uint64_t* bytes) {
         _hudFrames = 0;
         [self updateHud];
     }
+}
+
+// For the check in the simulator: a new game again and again, each with its level loaded anew. What is in use after each must
+// not climb. Twice a second.
+- (void)loadAgain {
+    if (_loading || _checks > 0 || !_campaign) return;
+    if ([self ownGame]) {
+        if (++_loadsWait < 2) return;  // the first pages come
+        _loadsWait = 0;
+        [_loads addObject:@(std::round(double([Diagnostics bytesInUse]) / 1e6))];
+        if (--_loadsLeft == 0) return;
+    }
+    [self newCampaign:0];
 }
 
 - (void)startLogLine:(CFTimeInterval)now {
@@ -2980,7 +3007,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // What was asked for, what the system says, and what may be in the way of going dark.
         @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
         @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_usingPad) ],
-        @"way" : [self wayUp],
+        @"way" : [self wayUp], @"loads" : _loads ?: @[],
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
         @"more" : @[

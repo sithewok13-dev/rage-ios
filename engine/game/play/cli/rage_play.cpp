@@ -918,8 +918,12 @@ public:
                     double(whole) / 1048576, most, open, game->world().entities().size(), there, game->bandits().size(), game->solids().movingCount());
         if (sound) std::printf(", %d sounds", sound->system().stats().active), std::printf(", %.1f MB of recordings", double(sound->system().library().bytesLoaded()) / 1048576);
         if (campaign) std::printf(", save %zu", campaign->pack(*game).size());
-        std::printf(", %.0f s in the level\n", time());
+        const size_t n = steps - toldSteps;
+        std::printf(", %.3f ms a step since the last time, %.0f s in the level\n", n ? (total - toldTotal) / double(n) : 0, time());
+        toldSteps = steps, toldTotal = total;
     }
+    size_t toldSteps = 0;  // by printMemory
+    double toldTotal = 0;
 
     // One picture of the app, with all that is asked for in it. 0 seconds: behind the menu, where nothing goes on.
     void appPicture(float dt, const GameInput& in) {
