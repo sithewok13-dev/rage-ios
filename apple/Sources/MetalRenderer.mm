@@ -682,32 +682,37 @@ bool MetalRenderer::firstBlock(id<MTLTexture> from, NSUInteger layer, NSUInteger
     return true;
 }
 
-// A GPU may say that it can use ETC2 and yet show pages of it black, and with them every level of the game. So a tile is copied
-// into the last corner of the last layer, as copyPages() does it, and read. Where that comes out wrong pages are not compressed:
-// they are less sharp then, but there. Where it cannot be tried at all, what the GPU says is believed.
+// A GPU may say that it can use ETC2 and yet show pages of it black, and with them every level of the game; the simulator's does.
+// So a tile is copied into the last corner of the last layer, as copyPages() does it, and read. Where that comes out wrong, and
+// the very same without compression right, pages are not compressed: they are less sharp then, but there. Where it cannot be
+// tried at all, or both come out wrong, what the GPU says is believed.
 void MetalRenderer::tryETC2() {
     if (!nativeETC_ || nativeBC_) return;
     struct Size { uint32_t tiles, layers; };
-    std::vector<Size> sizes = {{2, 3}};
-#if TARGET_OS_SIMULATOR
-    sizes.push_back({16, 17});  // as a level has them
-#endif
-    for (const TextureFormat format : {TextureFormat::ETC2, TextureFormat::ETC2A})
-        for (const Size size : sizes) {
-            const bool alpha = format == TextureFormat::ETC2A;
-            PagePool p;
-            p.format = format, p.pageSize = 128, p.mips = 2, p.tilesPerSide = size.tiles, p.layers = size.layers;
-            Texture tile;
-            tile.format = format, tile.width = tile.height = p.pageSize;
-            tile.data.resize(layoutMips(tile, p.mips));
-            uint8_t flat[64], block[16], wanted[64];
-            for (int i = 0; i < 16; ++i) flat[i * 4] = 200, flat[i * 4 + 1] = 120, flat[i * 4 + 2] = 40, flat[i * 4 + 3] = alpha ? 160 : 255;
-            if (alpha) encodeEacAlpha(flat, block), encodeEtc2Rgb(flat, block + 8), decodeEtc2Rgba(block, wanted);
-            else encodeEtc2Rgb(flat, block), decodeEtc2Rgb(block, wanted);
-            for (size_t i = 0; i < tile.data.size(); ++i) tile.data[i] = block[i % (alpha ? 16 : 8)];
-            id<MTLTexture> pool = makePool(p);
-            id<MTLBuffer> staging = [device_ newBufferWithLength:4 * tile.data.size() options:MTLResourceStorageModeShared];
-            if (!pool || !staging) return;
+    enum class Came { Right, Wrong, Unknown };
+    std::string all;
+    const auto tryOne = [&](TextureFormat format, Size size) {
+        const bool alpha = format == TextureFormat::ETC2A, plain = format == TextureFormat::RGBA8;
+        const NSUInteger blockSize = alpha ? 16 : plain ? 4 : 8;
+        PagePool p;
+        p.format = format, p.pageSize = 128, p.mips = 2, p.tilesPerSide = size.tiles, p.layers = size.layers;
+        Texture tile;
+        tile.format = format, tile.width = tile.height = p.pageSize;
+        tile.data.resize(layoutMips(tile, p.mips));
+        uint8_t flat[64], block[16] = {}, wanted[64];
+        for (int i = 0; i < 16; ++i) flat[i * 4] = 200, flat[i * 4 + 1] = 120, flat[i * 4 + 2] = 40, flat[i * 4 + 3] = alpha ? 160 : 255;
+        if (plain) memcpy(block, flat, 16), memcpy(wanted, flat, 64);
+        else if (alpha) encodeEacAlpha(flat, block), encodeEtc2Rgb(flat, block + 8), decodeEtc2Rgba(block, wanted);
+        else encodeEtc2Rgb(flat, block), decodeEtc2Rgb(block, wanted);
+        for (size_t i = 0; i < tile.data.size(); ++i) tile.data[i] = block[i % blockSize];
+        char text[200];
+        std::snprintf(text, sizeof(text), "%s%s, %u tiles, %u layers: ", all.empty() ? "" : "; ", plain ? "not compressed" : alpha ? "with alpha" : "ETC2", p.tilesPerSide, p.layers);
+        all += text;
+        id<MTLTexture> pool = makePool(p);
+        id<MTLBuffer> staging = [device_ newBufferWithLength:4 * tile.data.size() options:MTLResourceStorageModeShared];
+        simd_float4 seen[2] = {};
+        bool read = pool && staging;
+        if (read) {
             id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
             id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
             NSUInteger offset = 0;
@@ -716,23 +721,30 @@ void MetalRenderer::tryETC2() {
             [blit endEncoding];
             [cmd commit];
             const uint32_t middle = p.tilesPerSide * p.pageSize - p.pageSize / 2;
-            simd_float4 seen[2] = {};
-            char text[200];
-            const bool read = readBack(@"readTexel", pool, nil, simd_make_uint4(middle, middle, p.layers - 1, 0), seen);
-            bool right = true;
-            for (const simd_float4& s : seen)
-                for (int c = 0; c < 4; ++c) right &= std::fabs(s[c] - float(wanted[c]) / 255) < 0.03f;
-            std::snprintf(text, sizeof(text), "%s%s, %u tiles, %u layers: %s", triedETC2_.empty() ? "" : "; ", alpha ? "with alpha" : "ETC2", p.tilesPerSide, p.layers, !read ? "cannot be tried" : right ? "right" : "WRONG");
-            triedETC2_ += text;
-            if (!read || right) continue;
-            uint8_t raw[16] = {};
-            const NSUInteger last = (p.tilesPerSide - 1) * p.pageSize;
-            const bool back = firstBlock(pool, p.layers - 1, last, last, raw);
-            std::snprintf(text, sizeof(text), " (reads as %.3f %.3f %.3f %.3f, smaller %.3f, instead of %.3f; ", double(seen[0].x), double(seen[0].y), double(seen[0].z), double(seen[0].w), double(seen[1].x), double(wanted[0]) / 255);
-            triedETC2_ += text + ("given " + hex(block)) + (back ? ", holds " + hex(raw) : ", cannot be copied back") + ")";
-            nativeETC_ = false;
+            read = readBack(@"readTexel", pool, nil, simd_make_uint4(middle, middle, p.layers - 1, 0), seen);
         }
-    runlog::line("ETC2 tried: %s%s", triedETC2_.c_str(), nativeETC_ ? "" : ". Pages are not compressed");
+        if (!read) return all += "cannot be tried", Came::Unknown;
+        bool right = true;
+        for (const simd_float4& s : seen)
+            for (int c = 0; c < 4; ++c) right &= std::fabs(s[c] - float(wanted[c]) / 255) < 0.03f;
+        if (right) return all += "right", Came::Right;
+        uint8_t raw[16] = {};
+        const NSUInteger last = (p.tilesPerSide - 1) * p.pageSize;
+        const bool back = firstBlock(pool, p.layers - 1, last, last, raw);
+        std::snprintf(text, sizeof(text), "WRONG (reads as %.3f %.3f %.3f %.3f, smaller %.3f, instead of %.3f; ", double(seen[0].x), double(seen[0].y), double(seen[0].z), double(seen[0].w), double(seen[1].x), double(wanted[0]) / 255);
+        all += text + ("given " + hex(block)) + (back ? ", holds " + hex(raw) : ", cannot be copied back") + ")";
+        return Came::Wrong;
+    };
+    std::vector<Size> sizes = {{2, 3}};
+#if TARGET_OS_SIMULATOR
+    sizes.push_back({16, 17});  // as a level has them
+#endif
+    bool wrong = false;
+    for (const TextureFormat format : {TextureFormat::ETC2, TextureFormat::ETC2A})
+        for (const Size size : sizes) wrong |= tryOne(format, size) == Came::Wrong;
+    if (wrong) nativeETC_ = tryOne(TextureFormat::RGBA8, sizes[0]) != Came::Right;
+    triedETC2_ = all;
+    runlog::line("ETC2 tried: %s%s", all.c_str(), nativeETC_ ? "" : ". Pages are not compressed");
 }
 
 #if TARGET_OS_SIMULATOR
