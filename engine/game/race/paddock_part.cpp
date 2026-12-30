@@ -120,6 +120,7 @@ private:
     // A race that a job is about begins as soon as that is taken. Who is here with it under way is not in the race any more,
     // however that ended, and whoever gave the job has nothing to say as long as it lasts.
     void begun(Game& g) {
+        // One race runs in the level that also begins it: whoever is in it is only visiting.
         if (std::exchange(looked_, true) || g.story()->visiting() || g.story()->leaving()) return;
         for (const Entity& e : g.world().entities())
             if (RaceDef race; e.className == "idTarget_StartRace" && readRace(*g.assets().decls, e.fields.text("raceDecl"), race)) giveBack(g, race);
