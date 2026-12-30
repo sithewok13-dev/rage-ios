@@ -279,6 +279,7 @@ TEST(a_level_does_not_begin_anew_while_something_else_is_under_way_there) {
 TEST(a_job_brings_the_player_there_and_back) {
     Rig r;
     addErrands(r.files);
+    r.files["job/jobs/elsewhere"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_far\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#far\"; } } } }";
     r.story.newGame("town", "spot_a");
     CHECK(r.enter());
     // The cave as the campaign knows it.
@@ -309,6 +310,12 @@ TEST(a_job_brings_the_player_there_and_back) {
         CHECK(x->enter());
         CHECK(x->world->layerOn("lay/errand") && !x->world->layerOn("lay/new") && !x->world->find("other")->hidden);
         CHECK_NEAR(x->world->get(x->world->player())->origin.x, 700, 0.1);
+        // What he picked before has to wait: there is no way to it from here.
+        const std::string goes = x->story.objective(*x->world).job;
+        x->world->applyJob("jobs/elsewhere", JobState::Accepted);
+        x->story.follow("jobs/elsewhere");
+        CHECK(x->story.followed() == "jobs/elsewhere" && x->story.objective(*x->world).job == goes);
+        x->story.follow("");
         x->story.extras()["part x game/cave"] = {9};
         auto half = x->again();
         CHECK(half->story.trip() && half->world->layerOn("lay/errand"));

@@ -867,8 +867,18 @@ void Story::byAnother(World& world, Objective& o) {
     }
 }
 
+Objective Story::unpicked(World& world) {
+    const std::map<std::string, std::vector<uint8_t>> was = extras_;
+    extras_.erase(kFollowed), extras_.erase(kPickedIn);
+    const Objective o = nextGoal(world);
+    extras_ = was;
+    return o;
+}
+
 // The main story may only have a mark in some other level. Whoever is done with a side job then needs the way out.
 Objective Story::objective(World& world) {
+    // Whom a job has put down where only that goes on has nothing else to do there, whatever he has picked.
+    if (trip_ && !followed().empty() && !sameName(trip_->job, followed()) && jobs_.state(trip_->job) == JobState::Accepted) return unpicked(world);
     Objective o = nextGoal(world);
     byFerry(world, o);
     byAnother(world, o);
@@ -891,10 +901,7 @@ Objective Story::objective(World& world) {
     }
     // Where there is no way out until something has been done, that comes before what has been picked from elsewhere.
     if (!o.hasPlace && !isOpenCountry(map_) && !followed().empty() && !wayOut(world, [](const std::string&) { return true; })) {
-        const std::map<std::string, std::vector<uint8_t>> was = extras_;
-        extras_.erase(kFollowed), extras_.erase(kPickedIn);
-        const Objective first = nextGoal(world);
-        extras_ = was;
+        const Objective first = unpicked(world);
         if (first.hasPlace) return first;
     }
     // The way out may be shut, and somebody before it who has it opened.
