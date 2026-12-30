@@ -801,6 +801,27 @@ TEST(pause_fade_groups_occlusion) {
     CHECK(heard[1] > heard[0] * 1.7 && heard[2] > heard[0] * 1.7);
 }
 
+TEST(words_are_louder_from_a_phone) {
+    // Those that somebody has to understand, by 3 dB, and nothing else.
+    const auto decl = [](const char* groups) { return std::string("{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"") + groups + "\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }"; };
+    for (const auto& [name, groups, louder] : {std::tuple{"line", "SSG_VO", 1.4125}, {"vo/ai/shout", "SSG_VO", 1.0}, {"shot", "SSG_SFX", 1.0}}) {
+        World w;
+        w.source->clips["words.wav"] = sine(1500, 1600, 0.1);
+        w.source->decls[std::string("sound ") + name] = decl(groups);
+        w.sounds.play(name, at({50, 0, 0}));
+        w.run(0.3);
+        const double before = rms(w.run(0.2).l);
+        w.sounds.setSmallSpeaker(true);
+        w.run(0.2);
+        const double phone = rms(w.run(0.2).l);
+        w.sounds.setSmallSpeaker(false);
+        w.run(0.2);
+        CHECK(before > 0);
+        CHECK_NEAR(phone / before, louder, 0.01);
+        CHECK_NEAR(rms(w.run(0.1).l) / before, 1, 0.01);
+    }
+}
+
 TEST(clicks_around_a_sound) {
     World w;
     w.source->decls["sound click"] = "{ edit = { soundFiles = { num = 1; item[0] = \"tone.wav\"; } } }";
