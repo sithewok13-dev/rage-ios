@@ -30,7 +30,7 @@ struct SceneStep {
         TurnTo,        // entity, or `at` if spot; number: degrees further round to the left than that
         MoveTo,        // entity; distance: how close; number: 1 to look where it looks, 2 to be put there if need be
         Near,          // until entity is within distance, or in that volume
-        Idle,          // back to what he does by himself
+        Idle,          // back to what he does by himself, for that long
         Stand, Sit,    // number: which idle pose that is from now on
         Place,         // text: group of the action node that is his from now on
         Heed,          // flag: greets the player again; or not any more

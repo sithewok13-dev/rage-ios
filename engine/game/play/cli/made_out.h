@@ -28,6 +28,8 @@ public:
     // steps show it.
     void everything() {
         World& w = g_.world();
+        for (const Entity& e : w.entities())
+            if (e.present()) now_.insert(e.id);
         std::set<std::string> layers;
         for (const Entity& e : w.entities()) layers.insert(e.layers.begin(), e.layers.end());
         w.changeLayers({}, {layers.begin(), layers.end()});
@@ -57,6 +59,7 @@ public:
                     if (file) std::fprintf(file, "%s %.3f %.3f %.3f %.5f %.5f\n", e->name.c_str(), double(v.eye.x), double(v.eye.y), double(v.eye.z), double(v.yaw), double(v.pitch));
             }
             blind += from.empty();
+            if (from.empty()) why(name, *e);
             for (size_t i = 0; i < from.size(); ++i, ++seen) measure(name, *e, from[i], int(i), out);
         }
         if (file) std::fclose(file);
@@ -145,6 +148,43 @@ private:
         return all;
     }
 
+    // One that cannot be seen from there: from anywhere closer, standing or crouching? If not, what is in between?
+    void why(const std::string& name, Entity& e) {
+        const Vec3 middle = e.origin + Vec3{0, 0, foes_ ? 45.0f : 6.0f};
+        int open = 0, most = 0;
+        float at = 0;
+        std::map<std::string, int> between;
+        for (const float far : {30.0f, 50.0f, 75.0f, 95.0f, 140.0f})
+            for (int d = 0; d < 16; ++d)
+                for (const float tall : {62.0f, 34.0f}) {
+                    const float yaw = float(d) * kPi / 8;
+                    GameView v = g_.view();
+                    const Vec3 over = middle + Vec3{std::cos(yaw), std::sin(yaw), 0} * far;
+                    TraceHit hit;
+                    EntityId in = kNoEntity;
+                    if (!g_.solids().trace(over + Vec3{0, 0, 40}, over - Vec3{0, 0, 130}, kContentsSolid, hit)) continue;
+                    v.eye = hit.position + Vec3{0, 0, tall};
+                    const Vec3 to = middle - v.eye;
+                    if (g_.solids().trace(v.eye, middle - to * std::min(0.9f, 12 / length(to)), kContentsSolid, hit, &in)) {
+                        const Entity* const by = g_.world().get(in);
+                        ++between[by ? by->name : "the level"];
+                        continue;
+                    }
+                    ++open;
+                    if (most >= 25) continue;
+                    v.yaw = std::atan2(to.y, to.x), v.pitch = std::atan2(to.z, std::hypot(to.x, to.y));
+                    if (const int n = cover(e, v); n > most) most = n, at = far;
+                }
+        std::string what = "the level";
+        for (const auto& [n, k] : between)
+            if (k > between[what]) what = n;
+        TraceHit hit;
+        const bool lid = g_.solids().trace(middle, middle + Vec3{0, 0, 60}, kContentsSolid, hit);
+        const Entity* const on = g_.world().get(e.bindParent);
+        std::printf("NOT MADE OUT %s %s %s %s %s open %d pixels %d from %.0f, between %s%s%s at %.0f %.0f %.0f\n", name.c_str(), e.name.c_str(), e.className.c_str(), e.fields.text("inventoryDecl", "-").c_str(), now_.count(e.id) ? "now" : "later", open, most, double(at), open ? "-" : what.c_str(),
+                    lid ? ", covered" : "", on ? (", on " + on->name).c_str() : "", double(e.origin.x), double(e.origin.y), double(e.origin.z));
+    }
+
     void measure(const std::string& name, Entity& e, const GameView& v, int number, const std::string& out) {
         const int n = cover(e, v);
         look_(v, ViewMode::Shaded);  // brings the textures
@@ -193,6 +233,7 @@ private:
     Game& g_;
     Look look_;
     bool foes_ = false;
+    std::set<EntityId> now_;  // there before everything()
     std::vector<uint8_t> covered_;
     std::map<std::string, std::vector<GameView>> from_;
 };

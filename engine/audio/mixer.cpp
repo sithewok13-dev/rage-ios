@@ -256,7 +256,10 @@ int Mixer::voicesInUse() const {
 }
 
 void Mixer::addVoice(Voice& v) {
-    if (!v.running) v.begin();
+    if (!v.running) {
+        v.begin();
+        if (meter_) std::memset(meter_->filter[&v - voices_.get()], 0, sizeof meter_->filter[0]);
+    }
 
     const float paused = v.paused.load(std::memory_order_relaxed) ? 0.0f : 1.0f;
     const float stopFade = v.stopFade.load(std::memory_order_relaxed);
@@ -317,6 +320,23 @@ void Mixer::addVoice(Voice& v) {
         }
     } else {
         for (uint32_t c = 0; c < channels; ++c) v.filter[c][0] = v.filter[c][1] = dry[c][kChunk - 1];
+    }
+
+    if (meter_) {
+        const size_t n = size_t(&v - voices_.get());
+        const float a = 1 - std::exp(float(-2 * kPiD) * 400 / float(rate_));
+        for (uint32_t c = 0; c < channels; ++c) {
+            float all = 0, high = 0;
+            float (&f)[2] = meter_->filter[n][c];
+            for (const float x : dry[c]) {
+                f[0] += a * (x - f[0]);
+                const float once = x - f[0];
+                f[1] += a * (once - f[1]);
+                all += x * x, high += (once - f[1]) * (once - f[1]);
+            }
+            const float gains = (v.now[c][0] * v.now[c][0] + v.now[c][1] * v.now[c][1]) * outerTo * outerTo * (1.0f / kChunk);
+            meter_->power[n] += all * gains, meter_->high[n] += high * gains;
+        }
     }
 
     for (uint32_t c = 0; c < channels; ++c)
@@ -389,6 +409,7 @@ void Mixer::renderChunk() {
     readyLeft_ = kChunk;
     peak_.store(peak, std::memory_order_relaxed);
     shownLimiter_.store(limiter_, std::memory_order_relaxed);
+    if (meter_) ++meter_->chunks, meter_->peak = std::max(meter_->peak, peak), meter_->limiter = std::min(meter_->limiter, limiter_);
 }
 
 void Mixer::render(float* left, float* right, int frames) {

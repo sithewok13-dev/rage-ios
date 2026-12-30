@@ -54,6 +54,8 @@ struct Listener {
     float yaw = 0;
     // Whether nothing is in the way. May be null.
     std::function<bool(Vec3 from, Vec3 to)> sees;
+    // The step is one of those that a skipped film is over with at once: no time for him, nor for what is being said to him.
+    bool skipping = false;
 };
 
 struct SpeechCue {
@@ -64,8 +66,14 @@ struct SpeechCue {
     EntityId follows = kNoEntity;  // who takes it along, if that is not the speaker
 };
 
+struct Loudspeaker {
+    Vec3 at;
+    float reach = 0;
+};
+
 struct Subtitle {
     std::string speaker, text;
+    std::string sample = {};  // that it belongs to
 };
 
 // A job that waits for an answer.
@@ -252,6 +260,8 @@ public:
 
     // For whoever lets a voice be heard by himself: finds the line and, with `at`, shows its text as if it came from there.
     bool caption(EntityId speaker, const std::string& voiceOver, const std::string& nameKey, uint32_t pick, const Vec3* at, VoiceLine& line);
+    // The same out of loudspeakers: the text is there for as long as one of them can be heard.
+    bool caption(EntityId speaker, const std::string& voiceOver, const std::string& nameKey, uint32_t pick, const std::vector<Loudspeaker>& from, VoiceLine& line);
     void cut(EntityId speaker);  // the text of what he said goes: he says something else, or no more
     // On to that node of the web, through what lies between, and there he stays: a script asks for it.
     void sendTo(EntityId person, const std::string& node);
@@ -293,7 +303,12 @@ private:
         VoiceLine line;
         Vec3 at;
         float in = 0;
+        float reach = 0;  // as far as it is heard; 0: anywhere
+        float held = 0;   // seconds for which its text gives way to a talk
+        std::vector<Loudspeaker> others = {};
     };
+    Vec3 nearest(const Voice& v) const;  // where it comes from
+    bool heard(const Voice& v) const;
 
     PeopleSources sources_;
     Story& story_;

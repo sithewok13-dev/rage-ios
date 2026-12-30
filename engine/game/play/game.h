@@ -105,6 +105,7 @@ struct SoundCue {
     float seconds = 0;
     EntityId follows = kNoEntity;  // that it goes along with: one of otherCars(), or an entity
     bool loudspeaker = false;      // an entity that is only there to be heard plays it
+    bool lasts = false;            // set off once: whoever loads the game has to hear it again, if it goes on and on
     bool task = false;             // for Speech and Voice: it says what is to be done, and all else gives way further
 };
 
@@ -240,7 +241,7 @@ public:
     bool messaging() const { return !title_.empty() || !text_.empty(); }
     bool telling() const;  // whether a message is over the picture, or somebody's words
     void draw(DynamicFrame& frame);
-    std::vector<SoundCue> takeSounds() { return std::exchange(sounds_, {}); }
+    std::vector<SoundCue> takeSounds() { return noteSounds(), noted_ = 0, std::exchange(sounds_, {}); }
     std::vector<std::string> takeLog() { return std::exchange(log_, {}); }
 
     // ---- For tests, tools and the bandits.
@@ -511,6 +512,8 @@ public:
     void hum(uint64_t key, const std::string& sound, Vec3 at, float volume, float pitch) { hums_.push_back({key, &sound, at, volume, pitch}); }
     const std::vector<Hum>& hums() const { return hums_; }
     void sound(SoundCue cue) { sounds_.push_back(std::move(cue)); }
+    SoundNature natureOf(const std::string& sound) const { return nature_ ? nature_(sound) : SoundNature(); }
+    void keepSilent(EntityId emitter) { silenced_.insert(emitter); }  // it was switched off before the game was saved
     bool watching() const { return film_.running; }  // a cinematic of the level
     void endSounds();              // of what is over, however it ended: a ride, a charge
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
@@ -717,8 +720,9 @@ private:
     void beginParts();
     void storeParts();
     bool stepParts(const GameInput& in);
-    void stepDirected();
+    void stepDirected(bool skipping = false);  // one of the many steps at once that a skipped film takes
     std::string partKey(const GamePart& part) const;
+    void noteSounds();
     void placeBodies();
     float turnScale() const;
     bool throughScope() const { return gun_.def().scoped && gun_.zoom() > 0.6f; }  // the eye is at it
@@ -1232,6 +1236,8 @@ private:
     std::vector<std::pair<EntityId, GameAssets::ObjectMesh>> objects_;
 
     std::vector<SoundCue> sounds_;
+    size_t noted_ = 0;  // how many of them the parts have heard
+    std::function<SoundNature(const std::string&)> nature_;
     std::vector<std::string> log_;
     std::set<std::string> endless_;  // loops of the script already told of
     friend class Means;

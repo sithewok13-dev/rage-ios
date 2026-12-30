@@ -1333,19 +1333,20 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue(large && [large truncateAtOffset:900000000 error:nil] && [large closeAndReturnError:nil]);
     // An app without any file, and what was chosen on a drive.
     NSArray* const start = @[ @"-RageTestDocuments", own, @"-RageTestFolder", drive, @"-RageTestSlow", @"0.03" ];
-    XCUIElement* const choose = _app.buttons[@"Choose the game's folder"];
-    XCUIElement* const how = _app.buttons[@"How do I get the files?"];
+    // Each start has an app of its own, and before the first there is none to ask.
+    XCUIElement *choose = nil, *how = nil;
     // The first page and the guide behind it, on every device, with the largest text and with the usual one.
     for (NSArray<NSString*>* text in @[ @[ @"UICTContentSizeCategoryAccessibilityXXXL", @"-large" ], @[ @"UICTContentSizeCategoryL", @"" ] ]) {
         [self launch:[start arrayByAddingObjectsFromArray:@[ @"-UIPreferredContentSizeCategoryName", text[0] ]]];
-        // Not in the same moment as the page: it may still be turning.
-        XCTAssertTrue([self within:kPatience comes:^BOOL { return choose.exists && how.exists && how.isHittable; }]);
+        choose = _app.buttons[@"Choose the game's folder"], how = _app.buttons[@"How do I get the files?"];
+        XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience] && [how waitForExistenceWithTimeout:kPatience] && how.isHittable);
         [self screenshot:[@"look-setup-1-add" stringByAppendingString:text[1]]];
         [self press:how for:[_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label == 'Getting started'"]].firstMatch];
         [NSThread sleepForTimeInterval:1];
         [self screenshot:[@"look-setup-1-guide" stringByAppendingString:text[1]]];
     }
     [self launch:start];
+    choose = _app.buttons[@"Choose the game's folder"];
     XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
     const CGSize size = _app.windows.firstMatch.frame.size;
     if (MIN(size.width, size.height) > 380) return;
