@@ -283,6 +283,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (story) world_->setTransform(world_->player(), motion_.feet, playerAxis());
     checkpoint();
     arriveByCar();
+    carFollows();
     if (car_) {
         if (!car_->driven) fetchCar();
         // Who comes out of a door finds it ready to leave; who loads a game finds it as it was, if it can get away.

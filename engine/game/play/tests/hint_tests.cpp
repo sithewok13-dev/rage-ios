@@ -434,16 +434,18 @@ TEST(who_moves_on_hears_once_of_the_race_he_leaves_behind) {
 }
 
 TEST(who_goes_to_the_blockade_hears_once_what_it_closes) {
-    for (const int kind : {0, 1, 2}) {  // the song is open; also that is done; there is nothing to go to
+    for (const int kind : {0, 1, 2, 3, 4}) {  // the song is open; also that is done; there is nothing to go to; only the card is left; both are
+        const bool song = kind == 0 || kind == 4, card = kind > 2;
         Deeds deeds;
         Outfitter r("game/wasteland2/subway_town", "jobs/wasteland2/subwaytown/assault_the_bridge", &deeds);
         r.game->give("inventory/health/bandages", 9);
-        if (kind == 1) deeds.add("RAGE_STAT_MINIGAME_TWITCH_HARDEST_SONG_COMPLETE");
+        if (!card) r.game->give("inventory/collectorcard/regime_mutant");
+        if (!song) deeds.add("RAGE_STAT_MINIGAME_TWITCH_HARDEST_SONG_COMPLETE");
         if (kind != 2) r.take();
         r.run(8);
-        CHECK((r.shown().find("Strum in Subway Town will be closed") == 0) == (kind == 0));
+        CHECK((r.shown().find("Strum in Subway Town will be closed") == 0) == song && (r.shown().find("collector card") != std::string::npos) == card);
         r.run(40);
-        CHECK(r.shown().empty() && r.logged("hint own/last_call/blockade") == (kind == 0 ? 1 : 0));
+        CHECK(r.shown().empty() && r.logged("hint own/last_call/blockade") == (song || card ? 1 : 0));
     }
 }
 
