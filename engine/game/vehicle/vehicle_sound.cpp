@@ -3,6 +3,8 @@
 namespace rage::game {
 namespace {
 constexpr float kSilent = -45;  // quieter than this a loop is not worth playing
+constexpr float kGone = -60;
+constexpr float kWaits = 0.35f; // seconds that it is kept
 float decibels(float share) { return share > 0.004f ? 20 * std::log10(share) : -60; }
 }  // namespace
 
@@ -21,11 +23,14 @@ void VehicleSound::silence() {
 }
 
 void VehicleSound::keep(Loop& l, const std::string& sound, float db, float semitones, Vec3 at) {
-    if (sound != l.sound || db < kSilent) {
+    const bool wanted = !sound.empty() && db >= kSilent;
+    if (l.handle && !wanted && l.volume > kGone) sounds_.fade(l.handle, kGone, 0.12f), l.volume = kGone;
+    l.silent = wanted ? 0 : l.silent + dt_;
+    if ((wanted && sound != l.sound) || l.silent > kWaits) {
         sounds_.stop(l.handle, 0.12f);
         l = Loop();
     }
-    if (sound.empty() || db < kSilent) return;
+    if (!wanted) return;
     if (!l.handle || !sounds_.playing(l.handle)) {
         PlayOptions o = rage::at(at);
         o.owner = owner_;
@@ -60,6 +65,7 @@ void VehicleSound::leave(const Vehicle& v) {
 
 void VehicleSound::update(const Vehicle& v, const std::vector<VehicleEvent>& events, float dt) {
     const VehicleSpec::Sounds& s = spec_.sounds;
+    dt_ = dt;
     const Vec3 at = v.middle();
     const float fast = std::fabs(v.speed()), share = clampf(fast / spec_.maxSpeed, 0, 1.3f);
     for (const VehicleEvent& e : events) {

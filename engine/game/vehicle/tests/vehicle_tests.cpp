@@ -608,6 +608,20 @@ TEST(goes_back_along_its_way) {
     CHECK_NEAR(d.v.position().x, -9000, 5);
 }
 
+// In a fight one circles about for minutes. Who loses it does not begin anew where he set out, a kilometer away.
+TEST(goes_back_a_short_way_after_circling_about_in_one_place) {
+    Ground g;
+    Drive d(g.floor(), {-10000, 0, 0});
+    d.run(14, go(1));
+    DriveInput round = go(0.5f);
+    round.steer = 1;
+    d.run(60, round);
+    const Vec3 fell = d.v.position();
+    CHECK(length(fell - Vec3{-10000, 0, 0}) > 6000);
+    d.v.goBack(2500);
+    CHECK(length(d.v.position() - fell) > 2400 && length(d.v.position() - fell) < 4500);
+}
+
 // It would die in there for ever.
 TEST(does_not_go_back_into_the_pit_it_died_in) {
     Ground g;
@@ -1050,6 +1064,57 @@ TEST(sounds_need_nothing) {
     sound.leave(d.v);
     sound.update(d.v, {}, 1.0f / 60);
     CHECK(true);
+}
+
+namespace {
+struct OneLoop : SoundSource {
+    bool readDecl(std::string_view, std::string_view, std::string& text) const override {
+        return text = "{ edit = { parms = { minDistance = 1000; maxDistance = 5000; soundShaderFlags = \"SSF_LOOPING\"; } soundFiles = { num = 1; item[0] = \"a.wav\"; } } }", true;
+    }
+    bool hasSample(std::string_view) const override { return true; }
+    bool readSample(std::string_view, AudioClip& c, std::string&) const override {
+        c.channels = 1, c.sampleRate = 44100, c.frames = c.loopEnd = 128 * 400;
+        return c.data.assign(400 * AudioClip::kBytesPerChannelBlock, 0), true;
+    }
+};
+}  // namespace
+
+TEST(what_slips_in_fits_and_starts_is_one_sound) {
+    std::vector<SoundSystem::Life> lives;
+    SoundLibrary library(std::make_unique<OneLoop>());
+    Mixer mixer(48000);
+    SoundSystem sounds(library, mixer);
+    sounds.setWitness([&](const SoundSystem::Life& l) { lives.push_back(l); });
+    Ground g;
+    Drive d(g.floor(), {-3000, 0, 0});
+    for (auto& s : d.spec.sounds.surfaces) s.skid = "skid";
+    CHECK(d.spec.sounds.skidVolume.parse("{ min -10 max 0 left 0 right 1 { 0:0, 1:1 } }"));
+    VehicleSound sound(sounds, d.spec, 7);
+    sound.enter(d.v);
+    int begun = 0;
+    bool slipped = false;
+    const auto step = [&](DriveInput in) {
+        in.engine = true;
+        d.step(in);
+        float slip = 0;
+        for (const Vehicle::Wheel& w : d.v.wheels())
+            if (w.grounded) slip = std::max(slip, w.slip);
+        const bool slips = slip > 60;
+        begun += slips && !slipped, slipped = slips;
+        sounds.setListener(d.v.middle(), 0, 0);
+        sound.update(d.v, d.events, 1.0f / 60), sounds.update(1.0f / 60);
+        d.events.clear();
+    };
+    for (int i = 0; i < 240; ++i) step(go(1));
+    lives.clear(), begun = 0;
+    for (int i = 0; i < 240; ++i) {
+        DriveInput in = go(1);
+        in.handbrake = i % 16 < 6;
+        step(in);
+    }
+    for (int i = 0; i < 240; ++i) step(go(0));
+    CHECK(begun > 3);
+    CHECK(!lives.empty() && int(lives.size()) * 2 <= begun);
 }
 
 int main() { return check::runAll(); }

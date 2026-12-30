@@ -12,6 +12,7 @@ constexpr double kLook = 0.25;       // seconds between two looks at whether the
 constexpr int kPatience = 48;        // looks, after which somebody in the way no longer counts
 constexpr int kMostFighting = 12;    // guess: how many may fight at a time before the next has to wait
 constexpr float kNotInFrontOf = 160; // units from the player that a safe spawn keeps
+constexpr float kSameFloor = 100;    // units up or down
 
 // A list of names, or an empty one that hides what is inherited.
 Field listOf(const std::string& key, const std::vector<std::string>& names) {
@@ -116,9 +117,17 @@ private:
             const Actor& a = *e.actor;
             fighting += a.kind == ActorKind::Ai && a.inCombat;
             blocked |= box.overlaps({a.box.min + e.origin, a.box.max + e.origin});
-            blocked |= a.kind == ActorKind::Player && self.fields.boolean("spawnEditable.safeSpawnFlag") && lengthSq(e.origin - at) < kNotInFrontOf * kNotInFrontOf;
+            if (a.kind != ActorKind::Player) continue;
+            if (atHisBack(world, e.origin, at)) return false;
+            blocked |= self.fields.boolean("spawnEditable.safeSpawnFlag") && lengthSq(e.origin - at) < kNotInFrontOf * kNotInFrontOf;
         }
         return fighting < kMostFighting && (!blocked || looks_ >= kPatience);
+    }
+
+    // Nobody comes out of nothing at the player's back, however long that takes: he has but to turn or to take two steps.
+    // Before his eyes it is a scene, whose script goes on at once, and from another floor somebody climbs up to him.
+    static bool atHisBack(const World& world, Vec3 player, Vec3 at) {
+        return lengthSq(player - at) < kNotInFrontOf * kNotInFrontOf && std::fabs(player.z - at.z) < kSameFloor && world.playerSight(at) == World::Sight::Aside;
     }
 
     // What this spawner wants different from the pattern.
