@@ -10,12 +10,12 @@ namespace {
 const char* const kTips[][2] = {
     {"Push the stick all the way forward to run.", "Press the left stick to run."},
     {"While you fire, drag the same finger to look around.", "Hold [RB] to choose a weapon, something to throw or a gadget."},
-    {"Tap the cross to use a bandage. It appears when you are hurt.", "Press D-pad up to use a bandage."},
+    {"Tap the first-aid kit to use a bandage. It appears when you are hurt.", "Press D-pad up to use a bandage."},
     {"The game saves by itself, and you can save in the menu, too.", nullptr},
     {"The arrow at the top points to what comes next. The menu has a map of the wasteland.", nullptr},
     {"In the settings you can change the size of the buttons, or move them to the other side.", "[Options] opens your inventory. Next to it are your jobs and the map."},
     {"Several weapons take more than one kind of ammo.", "Several weapons take more than one kind of ammo. D-pad left changes it."},
-    {"Flipped over? Tap the round arrow to put your vehicle back on its wheels.", "Flipped over? Press D-pad up to put your vehicle back on its wheels."},
+    {"Flipped over? Tap the round arrow in a circle to put your vehicle back on its wheels.", "Flipped over? Press D-pad up to put your vehicle back on its wheels."},
 };
 }
 
