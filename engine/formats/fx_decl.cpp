@@ -43,6 +43,7 @@ void readPart(const Words& w, FxPart& p) {
     else if (key == "origintype") p.follows = w.size() > 1 && w[1].find("TRACK") != std::string::npos;
     else if (key == "tagname") p.tags.assign(w.begin() + 1, w.begin() + std::ptrdiff_t(std::min<size_t>(w.size(), 33)));
     else if (key == "offset") p.offset = three(w, 1);
+    else if (key == "rotoffset") p.turn = three(w, 1);
     else if (key == "size") p.size = clampf(number(w, 1), 0, 10000);
     else if (key == "color") p.color = {number(w, 1, 1), number(w, 2, 1), number(w, 3, 1), number(w, 4, 1)};
     else if (key == "particle") p.particle = named(w);

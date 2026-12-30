@@ -467,7 +467,7 @@ public:
     std::FILE* told = nullptr;
     std::unique_ptr<Heard> heard;  // outlives the sound
     std::unique_ptr<Stages> stages;
-    const Game* stagesOf = nullptr;
+    bool fresh = false;  // a level that `stages` has not heard of
     bool inFilm = false;
     std::string lastTold;
     uint32_t width = 960, height = 540;
@@ -660,6 +660,7 @@ public:
         assets.settle();
         const auto t2 = now();
         if (!startGame(error)) return false;
+        fresh = true;
         std::printf("loaded: %s, game %.1f s, level %.1f s, start %.2f s; %zu models, %zu moving solids\n", level.c_str(), std::chrono::duration<double>(t1 - t0).count(),
                     std::chrono::duration<double>(t2 - t1).count(), std::chrono::duration<double>(now() - t2).count(), assets.models.size(), game->solids().movingCount());
         if (log) std::printf("  memory at most: %.0f MB before, %.0f for the game, %.0f for the level, %.0f after that\n", left, inGame, inLevel, mostMemory());
@@ -1453,7 +1454,7 @@ public:
         if (steps >= endAt) std::printf("ended after %zu steps\n", steps), std::fflush(stdout), std::_Exit(0);
         if (flashes) measureFlashes();
         if (stages) {
-            if (stagesOf != game.get()) stagesOf = game.get(), stages->begin(assets.map);
+            if (std::exchange(fresh, false)) stages->begin(assets.map);
             for (const Stages::Shot& s : stages->step(*game, 1.0 / kTicksPerSecond)) shot(s.name, s.from ? &*s.from : nullptr);
             // No command runs out of time while a film goes on.
             if (watch && !inFilm) {
