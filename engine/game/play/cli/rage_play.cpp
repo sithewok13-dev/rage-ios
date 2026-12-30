@@ -49,6 +49,7 @@
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
+#include "engine/game/world/entities_common2.h"
 #include "engine/game/world/job_board.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
@@ -153,6 +154,7 @@ const char* kUsage =
     "  wingsticks [SECONDS]        throw at the targets of the training as they come up\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
+    "  friends                     everybody who is no quarry, what may blow up beside them, and whether the player's means hurt them\n"
     "  census                      every fighter that is up, and what he is about\n"
     "  around                      all that is no enemy: where it is, what burns and flies, what is shown\n"
     "  outandin                    leaves the level and comes back to it at once\n"
@@ -2351,6 +2353,7 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(twins.dir, ec);
         const std::string own = twins.dir + "/now.sav";
         if (std::string why; !writeSaveFile(own, s.campaign->pack(*s.game), why)) return void(std::fprintf(stderr, "%s\n", why.c_str()));
+        s.game->restSearch();
         if (twins.part(s.gameDir, own, s.campaign->map(), s.deeds.text(), saveFile)) throw Parted();
     };
 #endif
@@ -4573,6 +4576,7 @@ int main(int argc, char** argv) {
             if (twins.on() && twins.every <= 0 && !saveFile.empty()) {
                 if (!s.campaign->write(s.campaign->pack(), error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 s.assets.settle();
+                s.game->restSearch();
                 if (twins.part(s.gameDir, saveFile, s.campaign->map(), s.deeds.text(), saveFile)) {
                     // Nothing that the test player remembers from before.
                     s.campaign->setSaveFile(saveFile), todo = twins.plan, at = 0, s.steps = 0, stop = false, trying = false;
@@ -4759,6 +4763,38 @@ int main(int argc, char** argv) {
             }
             if (!s.campaign->goBack(files[which], error) || !s.begin(error, s.campaign->map() == was && which == 0)) return std::fprintf(stderr, "stuck: %s\n", error.c_str()), 1;
             std::printf("%8.2f  back from %s after %.0f s to where %s was entered after %.0f s\n", s.time(), was.c_str(), played, s.campaign->map().c_str(), s.campaign->story().playSeconds());
+        } else if (c == "friends") {
+            World& w = s.game->world();
+            std::vector<EntityId> all;
+            for (const Entity& x : w.entities())
+                if (x.present() && x.actor && !x.actor->dead && x.actor->kind == ActorKind::Ai) all.push_back(x.id);
+            for (const EntityId id : all) {
+                Entity* e = w.get(id);
+                Bandit* const b = s.game->banditAt(id);
+                if (!e || (b && b->quarry())) continue;
+                const Vec3 at = b ? b->chest() : e->origin + Vec3{0, 0, 45};
+                int near = 0;
+                std::string harm;
+                for (const Entity& x : w.entities()) {
+                    const std::string decl = x.present() && x.target && x.fields.boolean("explodes") ? x.fields.text("explodeDamage") : std::string();
+                    const Field* d = decl.empty() ? nullptr : w.decls().find("damage", decl);
+                    if (!d) continue;
+                    harm = decl;
+                    near += length(x.origin - at) < float(d->number("edit.radius"));
+                }
+                const float had = std::exchange(e->actor->health, 1e6f);
+                const auto taken = [&] { return double(1e6f - std::exchange(e->actor->health, 1e6f)); };
+                ProjectileDef bomb;
+                bomb.name = "test", bomb.blast = 500, bomb.blastRadius = 60;
+                s.game->explode(bomb, at, w.player());
+                const double own = taken();
+                if (b) s.game->strikeBody(*b, nullptr, 500, at, {1, 0, 0}, w.player());
+                const double shot = taken();
+                if (!harm.empty()) blast(w, at, harm, w.player(), 0, kNoEntity, true);
+                const char* what = !b ? "no fighter" : b->friendly() ? "friendly" : "at peace";
+                std::printf("  FRIEND %s %s%s health %.0f, %d barrels beside; takes from explosions %.0f, from shots %.0f, from barrels %.0f\n", e->name.c_str(), what, e->actor->unhurt ? " (unhurt)" : "", double(had), near, own, shot, harm.empty() ? -1.0 : taken());
+                e->actor->health = had;
+            }
         } else if (c == "census") {
             // Everybody who may fight, for comparing.
             int up = 0;

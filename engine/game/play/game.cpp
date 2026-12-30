@@ -253,6 +253,11 @@ bool Game::start(const GameOptions& options, std::string& error) {
                 if (const Aabb b = grip->bounds({}, Axis()); b.min.z > kFarOff || b.max.z < -kFarOff) doorMiddles_[e.id] = b.center();
         listPickup(e);
     }
+    world_->setSpared([this](EntityId who, EntityId by) {
+        if (by != world_->player() || who == by) return false;
+        const Bandit* const b = banditAt(who);
+        return !b || !b->quarry();
+    });
     world_->setVehicles([this] { return car_ ? std::vector<Vec3>{car_->vehicle.position()} : std::vector<Vec3>(); });
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;
