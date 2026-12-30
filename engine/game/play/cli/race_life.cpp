@@ -72,7 +72,12 @@ public:
         std::map<std::string, int> had;
         for (const RaceDef::Prize& p : def_.prizes) had[p.item] = g().story()->count(p.item);
         const bool drove = g().driving();
-        const Vec3 from = g().playerFeet();
+        // As the boards do: back to the place to start from that is nearest.
+        Vec3 from = g().playerFeet();
+        const Entity* near = nullptr;
+        for (const Entity& e : g().world().entities())
+            if (e.className == "idPlayerStart" && (!near || lengthSq(e.origin - from) < lengthSq(near->origin - from))) near = &e;
+        if (near) spot_ = near->name, from = near->origin;
         if (!enter()) return false;
         host_.menu(rng_() % 4 ? "travel" : "travel anew");
         if (!there("at first")) return true;
@@ -141,7 +146,7 @@ public:
 
 private:
     int due_ = 0;
-    std::string did_;
+    std::string did_, spot_;
 
     // The race has just ended: what it pays.
     void came() {
@@ -220,7 +225,7 @@ private:
         std::string why;
         const std::unique_ptr<Screen> board = makeRaceBoard({e}, certificates(), [&](const std::string& k) { return k.empty() ? k : g().assets().strings.get(k); }, "", [&](const RaceEntry& r) {
             if (why = g().noWayTo(r.race.map); !why.empty()) return why;
-            return why = enterRace(*g().assets().decls, *g().story(), r.race, uint32_t(rng_()), g().world().map(), "") ? "" : "it cannot be started with what he has";
+            return why = enterRace(*g().assets().decls, *g().story(), r.race, uint32_t(rng_()), g().world().map(), spot_) ? "" : "it cannot be started with what he has";
         });
         board->page({874, 402}), board->press("do race");
         if (!why.empty()) return host_.say(name_ + ": " + why), false;
