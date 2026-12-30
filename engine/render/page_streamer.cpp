@@ -721,15 +721,18 @@ void PageStreamer::take(size_t most, std::vector<Upload>& uploads, std::vector<T
     if (entries > all / 2) allTables(changes);
 }
 
-bool PageStreamer::shrink(size_t poolBytes, bool keep) {
+bool PageStreamer::shrink(size_t poolBytes, bool keep, bool starts) {
     size_t now = 0;
     for (const PagePool& p : pools_) now += p.bytes();
     if (threads_.empty() || poolBytes >= now) return false;
-    std::vector<uint32_t> layers;
+    std::vector<uint32_t> layers, sides;
     bool any = false;
     for (const PagePool& p : pools_) {
-        layers.push_back(std::max(1u, uint32_t(double(p.layers) * double(poolBytes) / double(now))));
-        any |= layers.back() < p.layers;
+        const double left = double(p.layers) * double(poolBytes) / double(now);
+        layers.push_back(std::max(1u, uint32_t(left)));
+        const uint32_t side = keep || !starts || left >= 1 ? p.tilesPerSide : uint32_t(std::sqrt(left) * double(p.tilesPerSide));
+        sides.push_back(std::max(side, std::min(4u, p.tilesPerSide)));
+        any |= layers.back() < p.layers || sides.back() < p.tilesPerSide;
     }
     if (!any) return false;
     std::vector<TableChange> unused;
@@ -739,7 +742,7 @@ bool PageStreamer::shrink(size_t poolBytes, bool keep) {
         for (size_t i = 0; i < pools_.size(); ++i) {
             PagePool& p = pools_[i];
             Slots& s = slots_[i];
-            const uint32_t capacity = std::min(p.capacity, p.tilesPerSide * p.tilesPerSide * layers[i]);
+            const uint32_t capacity = std::min(p.capacity, sides[i] * sides[i] * layers[i]);
             for (uint32_t slot = keep ? capacity : 0; slot < p.capacity; ++slot) {
                 if (s.page[slot] == kNoKey) continue;
                 slotOf_.erase(s.page[slot]);
@@ -749,11 +752,12 @@ bool PageStreamer::shrink(size_t poolBytes, bool keep) {
                 --stats_.loaded;
             }
             stats_.capacity -= p.capacity - capacity;
-            p.layers = layers[i], p.capacity = capacity;
+            p.layers = layers[i], p.tilesPerSide = sides[i], p.capacity = capacity;
             s.page.resize(capacity);
             s.page.shrink_to_fit();
             s.available.clear();  // the plan fills it again; until then nothing is handed out
         }
+        if (starts) first_ = pools_;
         planWanted_ = hurry_ = true;
     }
     planner_.notify_all();

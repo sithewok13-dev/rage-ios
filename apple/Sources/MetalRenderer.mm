@@ -462,6 +462,7 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
     constexpr NSUInteger kChunk = 32 << 20;
     g->meshes.resize(s.meshes.size());
     for (size_t first = 0; first < s.meshes.size();) {
+        if (progress) progress(0.1f * float(first) / float(s.meshes.size()));
         NSUInteger size = 0;
         size_t last = first;
         for (; last < s.meshes.size(); ++last) {
@@ -508,6 +509,7 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
     }
 
     for (size_t first = 0; first < s.textures.size();) {
+        if (progress) progress(0.1f + 0.1f * float(first) / float(s.textures.size()));
         @autoreleasepool {
             NSUInteger size = 0;
             size_t last = first;
@@ -922,11 +924,14 @@ bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error,
     g.streamer->setView(view);
     const size_t without = g.bytes, count = g.streamer->pools().size();
     g.pagePools.assign(count, nil), g.shinePools.assign(count, nil);
-    while (!fillPools(g)) {
-        g.pagePools.assign(count, nil), g.shinePools.assign(count, nil), g.bytes = without;
+    for (bool made = false; !made;) {
+        @autoreleasepool {  // or what was made of them would be there until the level has loaded
+            if ((made = fillPools(g))) break;
+            g.pagePools.assign(count, nil), g.shinePools.assign(count, nil), g.bytes = without;
+        }
         size_t now = 0;
         for (const PagePool& p : g.streamer->pools()) now += p.bytes();
-        if (now < size_t(24) << 20 || !g.streamer->shrink(now / 2, false)) return fail();
+        if (now < size_t(24) << 20 || !g.streamer->shrink(now / 2, false, true)) return fail();
     }
     for (uint32_t i = 0; i < s.virtualTextures.size(); ++i) {
         const VirtualTextureInfo& v = g.streamer->info(i);
