@@ -180,19 +180,19 @@ TEST(settings_mean_something) {
 TEST(difficulty_reaches_the_enemies) {
     rig::Rig r;
     r.files["aibehavior/some"] =
-        "{ edit = { takeCoverBehaviors = { minWaitInCoverTime = { setting = { setting[0] = 2500; setting[1] = 1000; } } maxWaitInCoverTime = { setting = { setting[2] = 3000; setting[3] = 2500; } } }"
-        " maxThrowError = { setting = { setting[0] = 192; setting[1] = 192; setting[2] = 128; setting[3] = 64; } } } }";
+        "{ edit = { takeCoverBehaviors = { minWaitInCoverTime = { setting = { setting[0] = 1700; setting[1] = 900; } } maxWaitInCoverTime = { setting = { setting[2] = 4100; setting[3] = 3300; } } }"
+        " maxThrowError = { setting = { setting[0] = 210; setting[1] = 170; setting[2] = 90; setting[3] = 35; } } } }";
     game::Field edit;
     Decl decl;
     std::string error;
     CHECK(decl.parse("{ aiEditable = { behaviors = { decl = \"some\"; } } }", error));
     edit = game::fieldsFrom(&decl.body());
     const auto at = [&](int skill) { return game::readTraits(*r.assets.decls, edit, "pistol", skill); };
-    CHECK_NEAR(at(0).hideMin, 2.5, 1e-4);
-    CHECK_NEAR(at(1).hideMin, 1, 1e-4);
-    CHECK_NEAR(at(3).hideMax, 2.5, 1e-4);
-    CHECK_NEAR(at(0).throwError, 192, 1e-3);
-    CHECK_NEAR(at(3).throwError, 64, 1e-3);
+    CHECK_NEAR(at(0).hideMin, 1.7, 1e-4);
+    CHECK_NEAR(at(1).hideMin, 0.9, 1e-4);
+    CHECK_NEAR(at(3).hideMax, 3.3, 1e-4);
+    CHECK_NEAR(at(0).throwError, 210, 1e-3);
+    CHECK_NEAR(at(3).throwError, 35, 1e-3);
 }
 
 TEST(difficulty_changes_while_playing) {
