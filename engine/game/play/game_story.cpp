@@ -596,6 +596,7 @@ void Game::findWay() {
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
     const bool wantedCar = std::exchange(wayToCar_, false);
+    wayFoe_ = false;
     wayKnown_ = wayAsked_ = o.hasPlace;
     if (!o.hasPlace) return floorWay_->clear(), lastStretch_->clear(), guide_.clear();
     // Halfway up a ladder there is no floor to look for a way from: the one that leads up it holds.
@@ -614,6 +615,13 @@ void Game::findWay() {
     guide_.barred(shutPieces());
     wayFor_ = o.entity, wayForPlace_ = o.place;
     way_ = wayTo_ = o.place;
+    if (!driving())
+        for (const auto& p : parts_)
+            if (Vec3 at; p->foe(*this, at)) {
+                way_ = wayTo_ = at, wayFoe_ = true;
+                wayOpener_ = wayDoor_ = wayLever_ = kNoEntity, wayOnto_.reset(), wayOut_.clear();
+                return floorWay_->clear(), lastStretch_->clear(), guide_.clear();
+            }
     if (car_) {
         const Vec3 car = car_->vehicle.position();
         const float far = length(o.place - motion_.feet);

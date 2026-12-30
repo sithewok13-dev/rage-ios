@@ -2782,6 +2782,7 @@ HudState Game::hud() const {
         h.wayMeters = length(wayTo_ - motion_.feet) / kUnitsPerMeter;
         const Bandit* const man = wayMan();
         if (wayToCar_) h.wayName = "Your vehicle";
+        else if (wayFoe_) h.wayName = "Enemy";
         // The arrow only turns to the sides, and he may stand on a gallery.
         else if (man) h.wayName = whereIs(*man);
         h.wayWaits = !driving() && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
