@@ -68,6 +68,7 @@ public:
         bool stands = false;     // where he is, as long as he shoots, and never hides
         bool empties = false;    // keeps the trigger down at whoever he sees, wherever he looks, until nothing is left in it
     } habits;
+    bool savesEmps = false;  // for what fires by itself
     bool mustFight = true;       // for who runs: nothing leads on
     // Plays as a person does on a phone; see person.h. Then lookAround() has to be called before every step of the game.
     void beLike(const PhonePlayer& p, uint32_t seed) { person_ = p, rng_.seed(seed); }

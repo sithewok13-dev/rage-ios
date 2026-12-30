@@ -22,6 +22,7 @@
 
 #include "engine/formats/fx_decl.h"
 #include "engine/game/play/arrow_sway.h"
+#include "engine/game/play/aside.h"
 #include "engine/game/play/assets.h"
 #include "engine/game/play/allegiance.h"
 #include "engine/game/play/bandit.h"
@@ -336,8 +337,9 @@ public:
     const char* whereIs(const Bandit& man) const;  // in words, for the arrow
     const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
     const WayGuide& guide() const { return guide_; }
+    void restThreads();  // before the process is copied: waits for all that is worked on beside the game
     bool wayLow() const;  // it goes on where one has to crouch
-    std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
+    std::vector<Vec3> carWay() const { return floorWay_->beyond(motion_.feet); }  // on from here, where only the bomb car gets through
     bool plunges(const std::vector<Vec3>& line) const;  // whether it falls deeper than anybody survives, with no ladder or lift there
     Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
@@ -371,6 +373,8 @@ public:
     // True once after something worth saving, as soon as it is calm, and otherwise now and then.
     bool takeSaveWish();
     void wishSave() { saveWish_ = true; }
+    // More often than that, and wherever somebody who has to leave could be saved: for Campaign::writeSudden.
+    bool takeSpareWish();
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
@@ -625,6 +629,7 @@ private:
     Locks locksOnTheWay();
     EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
+    std::set<EntityId> allBehind_;                      // doors that nothing on this side opens
     std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
     size_t fieldsAsked_ = 0;
     EntityId openerOf(const Entity& door) const;  // whom or what to go to for a door that only the mission opens
@@ -914,12 +919,20 @@ private:
     void stepHall(float wish);
     bool caught() const;
     struct Lid {
-        Vec3 at, from;
-        float tried = 0;
-        EntityId lift = kNoEntity;
+        Vec3 at, lowAt, stood;
+        float tried = 0, all = 0, still = 0;  // the first anew with every low gap; the last without getting on in one
+        std::vector<std::pair<EntityId, Vec3>> lifts;  // about there, and where they were
         PitSearch room;
     } lid_;
     void stepLid(float wish);
+    bool ontoIt(EntityId lift, float lowest, float highest, const PitSearch* notIn, Vec3& best, float& least);
+    void putOnto(const Entity& lift, Vec3 at, const char* why);
+    struct LiftAway {
+        EntityId lift = kNoEntity;
+        Vec3 from;
+        float tried = 0;
+    } liftAway_;
+    void stepLiftAway(float wish);
     bool onwards(Aabb pit);
     bool treadAt(Vec3 at, float& height) const;
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
@@ -1066,6 +1079,7 @@ private:
     float gotFor_ = 0;  // how long that has been on the screen; 0: not yet
     std::set<std::string> opened_, searched_;  // containers and bodies, by name
     bool saveWish_ = false;
+    float sinceSpare_ = 0;  // since the last save of either kind
     float sinceSave_ = 0, health_ = 0;  // health_: brought along; 0 for all of it
     bool acceptHeld_ = false, recoverHeld_ = false;
     bool wayKnown_ = false, wayToCar_ = false;
@@ -1075,12 +1089,12 @@ private:
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;
-    FloorWay floorWay_;
-    int lost_ = 0;
+    Aside<FloorWay> floorWay_;
+    int lost_ = 0;           // for so many steps it has looked while there was no arrow
     bool wayAsked_ = false;  // there is something to go to
     float unreached_ = 0;    // seconds of that with somebody who has to fall and stands where no way leads
-    float noWayFor_ = 0;     // seconds of quiet without a way there  // for so many steps it has looked while there was no arrow
-    LastStretch lastStretch_;
+    float noWayFor_ = 0;     // seconds of quiet without a way there
+    Aside<LastStretch> lastStretch_;
     std::vector<Vec3> overLand();
     bool straightOn();
     Vec3 straightTo_, notFrom_;  // the goal that it went straight to, and where that turned out not to be free

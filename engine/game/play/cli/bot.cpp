@@ -814,7 +814,7 @@ bool Bot::drawsLauncher(GameInput& in, float away) {
 
 // Nothing that goes off later at somebody who will be here by then.
 bool Bot::mayThrowAt(const Bandit* who) {
-    if (person_ && who && !who->electric() && game_.inventory().throwable() == kEmpGrenade) {
+    if (person_ && who && (!who->electric() || savesEmps) && game_.inventory().throwable() == kEmpGrenade) {
         for (const auto& [item, n] : game_.inventory().state().items)
             if (n > 0 && isThrowable(item) && item != kEmpGrenade) return game_.selectThrowable(item) && mayThrowAt(who);
         return false;
@@ -1009,7 +1009,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         in.aim = length(d) > 300;
         throw_ -= kStep;
         const bool core = gun == &core_;
-        if ((gun ? core || gun->entity() != kNoEntity : enemy->electric()) && game_.inventory().count(kEmpGrenade) > 0) game_.selectThrowable(kEmpGrenade);
+        // Those he made for the turrets he keeps for them.
+        if ((gun ? core || gun->entity() != kNoEntity : enemy->electric() && !savesEmps) && game_.inventory().count(kEmpGrenade) > 0) game_.selectThrowable(kEmpGrenade);
         if (able && hud.throwables > 0 && throw_ <= 0 && watching_ > 0.3f && off < 0.05f && length(d) > 180 && length(d) < 900 && mayThrowAt(enemy)) return in.aim = false, in.throwItem = true, throw_ = person_ ? person_->throwsEvery : 2.5f, in;
         if (able && game_.gun().def().automatic) {
             // Half a second at a time, so that the kick does not carry it away.

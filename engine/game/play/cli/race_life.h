@@ -25,6 +25,9 @@ struct RaceLife {
 
     // From anywhere in the campaign, and back to there. False if somebody with that save cannot enter it.
     bool play(const Host& host, const std::string& race) const;
+    // The same by somebody who does anything at any moment: drives well, badly, backwards or not at all, is blown up around the
+    // finish, goes to the menu, begins again, gives up, puts the app away.
+    bool wild(const Host& host, const std::string& race) const;
 };
 
 }  // namespace rage::game

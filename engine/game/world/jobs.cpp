@@ -6,6 +6,7 @@ namespace rage::game {
 namespace {
 
 constexpr int kMaxChain = 16;  // jobs changing other jobs
+constexpr int kMostNotes = 32;  // one in place of another
 
 // Can be taken again and again.
 bool repeats(const Field* edit) { return edit && edit->text("jobType") == "JOBTYPE_REPEATING"; }
@@ -266,13 +267,47 @@ std::string JobLog::jobSummary(std::string_view job) {
     return d ? d->text("edit.jobSummaryId") : std::string();
 }
 
-void JobLog::enterMap(std::string_view map) {
-    for (const auto& [job, state] : states_) {
-        if (state != JobState::Accepted) continue;
-        JobChange ignored;
-        const Field* decl = decls_.find("job", job);
-        if (const Field* edit = decl ? decl->child("edit") : nullptr) mapNotes(*edit, map, ignored);
+bool JobLog::follows(const std::string& note, const std::string& first) {
+    std::string at = note;
+    for (int n = 0; n < kMostNotes; ++n) {  // they may go round in a circle
+        const Field* const decl = decls_.find("jobnotes", at);
+        at = decl ? lowerName(decl->text("edit.removeNote")) : std::string();
+        if (at.empty() || at == note) return false;
+        if (at == first) return true;
     }
+    return false;
+}
+
+const Field* JobLog::aboutMap(const std::string& job, JobState state, std::string_view map) {
+    const Field* const decl = state == JobState::Accepted ? decls_.find("job", job) : nullptr;
+    const Field* const edit = decl ? decl->child("edit") : nullptr;
+    if (!edit) return nullptr;
+    const std::vector<std::string> maps = edit->names("relevantMaps");
+    return std::any_of(maps.begin(), maps.end(), [&](const std::string& m) { return sameMap(m, map); }) ? edit : nullptr;
+}
+
+// Of the first note for a map and those that came in its place only the one or the others hold.
+void JobLog::dropPast(const Field& edit, bool anew) {
+    const std::vector<std::string> held = notes_;
+    for (const std::string& n : edit.names("jobNoteInfo.relevantMapNotes")) {
+        const std::string first = lowerName(n);
+        if (std::find(held.begin(), held.end(), first) == held.end()) continue;
+        for (const std::string& later : held)
+            if (follows(later, first)) removeNote(anew ? later : first);
+    }
+}
+
+void JobLog::enterMap(std::string_view map, bool anew) {
+    for (const auto& [job, state] : states_)
+        if (const Field* const edit = aboutMap(job, state, map)) {
+            JobChange ignored;
+            mapNotes(*edit, map, ignored), dropPast(*edit, anew);
+        }
+}
+
+void JobLog::mendNotes(std::string_view map) {
+    for (const auto& [job, state] : states_)
+        if (const Field* const edit = aboutMap(job, state, map)) dropPast(*edit, false);
 }
 
 }  // namespace rage::game

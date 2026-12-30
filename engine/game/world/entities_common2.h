@@ -7,7 +7,7 @@ namespace rage::game {
 
 // All of it at `at`, nothing at `radius`, for everybody and everything there. Walls do not matter. What `damage` names
 // says how much and how far, unless there is a radius here.
-void blast(World& world, Vec3 at, const std::string& damage, EntityId by, float radius = 0, EntityId except = kNoEntity);
+void blast(World& world, Vec3 at, const std::string& damage, EntityId by, float radius = 0, EntityId except = kNoEntity, bool sparesFriends = false);
 
 // Those in the volume of an entity right now, dead ones too. Only for classes that have one.
 std::vector<EntityId> actorsIn(World& world, const Entity& volume);

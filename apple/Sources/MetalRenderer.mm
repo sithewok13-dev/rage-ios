@@ -454,13 +454,15 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
         const PlaceLight light = lit ? lightAt(s.light.get(), s.environment, item.bounds.center()) : PlaceLight();
         g->instances.push_back(instanceUniforms(s.instances[item.instance].transform, {1, 1, 1, 1}, 0, lit ? &light : nullptr));
     }
-    // Needs the vertices, and wants its memory before the rest is taken.
-    if (!s.virtualTextures.empty() && !createPages(s, *g, error, progress)) return nullptr;
+    // It needs the vertices. The memory for its pages waits until all else has moved, or a large level would be there twice
+    // beside them; and of pages there can be fewer, of the rest not.
+    if (!s.virtualTextures.empty()) g->streamer = std::make_unique<PageStreamer>(s, s.virtualPoolBytes);
 
     // Pack many meshes into each buffer: vertices, indices, skin, mesh after mesh.
     constexpr NSUInteger kChunk = 32 << 20;
     g->meshes.resize(s.meshes.size());
     for (size_t first = 0; first < s.meshes.size();) {
+        if (progress) progress(0.1f * float(first) / float(s.meshes.size()));
         NSUInteger size = 0;
         size_t last = first;
         for (; last < s.meshes.size(); ++last) {
@@ -507,6 +509,7 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
     }
 
     for (size_t first = 0; first < s.textures.size();) {
+        if (progress) progress(0.1f + 0.1f * float(first) / float(s.textures.size()));
         @autoreleasepool {
             NSUInteger size = 0;
             size_t last = first;
@@ -541,6 +544,7 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
         }
     }
     uploadAround(*g);
+    if (g->streamer && !createPages(s, *g, error, progress)) return nullptr;
     return g;
 }
 
@@ -920,23 +924,27 @@ bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error,
         error = "Not enough graphics memory for the level's textures.";
         return false;
     };
-    for (size_t bytes = s.virtualPoolBytes;; bytes /= 2) {
-        g.streamer = std::make_unique<PageStreamer>(s, bytes);
-        g.pagePools.clear(), g.shinePools.clear();
-        for (const PagePool& p : g.streamer->pools()) {
-            if (!uploadsNatively(p.format)) {
-                error = "This GPU cannot use the level's texture format.";
-                return false;
-            }
-            id<MTLTexture> t = makePool(p);
-            if (!t) break;
-            g.pagePools.push_back(t), g.shinePools.push_back(makeShinePool(p));
+    for (const PagePool& p : g.streamer->pools())
+        if (!uploadsNatively(p.format)) {
+            error = "This GPU cannot use the level's texture format.";
+            return false;
         }
-        if (g.pagePools.size() == g.streamer->pools().size()) break;
-        if (bytes < size_t(24) << 20) return fail();
+    PageStreamer::View view;
+    view.eye = s.spawn.position + Vec3{0, 0, 1.7f * s.unitsPerMeter};
+    view.viewProjection = perspectiveReversedInfinite(radians(65), 2, 0.05f * s.unitsPerMeter) *
+                          viewFromAngles(view.eye, s.spawn.yaw, s.spawn.pitch);
+    g.streamer->setView(view);
+    const size_t without = g.bytes, count = g.streamer->pools().size();
+    g.pagePools.assign(count, nil), g.shinePools.assign(count, nil);
+    for (bool made = false; !made;) {
+        @autoreleasepool {  // or what was made of them would be there until the level has loaded
+            if ((made = fillPools(g))) break;
+            g.pagePools.assign(count, nil), g.shinePools.assign(count, nil), g.bytes = without;
+        }
+        size_t now = 0;
+        for (const PagePool& p : g.streamer->pools()) now += p.bytes();
+        if (now < size_t(24) << 20 || !g.streamer->shrink(now / 2, false, true)) return fail();
     }
-    for (const auto* pools : {&g.pagePools, &g.shinePools})
-        for (id<MTLTexture> t : *pools) g.bytes += t.allocatedSize;
     for (uint32_t i = 0; i < s.virtualTextures.size(); ++i) {
         const VirtualTextureInfo& v = g.streamer->info(i);
         MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Uint
@@ -953,11 +961,6 @@ bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error,
         g.bytes += t.allocatedSize;
     }
 
-    PageStreamer::View view;
-    view.eye = s.spawn.position + Vec3{0, 0, 1.7f * s.unitsPerMeter};
-    view.viewProjection = perspectiveReversedInfinite(radians(65), 2, 0.05f * s.unitsPerMeter) *
-                          viewFromAngles(view.eye, s.spawn.yaw, s.spawn.pitch);
-    g.streamer->setView(view);
     std::vector<PageStreamer::Upload> uploads;
     std::vector<PageStreamer::TableChange> changes;
     size_t tileBytes = 0;

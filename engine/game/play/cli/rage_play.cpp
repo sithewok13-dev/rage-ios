@@ -24,7 +24,9 @@
 #include "engine/core/memory.h"
 #include "engine/game/app/doings.h"
 #include "engine/game/app/feedback.h"
+#include "engine/game/app/journal.h"
 #include "engine/game/app/menu.h"
+#include "engine/game/app/menu_facts.h"
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/town/shop.h"
@@ -50,6 +52,7 @@
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
+#include "engine/game/world/entities_common2.h"
 #include "engine/game/world/job_board.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
@@ -92,6 +95,7 @@ const char* kUsage =
     "  --twins-do COMMANDS     what both of them do, in one word: \"close census wait 25\"\n"
     "  --losses       at the end: how much would be lost if the app was put away and ended, over all moments, and by what keeps\n"
     "                 it from saving\n"
+    "  --no-spares    without the saves for an end without warning\n"
     "  --stop         at the first failure\n"
     "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
@@ -101,6 +105,7 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
+    "  --paced        a step every 1/60 second as in the app, so that what works beside the game has its time; tells at the end how long steps took\n"
     "  --sums         every second a sum over all that a save would hold, over what is drawn and shown, and over what is\n"
     "                 heard, and of what the bot has pressed; of two runs that should be the same it shows where they part\n"
     "  --sums-from SECONDS  the same at every step from then on\n"
@@ -122,6 +127,7 @@ const char* kUsage =
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
     "                 dead, and looks for a view of whom it cannot get to\n"
     "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
+    "  --emp          the bot makes EMP grenades as soon as it has the plan and the parts, for turrets and those of the Authority\n"
     "  --gadgets      the bot puts out sentry bots and turrets in a fight, and makes more of them from the parts it finds\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
     "  --knows-shields  the bot goes round who has a shield, or throws what bursts, before it has learnt that by falling\n"
@@ -161,6 +167,7 @@ const char* kUsage =
     "  wingsticks [SECONDS]        throw at the targets of the training as they come up\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
+    "  friends                     everybody who is no quarry, what may blow up beside them, and whether the player's means hurt them\n"
     "  census                      every fighter that is up, and what he is about\n"
     "  surroundings                all that is no enemy: where it is, what burns and flies, what is shown\n"
     "  hollows                     where somebody has room to stand under a lift, wherever it stops: to be shut in there?\n"
@@ -269,6 +276,8 @@ const char* kUsage =
     "  racelife RACE [RATE]        that race as on a phone with so many pictures a second: the app put away while it loads, at the\n"
     "                              lights and in the middle, left, entered again, lost, \"Race again\", won, and back. Needs --save;\n"
     "                              with --memory the system wants some back at the worst moments\n"
+    "  racewild RACE [RATE]        that race by somebody who does anything at any moment: drives badly or backwards, is blown up around\n"
+    "                              the finish, begins again, gives up, puts the app away. Says what it does not pay, or pays twice\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -450,39 +459,56 @@ public:
     int thumbs = 0;     // steps since the last pair of arrows
     bool lies = false;
 
+    // The other one, for an end without warning.
+    void saveSpare() {
+        if (!spares || !campaign || !campaign->keeps() || game->leaving() || !game->takeSpareWish()) return;
+        const auto t = std::chrono::steady_clock::now();
+        const std::vector<uint8_t> packed = campaign->pack(*game);
+        spareTook.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
+        if (std::string error; !campaign->writeSudden(packed, error)) std::printf("FAILED to save: %s\n", error.c_str()), ++broken;
+        unspared = 0;
+    }
+    bool spares = true;
+    std::vector<double> spareTook;  // milliseconds
     bool save(std::string& error) {
         const auto since = [t = std::chrono::steady_clock::now()] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); };
         const std::vector<uint8_t> packed = campaign->pack(*game);
         const double pack = since();  // the app does the rest beside the game
         if (!campaign->write(packed, error)) return false;
         slowestPack = std::max(slowestPack, pack), slowestSave = std::max(slowestSave, since());
-        unsaved = 0;
+        unsaved = unspared = 0;
         return ++saves, true;
     }
     const std::vector<Material>& materials() const { return scene.materials; }
 
     // What would be lost if the app went to the background now and was ended there, and if it broke off without a chance to save.
     struct Loss {
-        size_t steps = 0, much = 0, longest = 0;
+        size_t steps = 0, much = 0, more = 0, longest = 0;
         std::string where;
     };
     std::map<std::string, Loss> lost;
     bool losses = false;
-    size_t unsaved = 0;  // steps since the last save
+    size_t unsaved = 0, unspared = 0;  // steps since the last save; since one of either kind
     void risk() {
-        ++unsaved;
+        ++unsaved, ++unspared;
+        if (credits) return;  // there is nothing left to lose
         const auto note = [&](const std::string& what, size_t n) {
             Loss& l = lost[what];
-            ++l.steps, l.much += n > size_t(30 * kTicksPerSecond);
+            ++l.steps, l.much += n > size_t(30 * kTicksPerSecond), l.more += n > size_t(60 * kTicksPerSecond);
             if (n > l.longest) l.longest = n, l.where = level + ", " + std::to_string(int(time())) + " s";
         };
         const char* why = game->whyNot();
-        note(why ? std::string("not saved: ") + why : "saved", why ? unsaved : 0);
-        if (why && level.find("/tracks/") != std::string::npos) note("  of that on a race track", unsaved);
-        note("broken off at any moment", unsaved);
+        note(why ? std::string("not saved: ") + why : "saved", why ? unspared : 0);
+        note("put away at any moment", why ? unspared : 0);
+        if (why && level.find("/tracks/") != std::string::npos) note("  of that on a race track", unspared);
+        note("broken off at any moment", unspared);
+        note("  without the save for that", unsaved);
     }
     void printLosses() const {
-        for (const auto& [what, l] : lost) std::printf("LOSS %-44s %8zu steps, %6zu of them more than 30 s, longest %4.0f s in %s\n", what.c_str(), l.steps, l.much, double(l.longest) / kTicksPerSecond, l.where.c_str());
+        std::vector<double> took = spareTook;
+        std::sort(took.begin(), took.end());
+        if (!took.empty()) std::printf("LOSS %zu saves for a sudden end: %.1f ms to pack, one in a hundred more than %.1f, at most %.1f\n", took.size(), took[took.size() / 2], took[took.size() * 99 / 100], took.back());
+        for (const auto& [what, l] : lost) std::printf("LOSS %-44s %8zu steps, %6zu of them more than 30 s, %6zu more than a minute, longest %4.0f s in %s\n", what.c_str(), l.steps, l.much, l.more, double(l.longest) / kTicksPerSecond, l.where.c_str());
     }
 
     // Goes on where the campaign is. `again`: in the same level as before.
@@ -698,7 +724,7 @@ public:
         }
         if (Race* race = first.empty() ? nullptr : Race::of(*game)) first == "again" ? race->restart(*game) : race->leave(*game), askAll();
         bot = std::make_unique<Bot>(*game);
-        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects;
+        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects, bot->savesEmps = emps;
         if (person) bot->beLike(has("clumsy") ? clumsyPlayer() : wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
         bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties")};
         if (!sound && (sums || !wav.empty() || !table.empty())) {
@@ -739,6 +765,8 @@ public:
         if (Screen* s = game->screen()) s->page({874, 402});
         game->hud(), game->picture(), game->choices(), game->rising(), game->calm(), game->failed(), game->finished();
         for (const Game::Thing& t : game->things()) game->usable(t.item);
+        app::MenuFacts menu;
+        app::tellOfGame(menu, *game), app::readMarks(*game), app::quickChoices(*game);
         std::vector<Game::Hum> hums = game->hums();
         for (Game::Car* c : game->otherCars()) c->vehicle.middle();
         game->tune(options.damageToPlayer, options.aimAssist, options.skill, options.help);
@@ -809,6 +837,9 @@ public:
         flush();
     }
     double slow = 1e9;  // milliseconds; longer steps of appPicture are said
+    bool paced = false;
+    std::chrono::steady_clock::time_point stepAt{};
+    std::vector<float> stepTimes;  // of a paced run
     int broken = 0;
 
     // Where the player fell, what was left, and who was near.
@@ -1134,6 +1165,13 @@ public:
         return true;
     }
 
+    // What stops a turret and what the Authority wears, once he has the plan for it and nobody is near.
+    bool emps = false;
+    void makesEmps() {
+        constexpr const char *kEmp = "throwable/grenade/emp", *kPlan = "inventory/recipes/emp_grenade";
+        if (!campaign || !game->playerAlive() || game->driving() || game->screen() || game->phase() != Game::Phase::Playing || own(kPlan) < 1 || own(kEmp) > 0 || bot->nearest(true)) return;
+        if (makes(kEmp, kPlan)) std::printf("%8.2f  makes EMP grenades\n", time());
+    }
     // Puts out a sentry bot or turret where somebody fights him, and makes the next out of the parts in the bag once it is
     // quiet. Two of what a lock grinder needs are kept.
     void puts() {
@@ -1199,6 +1237,7 @@ public:
         if (eachStep) eachStep();
         if (losses && campaign) risk();
         getUp(in);
+        if (emps && !within && steps % 60 == 0) within = true, makesEmps(), within = false;
         if (gadgets && !within && steps % 15 == 0) within = true, puts(), within = false;
         bot->lookAround();
         if (trail > 0 && std::fabs(time() - trailed) >= trail) {
@@ -1226,7 +1265,13 @@ public:
             for (const float v : {in.forward, in.right, in.yaw, in.pitch, in.throttle}) pressed = hashBytes(&v, sizeof v, pressed);
             for (const bool b : {in.fire, in.aim, in.jump, in.use, in.reload, in.heal, in.sprint, in.crouch, in.throwItem, in.melee}) pressed = hashBytes(&b, sizeof b, pressed);
         }
+        if (paced) {
+            stepAt = std::max(stepAt + std::chrono::microseconds(1000000 / kTicksPerSecond), std::chrono::steady_clock::now() - std::chrono::milliseconds(4));
+            std::this_thread::sleep_until(stepAt);
+        }
+        const auto stepped = std::chrono::steady_clock::now();
         game->step(in);
+        if (paced) stepTimes.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - stepped).count());
         if (doingsToo) {
             if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
             for (const std::string& d : doings.look(game->hud(), in, game->playerFeet(), 1.0f / kTicksPerSecond)) std::printf("%8.2f  doing: %s\n", time(), d.c_str()), did.push_back(d);
@@ -1256,6 +1301,7 @@ public:
         std::string error;
         if (campaign && !campaign->keeps() && tryWatch.step(*game) && !tryOver) tryOver = true, std::printf("%8.2f  what was tried is over\n", time());
         if (campaign && game->takeSaveWish() && !has("doors") && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
+        if (!has("doors")) saveSpare();
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
             if (log && sound->room() != room) {
@@ -1851,12 +1897,14 @@ int main(int argc, char** argv) {
             s.neverLoads = how == "never", s.loadsOften = how == "often";
         }
         else if (o == "--losses") s.losses = true;
+        else if (o == "--no-spares") s.spares = false;
         else if (o == "--stop") stop = true;
         else if (o == "--piles") s.piles = true;
         else if (o == "--log") s.log = true;
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
         else if (o == "--gadgets") s.gadgets = true;
+        else if (o == "--emp") s.emps = true;
         else if (o == "--collects") s.collects = 4000;
         else if (o == "--faults") s.watcher = std::make_unique<Watcher>();
         else if (o == "--one-thumb") s.oneThumb = true;
@@ -1896,6 +1944,7 @@ int main(int argc, char** argv) {
         else if (o == "--sums-from") s.sums = true, s.sumsFrom = std::atof(next());
         else if (o == "--asks") s.asks = true;
         else if (o == "--slow") s.slow = std::atof(next());
+        else if (o == "--paced") s.paced = true;
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
         else if (o == "--sounds") s.table = next();
@@ -1912,7 +1961,7 @@ int main(int argc, char** argv) {
     }
 #endif
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || (c == "racelife" && s.memory > 0);
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
     // Without the materials no fire is drawn.
     s.pictures |= std::count(todo.begin(), todo.end(), "surroundings") > 0;
 #ifdef __linux__
@@ -1993,6 +2042,9 @@ int main(int argc, char** argv) {
     int diedBefore = 0, attempts = 0;
     double errandEnd = std::numeric_limits<double>::infinity();  // of the errand under way
     bool onward = false;  // rather than to fight without a round
+    int raced = 0;        // races for what a mission needs
+    Vec3 errandAt;        // where the errand has got to, and since when
+    double errandSince = 0;
     std::vector<Vec3> noRounds;  // lying behind bars, say: tried once in a level
     std::string noRoundsIn;
     bool trying = false;
@@ -2419,6 +2471,8 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(twins.dir, ec);
         const std::string own = twins.dir + "/now.sav";
         if (std::string why; !writeSaveFile(own, s.campaign->pack(*s.game), why)) return void(std::fprintf(stderr, "%s\n", why.c_str()));
+        s.assets.settle();
+        s.game->restThreads();
         if (twins.part(s.gameDir, own, s.campaign->map(), s.deeds.text(), saveFile)) throw Parted();
     };
 #endif
@@ -4417,12 +4471,40 @@ int main(int argc, char** argv) {
             const std::string name = word();
             if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("signup " + name);
         } else if (c == "event") {
-            // The race that a mission asks for lies on top when the board opens: enter it, drive it and come back.
+            // What a mission needs from the board that is open: a race and what it pays, or what is bought for that. Then back.
             Screen* const board = s.game->screen();
-            bool open = false;
-            if (board)
-                for (const Widget& w : board->page({874, 402}).widgets) open |= w.id == "do race" && w.enabled;
-            if (!open || std::string(jobStateName(s.game->world().jobs().state("jobs/wasteland1/wellspring/winsponsoredrace"))) != "ACCEPTED") continue;
+            if (!board) continue;
+            const auto rows = [&](const std::string& kind) {
+                std::vector<std::string> out;
+                for (const Widget& w : board->page({874, 402}).widgets)
+                    if (w.kind == Widget::Kind::Row && w.id.compare(0, kind.size(), kind) == 0) out.push_back(w.id);
+                return out;
+            };
+            const auto isOn = [&](const char* id) {
+                const Page page = board->page({874, 402});
+                return std::any_of(page.widgets.begin(), page.widgets.end(), [&](const Widget& w) { return w.id == id && w.enabled; });
+            };
+            const auto wants = [&](const char* job) { return std::string(jobStateName(s.game->world().jobs().state(std::string("jobs/wasteland1/wellspring/") + job))) == "ACCEPTED"; };
+            bool drives = isOn("do race") && wants("winsponsoredrace");  // that lies on top
+            if (!drives && wants("armingdunebuster")) {
+                const std::string guns = "inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns";
+                if (const std::vector<std::string> has = rows(guns); !has.empty()) {
+                    board->press(guns), board->page({874, 402});
+                    if (isOn("do buy")) board->press("do buy"), std::printf("%8.2f  event: buys the guns\n", s.time());
+                    continue;
+                }
+                // Against the clock first, as that asks for no weapons; another one each time.
+                std::vector<std::string> open;
+                for (const bool clock : {true, false})
+                    for (const std::string& id : rows("races/"))
+                        if ((id.find("timetrial") != std::string::npos) == clock && (board->press(id), isOn("do race"))) open.push_back(id);
+                if (!open.empty()) {
+                    const std::string& id = open[size_t(raced++) % open.size()];
+                    board->page({874, 402}), board->press(id), drives = true;
+                    std::printf("%8.2f  event: drives %s\n", s.time(), id.c_str());
+                }
+            }
+            if (!drives) continue;
             const char* const next[] = {"press", "do race", "wait", "0.5", "try", "travel", "try", "race", "1", "600", "wait", "5", "close", "wait", "1", "try", "travel"};
             todo.insert(todo.begin() + std::ptrdiff_t(at), std::begin(next), std::end(next));
         } else if (c == "racemenu") {
@@ -4641,6 +4723,7 @@ int main(int argc, char** argv) {
             if (twins.on() && twins.every <= 0 && !saveFile.empty()) {
                 if (!s.campaign->write(s.campaign->pack(), error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 s.assets.settle();
+                s.game->restThreads();
                 if (twins.part(s.gameDir, saveFile, s.campaign->map(), s.deeds.text(), saveFile)) {
                     // Nothing that the test player remembers from before.
                     s.campaign->setSaveFile(saveFile), todo = twins.plan, at = 0, s.steps = 0, stop = false, trying = false;
@@ -4716,7 +4799,7 @@ int main(int argc, char** argv) {
             printBagTable(*s.game);
         } else if (c == "carguntable") {
             printCarGunTable(*s.assets.decls);
-        } else if (c == "racelife") {
+        } else if (c == "racelife" || c == "racewild") {
             const std::string name = word();
             RaceLife life;
             life.rate = clampf(number(60), 20, 240), life.seed = s.options.seed * 7919u + uint32_t(at);
@@ -4746,7 +4829,7 @@ int main(int argc, char** argv) {
                 if (!s.begin(error, !travels && !anew && c.map() == was && c.fits(s.assets))) wrong("cannot begin " + c.map() + ": " + error), std::exit(4);
                 return true;
             };
-            life.play(host, name);
+            c == "racewild" ? life.wild(host, name) : life.play(host, name);
             failures += std::exchange(s.broken, 0);
             s.printMemory("after " + name);
         } else if (c == "fiddle") {
@@ -4827,6 +4910,38 @@ int main(int argc, char** argv) {
             }
             if (!s.campaign->goBack(files[which], error) || !s.begin(error, s.campaign->map() == was && which == 0)) return std::fprintf(stderr, "stuck: %s\n", error.c_str()), 1;
             std::printf("%8.2f  back from %s after %.0f s to where %s was entered after %.0f s\n", s.time(), was.c_str(), played, s.campaign->map().c_str(), s.campaign->story().playSeconds());
+        } else if (c == "friends") {
+            World& w = s.game->world();
+            std::vector<EntityId> all;
+            for (const Entity& x : w.entities())
+                if (x.present() && x.actor && !x.actor->dead && x.actor->kind == ActorKind::Ai) all.push_back(x.id);
+            for (const EntityId id : all) {
+                Entity* e = w.get(id);
+                Bandit* const b = s.game->banditAt(id);
+                if (!e || (b && b->quarry())) continue;
+                const Vec3 at = b ? b->chest() : e->origin + Vec3{0, 0, 45};
+                int near = 0;
+                std::string harm;
+                for (const Entity& x : w.entities()) {
+                    const std::string decl = x.present() && x.target && x.fields.boolean("explodes") ? x.fields.text("explodeDamage") : std::string();
+                    const Field* d = decl.empty() ? nullptr : w.decls().find("damage", decl);
+                    if (!d) continue;
+                    harm = decl;
+                    near += length(x.origin - at) < float(d->number("edit.radius"));
+                }
+                const float had = std::exchange(e->actor->health, 1e6f);
+                const auto taken = [&] { return double(1e6f - std::exchange(e->actor->health, 1e6f)); };
+                ProjectileDef bomb;
+                bomb.name = "test", bomb.blast = 500, bomb.blastRadius = 60;
+                s.game->explode(bomb, at, w.player());
+                const double own = taken();
+                if (b) s.game->strikeBody(*b, nullptr, 500, at, {1, 0, 0}, w.player());
+                const double shot = taken();
+                if (!harm.empty()) blast(w, at, harm, w.player(), 0, kNoEntity, true);
+                const char* what = !b ? "no fighter" : b->friendly() ? "friendly" : "at peace";
+                std::printf("  FRIEND %s %s%s health %.0f, %d barrels beside; takes from explosions %.0f, from shots %.0f, from barrels %.0f\n", e->name.c_str(), what, e->actor->unhurt ? " (unhurt)" : "", double(had), near, own, shot, harm.empty() ? -1.0 : taken());
+                e->actor->health = had;
+            }
         } else if (c == "census") {
             // Everybody who may fight, for comparing.
             int up = 0;
@@ -5349,6 +5464,12 @@ int main(int argc, char** argv) {
                 continue;
             }
             const auto ends = [&](const char* how) { std::printf("%8.2f  errand: %s; fell %d times, %d more got up by himself\n", s.time(), how, s.deaths, s.rises); };
+            if (s.game->screen() && s.time() < end) {
+                errandEnd = end;
+                const std::vector<std::string> looks{"event", "close", "wait", "1", "errand"};
+                todo.insert(todo.begin() + std::ptrdiff_t(at), looks.begin(), looks.end());
+                continue;
+            }
             if (s.game->leaving() || !before(end)) {
                 ends(s.credits ? "the end of the game" : s.game->leaving() ? "left the level" : s.time() < end ? "a screen is open" : "NOT DONE");
                 continue;
@@ -5368,6 +5489,13 @@ int main(int argc, char** argv) {
             else if (atGoal() && !s.game->hud().prompt.empty()) next = {"use", "wait", "2"};
             else if ((atGoal() && s.game->wayOpener() == kNoEntity) || !s.game->hud().way) next = {"wait", "1", "try", "hunt", "20"};
             else next = {"try", "arrow", std::to_string(std::max(5, int(std::min(end - s.time(), 60.0))))};
+            // Where nothing leads on, somebody would press about and not stand still.
+            if (length(s.game->playerFeet() - errandAt) > 100 || s.time() < errandSince) errandAt = s.game->playerFeet(), errandSince = s.time();
+            if (s.time() - errandSince > 30 && s.game->playerAlive()) {
+                next.clear();
+                for (int n = 0; n < 6; ++n)
+                    for (const char* w : {"move", "1", "0", "3", "look", "100", "0"}) next.push_back(w);
+            }
             next.push_back("errand");
             todo.insert(todo.begin() + std::ptrdiff_t(at), next.begin(), next.end());
             errandEnd = end;
@@ -5537,6 +5665,11 @@ int main(int argc, char** argv) {
     if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
     if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; of light alone, without what moves by itself, %.1f and %d; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.lightMost), s.lightSeconds, double(s.faintMost), s.faintSeconds);
     if (s.watcher) s.watcher->report();
+    if (std::vector<float>& t = s.stepTimes; !t.empty()) {
+        std::sort(t.begin(), t.end());
+        const auto at = [&](double part) { return double(t[size_t(part * double(t.size() - 1))]); };
+        std::printf("paced: half of the steps took up to %.2f ms, 9 of 10 up to %.2f, 99 of 100 up to %.2f, the longest %.1f\n", at(0.5), at(0.9), at(0.99), at(1));
+    }
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
 #ifdef __linux__
     // The threads of the one it was copied from are not there to be waited for.

@@ -88,6 +88,13 @@ BOOL wasUnplugged(NSDictionary* info) {
     [_engine stop];  // no more calls of the render block after this
 }
 
+- (void)close {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    _onChange = nil, _onLost = nil;
+    if (_wanted) [self stop];
+    [self dropEngine];
+}
+
 - (BOOL)running {
     return _engine != nil && _engine.isRunning;
 }

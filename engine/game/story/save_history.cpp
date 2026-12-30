@@ -42,6 +42,12 @@ bool alsoAs(const std::string& file, const std::string& name) {
 
 std::string earlierSave(const std::string& file, int n) { return beside(file, "earlier " + std::to_string(n)); }
 
+std::string suddenSave(const std::string& file) { return beside(file, "sudden end"); }
+void deleteSudden(const std::string& file) {
+    std::error_code ec;
+    fs::remove(suddenSave(file), ec);
+}
+
 std::vector<std::string> earlierSaves(const std::string& file) {
     std::vector<std::string> all;
     for (int n = 1; n <= kEarlierSaves; ++n)

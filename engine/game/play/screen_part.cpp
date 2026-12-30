@@ -113,6 +113,12 @@ public:
         if (!work_.valid() && next) paint(*next);
     }
 
+    void settle() override {
+        for (const auto& c : consoles_)
+            if (c->loading.valid()) c->loading.wait();
+        if (work_.valid()) work_.wait();
+    }
+
     void draw(Game& game, DynamicFrame& frame, float) override {
         for (const auto& c : consoles_)
             if (c->picture && game.world().get(c->entity)->present()) frame.pictures.push_back({c->place.texture, c->version, c->picture});

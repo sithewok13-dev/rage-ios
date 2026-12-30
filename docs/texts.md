@@ -304,6 +304,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 1530: %zu places found in “%@”.
 - 1878: Could not save
 - 1880: OK
+- 1980: The app ended before it could save
+- 1981: You can go on from %@. That may be in the middle of a fight. With your last save you lose %@ more of playing time.
+- 1983: Go on from (and the time of day)
+- 1984: Last save
 - 1962: Could not load the saved game
 - 1963: OK
 - 1979: Could not load this place
@@ -782,13 +786,13 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 38: The shotgun
 - 38: No shop sells it. You get it only as a reward for the radio tower job, from the Outrigger settlement.
 - 39: What shops show
-- 39: You see ammo and upgrades only for weapons that you own. Sell ammo for weapons that you do not have.
+- 39: Some ammo and upgrades appear only when you own the weapon. Others are always there, so check before you buy. You can sell ammo for weapons that you do not have.
 - 40: Before the prison
-- 40: Stock up on ammo in Wellspring. The next shop is a long way off, in Subway Town.
+- 40: Stock up on ammo and bandages in Wellspring. There is no shop in the prison.
 - 41: Short of money?
-- 41: Side jobs pay, 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
+- 41: Many side jobs pay 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
 - 42: Armored enemies
-- 42: Keep Steel, Feltrite and AV2x ammo for them. It does twice the damage to armor.
+- 42: Keep Feltrite and AV2x rounds, Pulse Shot and Fat Mammas for them. They do twice the damage to armor.
 - 43: Energy cores
 - 43: Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds.
 - 49: Works

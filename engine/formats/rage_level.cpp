@@ -1324,6 +1324,15 @@ size_t mostForPages(size_t memoryBudget) {
     return size_t(std::clamp(double(memoryBudget) * 0.4 - kLeftAlone, kUsual, kMost));
 }
 
+size_t mostForRawPages(size_t memoryBudget, size_t used) {
+    // 4096 pages, and 8192 with which hardly anything looks different from compressed ones. Beyond what is counted
+    // in `used` the largest level takes 250 MB while it is played, measured with rage_memory. The app gives half of what is free as the budget.
+    constexpr double mb = 1 << 20, kGame = 250 * mb, kSome = 350 * mb, kMany = 700 * mb, kSmallPhone = 1500 * mb;
+    const double all = double(memoryBudget) * 2, left = all - double(used) - kGame;
+    const double most = all < kSmallPhone ? std::min(left - 300 * mb, kSome) : std::clamp(left - 400 * mb, std::min(left - 300 * mb, kSome), kMany);
+    return size_t(std::max(most, double(mostForPages(0))));
+}
+
 bool showsShield(const GameData& game, const std::string& material) {
     const GameData::Hit hit = game.find("material", material);
     std::vector<uint8_t> bytes;
@@ -1653,6 +1662,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     for (const Texture& t : out.textures) used += t.data.size();
     const size_t budget = options.memoryBudget ? options.memoryBudget : SIZE_MAX;
     out.virtualPoolBytes = std::clamp(budget > used ? budget - used : 0, kMinPageBudget, mostForPages(options.memoryBudget));
+    if (options.memoryBudget && options.blockFormats == BlockFormats::None) out.virtualPoolBytes = std::max(out.virtualPoolBytes, mostForRawPages(options.memoryBudget, used));
     report.virtualTextures = out.virtualTextures.size();
     report.squeezed = builder.squeezed;
     return true;

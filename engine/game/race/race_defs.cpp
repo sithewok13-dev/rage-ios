@@ -48,6 +48,8 @@ bool readRace(DeclLibrary& decls, const std::string& name, RaceDef& out) {
     const char* const counts[] = {"firstPlaceCount", "secondPlaceCount", "thirdPlaceCount"};
     for (int i = 0; i < 3; ++i) out.certificates[i] = whole(*race, std::string("raceCertificateRewards.") + counts[i], 0, 100000);
     out.certificate = lowerName(race->text("raceCertificateRewards.certificateType")), out.token = lowerName(race->text("raceCertificateRewards.tokenType"));
+    // Those of Starky name a number and not of what: nothing is paid, so nothing is to be promised.
+    if (out.certificate.empty()) std::fill(std::begin(out.certificates), std::end(out.certificates), 0);
     for (const Field* r : race->list("raceRequirements"))
         if (const std::string job = r->text("jobDecl"); !job.empty()) (r->text("requirementType") == "REQ_TYPE_JOB_ACCEPTED_ONLY" ? out.during : out.needs).push_back(lowerName(job));
     for (const Field* r : race->list("raceRewards"))

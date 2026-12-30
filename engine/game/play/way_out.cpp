@@ -124,6 +124,10 @@ bool PitSearch::has(Vec3 p) const {
     return std::any_of(cells_.begin(), cells_.end(), [&](Vec3 c) { return std::fabs(c.x - p.x) < square_ && std::fabs(c.y - p.y) < square_ && std::fabs(c.z - p.z) < 60; });
 }
 
+bool PitSearch::below(const Aabb& box) const {
+    return std::any_of(cells_.begin(), cells_.end(), [&](Vec3 c) { return c.x > box.min.x && c.x < box.max.x && c.y > box.min.y && c.y < box.max.y && c.z < box.max.z; });
+}
+
 PitSearch::State PitSearch::step(const Traces& trace, int most) {
     const int upTo = traces_ + most;
     while (state_ == State::Searching && traces_ < upTo) {

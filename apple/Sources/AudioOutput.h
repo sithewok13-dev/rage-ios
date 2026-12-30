@@ -17,6 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 // It pauses while the app is in the background.
 - (void)start;
 - (void)stop;
+// For good, whoever still holds this object: the mixer may go right after.
+- (void)close;
 
 @property(nonatomic, readonly) BOOL running;
 
