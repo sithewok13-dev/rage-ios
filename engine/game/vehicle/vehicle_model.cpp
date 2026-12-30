@@ -301,7 +301,9 @@ void VehicleTrail::draw(const VehicleModel& model, const Vehicle& v, float alpha
         // Not in the viewer's face.
         const float close = clampf((length(p.at - eye) - 40) / 100, 0, 1);
         const Vec3 lit = model.brightness(p.at);
-        frame.add(glow, spriteAt(p.at, eye, p.size * (0.5f + 1.3f * t))).tint = {p.colour.x * lit.x, p.colour.y * lit.y, p.colour.z * lit.z, 0.34f * (1 - t) * close};
+        // It lies on the ground with its rim: with its middle there, the ground would cut it off in a straight line where it is thickest.
+        const float wide = p.size * (0.5f + 1.3f * t);
+        frame.add(glow, spriteAt(p.at + Vec3{0, 0, wide * 0.32f}, eye, wide)).tint = {p.colour.x * lit.x, p.colour.y * lit.y, p.colour.z * lit.z, 0.34f * (1 - t) * close};
     }
     if (!v.boosting()) return;
     const Vec3 back = v.forward() * -1.0f;
