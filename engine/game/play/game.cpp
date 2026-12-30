@@ -265,6 +265,13 @@ bool Game::start(const GameOptions& options, std::string& error) {
         const Bandit* const b = banditAt(who);
         return !b || !b->quarry();
     });
+    world_->setSight([this](Vec3 feet) {
+        const Vec3 eye = playerEye(), d = feet - eye;
+        if (film_.running) return World::Sight::None;  // what a film shows keeps its time
+        for (const float up : {15.0f, 40.0f, 65.0f})
+            if (solids_->sees(feet + Vec3{0, 0, up}, eye)) return std::fabs(std::remainder(std::atan2(d.y, d.x) - yaw_, 2 * kPi)) < radians(45.0f) ? World::Sight::Ahead : World::Sight::Aside;
+        return World::Sight::None;
+    });
     world_->setVehicles([this] { return car_ ? std::vector<Vec3>{car_->vehicle.position()} : std::vector<Vec3>(); });
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;
@@ -729,7 +736,10 @@ void Game::stepNiche(float wish) {
     // The arrow may lead through bars there. Where he was before he got in he got to by himself.
     if (worse || !onwards(niche)) {
         earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return niche.overlaps({p.at - Vec3{10, 10, 10}, p.at + Vec3{10, 10, 10}}); }), earlier_.end());
-        safePlace_ = motion_.feet, leaveDeadlyPlace(true);
+        const Vec3 was = safePlace_, here = motion_.feet;
+        safePlace_ = here, leaveDeadlyPlace(!worse);
+        // He can still crawl out by himself. Right after loading there may only be a start left that nothing leads here from.
+        if (worse && lengthSq(safePlace_ - here) < 1) return safePlace_ = was, message({}, "Crouch to get out of there", 4), log("only crouching leads out of that niche: told so");
     }
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     lately_.clear(), staysShut_.forget();
