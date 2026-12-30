@@ -738,6 +738,8 @@ private:
     EntityId lastBombCar(const Entity& store);  // the same for the car that blows that up
     float noBombCar_ = 0;
     void lastGrinder();                 // and for the lock before him
+    std::function<void()> askAside_;    // between two looks for the way
+    WayGuide asideGuide_;
     std::optional<Vec3> aside_;         // a few steps from here, from where the paths know a way round what is shut
     Vec3 asideTo_;
     Vec3 asideFrom_;                    // where he stood when these were asked about, a bit for each

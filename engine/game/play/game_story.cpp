@@ -538,7 +538,8 @@ void Game::stepStory(const GameInput& in) {
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav, outSearch_.toPlaces() ? kTracesAtAnEdge : kTracesPerStep);
     const bool looks = ticks_ % 30 == 1;
     seekRounds();
-    if (looks) findCar(), findWay(), holdArrow(), watchArrow(), missWay(), lastGrinder(), stepParked();
+    if (ticks_ % 30 == 16 && askAside_) std::exchange(askAside_, nullptr)();
+    if (looks) askAside_ = nullptr, findCar(), findWay(), holdArrow(), watchArrow(), missWay(), lastGrinder(), stepParked();
     // Where to put it if it stands in something is known before he gets in.
     if (car_ && (driving() ? carWedged_ : length(car_->vehicle.position() - motion_.feet) < kToCar)) {
         Vehicle& v = car_->vehicle;
@@ -1067,24 +1068,29 @@ void Game::findWay() {
             // Right before what is shut the paths may know no way round it, though they do from some steps away. Until the search is through.
             if (!round || dead || car || key || line.size() > 1 || !floorWay_->seeking()) aside_.reset();
             else {
-                const auto past = [&] {
-                    const std::vector<Vec3>& way = guide_.line();
-                    if (!guide_.known() || locks.on(way, true) || throughWall(way)) return false;
+                const auto past = [this, locks, closed](const WayGuide& by) {
+                    const std::vector<Vec3>& way = by.line();
+                    if (!by.known() || locks.on(way, true) || throughWall(way)) return false;
                     for (size_t i = 1; i < way.size(); ++i)
                         if (std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return FloorWay::crosses(way[i - 1], way[i], b); })) return false;
                     return true;
                 };
                 constexpr int kForgets = 30 * 60;  // ticks. Something may have opened by then
-                const bool other = lengthSq(asideTo_ - wayTo_) > 1, leadsPast = past();
+                const bool other = lengthSq(asideTo_ - wayTo_) > 1, leadsPast = past(guide_);
                 if (leadsPast || other || (aside_ && length(*aside_ - motion_.feet) < kBody * 2)) aside_.reset(), asideTo_ = wayTo_;
                 if (other || length(asideFrom_ - motion_.feet) > kBody * 2 || ticks_ - asideSince_ > kForgets) asideTried_ = 0, asideFrom_ = motion_.feet, asideSince_ = ticks_;
+                if (other) asideGuide_ = guide_;  // what it knows of the level
                 if (!leadsPast) {
-                    // Each takes a whole search, so it is one each time, and none again that led nowhere.
-                    const std::optional<Vec3> at = aside_ ? aside_ : stepsAside();
-                    aside_.reset();
-                    if (at) planPast({}, &*at);
-                    if (at && past()) aside_ = at, guide_.begin(motion_.feet, {*at}, ground);
-                    else plan();
+                    if (aside_) guide_.follow(asideGuide_.line(), ground), guide_.begin(motion_.feet, {*aside_}, ground);
+                    // Each takes a whole search, so it is one each time, in a step of its own, and none again that led nowhere.
+                    askAside_ = [this, past, ground, shut, firm, narrow, parked, walls] {
+                        const std::optional<Vec3> at = aside_ ? aside_ : stepsAside();
+                        aside_.reset();
+                        if (!at) return;
+                        asideGuide_.locked(shut, firm);
+                        asideGuide_.plan(assets_.roads, assets_.nav, *at, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls);
+                        if (past(asideGuide_)) aside_ = at;
+                    };
                 }
             }
             if (car) shutForCar(line);
