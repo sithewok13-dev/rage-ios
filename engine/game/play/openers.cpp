@@ -293,6 +293,13 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
         for (size_t i = 0, n = next.size(); i < n; ++i) {
             const Entity& e = *world.get(next[i]);
             const std::string who = e.className == "idTrigger" && e.clipBounds.valid() ? e.fields.text("entityCanActivate") : "";
+            // Or for any of the enemies: whoever has orders to go there, or what makes him.
+            if (e.className == "idTrigger" && e.clipBounds.valid() && who.empty() && e.fields.boolean("aiCanActivate") && !forPlayer(e.fields))
+                for (const Entity& orders : world.entities()) {
+                    if (!orders.active || orders.className != "idTarget_ActionScript" || !sendsTo(world, orders, e.clipBounds)) continue;
+                    for (const std::string& t : orders.targets)
+                        if (const Entity* const sent = world.find(t); sent && sent->active && seen.insert(sent->id).second) next.push_back(sent->id);
+                }
             const Entity* const other = who.empty() ? nullptr : world.find(who);
             if (!other || !other->actor || other->id == world.player()) continue;
             if (const auto it = by.find(lowerName(who)); it != by.end())

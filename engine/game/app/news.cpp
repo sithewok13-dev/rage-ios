@@ -5,6 +5,15 @@ namespace rage::app {
 const std::vector<News>& news() {
     static const std::vector<News> kNews = {
         {0,
+         "December 30, 2026",
+         {
+             "If the app ever ends all of a sudden, Continue mostly takes you back to half a minute before.",
+             "Leaving a place and coming back no longer puts you back to a task that is done.",
+             "Whoever gets shut in under the platform in the well, or below a lift, gets out.",
+             "Large places need less memory while they load, and finding the way no longer makes the game stutter.",
+             "The gun you fire fast in the dark flashes less.",
+         }},
+        {1684,
          "December 29, 2026",
          {
              "Places where one could get stuck for good are mended, in the dam, the power plant and the Authority base.",

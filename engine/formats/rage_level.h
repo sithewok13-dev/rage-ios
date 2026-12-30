@@ -51,6 +51,9 @@ bool showsShield(const GameData& game, const std::string& material);
 // The largest pool for pages with that budget (LoadOptions::memoryBudget; 0: unknown). It only grows where a device has
 // much to spare.
 size_t mostForPages(size_t memoryBudget);
+// The same where the GPU takes no compressed pictures: a page is eight times as large then, and with the usual room all that
+// is near would be blurred. `used`: by meshes and pictures.
+size_t mostForRawPages(size_t memoryBudget, size_t used);
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* report = nullptr);
 

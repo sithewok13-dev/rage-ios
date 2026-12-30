@@ -81,8 +81,11 @@ public:
     std::string jobName(std::string_view job);
     std::string jobSummary(std::string_view job);
 
-    // Call when a map is entered: gives the accepted jobs' notes that belong to it.
-    void enterMap(std::string_view map);
+    // Call when a map is entered: gives the accepted jobs' notes that belong to it, but none that others have taken the
+    // place of since. `anew`: what was done there is undone, so it is those others that go.
+    void enterMap(std::string_view map, bool anew = false);
+    // For a save made in that map: takes back what came to it again on an arrival although something had taken its place.
+    void mendNotes(std::string_view map);
 
     // For saving and restoring.
     const std::map<std::string, JobState>& states() const { return states_; }
@@ -93,8 +96,12 @@ private:
     // Whether it has been completed before, by another job that was only to be had after that.
     bool wasDone(const std::string& job) const;
     bool addNote(const std::string& note);
+    bool follows(const std::string& note, const std::string& first);  // whether it came in place of that one, or of one that did
     void step(const Field& edit, const std::string& job, JobState state, std::string_view map, JobChange& c,
               std::vector<std::pair<std::string, JobState>>& others);
+    // What a job under way says of that map; null if it is about others.
+    const Field* aboutMap(const std::string& job, JobState state, std::string_view map);
+    void dropPast(const Field& edit, bool anew);
     void mapNotes(const Field& edit, std::string_view map, JobChange& change);
 
     DeclLibrary& decls_;

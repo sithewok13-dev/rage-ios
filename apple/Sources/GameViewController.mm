@@ -64,7 +64,7 @@ namespace {
 
 constexpr size_t kMegabyte = 1 << 20;
 constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages are given up
-constexpr bool kPagesComeBack = false;             // off until it has once been seen to run: they stay few until the next level
+constexpr bool kPagesComeBack = true;              // off: they stay few until the next level
 constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
 constexpr double kLogEvery = 30;                   // seconds
 constexpr double kQuiet = 0.8;                     // seconds, see waitForPlayer
@@ -257,6 +257,7 @@ struct SavingTo {
     BOOL _copied;  // the version, a moment ago
     unsigned _looks;  // of watchRun
     BOOL _reportCopied;  // since the menu was opened
+    std::array<bool, app::kSaveSlots> _begun;  // a game of that slot was gone on with, or begun, since the app started
     BOOL _tellEnd;       // the app ended badly the last time, and that was not told yet
     app::Doings _doings;
     std::vector<std::string> _doingsKept;  // of the last half minute of playing before the menu was opened
@@ -1882,7 +1883,10 @@ static uint64_t ownState(uint64_t* bytes) {
     [self refreshMenu];
     dispatch_async(_saver, ^{
         saving->ok = saving->campaign->write(*packed, saving->error, saving->file);
-        if (saving->ok && saving->file != before) game::copyEntrances(before, saving->file, entrances);
+        if (saving->ok && saving->file != before) {
+            game::copyEntrances(before, saving->file, entrances);
+            game::deleteSudden(before);  // the game goes on in the other slot, and nothing of it was lost
+        }
         dispatch_async(dispatch_get_main_queue(), ^{ [self savedTo:saving]; });
     });
 }
@@ -1923,6 +1927,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self useSlot:slot];
     [self endCampaignLevel:NO];
     _campaign->newGame(_settings.opening ? game::Campaign::Beginning::Ark : game::Campaign::Beginning::Hagar);
+    _begun[size_t(slot)] = true;
     // Who begins at the first settlement wants to be spared the opening.
     const std::string film = _settings.opening ? [self filmNamed:app::kOpeningFilm] : std::string();
     if (film.empty()) return [self loadCampaignLevel];
@@ -1963,7 +1968,23 @@ static uint64_t ownState(uint64_t* bytes) {
     const app::SaveSlot from = [self readSlots][size_t(slot)];
     if (from.fromEarlier()) runlog::line("The last save cannot be used: %s", from.problem.c_str());
     const BOOL back = earlier >= 0 && earlier < int(from.earlier.size());
+    if (const app::SaveSlot sudden = !back && !_begun[size_t(slot)] ? app::suddenOf(from) : app::SaveSlot(); sudden.good) return [self offer:sudden or:from];
     [self continueFrom:back ? from.earlier[size_t(earlier)].file : from.goOnWith() back:back];
+}
+
+// The app ended where nothing could be saved, and there is something newer than the last save. Asked until one is chosen, but
+// never of who has played since: it would undo a death.
+- (void)offer:(app::SaveSlot)sudden or:(app::SaveSlot)last {
+    NSString* when = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:NSTimeInterval(sudden.info.savedAt)]
+                                                    dateStyle:NSDateFormatterNoStyle
+                                                    timeStyle:NSDateFormatterShortStyle];
+    const std::string file = last.goOnWith();
+    __weak GameViewController* weak = self;
+    [self showPanel:@"The app ended before it could save"
+               body:[NSString stringWithFormat:@"You can go on from %@. That may be in the middle of a fight. With your last save you lose %@ more of playing time.", when,
+                                               str(app::roughTime(sudden.info.playSeconds - last.info.playSeconds))]];
+    [_panel addButton:[@"Go on from " stringByAppendingString:when] primary:YES action:^{ [weak continueFrom:sudden.file back:YES]; }];
+    [_panel addButton:@"Last save" primary:NO action:^{ [weak continueFrom:file back:NO]; }];
 }
 
 // For whoever is stuck: to where they came into this level, 0, or into the one before it, 1.
@@ -1992,6 +2013,7 @@ static uint64_t ownState(uint64_t* bytes) {
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
+    _begun[size_t(_slot)] = true;
     // Without them the vehicles of the opening are missing, or are not those of the garage.
     if (!same || !_campaign->fits(_level->play->assets())) {
         [self endCampaignLevel:NO];
@@ -2085,7 +2107,15 @@ static uint64_t ownState(uint64_t* bytes) {
 
 - (void)save {
     if (![self ownGame]) return;
-    [self write:_level->campaign->pack(_level->play->game()) of:_level->campaign];
+    [self write:[self packed] of:_level->campaign];
+}
+
+// The part of saving that the game has to wait for. The log tells how long, where it was long enough to be noticed.
+- (std::vector<uint8_t>)packed {
+    const CFTimeInterval begun = CACurrentMediaTime();
+    std::vector<uint8_t> packed = _level->campaign->pack(_level->play->game());
+    if (const double ms = (CACurrentMediaTime() - begun) * 1000; ms > 5) runlog::line("Packing a save took %.1f ms", ms);
+    return packed;
 }
 
 - (void)write:(std::vector<uint8_t>)packed of:(std::shared_ptr<game::Campaign>)campaign {
@@ -2099,6 +2129,17 @@ static uint64_t ownState(uint64_t* bytes) {
             if (ok) self->_savedTime = CACurrentMediaTime(), self->_toldNotSaved = 0, [self rememberSlot:slot];
             else [self couldNotSave:error];
         });
+    });
+}
+
+// Beside the real save and more often, see game::suddenSave. Nobody is told if it fails.
+- (void)saveForSuddenEnd {
+    if (![self ownGame] || _savingTo) return;
+    const std::shared_ptr<game::Campaign> campaign = _level->campaign;
+    const std::vector<uint8_t> packed = [self packed];
+    dispatch_async(_saver, ^{
+        std::string error;
+        if (!campaign->writeSudden(packed, error)) runlog::line("Could not save for a sudden end: %s", error.c_str());
     });
 }
 
@@ -2196,9 +2237,9 @@ static uint64_t ownState(uint64_t* bytes) {
     runlog::level(title);
     runlog::did("on the way to \"" + title + "\"");
     runlog::phase("Loading \"" + title + "\"");
-    // A large level needs the memory of the one before it.
+    // A large level needs the memory of the one before it, and every one does where pages are not compressed.
     const size_t left = [Diagnostics bytesFree];
-    if (entry && left && left < kRoomForTwo && _level) {
+    if (entry && left && (left < kRoomForTwo || _renderer->blockFormats() == BlockFormats::None) && _level) {
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
     }
@@ -2774,6 +2815,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 if (_tryWatch.step(play.game()) && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self tryOver]; });
             } else if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
             else if (play.game().takeSaveWish()) [self save];
+            else if (play.game().takeSpareWish()) [self saveForSuddenEnd];
         }
         if (hud.theEnd && playing && !_endFilmed && !_loading) {
             _endFilmed = YES;

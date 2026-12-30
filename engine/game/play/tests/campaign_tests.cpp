@@ -4,6 +4,7 @@
 
 #include "engine/game/play/campaign.h"
 #include "engine/game/story/save_history.h"
+#include "engine/game/town/screen.h"
 #include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 
@@ -44,6 +45,7 @@ struct Trip {
     }
     ~Trip() {
         std::remove(file.c_str());
+        deleteSudden(file);
         deleteEntrances(file);
         for (int n = 1; n <= kEarlierSaves; ++n) std::remove(earlierSave(file, n).c_str());
     }
@@ -697,6 +699,25 @@ TEST(who_has_no_tool_for_the_lock_on_the_only_way_finds_a_last_one) {
         CHECK(tools() == (how != Beside) && t.rig.logged("a last one") == (how == Needed));
         t.rig.run(60);
         CHECK(tools() == (how != Beside));
+    }
+}
+
+// One that lies about comes before the lock, and then nobody finds another in his bag.
+TEST(the_arrow_leads_to_the_tool_for_a_lock_that_lies_about) {
+    for (const bool lies : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav, true, true);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, 445, 0}, {20, 2000, 300}}, {{-20, -2000, 0}, {20, 355, 300}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, 400, 0)) + entity("door", "idDoor_Parametric", at(0, 400, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }") +
+                 entity("lock", "idProp_LockGrinder", at(-40, 400, 50)) + (lies ? entity("tool", "idProp_Moveable", at(-600, 300, 20) + "inventoryDecl = \"inventory/lockgrinder\";") : "");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-150, 400, 1}, 0);
+        t.rig.run(30);
+        const HudState h = t.game().hud();
+        CHECK(h.way && (std::fabs(h.wayYaw) > 1.5f) == lies);  // it is behind him
     }
 }
 
@@ -1499,7 +1520,7 @@ TEST(a_vehicle_is_not_brought_to_where_it_is_shut_in) {
 TEST(who_drives_against_what_is_built_too_narrow_is_told_to_walk) {
     for (const bool walks : {true, false}) {
         Trip t;
-        std::vector<Box> all{{{-14000, -5000, -50}, {14000, 5000, 0}}, {{1000, -900, 0}, {1400, -35, 300}}, {{1000, 35, 0}, {1400, 900, 300}}};
+        std::vector<rig::Box> all{{{-14000, -5000, -50}, {14000, 5000, 0}}, {{1000, -900, 0}, {1400, -35, 300}}, {{1000, 35, 0}, {1400, 900, 300}}};
         if (!walks) all.push_back({{1600, -900, 0}, {1640, 900, 300}});
         t.rig.assets.solids.build(boxes(all));
         t.rig.assets.nav = floorTo(12500);
@@ -1528,7 +1549,7 @@ TEST(who_drives_against_what_is_built_too_narrow_is_told_to_walk) {
 // The road comes down from a hill to them, and he is put back to somewhere up there: he still comes out behind them.
 TEST(who_gets_stuck_below_a_hill_comes_out_behind_the_narrow_place) {
     Trip t;
-    std::vector<Box> level{{{-14000, -5000, -50}, {14000, 5000, 0}}, {{1000, -180, 0}, {1400, -160, 300}}, {{1000, 160, 0}, {1400, 180, 300}}, {{-14000, -1000, 0}, {450, 1000, 260}}};
+    std::vector<rig::Box> level{{{-14000, -5000, -50}, {14000, 5000, 0}}, {{1000, -180, 0}, {1400, -160, 300}}, {{1000, 160, 0}, {1400, 180, 300}}, {{-14000, -1000, 0}, {450, 1000, 260}}};
     for (int i = 1; i < 65; ++i) level.push_back({{449, -1000, 0}, {450 + float(i) * 8, 1000, 260 - float(i) * 4}});
     t.rig.assets.solids.build(boxes(level));
     const auto was = t.rig.assets.shapes;
@@ -2102,6 +2123,78 @@ TEST(saving_in_the_air_leaves_the_jump_alone) {
     CHECK(length(t.game().playerFeet() - at) == 0 && length(t.game().world().get(t.game().world().player())->origin - was) == 0);
 }
 
+// Between two rounds the app may be put away: each round is paid once, and the next one comes with what goes on after it.
+TEST(a_contest_goes_on_between_its_rounds) {
+    Trip t;
+    t.rig.files["job/jobs/test/show"] = "{ edit = { } }";
+    const auto round = [&](const std::string& n, const std::string& then) {
+        return entity("round" + n, "idTarget_JobTimerStart", "phaseName = \"R" + n + "\"; cashPerScore = 10; actuallyTime = false; continueTarget = \"" + then + "\"; numPhases = 2;");
+    };
+    t.more = entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + round("1", "go1") + round("2", "go2") + entity("hit", "idTarget_JobTimerIncrementScore", "") + entity("over", "idTarget_JobTimerStop", "") +
+             entity("prize", "idTarget_JobTimerGiveMoney", "cashAmount = 7;") + entity("card", "idTarget_ShowGui", "specialCase = \"SHOWGUI_BASHTV_INPROGRESS\";") + entity("go1", "idTarget_Hide", target("lamp1")) + entity("go2", "idTarget_Hide", target("lamp2")) +
+             entity("lamp1", "idStaticEntity", "") + entity("lamp2", "idStaticEntity", "");
+    CHECK(t.enter());
+    t.rig.run(3);
+    const auto set = [&](const char* name) { t.game().world().activateByName(name, t.game().world().player()), t.rig.run(0.2); };
+    const auto dollars = [&] { return t.game().inventory().count("inventory/currency/currency_unit"); };
+    const auto closed = [&] {
+        CHECK(t.game().screen());
+        if (!t.game().screen()) return;
+        const auto page = t.game().screen()->page({800, 400});
+        for (const auto& w : page.widgets)
+            if (w.kind == std::decay_t<decltype(w)>::Kind::Button) {
+                t.game().screen()->press(w.id), t.rig.run(0.3);
+                return;
+            }
+    };
+    CHECK(!t.game().calm() && t.game().canLeave());
+    const int before = dollars();
+    set("round1"), set("hit");
+    CHECK(!t.game().canLeave());
+    set("hit"), set("over");
+    set("card");
+    CHECK(!t.game().canLeave());  // it is not paid yet
+    closed();
+    CHECK(dollars() == before + 20 && t.game().world().find("lamp1")->hidden && !t.game().calm() && t.game().canLeave());
+    for (int again = 0; again < 2; ++again) {
+        CHECK(t.reload());
+        t.rig.run(0.5);
+        CHECK(dollars() == before + 20 && t.game().canLeave());
+    }
+    set("card");
+    CHECK(!t.game().screen() && dollars() == before + 20);
+    // Found after the round was over.
+    set("prize");
+    CHECK(dollars() == before + 27);
+    set("round2"), set("hit"), set("over"), set("card");
+    closed();
+    CHECK(dollars() == before + 37 && t.game().world().find("lamp2")->hidden);
+}
+
+// In a fight that does not end nothing is saved for good, but there is something for when the app breaks off.
+TEST(a_long_fight_is_kept_for_a_sudden_end) {
+    Trip t;
+    t.options.damageToPlayer = 0;
+    t.more = entity("guy", "idAI2", at(800, 0, 0) + facing(-1, 0) + "health = 100000;" + carries("weapon/rifle"));
+    CHECK(t.enter());
+    t.game().placePlayer({0, 0, 1}, 0);
+    t.rig.run(3);
+    int spares = 0;
+    for (int i = 0; i < 130 * 60; ++i) {
+        t.rig.run(1.0 / 60);
+        CHECK(!t.game().calm());
+        if (!t.game().takeSpareWish()) continue;
+        ++spares;
+        // Which changes nothing for who goes on.
+        const float health = 5;
+        t.game().world().get(t.game().world().player())->actor->health = health;
+        std::string error;
+        CHECK(t.campaign.writeSudden(t.campaign.pack(t.game()), error) && error.empty());
+        CHECK(t.game().world().get(t.game().world().player())->actor->health == health);
+    }
+    CHECK(spares == 4);
+}
+
 // Its nose stands against a wall, and the way leads back.
 TEST(who_comes_out_finds_the_vehicle_ready_to_leave) {
     for (const bool there : {true, false}) {
@@ -2201,7 +2294,7 @@ TEST(before_a_shut_gate_the_arrow_leads_back_to_the_vehicle_if_another_road_gets
 TEST(from_a_mountain_the_arrow_leads_down_where_one_can_walk) {
     for (const bool stairs : {true, false}) {
         Trip t;
-        std::vector<Box> ground{{{-9000, -9000, -700}, {9000, 9000, -600}}, {{-9000, -9000, -600}, {9000, 1000, 0}}};
+        std::vector<rig::Box> ground{{{-9000, -9000, -700}, {9000, 9000, -600}}, {{-9000, -9000, -600}, {9000, 1000, 0}}};
         for (int i = 1; stairs && i < 30; ++i) ground.push_back({{-5000, 940 + 60.0f * float(i), -600}, {-4000, 1000 + 60.0f * float(i), -20.0f * float(i)}});
         t.rig.assets.solids.build(boxes(ground));
         t.rig.assets.roads.build({{"road", {{{-6000, 3200, -600}}, {{0, 1300, -600}}, {{6000, 3200, -600}}}}});

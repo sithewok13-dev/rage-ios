@@ -164,7 +164,9 @@ public:
     // the remaining layers stay where they are unless `keep` is false, and what is missing is read again as far as
     // there is room. Before the next take() the textures must be replaced by ones with the layers in pools(), and all
     // tables copied. False if nothing changes. May wait a moment for a plan that is being made.
-    bool shrink(size_t poolBytes, bool keep = true);
+    // `starts`: before anything was taken, with `keep` false. Then a last layer gets narrower as well, down to 4 x 4 pages, and
+    // this is what there was at the start.
+    bool shrink(size_t poolBytes, bool keep = true, bool starts = false);
     // The way back, up to what there was at the start. grown(): the pools as they would be with `poolBytes`, in whole layers
     // and never more than that; empty if none would get larger, or while a plan is made: ask again later. So a renderer can
     // first see whether it gets such textures. grow() then takes them. What is there keeps its place and the tables stay

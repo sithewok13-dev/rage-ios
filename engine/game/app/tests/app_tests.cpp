@@ -341,6 +341,41 @@ TEST(what_is_tried_never_touches_a_saved_game) {
     CHECK(s.c.write(s.c.story().save(4000), s.error) && !(all() == before));
 }
 
+TEST(what_was_saved_before_a_sudden_end_is_offered_until_the_next_save) {
+    Saver s;
+    const auto sudden = [&](double played) { return s.c.writeSudden(Saver::made("a", played, 5), s.error); };
+    CHECK(s.put("a", 10, 1) && !suddenOf(s.slot()).good);
+    CHECK(sudden(70) && suddenOf(s.slot()).good && suddenOf(s.slot()).info.playSeconds == 70);
+    // It is none of the saves that one sees.
+    CHECK(s.slot().info.playSeconds == 10 && s.played().empty());
+    CHECK(s.put("a", 80, 6) && !suddenOf(s.slot()).there);
+    // Older than the save: it could not be deleted.
+    CHECK(sudden(75) && !suddenOf(s.slot()).good);
+    CHECK(sudden(200) && deleteSlot(s.folder.path, 0, s.error) && !suddenOf(s.slot()).there);
+    // Whoever takes it has it as his last save, and the one before it is kept.
+    game::World w(*s.rig.assets.decls, s.c.story().jobs());
+    const auto plays = [&](int seconds) {
+        for (int i = 0; i < seconds * game::kTicksPerSecond; ++i) s.c.story().step(w);
+    };
+    const std::vector<uint8_t> before = s.c.story().save(1000);
+    plays(2);
+    const std::vector<uint8_t> after = s.c.story().save(1100);
+    CHECK(s.c.write(before, s.error) && s.c.writeSudden(after, s.error) && suddenOf(s.slot()).good);
+    CHECK(s.c.goBack(suddenOf(s.slot()).file, s.error) && std::fabs(s.slot().info.playSeconds - 2) < 0.1 && !suddenOf(s.slot()).there);
+    CHECK((s.played() == std::vector<double>{0}));
+    // Or he goes on from the last one. The other stays until there is a newer save: nothing else has what is in it.
+    plays(2);
+    const std::vector<uint8_t> third = s.c.story().save(1200);
+    CHECK(s.c.writeSudden(third, s.error) && suddenOf(s.slot()).good);
+    CHECK(s.c.resume(s.error) && suddenOf(s.slot()).good && s.slot().info.playSeconds < 3);
+    CHECK(s.c.write(s.c.story().save(1300), s.error) && !suddenOf(s.slot()).there);
+    // The last save is damaged, so what he goes on from is not in its place before the next one.
+    CHECK(s.c.writeSudden(third, s.error));
+    std::ofstream(s.file) << "no save";
+    CHECK(s.c.goBack(suddenOf(s.slot()).file, s.error) && suddenOf(s.slot()).there);
+    CHECK(s.c.write(s.c.story().save(1400), s.error) && !suddenOf(s.slot()).there && std::fabs(s.slot().info.playSeconds - 4) < 0.1);
+}
+
 TEST(the_last_saves_of_each_level_are_kept) {
     Saver s;
     CHECK(s.put("a", 10, 1) && s.put("a", 70, 2) && s.put("a", 130, 3) && s.played().empty());
@@ -532,6 +567,13 @@ TEST(a_save_can_go_to_another_slot_while_the_game_keeps_its_own) {
     CHECK(map(0) == "game/a" && map(1) == "game/b" && c.saveFile() == slotFile(folder.path, 0));
     // Where it cannot be written, there is a reason, and the other one is as it was.
     CHECK(!c.write(c.pack(), error, folder.path + "/no folder/x.dat") && !error.empty() && map(0) == "game/a" && map(1) == "game/b");
+    // What another game left there for a sudden end is not offered with this one. That of its own slot is the menu's to delete.
+    const auto sudden = [&](int slot) { return std::filesystem::exists(game::suddenSave(slotFile(folder.path, slot))); };
+    game::Campaign other;
+    other.open(rig.assets.decls, slotFile(folder.path, 1));
+    CHECK(other.writeSudden(other.pack(), error) && c.writeSudden(c.pack(), error) && sudden(0) && sudden(1));
+    CHECK(!c.write(c.pack(), error, folder.path + "/no folder/x.dat") && sudden(0) && sudden(1));
+    CHECK(c.write(c.pack(), error, slotFile(folder.path, 1)) && sudden(0) && !sudden(1));
 }
 
 TEST(the_menu_leads_out_of_where_one_is_stuck) {
