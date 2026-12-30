@@ -31,6 +31,7 @@ struct FxPart {
 
     // One of these, by what is set.
     std::string particle, sound, mark, environment, model, flare;
+    float flareFrom = 0, flareTo = 0;  // how far away it fades, if the second is more
     float spacing = 0;               // of the particle: left behind, one every so many units of the way
     bool onScreen = false;           // the particle is on the lens, of players up to `distance` away
     float distance = 0;

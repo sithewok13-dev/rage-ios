@@ -525,6 +525,64 @@ TEST(streamer_puts_pages_on_screen_first) {
     CHECK(s.texture == 1 && s.level == 3 && s.y == 5 && s.x == 9);
 }
 
+TEST(streamer_forgets_no_page_that_made_room) {
+    // Going to and fro in a small pool: what the plan before had no use for makes room while the next one, which wants it again,
+    // is made. At rest all has to be there.
+    Client c(floorScene(64, 128), 150 * 32 * 32 * 4);
+    const PageStreamer::View here = above(20, 20, 1.5f), there = above(100, 100, 1.5f);
+    const auto levels = [&] {
+        std::vector<uint32_t> l;
+        for (uint32_t y = 7; y < 13; ++y)
+            for (uint32_t x = 7; x < 13; ++x) l.push_back(c.levelAt(x, y));
+        return l;
+    };
+    c.s.setView(here);
+    c.settle();
+    const std::vector<uint32_t> before = levels();
+    CHECK(before[14] == 0);
+    size_t wrong = 0;
+    for (int i = 0; i < 60; ++i) {
+        c.s.setView(there);
+        for (int k = 0; k < i % 6; ++k) std::this_thread::sleep_for(std::chrono::microseconds(300)), c.take(4);
+        c.s.setView(here);
+        for (int k = 0; k < 40; ++k) c.take(4), std::this_thread::sleep_for(std::chrono::microseconds(50));
+        c.settle();
+        CHECK(c.s.stats().waiting == 0);
+        wrong += levels() != before;
+    }
+    c.checkTables();
+    CHECK(wrong == 0);
+}
+
+TEST(streamer_gives_the_room_of_past_views_to_this_one) {
+    Client c(floorScene(32, 64), 60 * 32 * 32 * 4);
+    c.s.setView(above(32, 32, 1.5f));
+    const auto seen = [](uint32_t x, uint32_t y) {
+        std::vector<PageStreamer::Seen> s;
+        for (uint32_t i = 0; i < 25; ++i) s.push_back({0, 0, x + i % 5, y + i / 5});
+        return s;
+    };
+    const auto there = [&](uint32_t x, uint32_t y) {
+        size_t n = 0;
+        for (const PageStreamer::Seen& s : seen(x, y)) n += c.levelAt(s.x, s.y) == 0;
+        return n;
+    };
+    for (uint32_t i = 0; i < 3; ++i) c.s.addFeedback(seen(i * 8, 0)), c.settle();  // more than there is room for
+    for (uint32_t i = 0; i < 12; ++i) c.s.addFeedback(seen(20, 24)), c.settle();   // and then standing still
+    c.checkTables();
+    CHECK(there(20, 24) == 25);
+}
+
+TEST(feedback_looks_at_every_row_and_column) {
+    std::vector<int> rows(kFeedbackScale), columns(kFeedbackScale);
+    for (uint32_t i = 0; i < kFeedbackTurns; ++i) {
+        const Vec2 o = feedbackOffset(i);
+        CHECK(std::fabs(o.x) < 0.5f && std::fabs(o.y) < 0.5f && feedbackOffset(i + kFeedbackTurns).x == o.x);
+        ++columns.at(size_t((o.x + 0.5f) * float(kFeedbackScale))), ++rows.at(size_t((o.y + 0.5f) * float(kFeedbackScale)));
+    }
+    for (uint32_t i = 0; i < kFeedbackScale; ++i) CHECK(rows[i] == 1 && columns[i] == 1);
+}
+
 TEST(streamer_survives_bad_pages) {
     std::shared_ptr<FakePages> source;
     const Scene scene = floorScene(16, 32, &source);

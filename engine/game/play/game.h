@@ -560,6 +560,14 @@ public:
     void setCalm(bool on) { calm_ = on; }    // shots and blasts hardly flash, see CalmGlow
     const SunMap* sun() const { return assets_.light && !assets_.light->sun.empty() ? &assets_.light->sun : nullptr; }
     bool lessFlashing() const { return calm_; }
+    // Flares that are part of effects, said anew in every step by level_effects.cpp for flare_part.cpp.
+    struct EffectFlare {
+        EntityId id;
+        const FxPart* part;
+        Vec3 at;
+        float share;  // 0..1, as it comes and goes
+    };
+    std::vector<EffectFlare> effectFlares;
     // Something that flashes goes off: how large it may be, since what follows at once may not flash as much.
     float goesOff();
     void setTears(bool on) { tears_ = on; }  // whether bodies come apart, see gore_part.cpp
