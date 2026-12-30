@@ -391,6 +391,7 @@ protected:
     bool placeBet() {
         bet_ = std::clamp(bet_, rules_.step, std::max(rules_.step, most()));
         if (!purse_.take(kDollars, bet_)) return sound("gui/menu/shared/error"), false;
+        staked_ = bet_;
         sound("games/dicegame/bet");
         return true;
     }
@@ -424,7 +425,7 @@ protected:
     Purse purse_;
     TableRules rules_;
     std::mt19937 rng_;
-    int bet_ = 5;
+    int bet_ = 5, staked_ = 0;  // what he would bet now, and what he did for the last game
 };
 
 class DiceScreen : public Table {
@@ -469,8 +470,8 @@ public:
         std::string say = "Each crosshair kills one mutant. Get all four before they reach the sheriff.";
         Tone tone = Tone::Plain;
         if (busy) say = "";
-        else if (phase == Phase::Won) say = "All four are down. You get " + dollars(game_.payout(bet_)) + ".", tone = Tone::Good;
-        else if (phase == Phase::Lost) say = "They got the sheriff. You lost your " + dollars(bet_) + ".", tone = Tone::Bad;
+        else if (phase == Phase::Won) say = "All four are down. You get " + dollars(game_.payout(staked_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Lost) say = "They got the sheriff. You lost your " + dollars(staked_) + ".", tone = Tone::Bad;
         else if (phase == Phase::Playing && game_.rolls() > 0) say = std::to_string(game_.standing()) + (game_.standing() == 1 ? " is" : " are") + " still coming. Roll " + std::to_string(game_.rolls() + 1) + " of 3.";
         else if (phase == Phase::Playing) say = "Roll 1 of 3.";
         p.widgets.push_back(textAt("say", {table.x + 14, table.bottom() - 52, table.w - 28, 44}, say, 15, 1, tone, 0, 2));
@@ -489,7 +490,7 @@ public:
         using Phase = Tombstones::Phase;
         sound("games/dicegame/endroll");
         if (game_.phase() == Phase::Won) {
-            pay(game_.payout(bet_)), sound("games/dicegame/win"), deed("table/dice");
+            pay(game_.payout(staked_)), sound("games/dicegame/win"), deed("table/dice");
             if (game_.rolls() == 1) deed("RAGE_STAT_MINIGAME_ROLL_4_COMETS");
         }
         else if (game_.phase() == Phase::Lost) sound("games/dicegame/lose");
@@ -497,6 +498,7 @@ public:
     }
     bool moving() const override { return rolling_ > 0; }
     bool closable() const override { return rolling_ <= 0 && game_.phase() != Tombstones::Phase::Playing; }
+    int64_t onTable() const override { return closable() || game_.phase() == Tombstones::Phase::Lost ? 0 : std::max<int64_t>(staked_, game_.payout(staked_)); }
 
 protected:
     bool onBets() const override { return closable(); }
@@ -540,7 +542,7 @@ public:
             for (int i = 0; i < Fillet::kStrikes; ++i)
                 p.widgets.push_back(picture("strike " + std::to_string(i), {table.x + table.w / 2 - 36 + 26 * float(i), table.y + 10, 20, 20}, i < game_.strikes() ? "xmark" : "circle", Kind::Symbol, i < game_.strikes() ? Tone::Bad : Tone::Dim)),
                     p.widgets.back().text = i ? "" : std::to_string(game_.strikes()) + " of " + std::to_string(Fillet::kStrikes) + " strikes";
-            p.widgets.push_back(textAt("pot", {x + 2 * third, table.y + 8, third, 24}, phase == Phase::Lost ? "Lost" : "Now " + dollars(game_.pot(bet_)), 15, 1, Tone::Accent, 1));
+            p.widgets.push_back(textAt("pot", {x + 2 * third, table.y + 8, third, 24}, phase == Phase::Lost ? "Lost" : "Now " + dollars(game_.pot(staked_)), 15, 1, Tone::Accent, 1));
         }
         // Five fingers as bars, with the spaces around them, and the knife above.
         const float top = table.y + 40, bottom = table.bottom() - 44, height = bottom - top;
@@ -565,7 +567,7 @@ public:
         if (phase == Phase::Betting) say = "Stab when the knife is above the marked space. Three strikes and you lose.";
         else if (phase == Phase::Warmup) say = count();
         else if (phase == Phase::Playing) say = std::to_string(Fillet::kStabs - game_.stabs()) + " to go";
-        else if (phase == Phase::Choice) say = "Round won. The next one is faster and raises it to " + dollars(game_.next(bet_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Choice) say = "Round won. The next one is faster and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
         else if (phase == Phase::Won) say = "You take " + dollars(won_) + ".", tone = Tone::Good;
         else say = "Three strikes. You lost your bet.", tone = Tone::Bad;
         p.widgets.push_back(textAt("say", {x, table.bottom() - 34, table.w - 28, 26}, say, 15, 1, tone, 0));
@@ -573,7 +575,7 @@ public:
         std::string start;
         if (phase == Phase::Choice) {
             p.widgets.push_back(buttonAt("ride", {low.x, low.y, low.w * 0.5f - 7, 52}, "Keep playing", "A"));
-            p.widgets.push_back(buttonAt("take", {low.x + low.w * 0.5f + 7, low.y, low.w * 0.5f - 7, 52}, "Take " + dollars(game_.pot(bet_)), "X", true, Tone::Dim));
+            p.widgets.push_back(buttonAt("take", {low.x + low.w * 0.5f + 7, low.y, low.w * 0.5f - 7, 52}, "Take " + dollars(game_.pot(staked_)), "X", true, Tone::Dim));
             start = "ride";
         } else if (on) {
             Widget stab = buttonAt("stab", low, "Stab", "A", phase == Phase::Playing);
@@ -594,6 +596,7 @@ public:
     }
     bool moving() const override { return game_.phase() == Fillet::Phase::Playing || game_.phase() == Fillet::Phase::Warmup; }
     bool closable() const override { return onBets(); }
+    int64_t onTable() const override { return onBets() ? 0 : game_.phase() == Fillet::Phase::Choice ? game_.pot(staked_) : staked_; }
 
 protected:
     bool onBets() const override {
@@ -611,7 +614,7 @@ protected:
         return game_.warmup() > 0.6f ? std::to_string(int(std::ceil((game_.warmup() - 0.6f) / 0.6f))) : "Go!";
     }
     void take() {
-        won_ = game_.pot(bet_);
+        won_ = game_.pot(staked_);
         game_.take();
         pay(won_), focus_.clear();
         sound("games/dicegame/win");
@@ -622,7 +625,7 @@ protected:
         else if (h != Hit::None) good_ = 0.2f, hurt_ = 0, sound("ui/minigames/five_finger_filet/table_hit");
         if (h == Hit::RoundOver) sound("ui/minigames/five_finger_filet/round_win");
         if (h == Hit::RoundOver) deed("table/fillet");
-        if (game_.phase() == Fillet::Phase::Won && h == Hit::RoundOver) won_ = game_.pot(bet_), pay(won_), deed("RAGE_STAT_MINIGAME_FFF_HARDEST_PATTERN_COMPLETE");
+        if (game_.phase() == Fillet::Phase::Won && h == Hit::RoundOver) won_ = game_.pot(staked_), pay(won_), deed("RAGE_STAT_MINIGAME_FFF_HARDEST_PATTERN_COMPLETE");
         if (game_.phase() == Fillet::Phase::Lost && h == Hit::Finger) sound(rules_.lost);
     }
     void pressed(const std::string& id) override {
@@ -654,7 +657,7 @@ public:
         if (phase != Phase::Betting) {
             p.widgets.push_back(textAt("round", {x, table.y + 8, third, 24}, "Round " + std::to_string(game_.round()) + " of " + std::to_string(Strum::kRounds), 15, 1, Tone::Dim));
             p.widgets.push_back(textAt("notes", {x + third, table.y + 8, third, 24}, std::to_string(game_.done()) + " of " + std::to_string(game_.length()) + " notes", 15, 1, Tone::Dim, 0));
-            p.widgets.push_back(textAt("pot", {x + 2 * third, table.y + 8, third, 24}, phase == Phase::Lost ? "Lost" : "Now " + dollars(game_.pot(bet_)), 15, 1, Tone::Accent, 1));
+            p.widgets.push_back(textAt("pot", {x + 2 * third, table.y + 8, third, 24}, phase == Phase::Lost ? "Lost" : "Now " + dollars(game_.pot(staked_)), 15, 1, Tone::Accent, 1));
         }
         // The four strings: they light up as he plays them, and are there to be played.
         static constexpr const char* kKeys[] = {"X", "Y", "A", "B"};
@@ -672,7 +675,7 @@ public:
         if (phase == Phase::Betting) say = "Listen, then play the same. One wrong note and you lose your bet.";
         else if (phase == Phase::Listening) say = "Listen...";
         else if (phase == Phase::Playing) say = game_.left() < 0.4f ? "Hurry, your turn!" : "Your turn", tone = game_.left() < 0.4f ? Tone::Bad : Tone::Accent;
-        else if (phase == Phase::Choice) say = "Round won. The next tune is longer and raises it to " + dollars(game_.next(bet_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Choice) say = "Round won. The next tune is longer and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
         else if (phase == Phase::Won) say = "You take " + dollars(won_) + ".", tone = Tone::Good;
         else say = slow_ ? "Too slow. You lost your bet." : "That was number " + std::to_string(right_ + 1) + ". You lost your bet.", tone = Tone::Bad;
         p.widgets.push_back(textAt("say", {x, table.bottom() - 34, table.w - 28, 26}, say, 15, 1, tone, 0));
@@ -680,7 +683,7 @@ public:
         std::string start;
         if (phase == Phase::Choice) {
             p.widgets.push_back(buttonAt("ride", {low.x, low.y, low.w * 0.5f - 7, 52}, "Keep playing", "A"));
-            p.widgets.push_back(buttonAt("take", {low.x + low.w * 0.5f + 7, low.y, low.w * 0.5f - 7, 52}, "Take " + dollars(game_.pot(bet_)), "X", true, Tone::Dim));
+            p.widgets.push_back(buttonAt("take", {low.x + low.w * 0.5f + 7, low.y, low.w * 0.5f - 7, 52}, "Take " + dollars(game_.pot(staked_)), "X", true, Tone::Dim));
             start = "ride";
         } else if (onBets()) {
             betting(p, low, phase == Phase::Betting ? "Play" : "Play again");
@@ -696,6 +699,7 @@ public:
     }
     bool moving() const override { return game_.phase() == Strum::Phase::Listening || game_.phase() == Strum::Phase::Playing || struck_ > 0; }
     bool closable() const override { return onBets(); }
+    int64_t onTable() const override { return onBets() ? 0 : game_.phase() == Strum::Phase::Choice ? game_.pot(staked_) : staked_; }
 
 protected:
     bool onBets() const override {
@@ -710,7 +714,7 @@ protected:
         return Table::shortcut(k);
     }
     void take() {
-        won_ = game_.pot(bet_);
+        won_ = game_.pot(staked_);
         game_.take();
         pay(won_), focus_.clear();
         sound("games/dicegame/win");
@@ -725,7 +729,7 @@ protected:
         sound(sounds_.notes[size_t(n)]);
         if (h != Hit::RoundOver) return;
         focus_.clear(), sound(sounds_.round), deed("table/strum");
-        if (game_.phase() == Strum::Phase::Won) won_ = game_.pot(bet_), pay(won_), deed("RAGE_STAT_MINIGAME_TWITCH_HARDEST_SONG_COMPLETE");
+        if (game_.phase() == Strum::Phase::Won) won_ = game_.pot(staked_), pay(won_), deed("RAGE_STAT_MINIGAME_TWITCH_HARDEST_SONG_COMPLETE");
     }
     void pressed(const std::string& id) override {
         if (id == "less") change(-1);

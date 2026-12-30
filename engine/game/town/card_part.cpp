@@ -8,6 +8,7 @@ namespace {
 
 constexpr float kDt = 1.0f / kTicksPerSecond;
 constexpr const char* kStateKey = "cards";
+constexpr const char* kBetKey = "cards bet";
 constexpr size_t kMostNames = 64;
 
 class CardTableLogic : public EntityLogic {
@@ -25,7 +26,9 @@ public:
     }
 
     void begin(Game& g) override {
-        if (!g.story()) return;
+        story_ = g.story();
+        if (!story_) return;
+        returnBet(g, kBetKey);
         const auto it = g.story()->extras().find(kStateKey);
         if (it == g.story()->extras().end()) return;
         StateIo io(it->second);
@@ -41,7 +44,7 @@ public:
         screen_->step(kDt);
         for (const std::string& s : screen_->takeSounds()) g.sound(s, g.playerEye());
         if (!screen_->closed()) return;
-        screen_.reset();
+        shut();
         g.log("screen closed");
         World& w = g.world();
         const Entity* self = w.get(at_);
@@ -51,14 +54,22 @@ public:
 
     void event(Game& g, const Event& e) override {
         World& w = g.world();
-        if (e.type == Event::Type::Died && e.entity == w.player()) return screen_.reset();  // with what is on the table
+        if (e.type == Event::Type::Died && e.entity == w.player()) return shut();  // with what is on the table
         const Entity* self = e.type == Event::Type::Signal ? w.get(e.entity) : nullptr;
         if (!self || g.screen() || screen_) return;
         if (e.text == "play cards") play(g, *self);
         else if (e.text == "show gui" && e.text2 == "SHOWGUI_CARDS_PURCHASE") offer(g, *self);
     }
 
+    void state(StateIo& io) override {
+        if (!io.reading() && story_) keepBet(*story_, kBetKey, screen_.get());
+    }
+
 private:
+    void shut() {
+        screen_.reset();
+        if (story_) keepBet(*story_, kBetKey, nullptr);
+    }
     static TextSource texts(Game& g) {
         const GameAssets& a = g.assets();
         return [&a](const std::string& key) { return key.empty() ? std::string() : a.strings.get(key); };
@@ -124,6 +135,7 @@ private:
         }), true);
     }
 
+    Story* story_ = nullptr;
     std::unique_ptr<Screen> screen_;
     EntityId at_ = kNoEntity;
     bool sale_ = false, bought_ = false;
