@@ -24,7 +24,9 @@
 #include "engine/core/memory.h"
 #include "engine/game/app/doings.h"
 #include "engine/game/app/feedback.h"
+#include "engine/game/app/journal.h"
 #include "engine/game/app/menu.h"
+#include "engine/game/app/menu_facts.h"
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/town/shop.h"
@@ -742,6 +744,8 @@ public:
         if (Screen* s = game->screen()) s->page({874, 402});
         game->hud(), game->picture(), game->choices(), game->rising(), game->calm(), game->failed(), game->finished();
         for (const Game::Thing& t : game->things()) game->usable(t.item);
+        app::MenuFacts menu;
+        app::tellOfGame(menu, *game), app::readMarks(*game), app::quickChoices(*game);
         std::vector<Game::Hum> hums = game->hums();
         for (Game::Car* c : game->otherCars()) c->vehicle.middle();
         game->tune(options.damageToPlayer, options.aimAssist, options.skill, options.help);
