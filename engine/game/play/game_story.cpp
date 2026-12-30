@@ -47,8 +47,9 @@ constexpr float kInSight = 400;          // so near the goal nobody has to be le
 constexpr float kInTheThing = 60;         // what the goal is in may reach that far
 constexpr float kLookAbout = 3;           // seconds that somebody has who goes on with a saved game
 constexpr float kSaveEvery = 60;          // seconds
-constexpr float kFitToGoOn = 0.4f;         // of the health
+constexpr float kFitToGoOn = 0.4f;         // of the health: with less nobody goes on in the middle of a fight
 constexpr float kJumpBack = 200, kDropBack = 120;  // of whoever is saved in the air
+constexpr float kCarBack = 4000;           // the same of a vehicle
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kThrownOff = 480;          // so much speed lost at once is a crash that throws one off, 27 mph. Guess
@@ -332,6 +333,8 @@ void Game::store() {
         // Whoever lies dead as the level changes gets up in the next one as he would have here.
         const Actor& self = *world_->get(world_->player())->actor;
         float health = self.dead ? self.maxHealth : std::max(1.0f, self.health);
+        // Nor is it any use to go on with the last bit of health in the middle of a fight.
+        if (!unsettled(true) && !calm()) health = std::max(health, kFitToGoOn * self.maxHealth);
         Inventory::State things = inventory_.state();
         // A bandage works on, and a wingstick that is on its way back finds him, wherever he goes.
         if (!self.dead) health = std::min(self.maxHealth, health + std::max(0.0f, healing_));
@@ -368,34 +371,50 @@ void Game::store() {
         StateIo io;
         CarState c;
         c.map = assets_.map, c.at = car_->vehicle.position(), c.yaw = car_->vehicle.yaw(), c.boost = car_->vehicle.boostLeft();
+        if (const std::optional<Vec3> stood = driving() ? stoodLast() : std::nullopt) c.at = *stood, c.yaw = carStood_.yaw;
         c.driven = car_->driven, c.started = car_->started, c.key = car_->kind->key;
         c.io(io);
         extras[kCarPart] = std::move(io.bytes());
     }
 }
 
-bool Game::settled(bool leaves) const {
+// Nothing if it can be saved now, else why not.
+const char* Game::unsettled(bool leaves) const {
     // Then nothing of this level goes into the save.
-    if (world_ && options_.story && options_.story->settled()) return !options_.story->leaving();
-    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty()) return false;
-    if (!leaves && (!switchTo_.empty() || throwFor_ > 0)) return false;
+    if (world_ && options_.story && options_.story->settled()) return options_.story->leaving() ? "leaving" : nullptr;
+    if (!world_ || phase_ != Phase::Playing) return "not playing";
+    if (!playerAlive()) return "dead";
+    if (film_.running || director_) return "a film";
+    if (seat_) return seat_->name();
+    if (!leaves && !ride_.empty()) return "on a zipline";
+    if (!leaves && (!switchTo_.empty() || throwFor_ > 0)) return "his hands are busy";
     // A bolt in a wall does nothing any more, and it stays there for a long time.
-    if (!leaves && std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return false;
-    if (options_.story && options_.story->leaving()) return false;
-    if (std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failing(); })) return false;
+    if (!leaves && std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return "something flies";
+    if (options_.story && options_.story->leaving()) return "leaving";
     for (const auto& p : parts_)
-        if (p->busy()) return false;
-    return driving() ? car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() : motion_.grounded || (leaves && stoodLast());
+        if (p->failing() || (p->busy() && !(leaves && p->startsOver()))) return p->name();
+    if (driving()) return carStands() || (leaves && stoodLast()) ? nullptr : "the vehicle is off the ground";
+    return (motion_.grounded && ride_.empty()) || (leaves && stoodLast()) ? nullptr : "in the air";
 }
 
+bool Game::carStands() const { return car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck(); }
+
 std::optional<Vec3> Game::stoodLast() const {
-    if (!world_ || !stoodKnown_ || motion_.grounded || driving() || seat_ || !ride_.empty()) return {};
+    if (!world_ || seat_) return {};
+    if (driving()) {
+        // With all of a jump before it once more.
+        if (carStands() || !carStood_.known || length(car_->vehicle.position() - carStood_.at) > kCarBack) return {};
+        return carStood_.at;
+    }
+    if (!stoodKnown_ || (motion_.grounded && ride_.empty())) return {};
     Vec3 at = stood_;
     if (stoodOn_ != kNoEntity) {
         const Entity* on = world_->get(stoodOn_);
         if (!on || !on->present()) return {};
         at = on->origin + on->axis.toWorld(stoodLocal_);
     }
+    // From there he can ride down once more.
+    if (!ride_.empty()) return at;
     // Further on something may have shut behind him.
     const Vec3 d = motion_.feet - at;
     if (std::hypot(d.x, d.y) > kJumpBack || std::fabs(d.z) > kDropBack) return {};
@@ -403,19 +422,13 @@ std::optional<Vec3> Game::stoodLast() const {
 }
 
 bool Game::calm() const {
-    if (!settled()) return false;
+    if (unsettled(false)) return false;
     if (options_.story && options_.story->settled()) return true;
     for (const auto& p : parts_)
         if (p->fighting()) return false;
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return false;
     return true;
-}
-
-bool Game::canLeave() const {
-    if (!settled(true)) return false;
-    const Actor& self = *world_->get(world_->player())->actor;
-    return calm() || self.health >= kFitToGoOn * self.maxHealth;
 }
 
 bool Game::takeSaveWish() {
