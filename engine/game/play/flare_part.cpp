@@ -14,6 +14,7 @@ constexpr float kFarthest = 10000;     // where nothing else is said; also what 
 constexpr float kWakes = 0.12f;        // seconds until one is there once it is in sight
 constexpr float kSunAway = 12000;      // nothing farther hides it: the sky begins somewhere there
 constexpr int kSightsPerStep = 3;
+constexpr uint32_t kHides = kSightContents | kContentsShotClip;  // some rocks are marked as nothing but what stops bullets
 constexpr float kSeenAs = 1280.0f / 720;  // the parts are given for a picture of this shape
 
 struct Lamp {
@@ -68,7 +69,8 @@ class FlarePart : public GamePart {
             const Vec3 d = to(l, *e, eye);
             const float away = length(d);
             if ((!l.sun && away > reach(l)) || away < 1 || dot(d, ahead) < 0.3f * away) continue;
-            l.seen = away < l.clear * 1.5f || g.solids().sees(eye, eye + d * (1 - l.clear / away));
+            TraceHit hit;
+            l.seen = away < l.clear * 1.5f || !g.solids().trace(eye, eye + d * (1 - l.clear / away), kHides, hit);
             ++tried;
         }
         for (Lamp& l : lamps_) l.shown = clampf(l.shown + (l.seen ? dt : -dt) / kWakes, 0, 1);
