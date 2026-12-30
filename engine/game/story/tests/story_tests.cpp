@@ -1141,6 +1141,28 @@ TEST(starting_further_on) {
     CHECK(!startAtStep(r.story, r.decls, "nowhere") && r.story.jobs().state("jobs/wasteland1/hagar/dans_message") == JobState::Completed);
 }
 
+// Else whoever fails has one more of them with every try, and is asked for only one.
+TEST(what_a_job_lends_goes_back_when_it_fails) {
+    Rig r;
+    r.files["job/jobs/lent"] =
+        "{ edit = { acceptRewards = { num = 2; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/jobitems/flare\"; count = 2; }"
+        " item[1] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/coin\"; count = 5; } }"
+        " readyRewards = { num = 1; item[0] = { reward = \"JOBREWARD_ITEM_REMOVE\"; inventoryDecl = \"inventory/jobitems/flare\"; count = 2; } } } }";
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    const int coins = r.story.count("inventory/coin");
+    for (int i = 1; i <= 3; ++i) {
+        r.world->applyJob("jobs/lent", JobState::Accepted), r.steps(1);
+        CHECK(r.story.count("inventory/jobitems/flare") == 2 && r.story.count("inventory/coin") == coins + 5 * i);
+        if (i == 2) r.story.give("inventory/jobitems/flare", -1);  // one is used up
+        if (i == 3) break;
+        r.world->applyJob("jobs/lent", JobState::Failed), r.steps(1);
+        CHECK(r.story.count("inventory/jobitems/flare") == 0 && r.story.count("inventory/coin") == coins + 5 * i);  // the rest is his
+    }
+    r.world->applyJob("jobs/lent", JobState::ReadyToTurnIn), r.steps(1);
+    CHECK(r.story.count("inventory/jobitems/flare") == 0);
+}
+
 TEST(a_note_about_a_job_nobody_took) {
     Rig r;
     r.files["job/jobs/one"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 2; item[0] = \"note/one\"; item[1] = \"note/two\"; } } } }";
