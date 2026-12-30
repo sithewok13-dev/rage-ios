@@ -145,6 +145,75 @@ TEST(cars_and_people_have_shadows_in_the_sun) {
         }
 }
 
+// Where a corner of a shadow is on top of a wall and the next one is before it, or past the edge of a platform, nothing hangs in the air.
+TEST(shadows_leave_gaps_at_walls_and_edges) {
+    for (const int beside : {0, 1, 2}) {
+        Road r;
+        r.assets.car->spec.box = {{-80, -40, 5}, {80, 40, 65}};
+        const float end = beside == 2 ? 100.0f : -20000.0f;
+        std::vector<rig::Box> level{{{end, -20000, -50}, {20000, 20000, 0}}};
+        if (beside == 1) level.push_back({{-100, -2000, 0}, {100, 2000, 60}});
+        r.assets.solids.build(boxes(level));
+        CHECK(r.begin(""));
+        r.run(0.5);
+        DynamicFrame frame;
+        r.game->draw(frame);
+        size_t found = 0;
+        for (const Sprite& s : frame.sprites) {
+            if (!s.shadow || !s.over) continue;
+            ++found;
+            CHECK((s.gaps != 0) == (beside != 0) && s.gaps != (1u << 25) - 1);
+            for (int cell = 0; cell < 25; ++cell) {
+                if (s.gaps >> cell & 1) continue;
+                const Vec3 a = (*s.over)[size_t(cell / 5 * 6 + cell % 5)], b = (*s.over)[size_t(cell / 5 * 6 + cell % 5 + 7)];
+                CHECK(std::fabs(a.z - b.z) < 1 && (beside != 2 || std::min(a.x, b.x) >= 99));
+            }
+        }
+        CHECK(found >= 1);
+    }
+}
+
+// What burns the ground stays flat beside a step or a wall, going on inside of it: not up it like a ramp, nor ending before it.
+TEST(marks_stay_flat_beside_steps_and_walls) {
+    for (const float high : {0.0f, 3.0f, 20.0f, 60.0f, 4000.0f}) {  // of what stands there
+        Road r;
+        Scene scene;
+        scene.materials.resize(2);
+        scene.materials[1].albedoTexture = 0, scene.materials[1].alphaMode = AlphaMode::Blend;
+        Mesh m;
+        m.name = std::string(kSpriteMeshes) + "soot";
+        m.submeshes.emplace_back();
+        m.submeshes[0].material = 1;
+        scene.meshes.push_back(m);
+        r.assets.particles.addMark("soot"), r.assets.particles.bind(scene);
+        std::vector<rig::Box> level{{{-20000, -20000, -50}, {4100, 20000, 0}}};  // and it ends 100 behind the mark
+        if (high > 0) level.push_back({{3000, -2000, -10}, {3940, 2000, high}});
+        r.assets.solids.build(boxes(level));
+        CHECK(r.begin(""));
+        r.run(0.1);
+        r.game->leaveMark("soot", {4000, 0, 0}, 340);
+        DynamicFrame frame;
+        r.game->draw(frame);
+        size_t found = 0;
+        for (const Sprite& s : frame.sprites) {
+            if (s.material != 1 || !s.over) continue;
+            ++found;
+            CHECK(s.gaps != 0);  // past the edge
+            for (int cell = 0; cell < 25; ++cell)
+                for (const int corner : {0, 1, 6, 7}) {
+                    const Vec3 p = (*s.over)[size_t(cell / 5 * 6 + cell % 5 + corner)];
+                    if (s.gaps >> cell & 1) continue;
+                    CHECK(p.x <= 4101 && p.z > -0.1f && p.z < (high == 3 ? 3.1f : 0.1f));
+                }
+            for (int cell = 0; cell < 25; ++cell) {
+                const Vec3 a = (*s.over)[size_t(cell / 5 * 6 + cell % 5)], b = (*s.over)[size_t(cell / 5 * 6 + cell % 5 + 7)];
+                if (std::max(a.x, b.x) < 4000 && std::min(a.x, b.x) > 3880) CHECK(!(s.gaps >> cell & 1));
+            }
+        }
+        CHECK(found == 1);
+    }
+}
+
 TEST(vehicles_of_the_level_come_and_attack) {
     Road r;
     CHECK(r.begin(Road::enemy("near", 3000, 0) + Road::enemy("far", 19000, 19000) + Road::enemy("asleep", 3000, 1500, "", "startActive = false;")));

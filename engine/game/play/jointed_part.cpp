@@ -15,6 +15,11 @@ bool standsJointed(std::string_view className, std::string_view model) {
     return model.size() > 4 && lowerName(std::string(model.substr(model.size() - 4))) == ".md6" && std::find(std::begin(kKinds), std::end(kKinds), className) != std::end(kKinds);
 }
 
+bool hasOwnLamps(const Entity& e) {
+    // Not what one is to find and take: a crossbow and its bolts were all but gone on a dark floor.
+    return e.fields.boolean("renderModelInfo.privateLightOnly") && e.fields.text("inventoryDecl").empty() && e.fields.text("scriptObject.s_InventoryItem").empty();
+}
+
 bool isScenery(World& world, const Entity& e) {
     constexpr std::string_view kKinds[] = {"idStaticEntity", "idDynamicEntity", "idProp_Static", "idRegimeTile", "idFuncRotate", "idFuncSwing"};
     const Entity* at = &e;
@@ -52,7 +57,7 @@ class JointedPart : public GamePart {
         const CharacterModel* const m = g.assets().model(model);
         if (!m || m->mesh == kNone) return;
         Thing t;
-        t.id = e.id, t.mesh = m->mesh, t.scenery = isScenery(g.world(), e);
+        t.id = e.id, t.mesh = m->mesh, t.scenery = isScenery(g.world(), e), t.ownLamps = hasOwnLamps(e);
         std::vector<JointMatrix> joints;
         modelMatrices(m->model.skeleton, m->model.skeleton.bind, joints);
         skinningPalette(m->model.skeleton, joints, t.joints);
@@ -73,7 +78,7 @@ class JointedPart : public GamePart {
             const Vec3 rows[4] = {e->axis.x * t.scale.x, e->axis.y * t.scale.y, e->axis.z * t.scale.z, e->origin};
             for (int i = 0; i < 4; ++i) m.m[i * 4] = rows[i].x, m.m[i * 4 + 1] = rows[i].y, m.m[i * 4 + 2] = rows[i].z;
             DynamicInstance& drawn = frame.add(t.mesh, m);
-            drawn.scenery = t.scenery;
+            drawn.scenery = t.scenery, drawn.ownLamps = t.ownLamps;
             frame.pose(drawn, t.joints.data(), t.joints.size());
         }
     }
@@ -83,6 +88,7 @@ class JointedPart : public GamePart {
         uint32_t mesh = kNone;
         Vec3 scale;
         bool scenery = false;
+        bool ownLamps = false;
         std::vector<JointMatrix> joints;
     };
     std::vector<Thing> things_;

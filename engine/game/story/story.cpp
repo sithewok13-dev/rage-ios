@@ -2,6 +2,7 @@
 #include "engine/game/story/action_script.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <sstream>
@@ -35,7 +36,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!", *const kNextOne = "next one";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!", *const kNextOne = "next one", *const kBuild = "build";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -786,11 +787,49 @@ bool Story::overHere() const {
 
 constexpr float kByTheMark = 300;
 const char* const kPlants = "inventory/ingredients/";
+const char* const kFerries[] = {"jobs/travel/to_wellspring", "jobs/travel/to_subway"};  // from one open country to the town of the other
+
+// "wasteland1" of "game/wasteland1/wellspring", and of "jobs/wasteland1/wellspring/x".
+std::string landOf(const std::string& name) {
+    const size_t from = name.find('/'), to = from == std::string::npos ? from : name.find('/', from + 1);
+    return to == std::string::npos ? std::string() : name.substr(from + 1, to - from - 1);
+}
+
 constexpr float kBeforeGate = 300;  // from it
+
+// A job of the other open country, for whoever has gone back to this one: nothing here is a place of it, and no way out leads
+// there. Somebody in the town takes the player across, and who is outside has to go into the town first.
+void Story::byFerry(World& world, Objective& o) {
+    const Entity* const mark = world.get(o.entity);
+    const std::string land = landOf(o.job), mine = landOf(map_);
+    if (land.empty() || land == mine || (o.hasPlace && (!mark || mark->className != "idVolume_ShowGui_Leveltransition"))) return;
+    std::string town, ferry;
+    for (const char* const f : kFerries) {
+        const Field* const d = decls_.find("job", f);
+        const std::string to = d ? levelOf(d->text("edit.jobAutoTransitionInfo.acceptSpawnInfo.mapName")) : "";
+        if (landOf(to) == mine) town = to;
+        if (landOf(to) == land && jobs_.available(f, query(), true)) ferry = f;
+    }
+    if (town.empty() || ferry.empty()) return;
+    if (isOpenCountry(map_)) {
+        placeIs(world, wayOut(world, [&](const std::string& map) { return map == town; }), o);
+        return;
+    }
+    if (map_ != town) return;
+    for (const Entity& e : world.entities()) {
+        const std::string talks = isFriendly(e) && e.present() && !(e.actor && e.actor->dead) ? e.fields.text("aiEditable.interactions.playerInteraction") : "";
+        if (talks.empty()) continue;
+        const Interactions& all = interactions(talks, e.fields.text("npcName"));
+        if (std::none_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return sameName(i.job, ferry); }) || !placeIs(world, &e, o)) continue;
+        o.personKey = e.fields.text("npcName");
+        return;
+    }
+}
 
 // The main story may only have a mark in some other level. Whoever is done with a side job then needs the way out.
 Objective Story::objective(World& world) {
     Objective o = nextGoal(world);
+    byFerry(world, o);
     // Somebody wants a plant, and the one that the mark is for has been picked long ago, and sold: then the nearest that still stands.
     if (const Field* const job = jobs_.state(o.job) == JobState::Accepted ? decls_.find("job", o.job) : nullptr; job && o.personKey.empty()) {
         const Entity *const mark = world.get(o.entity), *const p = world.get(world.player());
@@ -1538,7 +1577,21 @@ void infoState(StateIo& io, SaveInfo& info, bool& newer) {
 
 }  // namespace
 
+namespace {
+std::atomic<int> thisBuild{0};
+}
+
+void Story::setBuild(int build) { thisBuild = build > 1 ? build : 0; }  // 1: without a history of its own, see apple/version.cmake
+int Story::build() { return thisBuild; }
+
 void Story::state(StateIo& io) {
+    if (!io.reading()) {
+        StateIo own;
+        int is = thisBuild;
+        own.io(is);
+        if (is > 0) extras_[kBuild] = std::move(own.bytes());
+        else extras_.erase(kBuild);
+    }
     io.io(spot_), io.io(playSeconds_);
     const auto number = [&](int& n) { io.io(n); };
     const auto bytes = [&](std::vector<uint8_t>& b) { io.io(b); };
@@ -1628,8 +1681,9 @@ std::vector<Entrance> Story::entrances() const {
 
 void Story::forgetEntrances() { extras_.erase(kEntered); }
 
-std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes, bool* over) {
+std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes, bool* over, int* build) {
     if (over) *over = false;
+    if (build) *build = 0;
     StateIo io(bytes);
     SaveInfo info;
     bool newer = false;
@@ -1640,6 +1694,12 @@ std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes, bo
     story.state(io);
     if (io.failed()) return {};
     if (over) *over = story.jobs_.state(kLastJob) == JobState::Completed;
+    if (const auto it = story.extras_.find(kBuild); build && it != story.extras_.end()) {
+        StateIo own(it->second);
+        int is = 0;
+        own.io(is);
+        if (!own.failed() && is > 0) *build = is;
+    }
     return story.entrances();
 }
 

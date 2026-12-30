@@ -132,3 +132,13 @@ TEST(what_only_stands_about_is_scenery) {
         if (e.name == "later") ++off, CHECK(!e.active && !isScenery(r.world, e));
     CHECK(off == 1);
 }
+
+// A gun on a dark floor is still seen, however the level wants it lit.
+TEST(what_one_is_to_take_is_lit_like_the_rest) {
+    rage::game::test::Rig r;
+    using rage::game::test::entity;
+    const std::string own = "renderModelInfo = { privateLightOnly = true; } ";
+    CHECK(r.load(entity("switch", "idMover", own) + entity("plain", "idMover", "") + entity("bolts", "idProp_Moveable", own + "inventoryDecl = \"ammo/x\";") + entity("bow", "idMover", own + "scriptObject = { s_InventoryItem = \"ammo/x\"; }")));
+    CHECK(hasOwnLamps(*r.world.find("switch")));
+    for (const char* name : {"plain", "bolts", "bow"}) CHECK(!hasOwnLamps(*r.world.find(name)));
+}

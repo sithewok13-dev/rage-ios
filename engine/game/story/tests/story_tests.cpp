@@ -730,6 +730,40 @@ TEST(the_way_to_what_lies_outside) {
     CHECK(o.noteKey == "#tower" && o.hasPlace && o.entity == r.world->find("out")->id);
 }
 
+// A job of the other country, for whoever has gone back to the first one: out there the way leads into the town, and in it to
+// who takes people across, not out again.
+TEST(a_job_of_the_other_country_leads_to_the_ferryman) {
+    const auto ferry = [](const std::string& town) {
+        return "{ edit = { jobType = \"JOBTYPE_JUSTGUI\"; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/west/crossed\"; } } "
+               "jobAutoTransitionInfo = { acceptSpawnInfo = { mapName = \"game/" + town + "\"; } } } }";
+    };
+    for (const bool open : {true, false}) for (const std::string map : {"game/west/west", "game/west/town"}) {
+        Rig r;
+        r.files["job/jobs/travel/to_wellspring"] = ferry("west/town"), r.files["job/jobs/travel/to_subway"] = ferry("east/city");
+        r.files["job/jobs/west/crossed"] = "{ edit = { } }";
+        r.files["job/jobs/east/city/gates"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/gates\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gates_in_the_east\"; } } }";
+        r.files["jobnotes/note/gates"] = "{ edit = { jobDeclReference = \"jobs/east/city/gates\"; hudInformation = \"#gates\"; } }";
+        r.files["aiplayerinteraction/talk/ferry"] = "{ edit = { interactList = { num = 1; item[0] = { interactionJob = \"jobs/travel/to_subway\"; } } } }";
+        const bool town = map == "game/west/town";
+        r.files["map/" + map] = entity("spot", "idPlayerStart", at(0, 0)) +
+                                entity("near", "idVolume_ShowGui_Leveltransition", at(200, 0) + kBox + "targets = { num = 1; item[0] = \"to_cave\"; }") +
+                                entity("to_cave", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/west/cave\";") +
+                                entity("far", "idVolume_ShowGui_Leveltransition", at(900, 0) + kBox + "targets = { num = 1; item[0] = \"to_other\"; }") +
+                                entity("to_other", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/west/" + (town ? "west" : "town") + "\";") +
+                                (town ? entity("ferryman", "idAI2", at(300, 300) + "npcName = \"#ferryman\"; aiEditable = { interactions = { playerInteraction = \"talk/ferry\"; } }") : "");
+        r.story.newGame(map, "spot");
+        CHECK(r.enter());
+        r.world->applyJob("jobs/west/crossed", JobState::Accepted);
+        if (open) r.world->applyJob("jobs/west/crossed", JobState::Completed);
+        r.world->applyJob("jobs/east/city/gates", JobState::Accepted);
+        const Objective o = r.story.objective(*r.world);
+        CHECK(o.job == "jobs/east/city/gates" && o.noteKey == "#gates");
+        // As long as nobody takes him across it is as ever: nothing out there, and out of the town.
+        if (open) CHECK(o.hasPlace && o.entity == r.world->find(town ? "ferryman" : "far")->id && o.personKey == (town ? "#ferryman" : ""));
+        else CHECK(o.hasPlace == town && (!town || o.entity == r.world->find("far")->id));
+    }
+}
+
 TEST(a_note_leads_to_what_gives_the_next_one) {
     Rig r;
     r.files["job/jobs/blast"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"cave_door_outside\"; } "

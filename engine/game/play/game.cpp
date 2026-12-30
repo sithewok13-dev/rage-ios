@@ -133,7 +133,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), shotLights_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = farBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = farBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), hold_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
     walls_.clear(), blockers_.clear(), grindsAt_ = wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, noBombCar_ = 0, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), allBehind_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -242,7 +242,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     for (const Entity& e : world_->entities()) {
         if (const auto it = assets_.objects.find(lowerName(e.name)); it != assets_.objects.end() && it->second.mesh != kNone)
             objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos || e.className == "idProp_Explosive",
-                objects_.back().second.scenery = !objects_.back().second.blinks && isScenery(*world_, e);
+                objects_.back().second.scenery = !objects_.back().second.blinks && isScenery(*world_, e), objects_.back().second.ownLamps = hasOwnLamps(e);
         showSpawned(e);
         // A door is held by its hinge; one aims for the middle of the leaf, wherever that is.
         if (e.className == "idDoor_Parametric" && assets_.shapes)
@@ -574,6 +574,7 @@ void Game::stepFall(float wish) {
 }
 
 void Game::stepHall(float wish) {
+    constexpr float kBesideIt = 60;  // about a square of the search
     Hall& h = hall_;
     if (!h.asks) return;
     if (!assets_.roads.empty() || length(motion_.feet - h.at) > kHallWide || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
@@ -590,7 +591,11 @@ void Game::stepHall(float wish) {
     h.asks = false;
     if (h.pit.state() != PitSearch::State::Pit || !nothingHelps(h.pit.reached(), 90)) return;
     const Vec3 here = motion_.feet;
-    const auto below = [&](Vec3 p) { return length(p - here) < kHallWide && p.z < h.at.z + kDeepFall; };
+    // Where he does not get to from here he was before he fell, even if it lies hardly any higher.
+    const Aabb& all = h.pit.reached();
+    const auto below = [&](Vec3 p) {
+        return p.z < h.at.z + kDeepFall && p.x > all.min.x - kBesideIt && p.x < all.max.x + kBesideIt && p.y > all.min.y - kBesideIt && p.y < all.max.y + kBesideIt && p.z < all.max.z + kBesideIt;
+    };
     earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return below(p.at); }), earlier_.end());
     if (h.known && !below(h.from.at)) safePlace_ = h.from.at, safeYaw_ = h.from.yaw, safeOn_ = h.from.on, safeLocal_ = h.from.local;
     else safePlace_ = here, leaveDeadlyPlace(true);
@@ -2294,7 +2299,7 @@ void Game::showSpawned(const Entity& e) {
     const auto it = assets_.props.find(lowerName(e.fields.text("renderModelInfo.model")));
     if (it == assets_.props.end() || it->second == kNone) return;
     if (std::any_of(objects_.begin(), objects_.end(), [&](const auto& o) { return o.first == e.id; })) return;
-    objects_.push_back({e.id, {it->second, {1, 1, 1}, {1, 1, 1, 1}, false}});
+    objects_.push_back({e.id, {it->second, {1, 1, 1}, {1, 1, 1, 1}, false}}), objects_.back().second.ownLamps = hasOwnLamps(e);
 }
 
 void Game::handle(const Event& e) {
@@ -2777,6 +2782,7 @@ HudState Game::hud() const {
         h.wayMeters = length(wayTo_ - motion_.feet) / kUnitsPerMeter;
         const Bandit* const man = wayMan();
         if (wayToCar_) h.wayName = "Your vehicle";
+        else if (wayFoe_) h.wayName = "Enemy";
         // The arrow only turns to the sides, and he may stand on a gallery.
         else if (man) h.wayName = whereIs(*man);
         h.wayWaits = !driving() && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
@@ -2859,7 +2865,7 @@ void Game::drawAll(DynamicFrame& frame) {
         // There are hundreds of those panels.
         if (!e.present() || (e.className == "idRegimeTile" && !e.fields.boolean("damageable") && lengthSq(e.origin - motion_.feet) > kPanelsSeen * kPanelsSeen)) continue;
         DynamicInstance& drawn = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale));
-        drawn.scenery = object.scenery;
+        drawn.scenery = object.scenery, drawn.ownLamps = object.ownLamps;
         Vec4& tint = drawn.tint;
         tint = object.tint;
         if (object.flared >= 0) {

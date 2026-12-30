@@ -584,8 +584,9 @@ private:
     // game_effects.cpp
     void throwOwnCase();
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
-    // Lays what is large and flat on the ground as it is there, with its ups and downs.
-    void layOnGround(Sprite& s) const;
+    // Lays what is large and flat on the ground as it is there, with its ups and downs. `level`: where a step, a wall
+    // or a stone rises from a level floor, it goes on inside of that, instead of up it or ending before it.
+    void layOnGround(Sprite& s, bool level = false) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
     void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware);  // deeds.cpp
@@ -632,6 +633,8 @@ private:
     Locks locksOnTheWay();
     EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
+    std::set<EntityId> byGoal_;                         // locked doors that nothing but the goal itself opens: no way to it leads through them
+    EntityId byGoalFor_ = kNoEntity;                    // that goal
     std::set<EntityId> allBehind_;                      // doors that nothing on this side opens
     std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
     size_t fieldsAsked_ = 0;
@@ -991,10 +994,15 @@ private:
     std::vector<Vec3> beyondGap_;  // the road near, if there is one before it and nothing leads straight past it
     std::optional<Vec3> obstacle_;  // that it leads round
     ArrowSway sway_;
+    ArrowHold hold_;
+    bool wayFoe_ = false;  // the arrow shows who has to fall first, see GamePart::foe
+    void holdArrow();
+    bool atHand() const;  // what the arrow leads to can be used from here
     OutOfReach noCar_;
     int missed_ = 0;  // how often he has tried for long
     void watchArrow();
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
+    bool outNarrow_ = false;     // outSearch_ looks once more in small squares, as the large ones led nowhere
     bool downMountain_ = false;  // or a long way down to another road: the nearest one draws him back to the cliff
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred

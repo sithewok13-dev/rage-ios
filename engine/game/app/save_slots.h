@@ -18,6 +18,7 @@ struct SaveSlot {
     game::SaveInfo info;
     std::string problem;
     bool over = false;  // the story has ended there: whoever goes on with it only sees the end again
+    bool newer = false;  // written by a newer version of the app than this one
     // Where the game came into its level, and into the one before that. One that is not `good` is not there.
     std::vector<SaveSlot> entrances;
     std::vector<SaveSlot> earlier;  // the saves before it that can be read, the newest first; see story/save_history.h

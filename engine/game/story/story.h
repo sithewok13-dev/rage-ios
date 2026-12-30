@@ -179,7 +179,11 @@ public:
     // Where this game came in, the newest first. A save tells it too, so that one can say which files belong to it.
     std::vector<Entrance> entrances() const;
     void forgetEntrances();
-    static std::vector<Entrance> readEntrances(const std::vector<uint8_t>& bytes, bool* over = nullptr);
+    static std::vector<Entrance> readEntrances(const std::vector<uint8_t>& bytes, bool* over = nullptr, int* build = nullptr);
+    // The number of this version of the app, which goes into every save, 0 if it is not known. `build` above is that of the
+    // version that wrote the save, 0 for those from before build 1700. Whoever has put an older version back on is told.
+    static void setBuild(int build);
+    static int build();
     // Replaces everything, or nothing if the bytes are no good. Then load map() and call entered(): the level
     // goes on where it was, the player in the same place.
     bool load(const std::vector<uint8_t>& bytes, std::string& error);
@@ -212,6 +216,7 @@ private:
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
     void keepNext(World& world);
     Objective nextGoal(World& world);
+    void byFerry(World& world, Objective& o);  // if it lies in the other open country: to whoever takes the player there
     bool overHere() const;  // a level that is only there for side jobs, and those are done
     std::string noteOf(const std::string& job) const;  // the newest of a job under way
     std::string personOf(const std::string& job) const;  // whom a job under way without a note sends the player to

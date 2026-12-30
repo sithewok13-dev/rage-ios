@@ -1,6 +1,7 @@
 #include "engine/game/app/menu_facts.h"
 
 #include <algorithm>
+#include <array>
 
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/area_map.h"
@@ -19,7 +20,7 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
     f.played = game.story() ? game.story()->playSeconds() : 0;
     f.map = hasAreaMap(game.assets().map);
     f.journal = readJournal(game);
-    static constexpr const char* kGroups[] = {"Weapons", "To throw", "Everything else"};
+    static constexpr const char* kGroups[] = {"Weapons", "To throw", "To use", "Ammo", "Parts", "Recipes", "Collector cards", "Everything else"};
     const bool hands = !game.driving() && game.playerAlive();
     f.workbench = hands && !game.screen();
     f.race = game::Race::of(game) != nullptr;
@@ -30,17 +31,22 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
                 if (const std::set<std::string> maps = story->levelsOf(o.job); !p.map.empty() && maps.count(p.map)) p.wanted = true;
         }
     f.things.clear();
-    for (const char* const group : kGroups)
-        for (const game::Game::Thing& t : game.things()) {
-            const bool weapon = game::isWeapon(t.item), thrown = game::isThrowable(t.item);
-            if (group != kGroups[weapon ? 0 : thrown ? 1 : 2]) continue;
-            MenuFacts::Thing m;
-            m.item = t.item, m.title = t.name, m.group = group, m.held = t.held;
-            if (t.count > 1) m.detail = std::to_string(t.count);
-            if (!weapon && !thrown) m.use = game.usable(t.item);
-            m.usable = hands && !t.held && (weapon || thrown || !m.use.empty() || game::isBandage(t.item));
-            f.things.push_back(std::move(m));
-        }
+    std::array<std::vector<MenuFacts::Thing>, std::size(kGroups)> sorted;
+    for (const game::Game::Thing& t : game.things()) {
+        const bool weapon = game::isWeapon(t.item), thrown = game::isThrowable(t.item);
+        MenuFacts::Thing m;
+        m.item = t.item, m.title = t.name, m.held = t.held;
+        if (t.count > 1) m.detail = std::to_string(t.count);
+        if (!weapon && !thrown) m.use = game.usable(t.item);
+        const bool used = !m.use.empty() || game::isBandage(t.item);
+        m.usable = hands && !t.held && (weapon || thrown || used);
+        const auto in = [&](const char* folder) { return t.item.rfind(folder, 0) == 0; };
+        const size_t group = weapon ? 0 : thrown ? 1 : used ? 2 : in("ammo/") ? 3 : in("inventory/ingredients/") ? 4 : in("inventory/recipes/") ? 5 : in("inventory/collectorcard/") ? 6 : 7;
+        m.group = kGroups[group], m.aside = group > 2;
+        sorted[group].push_back(std::move(m));
+    }
+    for (std::vector<MenuFacts::Thing>& all : sorted)
+        for (MenuFacts::Thing& m : all) f.things.push_back(std::move(m));
     f.feats.clear();
     if (game.deeds() && game.story()) {
         // Of a copy: the game itself is to notice, and to say, when one is reached.

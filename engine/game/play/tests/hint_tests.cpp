@@ -153,7 +153,7 @@ TEST(who_stands_still_at_the_beginning_is_told_how_to_walk_and_to_look_for_the_w
         r.run(4);
         CHECK(r.logged("hint own/walk") == (kind == 0 ? 1 : 0) && r.shown().empty() == (kind != 0));
         r.run(0.5, go);
-        r.run(60);
+        r.run(30);
         CHECK(r.logged("hint own/way_out") == 0 && r.shown().empty());
         r.run(20);
         CHECK(r.logged("hint own/way_out") == (kind < 2 ? 1 : 0));
@@ -170,7 +170,7 @@ TEST(the_way_out_is_not_spoken_of_before_all_has_been_said) {
     o.story = &story;
     CHECK(r.start("", o));
     r.walk();
-    r.run(70);
+    r.run(35);
     for (int i = 0; i < 4; ++i) {  // one sentence after the other, with a moment between them
         r.game->message("", "What there is to know", 5);
         r.run(5.5);
@@ -291,7 +291,7 @@ TEST(who_sets_out_with_few_supplies_hears_of_it_once) {
         const char* const maps[] = {"game/land/land", "game/land/dig", "game/land/other", "game/land/land"};
         Outfitter r(maps[kind], "jobs/dig");
         r.game->give("inventory/currency/currency_unit", 50), r.game->give("inventory/health/bandages", 2);
-        if (kind == 3) r.run(45);
+        if (kind == 3) r.run(60);
         r.take();
         r.run(4);
         CHECK(r.shown() == (kind < 2 ? "You have only 2 bandages. Shops in town sell more." : ""));
@@ -439,7 +439,7 @@ TEST(who_carries_the_letter_hears_once_what_it_ends) {
         if (kind != 5) r.take();
         r.run(8);
         CHECK(r.shown() == (kind == 0 ? gun : kind == 1 ? fetch : kind == 2 ? plan : ""));
-        r.run(40);
+        r.run(20);
         CHECK(r.shown().empty() && r.logged("hint own/last_call/") == (kind < 3 ? 1 : 0));
     }
 }
@@ -461,7 +461,7 @@ TEST(who_moves_on_hears_once_of_the_race_he_leaves_behind) {
         if (kind == 4) r.game->world().applyJob(flight, JobState::Accepted);
         r.run(8);
         CHECK((r.shown().find("still wants to race you") != std::string::npos) == (kind == 0) && (r.shown().find("Get your prize") == 0) == (kind == 1));
-        r.run(40);
+        r.run(20);
         CHECK(r.shown().empty() && r.logged("hint own/last_call/starky") == (kind < 2 ? 1 : 0));
     }
 }
@@ -477,7 +477,7 @@ TEST(who_goes_to_the_blockade_hears_once_what_it_closes) {
         if (kind != 2) r.take();
         r.run(8);
         CHECK((r.shown().find("Strum in Subway Town will be closed") == 0) == song && (r.shown().find("collector card") != std::string::npos) == card);
-        r.run(40);
+        r.run(20);
         CHECK(r.shown().empty() && r.logged("hint own/last_call/blockade") == (song || card ? 1 : 0));
     }
 }

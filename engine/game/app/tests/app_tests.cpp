@@ -651,6 +651,38 @@ TEST(after_the_end_continue_leads_to_before_the_last_mission) {
     CHECK(std::none_of(m.rows().begin(), m.rows().end(), [](const MenuRow& r) { return r.title == "See the end again"; }) && press(m, "Continue").entrance == -1);
 }
 
+TEST(an_older_version_says_that_a_save_is_from_a_newer_one) {
+    Folder folder;
+    rig::Rig rig;
+    rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    std::string error;
+    game::Campaign c;
+    c.open(rig.assets.decls, slotFile(folder.path, 0));
+    const auto slot = [&] { return readSlots(folder.path)[0]; };
+    const auto saved = [&](int build) { return game::Story::setBuild(build), c.write(c.story().save(5000), error); };
+    c.story().goTo("game/open", "in");
+    CHECK(c.story().goThere() && saved(0));
+    game::Story::setBuild(1800);
+    CHECK(slot().good && !slot().newer);  // as before there was a number in it
+    CHECK(saved(1801) && !slot().newer);
+    game::Story::setBuild(1800);
+    CHECK(slot().good && slot().newer);
+
+    MenuFacts f;
+    f.story = true, f.slots = readSlots(folder.path), f.slotTitle[0] = "The open country";
+    Menu m;
+    m.open(f, {});
+    const MenuRow& on = m.rows()[size_t(find(m, "Continue"))];
+    CHECK(on.ask.find("newer version") != std::string::npos && !on.answer.empty() && on.enabled);
+
+    CHECK(c.resume(error) && c.map() == "game/open" && saved(1800) && !slot().newer);  // once it has been saved here
+    f.slots = readSlots(folder.path);
+    m.open(f, {});
+    CHECK(m.rows()[size_t(find(m, "Continue"))].ask.empty());
+    game::Story::setBuild(0);
+    CHECK(!slot().newer);
+}
+
 TEST(who_keeps_dying_is_offered_a_way_out) {
     Deaths d;
     CHECK(!d.died("game/a", 100) && !d.died("game/a", 80) && d.died("game/a", 95));
@@ -761,7 +793,7 @@ TEST(sizes_and_times_are_said_roughly) {
     CHECK(sizeText(0) == "1 MB" && sizeText(34'800'000) == "35 MB" && sizeText(1'208'000'000) == "1.2 GB");
     CHECK(roughTime(5) == "less than a minute" && roughTime(59) == "about a minute" && roughTime(61) == "about 2 minutes" && roughTime(23 * 60) == "about 25 minutes");
     CHECK(roughTime(3600) == "about an hour" && roughTime(95 * 60) == "about 1½ hours" && roughTime(3 * 3600) == "about 3 hours" && roughTime(1e12) == "several days" && roughTime(NAN) == "several days");
-    CHECK(addFilesText("iPad").find("On My iPad") != std::string::npos);
+    CHECK(addFilesText("iPad").find("into this iPad.") != std::string::npos);
 }
 
 // ---- The menu.
@@ -914,7 +946,6 @@ TEST(menu_says_what_paused_the_game) {
 // The app has a name of its own, and its folder in Files that name: every sentence that leads there says it.
 TEST(ways_to_the_files_name_the_app) {
     const std::string way = "On My iPad, then " + std::string(kAppName);
-    CHECK(addFilesText("iPad").find(way) != std::string::npos);
     std::string all;
     for (const GuidePart& p : gettingStarted("iPad")) all += p.text + "\n";
     CHECK(all.find(way) != std::string::npos && all.find("onto " + std::string(kAppName)) != std::string::npos);
@@ -1329,6 +1360,40 @@ TEST(things_and_levels_are_picked) {
     CHECK(press(m, "Test level (built in)").kind == Do::TestLevel);
 }
 
+// Late in the game there are dozens of jobs that are done, and a bag of many screens.
+TEST(long_lists_are_folded_until_somebody_asks_for_them) {
+    const auto has = [](const Menu& m, const char* title) { return std::any_of(m.rows().begin(), m.rows().end(), [&](const MenuRow& r) { return r.title == title; }); };
+    MenuFacts f = playing();
+    f.journal.jobs = {{"Main", "What to do", JournalJob::State::Open, "jobs/main", true}};
+    for (int i = 0; i < 30; ++i) f.journal.jobs.push_back({"Old " + std::to_string(i), "", JournalJob::State::Done});
+    Menu m;
+    m.open(f, {}, MenuPage::Jobs);
+    const size_t closed = m.rows().size();
+    int at = find(m, "Done");
+    CHECK(at == int(closed) - 1 && m.rows()[size_t(at)].value == "30" && !m.rows()[size_t(at)].on && !has(m, "Old 0"));
+    // By keys alone, with the focus staying on it.
+    for (int i = 0; i < 40; ++i) m.key(MenuKey::Down);
+    CHECK(m.focus() == at && m.key(MenuKey::Accept).kind == Do::None && m.page() == MenuPage::Jobs && !m.canGoBack());
+    CHECK(m.rows().size() == closed + 30 && m.focus() == at && m.rows()[size_t(at)].on);
+    m.update(f);  // stays as it is while the menu is open
+    CHECK(m.rows().size() == closed + 30);
+    m.key(MenuKey::Accept);
+    CHECK(m.rows().size() == closed && m.focus() == at);
+    m.key(MenuKey::Accept);
+    m.open(f, {}, MenuPage::Jobs);
+    CHECK(m.rows().size() == closed);
+
+    for (const int parts : {5, 30}) {
+        f.things = {{"weapon/a", "Rifle", "", "Weapons", false, true}};
+        for (int i = 0; i < parts; ++i) f.things.push_back({"inventory/ingredients/" + std::to_string(i), "Part " + std::to_string(i), "", "Parts", false, false, "", true});
+        m.open(f, {}, MenuPage::Things);
+        CHECK(has(m, "Rifle") && has(m, "Part 0") == (parts == 5));
+        at = find(m, "Parts");
+        CHECK(at >= 0 && m.rows()[size_t(at)].folds == (parts == 30));
+        if (parts == 30) press(m, "Parts"), CHECK(find(m, "Part 29") == at + 30);
+    }
+}
+
 TEST(the_player_picks_the_job_that_the_arrow_leads_to) {
     using State = JournalJob::State;
     MenuFacts f = playing();
@@ -1337,11 +1402,12 @@ TEST(the_player_picks_the_job_that_the_arrow_leads_to) {
     m.open(f, {}, MenuPage::Jobs);
     MenuCommand c = press(m, "Aside");
     CHECK(c.kind == Do::FollowJob && c.item == "jobs/aside");
+    CHECK(m.rows().back().title == "Done" && press(m, "Done").kind == Do::None);
     CHECK(press(m, "Silent").kind == Do::None && press(m, "Over").kind == Do::None);
     // Once more, and it is left to the story again.
     f.journal.jobs[0].followed = false, f.journal.jobs[1].followed = f.journal.jobs[1].picked = true;
     m.update(f);
-    for (const MenuRow& r : m.rows()) CHECK(r.on == (r.title == "Aside" || r.title == "Over"));
+    for (const MenuRow& r : m.rows()) CHECK(r.on == (r.title == "Aside" || r.title == "Done" || r.title == "Over"));
     c = press(m, "Aside");
     CHECK(c.kind == Do::FollowJob && c.item.empty());
 }
@@ -1352,28 +1418,64 @@ TEST(the_menu_fits_the_screens) {
         for (int page = 0; page < int(MenuPage::Confirm); ++page) {
             Menu m;
             m.open(playing(), {}, MenuPage(page));
-            const MenuLayout l = layMenu(m, a, textHeight);
-            CHECK(l.rows.size() == m.rows().size() && l.tabs.size() == m.tabs().size());
-            CHECK(l.card.x >= a.left && l.card.y >= a.top && l.card.right() <= a.width - a.right && l.card.bottom() <= a.height - a.bottom);
-            CHECK(l.list.h > 180 && l.list.w > 400 && l.list.bottom() <= l.card.bottom());
-            for (const MenuBox& t : l.tabs) CHECK(t.bottom() <= l.card.bottom() && t.h >= 40 && t.right() < l.list.x);
-            float y = 0;
-            for (size_t i = 0; i < l.rows.size(); ++i) {
-                const MenuLayout::Row& r = l.rows[i];
-                CHECK(r.box.y >= y && r.box.w <= l.list.w);
-                y = r.box.bottom();
-                CHECK(r.title.w > 60 || m.rows()[i].kind == MenuRow::Kind::Map);
-                CHECK(r.title.y >= r.box.y && r.detail.bottom() <= r.box.bottom());
-                if (r.bar.w > 0) CHECK(r.bar.x >= r.title.right() && r.bar.right() <= r.value.x);
-            }
-            CHECK(l.listHeight >= y);
-            // Whatever has the focus can be seen.
-            float at = 0;
-            for (int i = 0; i < int(l.rows.size()); ++i) {
-                at = l.scrollTo(i, at);
-                CHECK(l.rows[size_t(i)].box.y >= at - 0.01f && (l.rows[size_t(i)].box.bottom() <= at + l.list.h + 0.01f || l.rows[size_t(i)].box.h > l.list.h));
+            for (const float text : {1.0f, 1.4f}) {
+                const MenuLayout l = layMenu(m, a, textHeight, text);
+                CHECK(l.rows.size() == m.rows().size() && l.tabs.size() == m.tabs().size());
+                CHECK(l.card.x >= a.left && l.card.y >= a.top && l.card.right() <= a.width - a.right && l.card.bottom() <= a.height - a.bottom);
+                CHECK(l.list.h > 180 && l.list.w > 400 && l.list.bottom() <= l.card.bottom());
+                for (const MenuBox& t : l.tabs) CHECK(t.bottom() <= l.card.bottom() && t.h >= 40 && t.right() < l.list.x);
+                float y = 0;
+                for (size_t i = 0; i < l.rows.size(); ++i) {
+                    const MenuLayout::Row& r = l.rows[i];
+                    CHECK(r.box.y >= y && r.box.w <= l.list.w);
+                    y = r.box.bottom();
+                    CHECK(r.title.w > 60 || m.rows()[i].kind == MenuRow::Kind::Map);
+                    CHECK(r.title.y >= r.box.y && r.detail.bottom() <= r.box.bottom());
+                    if (r.bar.w > 0) CHECK(r.bar.x >= r.title.right() && r.bar.right() <= r.value.x);
+                }
+                CHECK(l.listHeight >= y);
+                // Whatever has the focus can be seen.
+                float at = 0;
+                for (int i = 0; i < int(l.rows.size()); ++i) {
+                    at = l.scrollTo(i, at);
+                    CHECK(l.rows[size_t(i)].box.y >= at - 0.01f && (l.rows[size_t(i)].box.bottom() <= at + l.list.h + 0.01f || l.rows[size_t(i)].box.h > l.list.h));
+                }
             }
         }
+}
+
+// On the smallest phone but one, and as large as usual: a tap on a difficulty begins the game, so all has to be read before it.
+TEST(the_page_that_begins_a_game_needs_no_scrolling) {
+    Menu m;
+    m.open(playing(), {});
+    press(m, "New game");
+    press(m, "Slot 2");
+    CHECK(m.rows().size() == 5 && m.rows()[0].title == "Play the opening");
+    for (const MenuRow& r : m.rows()) CHECK(!r.detail.empty());
+    const MenuLayout l = layMenu(m, {667, 375, 0, 0, 0, 0}, textHeight);
+    CHECK(l.listHeight <= l.list.h);
+    for (const MenuLayout::Row& r : l.rows) CHECK(r.box.h >= 48);
+}
+
+TEST(what_a_row_is_set_to_has_room_and_a_high_one_is_read_to_its_end) {
+    MenuFacts f = playing();
+    f.journal.jobs[1].followed = true;
+    f.journal.jobs[1].text = std::string(900, 'x');
+    Menu m;
+    m.open(f, {}, MenuPage::Jobs);
+    const size_t i = size_t(find(m, "Two"));
+    const std::string& value = m.rows()[i].value;
+    for (const float width : {667.0f, 852.0f}) CHECK(layMenu(m, {width, 375, 0, 0, 0, 0}, textHeight).rows[i].value.w > float(value.size()) * 15 * 0.5f * 0.95f);
+    const MenuLayout l = layMenu(m, {568, 320, 0, 0, 0, 0}, textHeight, 1.4f);
+    const MenuBox& b = l.rows[i].box;
+    CHECK(b.h > l.list.h);
+    float at = l.scrollTo(int(i), 0);
+    CHECK(at == b.y && l.readOn(int(i), at, false) == at);
+    for (int k = 0; k < 20 && l.readOn(int(i), at, true) != at; ++k) at = l.readOn(int(i), at, true);
+    CHECK_NEAR(at + l.list.h, b.bottom(), 0.01);
+    for (int k = 0; k < 20 && l.readOn(int(i), at, false) != at; ++k) at = l.readOn(int(i), at, false);
+    CHECK_NEAR(at, b.y, 0.01);
+    CHECK(l.readOn(0, 5, true) == 5 && l.readOn(-1, 5, true) == 5);  // that can be seen as a whole
 }
 
 TEST(the_map_moves_within_its_edges) {
@@ -1720,6 +1822,7 @@ TEST(a_controller_reaches_all_of_the_menu) {
             m.open(facts, {});
             for (int i = 0; i < way[0]; ++i) m.key(MenuKey::NextTab);
             for (size_t i = 1; i < way.size(); ++i) {
+                for (size_t k = 0; k < m.rows().size(); ++k) m.key(MenuKey::Up);
                 while (m.focus() < way[i]) {
                     const int was = m.focus();
                     m.key(MenuKey::Down);
@@ -1743,6 +1846,7 @@ TEST(a_controller_reaches_all_of_the_menu) {
             if (!stood.count(int(i))) std::printf("out of reach: \"%s\" on \"%s\"\n", r.title.c_str(), m.title().c_str());
             CHECK(stood.count(int(i)));
             Menu at = there();
+            for (size_t k = 0; k < rows.size(); ++k) at.key(MenuKey::Up);
             while (at.focus() < int(i)) at.key(MenuKey::Down);
             const Settings old = at.settings();
             if (r.kind == Kind::Slider || r.kind == Kind::Toggle || r.kind == Kind::Choice) {

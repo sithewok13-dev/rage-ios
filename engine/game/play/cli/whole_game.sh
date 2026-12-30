@@ -37,7 +37,7 @@ one() {
         rm -f "$save"
         "$play" "$game" step:ark --save "$save" $common ark loop story town things resume > "$log" 2>&1
     fi
-    for i in $(seq 350); do rounds="$rounds try outfit try arrow 120 try fetch 5 try hunt 20 try fetch 5 try talk 40 event try agree try talk 30 event close try restart try travel"; done
+    for i in $(seq 350); do rounds="$rounds try outfit try arrow 120 try fetch 5 try hunt 20 try fetch 5 try talk 40 event try agree try talk 30 event close try restart try press no try travel"; done
     "$play" "$game" $([ -n "$first" ] && echo step:ark || echo continue) --save "$save" $common $first try resume $rounds state things >> "$log" 2>&1 &
     pid=$!
     local entered=0 now

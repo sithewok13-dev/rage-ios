@@ -446,10 +446,11 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
             if (batches.empty() || batches.back().material != s.material || batches.back().softDepth != softDepth) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter, softDepth, s.material != kNone ? materials[s.material].glare : Glare::None});
             const size_t row = s.over && pass == 0 ? size_t(std::sqrt(float(s.over->size())) + 0.5f) : 0;
             const bool lies = row > 1 && row * row == s.over->size();
-            if (lies) batches.back().count += uint32_t((row - 1) * (row - 1));
             Vec4 color = s.encoded ? s.color : screenColor(s.color);
             color.w = std::min(alpha, 1.0f);
-            for (size_t cell = 0; lies && cell < (row - 1) * (row - 1); ++cell)
+            for (size_t cell = 0; lies && cell < (row - 1) * (row - 1); ++cell) {
+                if (cell < 32 && s.gaps >> cell & 1) continue;
+                ++batches.back().count;
                 for (size_t k = 0; k < 4; ++k) {
                     const size_t i = cell % (row - 1) + (k & 1), j = cell / (row - 1) + k / 2;
                     const Vec3 p = (*s.over)[j * row + i];
@@ -457,6 +458,8 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
                     out.vertices.push_back({p + s.normal * (nearPlane * 0.1f) + (eye - p) * std::min(0.5f, 0.004f + (s.shadow ? kShadowOverGround : kOverGround) / std::max(far, nearPlane)),
                                             {s.rect.x + s.rect.z * u, s.rect.y + s.rect.w * v}, color, clampf(s.glow, 0, 1)});
                 }
+            }
+            if (lies && !batches.back().count) batches.pop_back();
             if (lies) continue;
             SpriteVertex corners[4];
             for (int k = 0; k < 4; ++k) {
