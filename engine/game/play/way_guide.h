@@ -67,6 +67,8 @@ public:
     std::vector<Aabb> closed() const;
     const std::vector<Vec3>& line() const { return line_; }  // from the player to the goal
     float length() const;
+    uint64_t work() const { return scratch_.work; }          // links looked at so far
+    void rested() { scratch_.work = 0; }                      // counts anew
     // Where a driver gets off, since only a path goes on from there; else the goal itself.
     Vec3 roadEnd() const { return roadEnd_; }
     // The point of the way this far ahead of a place near it.

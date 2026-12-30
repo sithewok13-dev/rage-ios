@@ -117,6 +117,7 @@ struct NavScratch {
     std::vector<std::pair<float, uint32_t>> heap;
     uint32_t stamp = 0;
     NavGrid grid;
+    uint64_t work = 0;  // links looked at so far by all searches: what they cost, whatever the machine is busy with
 };
 
 class NavMesh {

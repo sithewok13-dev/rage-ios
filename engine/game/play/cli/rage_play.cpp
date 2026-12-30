@@ -1294,7 +1294,10 @@ public:
             std::this_thread::sleep_until(stepAt);
         }
         const auto stepped = std::chrono::steady_clock::now();
+        const uint64_t linksBefore = game->wayWork();
         game->step(in);
+        const uint64_t links = game->wayWork() > linksBefore ? game->wayWork() - linksBefore : 0;
+        mostLinks = std::max(mostLinks, links);
         if (paced) stepTimes.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - stepped).count());
         if (doingsToo) {
             if (doingsOf != game.get()) doings.reset(), doingsOf = game.get();
@@ -1311,7 +1314,7 @@ public:
         if (wandered && double(steps - *wandered) / kTicksPerSecond > wanderedLimit) state(), std::printf("DOES NOT GET ON\n"), std::fflush(stdout), std::exit(5);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
-        if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), ms, atWork() - worked);
+        if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work, %zu links\n", time(), ms, atWork() - worked, size_t(links));
         flush();
         if (log) falls.after(*game);
         if (watcher) watcher->step(*game);
@@ -1597,6 +1600,7 @@ public:
     std::optional<size_t> wandered;  // the step it was over at, see "wander"
     double wanderedLimit = 0;
     double total = 0, worst = 0;
+    uint64_t mostLinks = 0;  // of the paths, looked at for the arrow in one step
     size_t steps = 0;
 
 private:
@@ -5789,6 +5793,7 @@ int main(int argc, char** argv) {
         const auto at = [&](double part) { return double(t[size_t(part * double(t.size() - 1))]); };
         std::printf("paced: half of the steps took up to %.2f ms, 9 of 10 up to %.2f, 99 of 100 up to %.2f, the longest %.1f\n", at(0.5), at(0.9), at(0.99), at(1));
     }
+    std::printf("most links of the paths looked at in one step: %zu\n", size_t(s.mostLinks));
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
 #ifdef __linux__
     // The threads of the one it was copied from are not there to be waited for.

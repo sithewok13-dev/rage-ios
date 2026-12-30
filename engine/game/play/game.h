@@ -337,6 +337,7 @@ public:
     const char* whereIs(const Bandit& man) const;  // in words, for the arrow
     const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
     const WayGuide& guide() const { return guide_; }
+    uint64_t wayWork() const { return guide_.work() + asideGuide_.work(); }  // see NavScratch
     void restThreads();  // before the process is copied: waits for all that is worked on beside the game
     bool wayLow() const;  // it goes on where one has to crouch
     std::vector<Vec3> carWay() const { return floorWay_->beyond(motion_.feet); }  // on from here, where only the bomb car gets through

@@ -1079,7 +1079,7 @@ void Game::findWay() {
                 const bool other = lengthSq(asideTo_ - wayTo_) > 1, leadsPast = past(guide_);
                 if (leadsPast || other || (aside_ && length(*aside_ - motion_.feet) < kBody * 2)) aside_.reset(), asideTo_ = wayTo_;
                 if (other || length(asideFrom_ - motion_.feet) > kBody * 2 || ticks_ - asideSince_ > kForgets) asideTried_ = 0, asideFrom_ = motion_.feet, asideSince_ = ticks_;
-                if (other) asideGuide_ = guide_;  // what it knows of the level
+                if (other) asideGuide_ = guide_, asideGuide_.rested();  // what it knows of the level
                 if (!leadsPast) {
                     if (aside_) guide_.follow(asideGuide_.line(), ground), guide_.begin(motion_.feet, {*aside_}, ground);
                     // Each takes a whole search, so it is one each time, in a step of its own, and none again that led nowhere.

@@ -594,6 +594,7 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
         if (const float wait = area == b.area ? held(at, b.position) : -1; wait >= 0)
             open(goal, node, cost + wait + length(b.position - at) / speed, b.position);
         const Area& in = areas_[area];
+        scratch.work += in.linkCount;
         for (uint32_t i = in.firstLink; i < in.firstLink + in.linkCount; ++i) {
             NavScratch::Node& n = scratch.nodes[i];
             const bool seen = n.stamp == scratch.stamp;
