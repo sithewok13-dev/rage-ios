@@ -426,7 +426,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 238: Try something
 - 239: A race, a TV show or a card game. Your saved games stay as they are
 - 241: Choose a place
-- 241: Only to look around, outside the story. Your saved games stay as they are
+- 241: Only to look around, outside the story. In the Ghost hideout you can also fight. Your saved games stay as they are
 - 245: Copy more of the game
 - 246: Your job leads to a place that is not on this device yet:
 - 247: Some files are not on this device yet
@@ -780,7 +780,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 18: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive.
 - 19: As a zip
 - 19: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: on a drive, choose the folder that the zip is in. Or put the zip into the app's folder: in the Files app, open
-- 19: . Then you need free space for both the zip and the game, up to about 40 GB. Unpack other kinds, such as 7z or rar, on the computer.
+- 19: . Then you need free space for both the zip and the game, up to about 40 GB. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device.
 - 20: With a cable
 - 20: Connect this
 - 20: to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this
@@ -842,7 +842,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 52: Achievements
 - 52: Our test player has reached all 44. They stay in this app: there is no Game Center.
 - 53: Playing
-- 53: By touch or with a controller. Keyboard and mouse do not work in the game. The game saves by itself, and you can keep three separate games.
+- 53: By touch or with a controller. We have not tried a real controller yet, only a simulated one. Keyboard and mouse do not work in the game. The game saves by itself, and you can keep three separate games.
 - 54: Not yet, or different
 - 55: Multiplayer
 - 55: Not included. Only the story for one player.
@@ -1590,7 +1590,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 24: Races
 - 27: There are no races for you now.
 - 44: Track
-- 45: Time to beat, three laps
+- 45: Time to beat, three laps (or: first to 50 points)
 - 46: Against, three laps
 - 49: Vehicle
 - 49: From the sponsor
@@ -1729,7 +1729,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 415: Not enough money
 - 437: Tombstones
 - 444: pays title
-- 444: All four down pays
+- 444: Your bet back, plus
 - 445: after 1 roll
 - 445: after 2 rolls
 - 445: after 3 rolls
@@ -1749,7 +1749,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 539: Round
 - 543: Lost
 - 543: Now
-- 565: Stab when the knife is above the marked space. Three strikes and you lose.
+- 565: Stab above the marked space, and in time. Three strikes in a round and you lose.
 - 568: Round won. The next one is faster and raises it to
 - 569: You take
 - 570: Three strikes. You lost your bet.
@@ -1764,7 +1764,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 655: Round
 - 657: Lost
 - 657: Now
-- 672: Listen, then play the same. One wrong note and you lose your bet.
+- 672: Listen, then play the same. One wrong note, or too slow, and you lose your bet.
 - 673: Listen...
 - 674: Hurry, your turn!
 - 674: Your turn
