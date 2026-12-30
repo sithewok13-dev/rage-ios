@@ -936,6 +936,17 @@ void Game::findWay() {
         if (boards) wayBlocked_ = kNoEntity;
         else if (dead || car || round || detour || plunge || walled || framed || locks.on(guide_.line(), false)) {
             std::vector<FloorWay::Shut> all = locks.shut;
+            // Where all who open it stand behind it, nobody waits for them: he may get there with a jump, and else it is as before.
+            for (size_t k = 0; k < locks.doors.size(); ++k) {
+                const EntityId id = locks.doors[k];
+                const auto by = behindIt_.find(id);
+                if (all[k].forGood || by == behindIt_.end() || by->second.empty() || openerOf(*world_->get(id)) != kNoEntity) continue;
+                all[k].forGood = true;
+                // Whom the way through there led to for another door, that now has to be found out anew.
+                if (allBehind_.insert(id).second)
+                    for (auto& [other, those] : behindIt_)
+                        if (!allBehind_.count(other)) those.clear();
+            }
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
             if (key)
                 for (const auto& k : locks.keys) all.push_back({k.first, false});
