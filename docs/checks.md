@@ -36,3 +36,9 @@ what they write is made from it: keep it out of the repository.
    not matter what else the machine does. Up to 280000 have been seen in the large half of the Dead City; the fault that made
    the game stutter before a shut gate took 455000. That one also shows by standing still there for 20 seconds with
    `--most-links 200000`: `place -10424 -2504 2908 0 wait 20`. What else makes a step long it does not see.
+9. **Nothing that only grows:** the whole game as in 3 with `--piles --draws --pictures --sounds FILE` in `OPTIONS`, and one level
+   entered 40 times with `outandin wait 15 memory NAME` over and over. Each line `memory` tells what is in use, how many there
+   are of what could pile up, the size of the save and how long steps took since the last such line. For the same level the
+   memory in use without recordings has to stay within some 15 MB over the whole game. Recordings fill up to 48 MB and stay
+   there. A picture (`shot`, and `monkey` now and then) loads some 135 MB for the renderer of this tool until the level is left.
+   What the app itself keeps for its screen is not in it.
