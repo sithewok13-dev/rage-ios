@@ -433,7 +433,8 @@ static CGPathRef risePath(bool arrow) {
         if (!CGRectEqualToRect(f, _offerText.frame)) _offerText.frame = f;
     }
     put(_objective, hud.film ? @"" : text(hud.objective));
-    put(_prompt, hud.offer ? @"" : text(hud.prompt));
+    // On the glass there is a button for it; a controller's has to be named.
+    put(_prompt, hud.offer ? @"" : _usingPad && !hud.prompt.empty() ? text(rage::app::padWords("[Y]: ", _padKind) + hud.prompt) : text(hud.prompt));
     const BOOL crowded = [self isLow] && !hud.hintTouch.empty() && (_crowded || !hud.subtitle.empty());  // until the hint goes: sentences come one after the other
     if (crowded != _crowded) {
         _crowded = crowded;
@@ -442,8 +443,7 @@ static CGPathRef risePath(bool arrow) {
     [self showHint:hud];
     const bool dead = hud.dead && !hud.rise.on;
     put(_title, dead ? @"You died" : hud.offer ? @"" : text(hud.title));
-    NSString* const holdOn = _usingPad && hud.rise.holding ? @"Hold both triggers" : _usingPad && hud.rise.arrows ? @"Push both sticks the way the arrows point" : nil;
-    put(_message, holdOn ? holdOn : dead || hud.offer ? @"" : text(hud.text));
+    put(_message, dead || hud.offer ? @"" : text(_usingPad && !hud.textPad.empty() ? hud.textPad : hud.text));
     [self fitMessage];
     put(_speech, hud.subtitle.empty() || hud.offer ? @"" : hud.speaker.empty() ? text(hud.subtitle) : [NSString stringWithFormat:@"%@: %@", text(hud.speaker), text(hud.subtitle)]);
     // Below a message, or in its place.

@@ -566,6 +566,49 @@ TEST(the_menu_leads_out_of_where_one_is_stuck) {
     CHECK(!offered("Stuck? Back to the start of this place") && offered("Stuck? Back to the place before"));
 }
 
+TEST(after_the_end_continue_leads_to_before_the_last_mission) {
+    Folder folder;
+    rig::Rig rig;
+    rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    rig.files[std::string("job/") + game::Story::kLastJob] = "{ edit = { } }";
+    std::string error;
+    game::Campaign c;
+    c.open(rig.assets.decls, slotFile(folder.path, 0));
+    const auto slot = [&] { return readSlots(folder.path)[0]; };
+    const auto go = [&](const std::string& map) { return c.story().goTo(map, "in"), c.story().goThere() && c.write(c.pack(), error); };
+    CHECK(go("game/open") && go("game/last"));
+    c.story().jobs().setState(game::Story::kLastJob, game::JobState::Accepted, "game/last");
+    CHECK(c.write(c.story().save(5000), error) && !slot().over && !wayOn(slot()).there());
+    c.story().jobs().setState(game::Story::kLastJob, game::JobState::Completed, "game/last");
+    CHECK(c.write(c.story().save(6000), error) && slot().over && wayOn(slot()).entrance == 1 && slot().entrances[1].info.map == "game/open" && !slot().entrances[1].over);
+
+    MenuFacts f;
+    f.story = true;
+    f.slots = readSlots(folder.path), f.slotTitle[0] = "The last room", f.entrances[0] = {{"The last place", ""}, {"The open country", "9:00 played"}};
+    Menu m;
+    m.open(f, {});
+    CHECK(m.rows()[size_t(find(m, "Continue"))].detail == "Slot 1: the story is over. Go on before the last mission: The open country, 9:00 played");
+    MenuCommand to = press(m, "See the end again");
+    CHECK(to.kind == Do::Continue && to.slot == 0 && to.entrance == -1 && to.earlier == -1);
+    m.open(f, {});
+    to = press(m, "Continue");
+    CHECK(to.kind == Do::Continue && to.slot == 0 && to.entrance == 1);
+    // What it does: the end is among the earlier ones, and from now on the game is one like any other.
+    CHECK(c.goBack(slot().entrances[1].file, error) && c.map() == "game/open");
+    CHECK(!slot().over && slot().info.map == "game/open" && !slot().earlier.empty() && slot().earlier[0].over);
+
+    // Without that entrance, as in an older save: the newest of the earlier ones that is elsewhere.
+    SaveSlot s = f.slots[0], there, other;
+    there.good = other.good = true, there.info.map = "game/last", other.info.map = "game/open";
+    s.entrances.clear(), s.earlier = {there, other};
+    CHECK(wayOn(s).entrance == -1 && wayOn(s).earlier == 1);
+    s.earlier.pop_back();
+    CHECK(!wayOn(s).there());
+    f.slots[0] = s, f.earlier[0] = {{"The last place", ""}};
+    m.open(f, {});
+    CHECK(std::none_of(m.rows().begin(), m.rows().end(), [](const MenuRow& r) { return r.title == "See the end again"; }) && press(m, "Continue").entrance == -1);
+}
+
 TEST(who_keeps_dying_is_offered_a_way_out) {
     Deaths d;
     CHECK(!d.died("game/a", 100) && !d.died("game/a", 80) && d.died("game/a", 95));
@@ -1005,7 +1048,7 @@ TEST(the_version_is_at_the_top_of_the_help) {
     CHECK(m.rows()[0].command.kind != Do::CopyVersion);
     f.version = "Version 0.1 (431), 27 Dec 2026, 3a4a8de";
     m.open(f, {}, MenuPage::Help);
-    CHECK(m.rows()[0].title == f.version && m.rows()[0].detail == "Tap to copy");
+    CHECK(m.rows()[0].title == f.version && m.rows()[0].detail == "Copy it");
     CHECK(press(m, f.version).kind == Do::CopyVersion && m.page() == MenuPage::Help);
     f.copied = true;
     m.update(f);

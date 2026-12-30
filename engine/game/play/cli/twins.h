@@ -26,6 +26,7 @@ public:
     bool quick = false;
 
     bool on() const { return !dir.empty() && !copy_; }
+    bool copied() const { return copy_; }
 
     // After the save has been written. True in the copy, which from there on has `save` for its own.
     bool part(const std::string& game, const std::string& from, const std::string& map, const std::string& deeds, std::string& save) {

@@ -90,6 +90,7 @@ public:
     // Something would hurt the player in his vehicle. True: the vehicle has taken it.
     virtual bool shield(Game&, float /*amount*/, Vec3 /*from*/, EntityId /*by*/) { return false; }
     virtual bool busy() { return false; }      // not a moment for saving
+    virtual bool startsOver() { return false; }  // but whoever has to leave may, and does it anew when he comes back
     virtual bool fighting() { return false; }  // the same, unless the player has to leave
     virtual bool wakes() { return false; }  // the player is dead, and this part will bring him back
     virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's

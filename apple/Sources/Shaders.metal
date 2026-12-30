@@ -492,11 +492,10 @@ vertex float4 tryVertex(uint vid [[vertex_id]]) { return float4(vid == 1 ? 3 : -
 fragment ScenePixel tryWrite() { return {half4(0, 0, 0, 1), 0.75f}; }
 fragment half4 tryRead(float behind [[color(1)]]) { return half4(half(behind), 1, 0, 1); }
 
-// For MetalRenderer::lookAtPages(): what the GPU itself reads out of a picture, and out of one of several layers.
-kernel void readTexel(texture2d<half> one [[texture(0)]], texture2d_array<half> many [[texture(1)]], constant uint4& at [[buffer(0)]],
-                      device float4* out [[buffer(1)]]) {
-    out[0] = float4(one.read(at.xy));
-    out[1] = float4(many.read(at.xy, at.z));
+// For MetalRenderer::tryETC2(): what the GPU itself reads out of one of several layers, and out of its next smaller size.
+kernel void readTexel(texture2d_array<half> many [[texture(0)]], constant uint4& at [[buffer(0)]], device float4* out [[buffer(1)]]) {
+    out[0] = float4(many.read(at.xy, at.z, 0));
+    out[1] = float4(many.read(at.xy / 2, at.z, 1));
 }
 // The page at the coarsest level, which is always there: what its entry in the table says, and its middle.
 kernel void readPage(texture2d<uint> table [[texture(0)]], texture2d_array<half> pool [[texture(1)]], constant uint4& at [[buffer(0)]],

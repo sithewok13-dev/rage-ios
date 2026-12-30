@@ -28,6 +28,7 @@ public:
     // half, whoever is left-handed or not. A finger swipes once and has to come off the glass before it does again.
     uint8_t takeSwipe(int side) { return std::exchange(thumbs_[side & 1].way, uint8_t(0)); }
     bool bothDown() const { return thumbs_[0].id && thumbs_[1].id; }
+    bool oneDown() const { return bool(thumbs_[0].id) != bool(thumbs_[1].id); }
     void forgetSwipes();  // those who are down begin where they are now
 
     bool mirrored = false;  // the stick on the right, looking on the left

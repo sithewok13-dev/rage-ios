@@ -62,6 +62,7 @@ struct GameInput {
     // While HudState::rise is on: which way each thumb or stick went, 1 up, 2 right, 3 down, 4 left, and that both hold on.
     uint8_t riseLeft = 0, riseRight = 0;
     bool riseHold = false;
+    bool riseHalf = false;         // only one of them: that takes twice as long
     // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
     float throttle = 0;            // 1 ahead, -1 brakes and backwards
     bool boost = false, handbrake = false, recover = false;
@@ -121,6 +122,7 @@ struct HudState {
     std::string objective;       // the mission's current note
     std::string prompt;          // what the use button does here, empty for nothing
     std::string title, text;     // a message over the picture
+    std::string textPad;         // the same for a controller, if it is not the same
     // The defibrillator: how full it is, 0..1, and how often it helps; below 0: he has none.
     float defib = -1;
     int defibs = 0;
@@ -361,8 +363,9 @@ public:
     bool calm() const;
     // Whether what is saved now is a good place to go on from for one who has to leave in the middle of a fight. The
     // enemies will have lost sight of the player by then. What is in the air is gone then, and whoever is in the air
-    // himself stands where he jumped off.
-    bool canLeave() const;
+    // himself stands where he jumped off. `whyNot`: what is in the way.
+    bool canLeave() const { return !unsettled(true); }
+    const char* whyNot() const { return unsettled(true); }
     // Of whoever is in the air: where he stood last, if that is close and still there.
     std::optional<Vec3> stoodLast() const;
     // True once after something worth saving, as soon as it is calm, and otherwise now and then.
@@ -642,6 +645,9 @@ private:
     void signal(const Event& e);
     void findCar();
     void arriveByCar();
+    void carFollows();
+    void takeCar(GameAssets::Car& kind);
+    GameAssets::Car* garageCar() const;
     bool onFootHere() const;  // on a trip without vehicles
     void fetchCar(bool anyway = false);  // to the road near who wakes up on foot far away from it, or cannot get to it
     void missCar();
@@ -705,7 +711,7 @@ private:
     float turnScale() const;
     bool throughScope() const { return gun_.def().scoped && gun_.zoom() > 0.6f; }  // the eye is at it
     void stepParked();
-    bool settled(bool leaves = false) const;
+    const char* unsettled(bool leaves) const;
     void buryDead();
     void checkpoint();
     EntityId carrierOf(EntityId part) const;
@@ -723,6 +729,13 @@ private:
     bool hasBombCar() const;
     EntityId lastBombCar(const Entity& store);  // the same for the car that blows that up
     float noBombCar_ = 0;
+    void lastGrinder();                 // and for the lock before him
+    std::optional<Vec3> aside_;         // a few steps from here, from where the paths know a way round what is shut
+    Vec3 asideTo_;
+    int asideNext_ = 0;
+    std::optional<Vec3> stepsAside();   // the next place to ask about
+    EntityId grindsAt_ = kNoEntity;     // the one that the arrow led to
+    float noGrinder_ = 0;               // seconds beside it without the tool
     EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp
     void seekRounds();                          // one look per step
     void lineUpRounds();
@@ -861,6 +874,12 @@ private:
     float rideSpeed_ = 0;
     Vec3 stood_, stoodLocal_;  // with both feet on something, and where on it
     EntityId stoodOn_ = kNoEntity;
+    struct CarStood {
+        Vec3 at;
+        float yaw = 0;
+        bool known = false;
+    } carStood_;  // the vehicle that he drives, when it was last on its wheels
+    bool carStands() const;
     bool stoodKnown_ = false;
     Vec3 safePlace_;
     bool shutBehind_ = false;  // a door, for good; time to remember the place
@@ -894,6 +913,13 @@ private:
     } hall_;
     void stepHall(float wish);
     bool caught() const;
+    struct Lid {
+        Vec3 at, from;
+        float tried = 0;
+        EntityId lift = kNoEntity;
+        PitSearch room;
+    } lid_;
+    void stepLid(float wish);
     bool onwards(Aabb pit);
     bool treadAt(Vec3 at, float& height) const;
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
@@ -933,6 +959,7 @@ private:
     bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     bool shownBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     bool shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward);
+    bool backBehindShut();  // for where the arrow does not lead through what has shut
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -1026,6 +1053,7 @@ private:
     // Campaign.
     std::unique_ptr<People> people_;
     std::unique_ptr<Car> car_;
+    std::optional<std::string> carFollows_;  // key of the one he drove last, in another open country
     std::vector<Parked> parked_;
     Vec2 carLook_;
     struct News {

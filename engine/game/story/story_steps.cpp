@@ -150,7 +150,16 @@ bool startAtStep(Story& story, DeclLibrary& decls, const std::string& name) {
     std::vector<std::pair<std::string, JobState>> jobs;
     for (size_t i = 0; i <= last; ++i)
         if (i == last || !all[i].beside) jobs.insert(jobs.end(), all[i].jobs.begin(), all[i].jobs.end());
-    story.startAt(all[last].map, all[last].spot, jobs, jobs.empty() ? std::set<std::string>() : layersAfter(decls, jobs.back().first, jobs.back().second));
+    std::set<std::string> layers = jobs.empty() ? std::set<std::string>() : layersAfter(decls, jobs.back().first, jobs.back().second);
+    // The lists of the last jobs are those of somebody who has won the best car. Nobody has here, so whoever has it still waits.
+    const auto state = [&](const std::string& job) {
+        JobState s = JobState::None;
+        for (const auto& [name, to] : jobs)
+            if (name == "jobs/wasteland2/subwaytown/" + job) s = to;
+        return s;
+    };
+    if (state("infiltratethepowerplant") != JobState::None && state("starkys_challenge2") != JobState::Completed) layers.insert("lay/job/subway/subway_starky");
+    story.startAt(all[last].map, all[last].spot, jobs, layers);
     for (size_t i = 0; i <= last; ++i)
         for (const auto& [item, n] : all[i].items)
             // What a job asked for is gone again when it is over.

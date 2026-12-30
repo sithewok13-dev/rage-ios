@@ -2,7 +2,8 @@
 // way back may be shut by then. Who comes there without a round, and has nothing to throw, is led to rounds that still
 // lie about; and if there are none within reach, some that the level had put there lie there once more. If he gets to none
 // of those either, he finds a magazine on himself. The same goes for the bomb car that alone blows up a store of bombs: his may be shot,
-// and the one that lay about have gone off in a fight. Fights are made no easier by that: it is only while the arrow leads to such a thing, and while there is nothing at all to shoot with.
+// and the one that lay about have gone off in a fight. And to the tool for a lock on the only way
+// on, whose parts he may have sold or made something else of. Fights are made no easier by that: it is only while the arrow leads to such a thing, and while there is nothing at all to shoot with.
 #include <algorithm>
 
 #include "engine/game/play/game.h"
@@ -19,6 +20,7 @@ constexpr double kAnew = 3;        // seconds until it is looked for again
 constexpr double kOutOfReach = 120;  // seconds until something out of reach may be offered again: a gate may have opened
 constexpr float kWithoutCar = 10;    // seconds before a store without a bomb car until one is looked for. A guess
 constexpr const char* kBombCars[] = {"vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
+constexpr float kWithoutGrinder = 40, kAtLock = 250, kLeftLock = 1000;  // seconds beside a lock without the tool for it; units. Guesses
 constexpr size_t kLookedAt = 24;  // of the things that lie about, the nearest
 
 bool forHand(const std::string& item) { return item.compare(0, 5, "ammo/") == 0 && item.compare(0, 8, "ammo/ai/") != 0 && item.compare(0, 13, "ammo/vehicle/") != 0; }
@@ -173,6 +175,29 @@ EntityId Game::lastBombCar(const Entity& store) {
     }
     sought_.asked = seconds();
     return kNoEntity;
+}
+
+// Every half second.
+void Game::lastGrinder() {
+    // The arrow may turn to and fro before a lock that he cannot open, so that is remembered while he stays about.
+    // It leads to the lock itself or to the door that this holds.
+    const auto leadsTo = [&](EntityId id) {
+        const Entity* const e = wayAsked_ ? world_->get(id) : nullptr;
+        if (!e || !e->present()) return kNoEntity;
+        return e->className == "idProp_LockGrinder" ? e->id : Openers::lockOn(*world_, *e, [](const std::string&) { return true; });
+    };
+    EntityId id = leadsTo(wayOpener_);
+    if (id == kNoEntity) id = leadsTo(wayDoor_);
+    if (id != kNoEntity && id != grindsAt_) grindsAt_ = id, noGrinder_ = 0;
+    const Entity* const lock = world_->get(grindsAt_);
+    const float far = lock ? length(lock->origin - motion_.feet) : kLeftLock;
+    if (far >= kLeftLock || !lock->present() || !world_->promptOf(*lock)) return void((grindsAt_ = kNoEntity, noGrinder_ = 0));
+    const std::string tool = lowerName(lock->fields.text("requiredInvDecl", "inventory/lockgrinder"));
+    if (inventory_.count(tool) > 0 || canMake(*this, tool)) return void(noGrinder_ = 0);
+    if (far > kAtLock || !playerAlive() || driving() || (noGrinder_ += 0.5f) < kWithoutGrinder) return;
+    noGrinder_ = 0, give(tool, 1);
+    log("no tool for the lock on the way: a last one");
+    news("One more lock grinder", "There was one left in your bag.", 6);
 }
 
 void Game::seekRounds() {

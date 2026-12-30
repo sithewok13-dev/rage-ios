@@ -1,4 +1,5 @@
 // Hints for new players, set off by a level and by what happens to the player.
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/hints.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/story/story.h"
@@ -214,7 +215,7 @@ namespace {
 
 // A job that is about "dig", bandages for 10 dollars and the plan for them, and a gun that 100 rounds can be had for.
 struct Outfitter : School {
-    Outfitter(const std::string& map, const std::string& job) : story(*assets.decls) {
+    Outfitter(const std::string& map, const std::string& job, Deeds* deeds = nullptr) : story(*assets.decls) {
         assets.map = map;
         files["job/" + job] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/game/land/dig.map\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         files["jobnotes/go"] = "{ edit = { jobDeclReference = \"" + job + "\"; jobNoteString = \"#str_short\"; } }";
@@ -227,7 +228,7 @@ struct Outfitter : School {
         CHECK(assets.strings.load("{ \"#str_b\" \"Bandages\" \"#str_rag\" \"Rags\" \"#str_spirit\" \"Spirit\" \"#str_short\" \"Go there.\" }") > 0);
         story.newGame(map, "start");
         GameOptions o;
-        o.story = &story;
+        o.story = &story, o.deeds = deeds;
         CHECK(start("", o));
         walk();
         name = job;
@@ -413,6 +414,44 @@ TEST(who_carries_the_letter_hears_once_what_it_ends) {
         CHECK(r.shown() == (kind == 0 ? gun : kind == 1 ? fetch : kind == 2 ? plan : ""));
         r.run(40);
         CHECK(r.shown().empty() && r.logged("hint own/last_call/") == (kind < 3 ? 1 : 0));
+    }
+}
+
+TEST(who_moves_on_hears_once_of_the_race_he_leaves_behind) {
+    const std::string rival = "jobs/wasteland1/wellspring/starkys_challenge", before = "jobs/wasteland1/wellspring/cuprinoneeded";
+    for (const int kind : {0, 1, 2, 3, 4}) {  // open; won but not fetched; done; it was never offered; he has left
+        Outfitter r("game/wasteland1/wellspring", "jobs/wasteland1/wellspring/retrieveresearchdata");
+        const std::string flight = "jobs/wasteland1/wellspring/traveltosubwaytown";
+        r.game->give("inventory/health/bandages", 9);
+        r.files["job/" + rival] = r.files["job/" + before] = r.files["job/" + flight] = "{ edit = { } }";
+        if (kind != 3) r.game->world().applyJob(before, JobState::Completed);
+        if (kind == 1) r.game->world().applyJob(rival, JobState::ReadyToTurnIn);
+        if (kind == 2) r.game->world().applyJob(rival, JobState::Completed);
+        r.take();
+        r.run(8);
+        CHECK(r.shown().empty());  // he has not got it yet
+        r.game->world().applyJob(r.name, kind == 0 ? JobState::ReadyToTurnIn : JobState::Completed);
+        if (kind == 4) r.game->world().applyJob(flight, JobState::Accepted);
+        r.run(8);
+        CHECK((r.shown().find("still wants to race you") != std::string::npos) == (kind == 0) && (r.shown().find("Get your prize") == 0) == (kind == 1));
+        r.run(40);
+        CHECK(r.shown().empty() && r.logged("hint own/last_call/starky") == (kind < 2 ? 1 : 0));
+    }
+}
+
+TEST(who_goes_to_the_blockade_hears_once_what_it_closes) {
+    for (const int kind : {0, 1, 2, 3, 4}) {  // the song is open; also that is done; there is nothing to go to; only the card is left; both are
+        const bool song = kind == 0 || kind == 4, card = kind > 2;
+        Deeds deeds;
+        Outfitter r("game/wasteland2/subway_town", "jobs/wasteland2/subwaytown/assault_the_bridge", &deeds);
+        r.game->give("inventory/health/bandages", 9);
+        if (!card) r.game->give("inventory/collectorcard/regime_mutant");
+        if (!song) deeds.add("RAGE_STAT_MINIGAME_TWITCH_HARDEST_SONG_COMPLETE");
+        if (kind != 2) r.take();
+        r.run(8);
+        CHECK((r.shown().find("Strum in Subway Town will be closed") == 0) == song && (r.shown().find("collector card") != std::string::npos) == card);
+        r.run(40);
+        CHECK(r.shown().empty() && r.logged("hint own/last_call/blockade") == (song || card ? 1 : 0));
     }
 }
 

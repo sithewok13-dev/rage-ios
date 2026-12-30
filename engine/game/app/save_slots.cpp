@@ -15,7 +15,10 @@ SaveSlot readOne(const std::string& file, std::vector<game::Entrance>* entrances
     s.there = std::filesystem::exists(file, ec);
     std::vector<uint8_t> bytes;
     s.good = s.there && game::readSaveFile(file, bytes, s.problem) && game::Story::readInfo(bytes, s.info, s.problem);
-    if (entrances && s.good) *entrances = game::Story::readEntrances(bytes);
+    if (s.good) {
+        std::vector<game::Entrance> came = game::Story::readEntrances(bytes, &s.over);
+        if (entrances) *entrances = std::move(came);
+    }
     return s;
 }
 
@@ -37,7 +40,7 @@ SaveSlots readSlots(const std::string& folder) {
         if (s.good || s.earlier.empty()) continue;
         if (!s.there) s.problem = "it is missing";
         s.there = s.good = true, s.info = s.earlier.front().info;
-        readOne(s.earlier.front().file, &came);
+        s.over = readOne(s.earlier.front().file, &came).over;
         readEntrances(s, came);
     }
     return slots;
@@ -46,6 +49,19 @@ SaveSlots readSlots(const std::string& folder) {
 void readEntrances(SaveSlot& slot, const std::vector<game::Entrance>& of) {
     slot.entrances.clear();
     for (const std::string& f : game::entranceSaves(slot.file, of)) slot.entrances.push_back(f.empty() ? SaveSlot() : readOne(f));
+}
+
+WayOn wayOn(const SaveSlot& slot) {
+    WayOn on;
+    if (!slot.good || !slot.over) return on;
+    const auto before = [&](const std::vector<SaveSlot>& all) {
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i].good && all[i].info.map != slot.info.map) return int(i);
+        return -1;
+    };
+    on.entrance = before(slot.entrances);
+    if (on.entrance < 0) on.earlier = before(slot.earlier);
+    return on;
 }
 
 int latestSlot(const SaveSlots& slots, int last) {

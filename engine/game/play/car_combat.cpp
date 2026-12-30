@@ -144,6 +144,7 @@ public:
                     savedShare_ = share > 0 ? clampf(share + kMendRate * float(clampf(float(story_->playSeconds() - when) - kMendAfter, 0, 3600)), 0, 1) : 0;
                 }
             }
+        if (!g.world().resumed()) under_.clear();  // of a level that he has left since
         if (Story* s = g.story(); s && s->gameState(kLostDrives) > 0 && !hunt()) s->setGameState(kLostDrives, 0);  // he got through
         if (!g.assets().foes.empty()) g.log("vehicles: " + std::to_string(g.assets().foes.size()) + " kinds, " + std::to_string(riders_.size()) + " about, " + std::to_string(roads_.roads().size()) + " roads");
     }
@@ -176,6 +177,7 @@ public:
     void step(Game& g, const GameInput& in) override {
         ++ticks_, guarded_ = std::max(0.0f, guarded_ - kDt);
         if (search_) search_ = false, find(g);
+        if (!under_.empty()) goOn(g);
         ease(g);
         solids_ = &g.solids();
         own(g, in);
@@ -437,9 +439,9 @@ public:
     }
 
     void state(StateIo& io) override {
-        uint8_t layout = 1;
+        uint8_t layout = 2;
         io.io(layout);
-        if (layout != 1) return io.fail();
+        if (layout != 1 && layout != 2) return io.fail();
         // The player's vehicle. One that comes back from elsewhere had time to be repaired; see begin.
         std::string kind = kind_ ? kind_->key : savedKind_;
         float health = kind_ ? hull_.health : savedHealth_;
@@ -474,6 +476,19 @@ public:
             own.io(kind), own.io(share), own.io(when), own.io(slot);
             story_->extras()[kWithHim] = std::move(own.bytes());
         }
+        std::map<std::string, Under> under;
+        if (!io.reading()) {
+            // Until the first step nobody has gone on yet.
+            under = under_;
+            if (under.empty())
+                for (const std::unique_ptr<Rider>& r : riders_)
+                    if (under.size() < kMostUnder && (r->state == Foe::State::Driving || r->state == Foe::State::Waiting)) under[r->name] = underWay(*r);
+        }
+        if (layout > 1) {
+            io.map(under, [&](Under& u) { u.io(io); });
+            if (under.size() > kMostUnder) return io.fail();
+        }
+        if (io.reading() && !io.failed()) under_ = std::move(under);
         if (io.failed() || !io.reading()) return;
         past_ = std::move(past), savedKind_ = kind, savedHealth_ = std::isfinite(health) ? health : 0, guns_.chosen = slot;
     }
@@ -536,6 +551,56 @@ private:
         uint8_t over = 0;
         int count = 0;
     };
+    // One that is about, or has been called, as the level is saved.
+    struct Under {
+        bool drives = false, asked = false;
+        float wait = 0, yaw = 0, health = 0;
+        Vec3 at;
+        std::vector<float> armour;  // what each piece still stands, in the order of VehicleHull::whole
+        void io(StateIo& io) {
+            io.io(drives), io.io(asked), io.io(wait), io.io(yaw), io.io(health), io.io(at);
+            armour.resize(io.count(armour.size(), sizeof(float)));
+            for (float& a : armour) io.io(a);
+            if (!io.failed() && !(std::isfinite(wait) && std::isfinite(yaw) && std::isfinite(health) && isFinite(at))) io.fail();
+        }
+    };
+    static constexpr size_t kMostUnder = 500;
+    static constexpr float kLooksAbout = 4;  // seconds of peace for whoever goes on with a save
+    static Under underWay(const Rider& r) {
+        Under u;
+        u.drives = r.state == Foe::State::Driving, u.asked = r.asked, u.wait = r.wait;
+        if (!u.drives) return u;
+        u.at = r.car.vehicle.position(), u.yaw = r.car.vehicle.yaw(), u.health = r.hull.health;
+        size_t next = 0;
+        for (const VehicleHull::Piece& p : r.hull.whole) {
+            const bool on = next < r.hull.pieces.size() && r.hull.pieces[next].item == p.item && r.hull.pieces[next].part == p.part && r.hull.pieces[next].joint == p.joint;
+            u.armour.push_back(on ? r.hull.pieces[next++].left : 0);
+        }
+        return u;
+    }
+    // Those who were about when the game was saved are where they were, as battered as they were, and have lost sight of him.
+    void goOn(Game& g) {
+        for (const std::unique_ptr<Rider>& r : riders_) {
+            const auto it = under_.find(r->name);
+            if (it == under_.end() || r->state != Foe::State::Waiting) continue;
+            const Under& u = it->second;
+            r->asked = u.asked, r->wait = clampf(u.wait, 0, 3600);
+            if (!u.drives || u.health <= 0) continue;
+            appear(g, *r, u.at, u.yaw);
+            r->hull.health = std::min(u.health, r->hull.maxHealth);
+            if (u.armour.size() == r->hull.whole.size()) {
+                r->hull.pieces.clear(), r->hull.gone.clear();
+                for (size_t i = 0; i < u.armour.size(); ++i) {
+                    VehicleHull::Piece p = r->hull.whole[i];
+                    if (u.armour[i] > 0) p.left = std::min(u.armour[i], p.left), r->hull.pieces.push_back(std::move(p));
+                    else if (p.part >= 0) r->hull.gone.push_back(p.part);
+                }
+                r->car.vehicle.setLost(r->hull.gone);
+            }
+            spared_ = std::max(spared_, kLooksAbout);
+        }
+        under_.clear();
+    }
 
     Rider* riderOf(EntityId id) {
         for (const std::unique_ptr<Rider>& r : riders_)
@@ -1473,6 +1538,7 @@ private:
     std::vector<std::unique_ptr<Rider>> riders_;
     std::vector<Squad> squads_;
     std::map<std::string, Past> past_;
+    std::map<std::string, Under> under_;  // from a save, until the first step
     bool eased_ = false, toldEased_ = false;
     std::vector<Missile> missiles_;
     FlightTrail trails_;

@@ -2,6 +2,7 @@
 #pragma once
 #import <MetalKit/MetalKit.h>
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -79,6 +80,7 @@ struct GpuScene {
     // The GPU did not do what filled the pages, for example because the app was just leaving the screen. They are read
     // again with the next frame. Set by completion handlers.
     std::atomic<bool> pagesLost{false};
+    std::map<std::array<uint32_t, 4>, std::array<uint8_t, 8>> handed;  // in the simulator only: how each page began, by pool, layer and tile
     uint32_t poolWait = 0;  // frames since a pool without a texture was tried again
 };
 
@@ -164,7 +166,7 @@ public:
 
     const FrameStats& stats() const { return stats_; }
     std::string lastGpuError();
-    // Only the simulator knows: what its GPU reads out of a page and out of an ETC2 texture, for its test. Waits for it.
+    // Only the simulator knows: what became of two pages on their way to the GPU, for its test. Waits for it.
     std::string lookAtPages(const std::shared_ptr<GpuScene>& scene);
     bool nativeBC() const { return nativeBC_; }
     // For LoadOptions::blockFormats. Other formats still work: they are expanded to RGBA8.
@@ -197,7 +199,8 @@ private:
     void encodeFeedback(id<MTLCommandBuffer> cmd, GpuScene& scene, NSUInteger width, NSUInteger height, FrameSlot& slot);
     // Has a compute function read out of two textures into two colours. False if that does not work.
     bool readBack(NSString* function, id<MTLTexture> first, id<MTLTexture> second, simd_uint4 at, simd_float4 out[2]);
-    void tryETC2();  // in the simulator: without it pages are not compressed
+    bool firstBlock(id<MTLTexture> from, NSUInteger layer, NSUInteger x, NSUInteger y, uint8_t out[16]);
+    void tryETC2();  // on a GPU without BC
     std::string tryOnePass(id<MTLLibrary> lib);  // what is wrong with it, if anything
     void checkFirstFrame();
     // Everything that is to be seen, in one pass or in two.

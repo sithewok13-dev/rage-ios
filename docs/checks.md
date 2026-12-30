@@ -12,4 +12,4 @@ what they write is made from it: keep it out of the repository.
 4. **Whether a save holds everything:** `rage_play GAMEDIR continue --save FILE --twins DIR ...` lets two go on from each arrival,
    one from memory and one from the save, and tells what differs first. With `--twins-every 1 --twins-quick` it does so in the
    middle of a level, whenever the app would save on its way to the background. `--twins-do "close census wait 25 census"`
-   compares the enemies, `around` in place of `census` everything else.
+   compares the enemies, `surroundings` in place of `census` everything else.

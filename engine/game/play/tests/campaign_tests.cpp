@@ -672,6 +672,33 @@ TEST(who_has_no_bomb_car_left_is_led_to_one) {
     }
 }
 
+// The lock is on the only way on, and what the tool for it is made of may have been sold. Not while he has one, nor for a lock that the arrow
+// does not lead through.
+TEST(who_has_no_tool_for_the_lock_on_the_only_way_finds_a_last_one) {
+    enum { Needed, Has, Beside };
+    for (const int how : {Needed, Has, Beside}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        // The gap that the way leads through has a door, and there is no other.
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, 445, 0}, {20, 2000, 300}}, {{-20, -2000, 0}, {20, 355, 300}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(how == Beside ? -600 : 600, 400, 0)) +
+                 entity("door", "idDoor_Parametric", at(0, 400, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }") + entity("lock", "idProp_LockGrinder", at(-40, 400, 50) + target("door"));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (how == Has) t.game().give("inventory/lockgrinder", 1);
+        t.game().placePlayer({-150, 400, 1}, 0);
+        const auto tools = [&] { return t.game().inventory().count("inventory/lockgrinder"); };
+        t.rig.run(30);
+        CHECK(tools() == (how == Has));
+        t.rig.run(25);
+        CHECK(tools() == (how != Beside) && t.rig.logged("a last one") == (how == Needed));
+        t.rig.run(60);
+        CHECK(tools() == (how != Beside));
+    }
+}
+
 // While he steers his last one it is in the bag no more, but still on its way to the store.
 TEST(who_steers_his_last_bomb_car_is_not_given_another) {
     Trip t;
@@ -859,6 +886,12 @@ TEST(who_stands_under_a_lift_that_comes_down_is_crushed) {
         CHECK(t.game().playerAlive());
         send(130, 60);
         CHECK(t.game().playerAlive() == !crushes);
+        if (crushes) continue;
+        // Down to the ground: he is beside it, and not below the level.
+        send(60, 20);
+        t.rig.run(1);
+        const Vec3 feet = t.game().playerFeet();
+        CHECK(t.game().playerAlive() && std::fabs(feet.z) < 2 && std::max(std::fabs(feet.x - 500), std::fabs(feet.y)) > 165);
     }
 }
 
@@ -899,9 +932,9 @@ TEST(nobody_stays_in_what_has_come_to_rest) {
 // Whoever went through it and is before it again gets behind it once more. But nobody does who has not been there, nor
 // when what shut it lies on this side.
 TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
-    for (const int how : {0, 1, 2}) {
+    for (const int how : {0, 1, 2, 3}) {  // 3: no path leads there either
         Trip t;
-        twoRooms(t.rig.assets.nav);
+        twoRooms(t.rig.assets.nav, how != 3);
         t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
@@ -919,8 +952,8 @@ TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
         t.rig.run(55, forward());
         CHECK(t.game().playerFeet().x < 0);
         t.rig.run(80, forward());
-        CHECK((t.game().playerFeet().x > 0) == (how == 0));
-        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 ? 1 : 0));
+        CHECK((t.game().playerFeet().x > 0) == (how == 0 || how == 3));
+        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 || how == 3 ? 1 : 0));
     }
 }
 
@@ -1281,6 +1314,42 @@ TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
         const Vec3 car = t.game().car()->vehicle.position(), feet = t.game().playerFeet();
         CHECK(own ? length(car - feet) < 1600 : length(car - left) < 50);
         CHECK(length(feet - Vec3{-9000, 0, 0}) < 1000);
+    }
+}
+
+// He drove in one country, and a ferryman brought him to the other: that one knows nothing of his vehicle.
+TEST(who_comes_to_the_other_country_on_foot_finds_the_vehicle_near) {
+    enum Case { Plain, NoRoad, Garage, NeverDriven, Known };
+    for (const Case c : {Plain, NoRoad, Garage, NeverDriven, Known}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-12000, -2000, -50}, {3000, 2000, 0}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 300, 0}}, {{-5000, 300, 0}}, {{-11000, 300, 0}}}}});
+        CHECK(t.enter());
+        t.campaign.story().give(kKey, 1);
+        if (c != NeverDriven) {
+            t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            CHECK(t.game().driving());
+            t.rig.run(1);
+            t.press(&GameInput::use);
+        }
+        if (c == Garage) t.more = entity("gate_vehicle", "idPlayerStart", at(700, 0, 10));
+        if (c == NoRoad || c == Garage) t.rig.assets.roads.build({{"far", {{{-10000, 300, 0}}, {{-11000, 300, 0}}}}});
+        t.campaign.story().goTo("game/cave", "mouth");
+        t.campaign.leave(t.game());
+        CHECK(t.enter());
+        const auto car = [&] { return t.game().car(); };
+        CHECK((car() != nullptr) == (c == Plain || c == Garage || c == Known));
+        if (!car()) continue;
+        const Vec3 stands = car()->vehicle.position();
+        CHECK(c != Garage || std::hypot(stands.x - 700, stands.y) < 40);
+        CHECK(length(stands - t.game().playerFeet()) < 1600 && car()->kind->key == kKey && !t.game().driving());
+        // From then on it is there like any other, and the first country has none until he goes back.
+        CHECK(t.reload() && car() && length(car()->vehicle.position() - stands) < 60);
+        if (c != Known) continue;
+        t.campaign.story().goTo(kTown, "back");
+        t.campaign.leave(t.game());
+        CHECK(t.enter() && car() && length(car()->vehicle.position() - t.game().playerFeet()) < 1600);
     }
 }
 
@@ -1949,7 +2018,7 @@ TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
         CHECK(t.game().phase() == Game::Phase::Playing && t.game().playerFeet().z > -40 && t.game().hud().health > 90);
         if (t.game().playerFeet().z <= -40) std::printf("moment %d: %f %f\n", moment, t.game().playerFeet().x, t.game().playerFeet().z);
     }
-    CHECK(saved > 5);
+    CHECK(saved > 20);  // over the edge as well: it is put back to where it was last on its wheels
 }
 
 // The app can be put away at any moment, in the middle of a jump too, and with something in the air.
@@ -1978,6 +2047,45 @@ TEST(who_leaves_in_the_middle_of_a_jump_goes_on_where_he_jumped_off) {
         CHECK(t.game().playerGrounded() && t.game().playerFeet().z > -15 && length(t.game().playerFeet() - at) < 240);  // the edge is round for him
     }
     CHECK(saved > 3);
+}
+
+// On a zipline he goes on from where he took hold of it.
+TEST(who_leaves_on_a_zipline_can_take_it_again) {
+    Trip t;
+    t.more = entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"cable\"; }") +
+             entity("cable", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 130; y = 0; z = 180; } item[1] = { x = 1900; y = 0; z = 180; } }");
+    CHECK(t.enter());
+    t.game().placePlayer({60, 0, 1}, 0);
+    t.rig.run(0.3);
+    const Vec3 from = t.game().playerFeet();
+    GameInput use;
+    use.use = true;
+    t.rig.run(0.1, use);
+    CHECK(t.game().riding());
+    t.rig.run(1);
+    CHECK(t.game().riding() && length(t.game().playerFeet() - from) > 100 && t.game().canLeave() && !t.game().calm());
+    CHECK(t.reload());
+    t.rig.run(0.5);
+    CHECK(!t.game().riding() && length(t.game().playerFeet() - from) < 10);
+    t.rig.run(0.1, use);
+    CHECK(t.game().riding());
+}
+
+// With the last bit of health and somebody at his heels he would be dead before he has looked about.
+TEST(who_leaves_nearly_dead_goes_on_with_enough_to_fight) {
+    for (const bool fights : {true, false}) {
+        Trip t;
+        t.options.damageToPlayer = 0;
+        if (fights) t.more = entity("guy", "idAI2", at(800, 0, 0) + facing(-1, 0) + "health = 60;" + carries("weapon/rifle"));
+        CHECK(t.enter());
+        t.game().placePlayer({0, 0, 1}, 0);
+        t.rig.run(3);
+        CHECK(t.game().calm() == !fights && t.game().canLeave());
+        t.game().world().get(t.game().world().player())->actor->health = 5;
+        CHECK(t.reload());
+        const float health = t.game().world().get(t.game().world().player())->actor->health;
+        CHECK(fights ? health >= 40 && health < 50 : health < 40);
+    }
 }
 
 TEST(saving_in_the_air_leaves_the_jump_alone) {

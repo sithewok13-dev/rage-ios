@@ -184,7 +184,7 @@ void fixedTables(Huffman& literals, Huffman& distances) {
 // The same as the careful loop in inflateRaw as long as input and output are far from their ends and nothing is unusual;
 // at whatever is, it stops in front of it. Most of the time is spent here.
 size_t quick(BitReader& in, const Huffman& literals, const Huffman& distances, uint8_t* const out, size_t pos, size_t outSize) {
-    constexpr size_t kIn = 16, kOut = 258 + 16;  // read and written ahead
+    constexpr size_t kIn = 16, kOut = 3 + 258 + 16;  // read and written ahead: three letters, the longest reference, and what its copying writes too much
     constexpr uint32_t kFast = (1u << kFastBits) - 1;
     if (outSize < kOut || in.end - in.p < std::ptrdiff_t(kIn)) return pos;
     const uint8_t* p = in.p;

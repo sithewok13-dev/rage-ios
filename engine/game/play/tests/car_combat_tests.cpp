@@ -62,6 +62,16 @@ struct Road : Rig {
     bool begin(const std::string& entities) {
         story = std::make_unique<Story>(*assets.decls);
         story->newGame("game/test", "start");
+        return go(entities);
+    }
+    // On from a save of another one, with the same in it.
+    bool goOn(Road& before, const std::string& entities) {
+        before.game->store();
+        story = std::make_unique<Story>(*assets.decls);
+        std::string error;
+        return story->load(before.story->save(before.game->world(), 0), error) && go(entities);
+    }
+    bool go(const std::string& entities) {
         GameOptions o;
         o.story = story.get();
         return start(entity("car", "idVehicle_Car", at(200, 0, 10) + "keys = \"" + std::string(kMine) + "\";") + entities, o);
@@ -372,6 +382,34 @@ TEST(what_happened_to_the_vehicles_is_kept) {
     fresh->state(in);
     fresh->begin(*again.game);
     CHECK(dynamic_cast<CarCombat&>(*fresh).foes()[0].state == State::Gone);
+}
+
+// One that a trigger has called comes only that once, and what he has done to the others was not for nothing.
+TEST(a_fight_on_the_road_goes_on_with_a_save) {
+    const std::string all = Road::enemy("near", 3000, 0) + Road::enemy("called", 3000, 2500, "", "startActive = false;") + Road::enemy("asleep", 3000, -2500, "", "startActive = false;");
+    Road r;
+    CHECK(r.begin(all));
+    r.run(2);
+    r.game->world().activateByName("called", kNoEntity);
+    r.run(3);
+    CHECK(r.foeOf("near").mind == VehicleBrain::State::Attack && r.foeOf("called").state == State::Driving && r.foeOf("asleep").state == State::Waiting);
+    ProjectileDef bang;
+    bang.name = "test", bang.blast = 300, bang.blastRadius = 500;
+    r.game->explode(bang, r.foeOf("near").at + Vec3{0, 0, 60}, r.game->world().player());
+    const CarCombat::Foe near = r.foeOf("near");
+    CHECK(near.health > 0 && near.health < 500 && r.game->canLeave());
+    Road again;
+    CHECK(again.goOn(r, all));
+    again.run(1 / 60.0);
+    CHECK(again.foeOf("near").state == State::Driving && again.foeOf("called").state == State::Driving && again.foeOf("asleep").state == State::Waiting);
+    CHECK_NEAR(again.foeOf("near").health, near.health, 0.5);
+    CHECK(length(again.foeOf("near").at - near.at) < 100);
+    // He may look about first.
+    const float health = again.game->hud().health;
+    again.run(2);
+    CHECK(again.foeOf("near").mind != VehicleBrain::State::Attack && again.game->hud().health >= health);
+    again.run(5);
+    CHECK(again.foeOf("near").mind == VehicleBrain::State::Attack);
 }
 
 TEST(the_vehicle_has_music_that_grows_wild_in_a_fight) {
