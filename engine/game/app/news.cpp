@@ -10,6 +10,7 @@ const std::vector<News>& news() {
              "The arrow finds the way off the platform in the feltrite crater.",
              "Shadows no longer hang in the air at edges, and lamps no longer light what is behind a wall.",
              "Dust and reflections look cleaner, and what people hold stays in their hands.",
+             "The menus follow the text size of your phone.",
          }},
         {1780,
          "December 30, 2026",
