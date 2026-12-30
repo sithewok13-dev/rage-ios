@@ -1102,6 +1102,7 @@ private:
     bool wayAsked_ = false;  // there is something to go to
     float unreached_ = 0;    // seconds of that with somebody who has to fall and stands where no way leads
     float noWayFor_ = 0;     // seconds of quiet without a way there
+    float beforePart_ = 0;   // and before something on the way out that nobody opens
     Aside<LastStretch> lastStretch_;
     std::vector<Vec3> overLand();
     bool straightOn();

@@ -86,6 +86,7 @@ constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
 constexpr float kUnreached = 20;                        // seconds below such a one until a last magazine turns up. A guess
 constexpr float kBeforeLock = 200, kSaysLocked = 70;    // units; seconds before a door that stays locked, which may only wait for something. Guesses
+constexpr float kShutBehind = 20;                      // seconds before a part of a machine, until something else comes first. A guess
 constexpr float kSaysNoWay = 20, kSaysNoWayAgain = 160;  // seconds without an arrow, though there is something to go to. Guesses
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
 constexpr float kWallAhead = 600, kWallSame = 60, kWallHigh = 120, kWaist = 50;
@@ -2315,6 +2316,13 @@ void Game::missWay() {
     // Somebody has to fall first, and stands where no way leads to him: up on a gallery, say. Fists do nothing there.
     if (!wayMan() || guide_.known()) unreached_ = 0;
     else if (playerAlive() && (unreached_ += 0.5f) >= kUnreached) unreached_ = 0, lastMagazine();
+    // Or he is before some part of a machine that has shut behind him, which nothing is known to open again: that way out is none for now.
+    const Entity* const part = wayKnown_ && wayDoorFor_ == wayFor_ && wayOpener_ == kNoEntity && wayKey_ == kNoEntity && !wayMan() ? world_->get(wayDoor_) : nullptr;
+    const Entity* const exit = part && part->present() && (part->className == "idMover" || part->className == "idDynamicEntity") ? world_->get(wayFor_) : nullptr;
+    const Aabb& shut = wayDoorBox_;
+    const Vec3 at = motion_.feet, beside = shut.valid() ? Vec3{std::clamp(at.x, shut.min.x, shut.max.x), std::clamp(at.y, shut.min.y, shut.max.y), std::clamp(at.z, shut.min.z, shut.max.z)} : at;
+    if (!exit || exit->className != "idVolume_ShowGui_Leveltransition" || driving() || foughtHere() || length(beside - at) > kBeforeLock) beforePart_ = 0;
+    else if ((beforePart_ += 0.5f) >= kShutBehind) beforePart_ = 0, options_.story->exitIsBarred(exit->id, part->id, part->origin);
     // Or he stands before a door that has locked for good, and the arrow only leads up to it.
     const Entity* const door = wayKnown_ && wayOpener_ == kNoEntity && wayKey_ == kNoEntity && !wayMan() ? world_->get(wayDoor_) : nullptr;
     const DoorLogic* const lock = door && door->present() ? doorOf(world_->get(wayDoor_)) : nullptr;

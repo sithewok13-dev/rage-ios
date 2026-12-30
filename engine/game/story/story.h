@@ -150,7 +150,7 @@ public:
     Objective objective(World& world);
     // Nothing leads to that way out but through this door, which nobody can open: another one is shown as long as that is so.
     // Without a door: no way leads back up to it from where the player has got to.
-    void exitIsBarred(EntityId exit, EntityId door) { barred_[exit] = door; }
+    void exitIsBarred(EntityId exit, EntityId door, Vec3 at = {}) { barred_[exit] = {door, at}; }  // `at`: where it is, if it is no door but some part of a machine
     // Of several jobs under way the player may pick the one that the objective is about; "" leaves it to the story. It
     // holds until that job is over. Only what has a note says where to go, or names somebody to talk to.
     void follow(const std::string& job);
@@ -233,7 +233,12 @@ private:
     // The way out of the level to a map for which `is` holds.
     const Entity* wayOut(World& world, const std::function<bool(const std::string& map)>& is) const;
     mutable EntityId wayOut_ = kNoEntity;  // the one last pointed at
-    std::map<EntityId, EntityId> barred_;  // ways out of this level, and the door that keeps from each
+    struct Bar {
+        EntityId door = kNoEntity;
+        Vec3 at;
+    };
+    std::map<EntityId, Bar> barred_;  // ways out of this level, and the door that keeps from each
+    bool isBarred(World& world, EntityId exit) const;
     std::optional<Vec3> metGuide_;  // where the player last caught up with who goes ahead
     EntityId foeAt_ = kNoEntity;     // whom the way leads to, as he keeps the guide where he is
     uint64_t foeSince_ = 0;

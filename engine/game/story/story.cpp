@@ -906,9 +906,9 @@ Objective Story::objective(World& world) {
         placeIs(world, out ? out : wayOut(world, [&](const std::string& map) { return map != map_; }), o);
     }
     // Where there is no way out until something has been done, that comes before what has been picked from elsewhere.
-    if (!o.hasPlace && !isOpenCountry(map_) && !followed().empty() && !wayOut(world, [](const std::string&) { return true; })) {
+    if (!isOpenCountry(map_) && !followed().empty() && (o.hasPlace ? isBarred(world, o.entity) : !wayOut(world, [](const std::string&) { return true; }))) {
         const Objective first = unpicked(world);
-        if (first.hasPlace) return first;
+        if (first.hasPlace && first.entity != o.entity) return first;
     }
     // The way out may be shut, and somebody before it who has it opened.
     const Entity* const mark = world.get(o.entity);
@@ -1369,6 +1369,15 @@ Objective Story::nextGoal(World& world) {
     return o;
 }
 
+bool Story::isBarred(World& world, EntityId exit) const {
+    const auto it = barred_.find(exit);
+    if (it == barred_.end() || it->second.door == kNoEntity) return it != barred_.end();
+    const Entity* const door = world.get(it->second.door);
+    if (!door || !door->present()) return false;
+    if (const DoorLogic* const d = dynamic_cast<const DoorLogic*>(door->logic.get())) return d->locked() && d->state() == DoorLogic::State::Closed;
+    return lengthSq(door->origin - it->second.at) < 1;
+}
+
 // The way out to a map for which `is` holds.
 const Entity* Story::wayOut(World& world, const std::function<bool(const std::string& map)>& is) const {
     // Whoever has a garage in town goes there, and leaves with his vehicle.
@@ -1379,19 +1388,12 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     // Between the sign and the way there may be a test or two, such as whether the player has his vehicle here.
     // Of several, the nearest; but whoever is on the way to one is not sent back for another that is not much nearer.
     const Entity* player = world.get(world.player());
-    const auto barred = [&](const Entity& exit) {
-        const auto it = barred_.find(exit.id);
-        if (it != barred_.end() && it->second == kNoEntity) return true;
-        const Entity* door = it == barred_.end() ? nullptr : world.get(it->second);
-        const DoorLogic* d = door && door->present() ? dynamic_cast<const DoorLogic*>(door->logic.get()) : nullptr;
-        return d && d->locked() && d->state() == DoorLogic::State::Closed;
-    };
     // If all of them are, it is the nearest as before.
     for (const bool all : {false, true}) for (int between = 0; between < 4; ++between) {
         const Entity* best = nullptr;
         float least = 1e30f;
         for (const Entity& e : world.entities()) {
-            if (!transitionAvailable(world, e) || (!all && barred(e))) continue;
+            if (!transitionAvailable(world, e) || (!all && isBarred(world, e.id))) continue;
             std::set<std::string> next(e.targets.begin(), e.targets.end());
             for (int i = 0; i < between; ++i) {
                 std::set<std::string> further;
