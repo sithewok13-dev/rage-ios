@@ -7,6 +7,7 @@ const std::vector<News>& news() {
         {0,
          "December 31, 2026",
          {
+             "Texts over the picture can be read in bright places too: they have a soft dark edge now.",
              "Ground far away gets sharp while you stand still. Some of it stayed blurred before.",
              "The Ghosts in the well do not know that you are coming until one of them sees you.",
              "Fewer short hitches, most of all in the first seconds after loading.",
