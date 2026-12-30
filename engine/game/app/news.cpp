@@ -10,6 +10,7 @@ const std::vector<News>& news() {
              "The arrow no longer goes in circles once you pick the job \"Grab the Pulse Cannon\".",
              "If you die in your vehicle, you come back near the fight, not where you set out.",
              "Sentry bots hum, fuses hiss, whirlwinds roar: many sounds that were missing are there.",
+             "Fewer short hitches in Dead City and near the lift in the second wasteland.",
              "Skidding and the rocket warning no longer flutter.",
          }},
         {1926,

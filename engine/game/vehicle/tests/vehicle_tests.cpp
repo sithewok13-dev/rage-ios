@@ -720,6 +720,29 @@ TEST(gets_out_of_a_pocket) {
 }
 
 // Each time further away, never to and fro between two bad places.
+// Every place that is asked about takes long, and there are many. A car that helps itself has time.
+TEST(a_car_that_helps_itself_looks_for_a_place_over_many_steps) {
+    Ground g;
+    g.floor();
+    // Two walls close beside it, and around those posts everywhere, as far as it looks.
+    for (const float x : {-115.0f, 115.0f}) g.box({x - 8, -1100, 0}, {x + 8, 1100, 200});
+    for (float x = -1100; x <= 1100; x += 110)
+        for (float y = -1100; y <= 1100; y += 110)
+            if (std::fabs(x) > 130) g.box({x - 6, y - 6, 0}, {x + 6, y + 6, 200});
+    Drive d(g);
+    CHECK(d.placed);
+    int most = 0, all = 0, steps = 0;
+    for (int i = 0; i < 40 * 60 && d.v.recoveries() == 0; ++i) {
+        const int was = d.v.placesAsked();
+        DriveInput in = go(i / 60 % 2 ? -1 : 1);
+        in.engine = true;
+        d.step(in);
+        const int now = d.v.placesAsked() - was;
+        most = std::max(most, now), all += now, steps += now > 0;
+    }
+    CHECK(d.v.recoveries() == 1 && all > 20 && steps > 5 && most <= 3);
+    CHECK(d.v.up().z > 0.9f);
+}
 TEST(does_not_go_back_to_where_it_got_caught) {
     Ground g;
     g.floor().box({-12, -12, 0}, {12, 12, 200});

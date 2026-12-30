@@ -72,6 +72,7 @@ struct NavOptions {
     float throughObstacle = 0;          // above 0: findPath may lead through one, as if it took so many seconds
     const NavGrid* grid = nullptr;      // of the obstacles; a search through many makes its own
     float snapDistance = 96;            // how far start and goal may be from the floor
+    uint64_t mostWork = 0;              // above 0: findPath gives up after so many links, see NavScratch::work
     // One number for each of NavMesh::traversals(): those with a negative one are not for this character. Null: all are.
     const std::vector<int>* traversals = nullptr;
 };
@@ -117,6 +118,7 @@ struct NavScratch {
     std::vector<std::pair<float, uint32_t>> heap;
     uint32_t stamp = 0;
     NavGrid grid;
+    uint64_t work = 0;  // links looked at so far by all searches: what they cost, whatever the machine is busy with
 };
 
 class NavMesh {

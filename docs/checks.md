@@ -31,3 +31,8 @@ what they write is made from it: keep it out of the repository.
    `heard.py --against OLD NEW` compares two versions. Much of what it lists is the game's own doing or the player's: look at
    the script before anything is mended. A line counts as heard when it is above the rest where a phone still sounds; that
    threshold is chosen, not measured.
+8. **No step that takes too long:** the whole game as in 3 with `OPTIONS="--person --damage 0.6 --files --most-links 300000"`. No
+   line may hold `HITCH`. It counts the links of the paths that one step looks at for the arrow, not the time, and so it does
+   not matter what else the machine does. Up to 280000 have been seen in the large half of the Dead City; the fault that made
+   the game stutter before a shut gate took 455000. That one also shows by standing still there for 20 seconds with
+   `--most-links 200000`: `place -10424 -2504 2908 0 wait 20`. What else makes a step long it does not see.
