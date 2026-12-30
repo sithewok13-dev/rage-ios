@@ -6,6 +6,7 @@ namespace rage::game {
 namespace {
 
 constexpr int kMaxChain = 16;  // jobs changing other jobs
+constexpr int kMostNotes = 32;  // one in place of another
 
 // Can be taken again and again.
 bool repeats(const Field* edit) { return edit && edit->text("jobType") == "JOBTYPE_REPEATING"; }
@@ -266,12 +267,30 @@ std::string JobLog::jobSummary(std::string_view job) {
     return d ? d->text("edit.jobSummaryId") : std::string();
 }
 
-void JobLog::enterMap(std::string_view map) {
+bool JobLog::follows(const std::string& note, const std::string& first) {
+    std::string at = note;
+    for (int n = 0; n < kMostNotes; ++n) {  // they may go round in a circle
+        const Field* const decl = decls_.find("jobnotes", at);
+        at = decl ? lowerName(decl->text("edit.removeNote")) : std::string();
+        if (at.empty() || at == note) return false;
+        if (at == first) return true;
+    }
+    return false;
+}
+
+void JobLog::enterMap(std::string_view map, bool anew) {
     for (const auto& [job, state] : states_) {
         if (state != JobState::Accepted) continue;
         JobChange ignored;
         const Field* decl = decls_.find("job", job);
-        if (const Field* edit = decl ? decl->child("edit") : nullptr) mapNotes(*edit, map, ignored);
+        const Field* const edit = decl ? decl->child("edit") : nullptr;
+        const std::vector<std::string> maps = edit ? edit->names("relevantMaps") : std::vector<std::string>();
+        if (std::none_of(maps.begin(), maps.end(), [&](const std::string& m) { return sameMap(m, map); })) continue;
+        const std::vector<std::string> held = notes_;
+        mapNotes(*edit, map, ignored);
+        for (const std::string& n : edit->names("jobNoteInfo.relevantMapNotes"))
+            for (const std::string& later : held)
+                if (const std::string first = lowerName(n); follows(later, first)) removeNote(anew ? later : first);
     }
 }
 

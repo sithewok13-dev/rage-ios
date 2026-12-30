@@ -542,7 +542,7 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
         layers_ = saved->layers;
     } else {
         for (const std::string& l : options_.layers ? *options_.layers : file.initialLayers) layers_.insert(lowerName(l));
-        jobs_.enterMap(map_);
+        jobs_.enterMap(map_, renewed_);
     }
     nextLayers_ = layers_;
 
