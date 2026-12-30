@@ -113,7 +113,7 @@ public:
     void lookAround(int places);
     bool looked() const { return around_.on && around_.done; }
     bool gotStuckAt(Vec3 at) const { return isBad(at); }  // lately
-    void beginHere() { start_ = {centre_, rotation_}, safe_.clear(); }  // forgets where it was before
+    void beginHere() { start_ = {centre_, rotation_}, safe_.clear(), wide_.clear(); }  // forgets where it was before
     // Turns it on the spot about that way, if it fits and has room ahead then.
     bool face(float yaw);
     // Stands it there, if it fits and has room on all sides.
@@ -178,6 +178,7 @@ private:
     void search(Search& s, int places) const;
     Search around_;
     bool isBad(Vec3 at) const;
+    bool takeWide(Safe& out, float least);
     bool takeSafe(Safe& out, float least);  // the last one that it came by at least so far from here
     bool standAt(Vec3 near, float yaw, Safe& out) const;
     void settleAt(const Safe& s);
@@ -210,6 +211,7 @@ private:
     int turns_ = 0, again_ = 0;  // between ahead and back in there; how often it was put back from about here lately
     bool wasBack_ = false;
     std::deque<Safe> safe_;  // newest at the back
+    std::deque<Safe> wide_;  // far from each other, for who has gone about in one area for longer than those above reach back
     Safe start_;
     int recoveries_ = 0;
     std::vector<VehicleEvent> events_;
