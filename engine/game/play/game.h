@@ -630,6 +630,8 @@ private:
     Locks locksOnTheWay();
     EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
+    std::set<EntityId> byGoal_;                         // locked doors that nothing but the goal itself opens: no way to it leads through them
+    EntityId byGoalFor_ = kNoEntity;                    // that goal
     std::set<EntityId> allBehind_;                      // doors that nothing on this side opens
     std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
     size_t fieldsAsked_ = 0;
@@ -989,6 +991,10 @@ private:
     std::vector<Vec3> beyondGap_;  // the road near, if there is one before it and nothing leads straight past it
     std::optional<Vec3> obstacle_;  // that it leads round
     ArrowSway sway_;
+    ArrowHold hold_;
+    bool wayFoe_ = false;  // the arrow shows who has to fall first, see GamePart::foe
+    void holdArrow();
+    bool atHand() const;  // what the arrow leads to can be used from here
     OutOfReach noCar_;
     int missed_ = 0;  // how often he has tried for long
     void watchArrow();
