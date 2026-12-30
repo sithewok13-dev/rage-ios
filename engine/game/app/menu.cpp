@@ -411,17 +411,21 @@ void Menu::build() {
     case MenuPage::NewDifficulty: {
         const bool fresh = place.page == MenuPage::NewDifficulty;
         title_ = fresh ? "Choose a difficulty to begin" : "Difficulty";
+        // Above them: a tap on one of them begins the game.
+        if (fresh) add(toggle("Play the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "Five minutes. When off, you start at the first settlement."));
+        static constexpr const char* kSays[Settings::kDifficulties] = {"For the story. Enemies do little damage.", "Right for a first game. You can change it at any time.",
+                                                                       "Hits hurt much more, and enemies shoot more often.", "For experts. Every mistake costs you dearly."};
         for (int i = 0; i < Settings::kDifficulties; ++i) {
             MenuRow r = action(facts_.difficulties[size_t(i)], fresh ? Do::NewGame : Do::Settings);
             r.on = i == settings_.difficulty;
             r.change = [i](Settings& s, int step) { if (step == 0) s.difficulty = i; };
             r.command.slot = place.number;
+            if (fresh) r.detail = kSays[i];
             if (fresh && facts_.slots[size_t(place.number)].there) r.ask = "Start a new game in " + slotName(place.number) + "?\nThe game there is kept among the earlier saves.", r.answer = "New game";
             add(std::move(r));
         }
-        if (fresh) add(toggle("Play the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "You wake up and ride to the first settlement. It takes about five minutes. Without it, you start there."));
         if (!fresh) add(toggle("Help after many deaths", settings_.help, [](Settings& s, bool on) { s.help = on; }, "If you die in the same place again and again: more ammo and bandages, later weaker enemies"));
-        add(text("", fresh ? "You can change it at any time in the settings." : "Damage changes right away. Enemies change when they next appear."));
+        if (!fresh) add(text("", "Damage changes right away. Enemies change when they next appear."));
         break;
     }
     case MenuPage::Slots:

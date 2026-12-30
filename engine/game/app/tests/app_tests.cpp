@@ -793,7 +793,7 @@ TEST(sizes_and_times_are_said_roughly) {
     CHECK(sizeText(0) == "1 MB" && sizeText(34'800'000) == "35 MB" && sizeText(1'208'000'000) == "1.2 GB");
     CHECK(roughTime(5) == "less than a minute" && roughTime(59) == "about a minute" && roughTime(61) == "about 2 minutes" && roughTime(23 * 60) == "about 25 minutes");
     CHECK(roughTime(3600) == "about an hour" && roughTime(95 * 60) == "about 1½ hours" && roughTime(3 * 3600) == "about 3 hours" && roughTime(1e12) == "several days" && roughTime(NAN) == "several days");
-    CHECK(addFilesText("iPad").find("On My iPad") != std::string::npos);
+    CHECK(addFilesText("iPad").find("into this iPad.") != std::string::npos);
 }
 
 // ---- The menu.
@@ -946,7 +946,6 @@ TEST(menu_says_what_paused_the_game) {
 // The app has a name of its own, and its folder in Files that name: every sentence that leads there says it.
 TEST(ways_to_the_files_name_the_app) {
     const std::string way = "On My iPad, then " + std::string(kAppName);
-    CHECK(addFilesText("iPad").find(way) != std::string::npos);
     std::string all;
     for (const GuidePart& p : gettingStarted("iPad")) all += p.text + "\n";
     CHECK(all.find(way) != std::string::npos && all.find("onto " + std::string(kAppName)) != std::string::npos);
@@ -1410,6 +1409,19 @@ TEST(the_menu_fits_the_screens) {
         }
 }
 
+// On the smallest phone but one, and as large as usual: a tap on a difficulty begins the game, so all has to be read before it.
+TEST(the_page_that_begins_a_game_needs_no_scrolling) {
+    Menu m;
+    m.open(playing(), {});
+    press(m, "New game");
+    press(m, "Slot 2");
+    CHECK(m.rows().size() == 5 && m.rows()[0].title == "Play the opening");
+    for (const MenuRow& r : m.rows()) CHECK(!r.detail.empty());
+    const MenuLayout l = layMenu(m, {667, 375, 0, 0, 0, 0}, textHeight);
+    CHECK(l.listHeight <= l.list.h);
+    for (const MenuLayout::Row& r : l.rows) CHECK(r.box.h >= 48);
+}
+
 TEST(what_a_row_is_set_to_has_room_and_a_high_one_is_read_to_its_end) {
     MenuFacts f = playing();
     f.journal.jobs[1].followed = true;
@@ -1775,6 +1787,7 @@ TEST(a_controller_reaches_all_of_the_menu) {
             m.open(facts, {});
             for (int i = 0; i < way[0]; ++i) m.key(MenuKey::NextTab);
             for (size_t i = 1; i < way.size(); ++i) {
+                for (size_t k = 0; k < m.rows().size(); ++k) m.key(MenuKey::Up);
                 while (m.focus() < way[i]) {
                     const int was = m.focus();
                     m.key(MenuKey::Down);
@@ -1798,6 +1811,7 @@ TEST(a_controller_reaches_all_of_the_menu) {
             if (!stood.count(int(i))) std::printf("out of reach: \"%s\" on \"%s\"\n", r.title.c_str(), m.title().c_str());
             CHECK(stood.count(int(i)));
             Menu at = there();
+            for (size_t k = 0; k < rows.size(); ++k) at.key(MenuKey::Up);
             while (at.focus() < int(i)) at.key(MenuKey::Down);
             const Settings old = at.settings();
             if (r.kind == Kind::Slider || r.kind == Kind::Toggle || r.kind == Kind::Choice) {

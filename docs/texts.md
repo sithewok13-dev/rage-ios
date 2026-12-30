@@ -47,13 +47,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 96: , and the text of the game is in that language too. The menus of this app are in English. For English voices, set the language of RAGE in Steam to English, then copy again.
 - 97: The sewers were an extra part of the game. This copy does not have them. You can play everything else.
 - 103: You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.
-- 104: Put the game's folder on a drive, or share it from your computer, so that the Files app shows it. Then choose it here: open the folder and tap “Open” at the top. A zip of it is fine too: choose the folder it is in.
-- 105: The app copies what it needs: about 15 GB, or 10 GB for only the first part of the story. From a drive that takes a few minutes,
-- 106: over a slow network up to an hour. You see the size and the time before it starts.
-- 107: Or copy the folder by hand: in the Files app, open
-- 107: (the folder of this app), and put it there.
-- 108: The folders “base” and “virtualtextures” must be inside it. You can also put a zip there; the app unpacks it.
-- 109: Until then you can walk around in a small test level.
+- 104: Put the folder “RAGE” on a USB drive and plug it into this
+- 104: . Then choose it here: open the folder and tap “Open” at the top.
+- 105: The app copies 10 to 15 GB, and first says how long that takes.
+- 106: No drive, or a zip? “How do I get the files?” has every way.
 - 118: The game is
 - 118: on this device
 - 118: in this folder
@@ -550,10 +547,13 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 394: ? The game there is kept among the earlier saves.
 - 394: New game
 - 397: Play the opening
-- 397: You wake up and ride to the first settlement. It takes about five minutes. Without it, you start there.
+- 397: Five minutes. When off, you start at the first settlement.
+- 397: For the story. Enemies do little damage.
+- 397: Right for a first game. You can change it at any time.
+- 397: Hits hurt much more, and enemies shoot more often.
+- 397: For experts. Every mistake costs you dearly.
 - 398: Help after many deaths
 - 398: If you die in the same place again and again: more ammo and bandages, later weaker enemies
-- 399: You can change it at any time in the settings.
 - 399: Damage changes right away. Enemies change when they next appear.
 - 405: New game: choose a slot
 - 405: Saved games
@@ -724,6 +724,13 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 **engine/game/app/guide.cpp**
 
+- 9: In short
+- 9: From Steam on Windows, with a USB drive
+- 9: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
+- 9: 2. Copy the folder that opens, “RAGE”, to the drive (format: exFAT).
+- 9: 3. Plug it in here. “Add your game files”, “Choose the game's folder”.
+- 9: 4. Open “RAGE” on the drive and tap “Open” at the top.
+- 9: 5. Wait for the copy, often 5 to 10 minutes. Then: “New game”.
 - 9: What you need
 - 10: Nothing leaves this
 - 10: The app never sends anything by itself, and it does not need the internet.
@@ -751,6 +758,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 20: to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this
 - 20: , then Files, and drag the folder “RAGE” onto
 - 20: , which is this app. This copies everything, about 23 GB. The app notices when it is done.
+- 21: With the Files app
+- 21: However the folder gets to this
+- 21: : you can also put it into
+- 21: , yourself. The folders “base” and “virtualtextures” must be inside it. The app notices when it is there.
 - 21: While it copies
 - 21: Keep the app open and this
 - 21: awake; it says how long it takes. As a rough idea, 10 GB takes about 5 minutes from a drive or by cable and 15 to 20 minutes over a slow network. If it stops, start it again: it continues where it left off.

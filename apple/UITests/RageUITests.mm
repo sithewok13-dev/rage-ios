@@ -1258,9 +1258,15 @@ static const NSTimeInterval kPatience = 90;
         [self->_app terminate];
         XCTAssertTrue([files fileExistsAtPath:[own stringByAppendingPathComponent:@"Rage saved game.dat"]]);
     };
-    [self launch:[start arrayByAddingObjectsFromArray:@[ @"-RageBuild", @"999999" ]]];
-    [self pressAway:[self rowOf:@"New game"]];
-    [self pressAway:[self rowOf:@"Slot 1"]];
+    // On the way there: the page that begins a game, as large as it gets and as usual.
+    for (NSArray<NSString*>* text in @[ @[ @"UICTContentSizeCategoryAccessibilityXXXL", @"look-difficulty-large" ], @[ @"UICTContentSizeCategoryL", @"look-difficulty" ] ]) {
+        [self launch:[start arrayByAddingObjectsFromArray:@[ @"-RageBuild", @"999999", @"-UIPreferredContentSizeCategoryName", text[0] ]]];
+        [self pressAway:[self rowOf:@"New game"]];
+        [self pressAway:[self rowOf:@"Slot 1"]];
+        [self rowOf:@"Play the opening"];
+        [NSThread sleepForTimeInterval:1];
+        [self screenshot:text[1]];
+    }
     [[self rowOf:@"Play the opening"] tap];
     [self pressAway:[self rowOf:@"Gentle"]];
     saveAndEnd();
@@ -1320,12 +1326,22 @@ static const NSTimeInterval kPatience = 90;
     NSFileHandle* const large = [NSFileHandle fileHandleForWritingAtPath:[drive stringByAppendingPathComponent:@"virtualtextures/wellspring.pages"]];
     XCTAssertTrue(large && [large truncateAtOffset:900000000 error:nil] && [large closeAndReturnError:nil]);
     // An app without any file, and what was chosen on a drive.
-    [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", drive, @"-RageTestSlow", @"0.03" ]];
+    NSArray* const start = @[ @"-RageTestDocuments", own, @"-RageTestFolder", drive, @"-RageTestSlow", @"0.03" ];
     XCUIElement* const choose = _app.buttons[@"Choose the game's folder"];
+    XCUIElement* const how = _app.buttons[@"How do I get the files?"];
+    // The first page and the guide behind it, on every device, with the largest text and with the usual one.
+    for (NSArray<NSString*>* text in @[ @[ @"UICTContentSizeCategoryAccessibilityXXXL", @"-large" ], @[ @"UICTContentSizeCategoryL", @"" ] ]) {
+        [self launch:[start arrayByAddingObjectsFromArray:@[ @"-UIPreferredContentSizeCategoryName", text[0] ]]];
+        XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience] && how.isHittable);
+        [self screenshot:[@"look-setup-1-add" stringByAppendingString:text[1]]];
+        [self press:how for:[_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label == 'Getting started'"]].firstMatch];
+        [NSThread sleepForTimeInterval:1];
+        [self screenshot:[@"look-setup-1-guide" stringByAppendingString:text[1]]];
+    }
+    [self launch:start];
     XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
     const CGSize size = _app.windows.firstMatch.frame.size;
     if (MIN(size.width, size.height) > 380) return;
-    [self screenshot:@"look-setup-1-add"];
     XCUIElement* const all = _app.buttons[@"Copy everything"];
     [self press:choose for:all];
     [self screenshot:@"look-setup-2-offer"];
