@@ -1993,6 +1993,9 @@ int main(int argc, char** argv) {
     int diedBefore = 0, attempts = 0;
     double errandEnd = std::numeric_limits<double>::infinity();  // of the errand under way
     bool onward = false;  // rather than to fight without a round
+    int raced = 0;        // races for what a mission needs
+    Vec3 errandAt;        // where the errand has got to, and since when
+    double errandSince = 0;
     std::vector<Vec3> noRounds;  // lying behind bars, say: tried once in a level
     std::string noRoundsIn;
     bool trying = false;
@@ -4417,12 +4420,40 @@ int main(int argc, char** argv) {
             const std::string name = word();
             if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("signup " + name);
         } else if (c == "event") {
-            // The race that a mission asks for lies on top when the board opens: enter it, drive it and come back.
+            // What a mission needs from the board that is open: a race and what it pays, or what is bought for that. Then back.
             Screen* const board = s.game->screen();
-            bool open = false;
-            if (board)
-                for (const Widget& w : board->page({874, 402}).widgets) open |= w.id == "do race" && w.enabled;
-            if (!open || std::string(jobStateName(s.game->world().jobs().state("jobs/wasteland1/wellspring/winsponsoredrace"))) != "ACCEPTED") continue;
+            if (!board) continue;
+            const auto rows = [&](const std::string& kind) {
+                std::vector<std::string> out;
+                for (const Widget& w : board->page({874, 402}).widgets)
+                    if (w.kind == Widget::Kind::Row && w.id.compare(0, kind.size(), kind) == 0) out.push_back(w.id);
+                return out;
+            };
+            const auto isOn = [&](const char* id) {
+                const Page page = board->page({874, 402});
+                return std::any_of(page.widgets.begin(), page.widgets.end(), [&](const Widget& w) { return w.id == id && w.enabled; });
+            };
+            const auto wants = [&](const char* job) { return std::string(jobStateName(s.game->world().jobs().state(std::string("jobs/wasteland1/wellspring/") + job))) == "ACCEPTED"; };
+            bool drives = isOn("do race") && wants("winsponsoredrace");  // that lies on top
+            if (!drives && wants("armingdunebuster")) {
+                const std::string guns = "inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns";
+                if (const std::vector<std::string> has = rows(guns); !has.empty()) {
+                    board->press(guns), board->page({874, 402});
+                    if (isOn("do buy")) board->press("do buy"), std::printf("%8.2f  event: buys the guns\n", s.time());
+                    continue;
+                }
+                // Against the clock first, as that asks for no weapons; another one each time.
+                std::vector<std::string> open;
+                for (const bool clock : {true, false})
+                    for (const std::string& id : rows("races/"))
+                        if ((id.find("timetrial") != std::string::npos) == clock && (board->press(id), isOn("do race"))) open.push_back(id);
+                if (!open.empty()) {
+                    const std::string& id = open[size_t(raced++) % open.size()];
+                    board->page({874, 402}), board->press(id), drives = true;
+                    std::printf("%8.2f  event: drives %s\n", s.time(), id.c_str());
+                }
+            }
+            if (!drives) continue;
             const char* const next[] = {"press", "do race", "wait", "0.5", "try", "travel", "try", "race", "1", "600", "wait", "5", "close", "wait", "1", "try", "travel"};
             todo.insert(todo.begin() + std::ptrdiff_t(at), std::begin(next), std::end(next));
         } else if (c == "racemenu") {
@@ -5349,6 +5380,12 @@ int main(int argc, char** argv) {
                 continue;
             }
             const auto ends = [&](const char* how) { std::printf("%8.2f  errand: %s; fell %d times, %d more got up by himself\n", s.time(), how, s.deaths, s.rises); };
+            if (s.game->screen() && s.time() < end) {
+                errandEnd = end;
+                const std::vector<std::string> looks{"event", "close", "wait", "1", "errand"};
+                todo.insert(todo.begin() + std::ptrdiff_t(at), looks.begin(), looks.end());
+                continue;
+            }
             if (s.game->leaving() || !before(end)) {
                 ends(s.credits ? "the end of the game" : s.game->leaving() ? "left the level" : s.time() < end ? "a screen is open" : "NOT DONE");
                 continue;
@@ -5368,6 +5405,13 @@ int main(int argc, char** argv) {
             else if (atGoal() && !s.game->hud().prompt.empty()) next = {"use", "wait", "2"};
             else if ((atGoal() && s.game->wayOpener() == kNoEntity) || !s.game->hud().way) next = {"wait", "1", "try", "hunt", "20"};
             else next = {"try", "arrow", std::to_string(std::max(5, int(std::min(end - s.time(), 60.0))))};
+            // Where nothing leads on, somebody would press about and not stand still.
+            if (length(s.game->playerFeet() - errandAt) > 100 || s.time() < errandSince) errandAt = s.game->playerFeet(), errandSince = s.time();
+            if (s.time() - errandSince > 30 && s.game->playerAlive()) {
+                next.clear();
+                for (int n = 0; n < 6; ++n)
+                    for (const char* w : {"move", "1", "0", "3", "look", "100", "0"}) next.push_back(w);
+            }
             next.push_back("errand");
             todo.insert(todo.begin() + std::ptrdiff_t(at), next.begin(), next.end());
             errandEnd = end;
