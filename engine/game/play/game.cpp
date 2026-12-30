@@ -776,6 +776,40 @@ std::vector<Vec3> Game::roadNear(Vec3 feet, float far, float apart) const {
     return places;
 }
 
+// What has shut may be the only way for the paths, too, and then the arrow ends before it.
+bool Game::backBehindShut() {
+    constexpr float kNear = 200, kEnds = 300, kThin = 60, kLow = 60;
+    const std::vector<Vec3>& way = guide_.line();
+    if (!wayAsked_ || (way.size() > 1 && length(way.back() - wayTo_) < kEnds)) return false;
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
+    const Vec3 feet = motion_.feet;
+    for (const Entity& e : world_->entities()) {
+        const Aabb box = e.present() && (e.className == "idMover" || e.className == "idDynamicEntity" || doorOf(world_->get(e.id))) ? solids_->boxOf(e.id) : Aabb();
+        const Vec3 size = box.extent(), mid = box.center();
+        if (!box.valid() || std::min(size.x, size.y) > kThin || size.z < kLow || box.min.z > feet.z + kLow || box.max.z < feet.z + kLow) continue;
+        const bool alongX = size.x < size.y;  // the way through it
+        const float to = alongX ? mid.x - feet.x : mid.y - feet.y, aside = alongX ? feet.y : feet.x;
+        if (std::fabs(to) > kNear || aside < (alongX ? box.min.y : box.min.x) - kNear || aside > (alongX ? box.max.y : box.max.x) + kNear) continue;
+        const Vec3 on = alongX ? Vec3{to > 0 ? 1.0f : -1.0f, 0, 0} : Vec3{0, to > 0 ? 1.0f : -1.0f, 0};
+        if (!shutFromBeyond(e.id, mid, on) && !shownBeyond(e.id, mid, on) && !shutsAfterHim(e.id, mid, on)) continue;
+        for (const float far : {60.0f, 90.0f, 120.0f, 160.0f}) {
+            Vec3 p = Vec3{mid.x, mid.y, std::max(box.min.z, feet.z)} + on * far;
+            const float was = p.z;
+            Contact in;
+            if (!treadAt(p, p.z) || std::fabs(p.z - was) > 100) continue;
+            p.z += 1;
+            if (inFire(p) || solid.deepest({tuning_.capsule.radius, kStandHeight}, p, 3, in)) continue;
+            safePlace_ = p, safeYaw_ = std::atan2(on.y, on.x), safeOn_ = kNoEntity;
+            earlier_.clear(), lately_.clear(), staysShut_.forget();
+            placePlayer(safePlace_, safeYaw_);
+            fade_ = 1;
+            log("shut out of where he has been: put behind it");
+            return true;
+        }
+    }
+    return false;
+}
+
 void Game::stepShutOut(float wish) {
     constexpr float kTries = 60, kNear = 300, kAhead = 600, kThrough = 300;
     if (length(motion_.feet - shutAt_) > kNear) return void((shutAt_ = motion_.feet, shutFor_ = 0));
@@ -812,6 +846,7 @@ void Game::stepShutOut(float wish) {
         }
         gone += length(d);
     }
+    if (since < 0) backBehindShut();
 }
 
 // He stands in a room all of whose doors are locked, and nothing that he has or finds there opens one. An older save may

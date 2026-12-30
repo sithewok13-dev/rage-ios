@@ -932,9 +932,9 @@ TEST(nobody_stays_in_what_has_come_to_rest) {
 // Whoever went through it and is before it again gets behind it once more. But nobody does who has not been there, nor
 // when what shut it lies on this side.
 TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
-    for (const int how : {0, 1, 2}) {
+    for (const int how : {0, 1, 2, 3}) {  // 3: no path leads there either
         Trip t;
-        twoRooms(t.rig.assets.nav);
+        twoRooms(t.rig.assets.nav, how != 3);
         t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
@@ -952,8 +952,8 @@ TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
         t.rig.run(55, forward());
         CHECK(t.game().playerFeet().x < 0);
         t.rig.run(80, forward());
-        CHECK((t.game().playerFeet().x > 0) == (how == 0));
-        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 ? 1 : 0));
+        CHECK((t.game().playerFeet().x > 0) == (how == 0 || how == 3));
+        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 || how == 3 ? 1 : 0));
     }
 }
 

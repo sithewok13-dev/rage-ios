@@ -956,6 +956,7 @@ private:
     bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     bool shownBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     bool shutsAfterHim(EntityId bar, Vec3 at, Vec3 onward);
+    bool backBehindShut();  // for where the arrow does not lead through what has shut
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
