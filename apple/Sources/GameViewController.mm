@@ -276,7 +276,9 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _loader = dispatch_queue_create("level loader", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_USER_INITIATED, 0));
     _watcher = dispatch_queue_create("folder of the game", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_UTILITY, 0));
     _saver = dispatch_queue_create("saved games", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_UTILITY, 0));
-    game::Story::setBuild([[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] intValue]);
+    // The test puts another number there, to have a save from a newer version.
+    const int asked = int([NSUserDefaults.standardUserDefaults integerForKey:@"RageBuild"]);
+    game::Story::setBuild(asked > 0 ? asked : [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] intValue]);
     _registry = std::make_unique<LevelRegistry>();
 
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
@@ -921,6 +923,7 @@ static bool regionHasMiles() {
     [_gameButtons setSize:_settings.buttonSize leftHanded:left];
     _gameButtons.aimHolds = _settings.aimHolds(false), _gameButtons.crouchHolds = _settings.crouchHolds();
     _gameHud.textScale = CGFloat(_settings.textScale(float([UIFontMetrics.defaultMetrics scaledValueForValue:100] / 100)));
+    _menuView.textScale = _panel.textScale = _gameHud.textScale;
     _gameHud.miles = _settings.miles(regionHasMiles());
     [NSLayoutConstraint deactivateConstraints:left ? _actionsRight : _actionsLeft];
     [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];

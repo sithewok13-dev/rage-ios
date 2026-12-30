@@ -16,8 +16,9 @@ struct MenuBox {
 };
 
 struct MenuLayout {
-    static constexpr float kTitleSize = 17, kDetailSize = 13, kHeadingSize = 13, kHeadSize = 22;
+    static constexpr float kTitleSize = 17, kDetailSize = 13, kValueSize = 15, kHeadingSize = 13, kHeadSize = 22;
 
+    float text = 1;  // what the sizes above are multiplied with in the rows
     MenuBox card;
     std::vector<MenuBox> tabs;
     MenuBox back, title, close;  // back has no width on a page without one
@@ -30,11 +31,15 @@ struct MenuLayout {
     std::vector<Row> rows;
     // Where to scroll so that the row with the focus shows, with a little of its neighbours; `now` if it does.
     float scrollTo(int row, float now) const;
+    // One step on in the row with the focus where that is higher than the window; `now` when its end can be seen. Without it a
+    // controller would go past what is in between.
+    float readOn(int row, float now, bool down) const;
 };
 
 // How high a text gets in a width, in a size of letters.
 using TextHeight = std::function<float(const std::string& text, float size, bool bold, float width)>;
-MenuLayout layMenu(const Menu& menu, const TouchArea& area, const TextHeight& height);
+// `text`: how much larger than usual the rows write, see Settings::textScale.
+MenuLayout layMenu(const Menu& menu, const TouchArea& area, const TextHeight& height, float text = 1);
 
 // The part of the map that is seen, moved and enlarged by fingers or a controller. The map is a picture of
 // `size` pixels across, the window is in points.

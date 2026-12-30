@@ -285,6 +285,8 @@ public:
     void setEnemy(EntityId entity, EntityId enemy);  // kNoEntity: nobody
     void finishCinematic(EntityId camera);
     void setTransform(EntityId entity, Vec3 origin, const Axis& axis);  // carries bound entities along
+    // Somebody without a body of his own, such as who steers a vehicle, passes through that box: sets off only what names him.
+    void passes(EntityId who, const Aabb& box);
 
     // Whether the player sits in his vehicle; some triggers only want that. To be told anew after load().
     void setPlayerDriving(bool driving) { driving_ = driving; }

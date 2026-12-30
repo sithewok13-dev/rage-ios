@@ -315,6 +315,7 @@ jobs:
               -only-testing:RageUITests/RageUITests/testRaceAfterRace \
               -only-testing:RageUITests/RageUITests/testTellingUsWhatWentWrong \
               -only-testing:RageUITests/RageUITests/testGoingOnAfterASuddenEnd \
+              -only-testing:RageUITests/RageUITests/testSaveOfANewerVersion \
               -only-testing:RageUITests/RageUITests/testTryingInTheMadeUpGame \
               -only-testing:RageUITests/RageUITests/testWelcomeToAStranger > "$device.log" 2>&1 ||
               { echo "$device failed"; grep -E "error:|Executed" "$device.log" | tail -20; tail -20 "$device.log"; failed=1; }

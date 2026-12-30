@@ -582,8 +582,9 @@ private:
     // game_effects.cpp
     void throwOwnCase();
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
-    // Lays what is large and flat on the ground as it is there, with its ups and downs.
-    void layOnGround(Sprite& s) const;
+    // Lays what is large and flat on the ground as it is there, with its ups and downs. `level`: where a step, a wall
+    // or a stone rises from a level floor, it goes on inside of that, instead of up it or ending before it.
+    void layOnGround(Sprite& s, bool level = false) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
     void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware);  // deeds.cpp

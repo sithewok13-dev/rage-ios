@@ -988,6 +988,25 @@ TEST(nobody_stays_at_the_bottom_of_a_shaft) {
     }
 }
 
+// Nor does he go back to the start of the level from there who fell off something just too high to climb: he was on that before.
+TEST(out_of_a_shaft_to_where_he_was_even_if_that_is_not_far_up) {
+    Rig r;
+    r.assets.solids.build(boxes({{{-1000, -1000, -140}, {3000, 1000, -120}}, {{-300, -300, -120}, {200, 300, 0}}, {{1600, -300, -120}, {2000, 300, 0}}, {{-820, -820, -120}, {-800, 820, 500}},
+                                 {{2200, -820, -120}, {2220, 820, 500}}, {{-820, -820, -120}, {2220, -800, 500}}, {{-820, 800, -120}, {2220, 820, 500}}}));
+    CHECK(r.start(""));
+    r.game->placePlayer({1800, 0, 1}, 0);
+    r.run(3);
+    r.game->placePlayer({700, 0, -119}, 0);
+    for (int n = 0; n < 80; ++n) {
+        GameInput in = forward();
+        in.yaw = 2;
+        r.run(1, in);
+    }
+    r.run(12);
+    CHECK(r.logged("nothing leads out of that hall") == 1);
+    CHECK(r.game->playerFeet().z > -20 && r.game->playerFeet().x > 1500);
+}
+
 // The lift that brought him up has crashed since: whoever falls before he was safe up there does not wake up on it below.
 TEST(who_falls_after_a_ride_does_not_go_down_with_the_lift) {
     for (const bool goes : {true, false}) {

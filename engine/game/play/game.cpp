@@ -574,6 +574,7 @@ void Game::stepFall(float wish) {
 }
 
 void Game::stepHall(float wish) {
+    constexpr float kBesideIt = 60;  // about a square of the search
     Hall& h = hall_;
     if (!h.asks) return;
     if (!assets_.roads.empty() || length(motion_.feet - h.at) > kHallWide || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
@@ -590,7 +591,11 @@ void Game::stepHall(float wish) {
     h.asks = false;
     if (h.pit.state() != PitSearch::State::Pit || !nothingHelps(h.pit.reached(), 90)) return;
     const Vec3 here = motion_.feet;
-    const auto below = [&](Vec3 p) { return length(p - here) < kHallWide && p.z < h.at.z + kDeepFall; };
+    // Where he does not get to from here he was before he fell, even if it lies hardly any higher.
+    const Aabb& all = h.pit.reached();
+    const auto below = [&](Vec3 p) {
+        return p.z < h.at.z + kDeepFall && p.x > all.min.x - kBesideIt && p.x < all.max.x + kBesideIt && p.y > all.min.y - kBesideIt && p.y < all.max.y + kBesideIt && p.z < all.max.z + kBesideIt;
+    };
     earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return below(p.at); }), earlier_.end());
     if (h.known && !below(h.from.at)) safePlace_ = h.from.at, safeYaw_ = h.from.yaw, safeOn_ = h.from.on, safeLocal_ = h.from.local;
     else safePlace_ = here, leaveDeadlyPlace(true);
