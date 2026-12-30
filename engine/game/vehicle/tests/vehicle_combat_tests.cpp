@@ -544,5 +544,5 @@ TEST(vehicles_do_not_stand_in_each_other) {
         }
         left = std::max(left, within(small.v, wide.v));
     }
-    CHECK(deepest < 50 && left < 25);
+    CHECK(deepest < 40 && left < 15);
 }

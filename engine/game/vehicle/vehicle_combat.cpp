@@ -277,7 +277,7 @@ float distanceTo(const Vehicle& v, Vec3 p) {
 
 namespace {
 
-constexpr float kInto = 20;       // so far the bodies may reach into each other before the boxes count and not the balls
+constexpr float kInto = 12;       // so far the bodies may reach into each other before the boxes count and not the balls
 constexpr float kApartMost = 12;  // of a step, for whoever has come to stand in another one
 
 // How far the boxes of the two reach into each other, seen from above, and the way out for `a`. 0: not at all, or one is on top.
@@ -331,7 +331,10 @@ bool collide(Vehicle& a, Vehicle& b, float massA, float massB, Collision& out) {
         }
     // There is room between the balls of a large one, and from in there they push to all sides at once.
     Vec3 clear;
-    if (const float into = overlap(a, b, clear); into > kInto) deepest = std::min(into - kInto, kApartMost), normal = clear, at = (a.middle() + b.middle()) * 0.5f;
+    if (const float into = overlap(a, b, clear); into > kInto) {
+        const float want = std::min(into - kInto, kApartMost), have = deepest * dot(normal, clear);
+        if (have < want || dot(normal, clear) < 0.7f) deepest = std::max(want, have), normal = clear, at = (a.middle() + b.middle()) * 0.5f;
+    }
     if (deepest <= 0) return false;
     // They slide along each other more than they climb.
     normal = normalize(Vec3{normal.x, normal.y, normal.z * 0.35f}, normal);
