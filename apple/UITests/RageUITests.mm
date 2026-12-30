@@ -404,12 +404,12 @@ static const NSTimeInterval kPatience = 90;
 - (void)testDrivingControls {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive", @"-AppleLocale", @"en_US" ]];
     XCTAssertTrue([_app.buttons[@"Boost"] waitForExistenceWithTimeout:kPatience]);
-    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Repair", @"Use Grenades", @"Choose what to throw" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
     XCTAssertTrue(_app.staticTexts[@"40 mph"].exists && _app.staticTexts[@"0.2 mi"].exists);
     XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Push the stick forward to drive. Pull it back to brake. The use button (hand) gets you out.");
     [self screenshot:@"driving-controls"];
-    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ]];
+    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Repair", @"Use Grenades", @"Choose what to throw" ]];
     [_app.buttons[@"Boost"] pressForDuration:0.4];
     [_app.buttons[@"Handbrake"] tap];
     NSDictionary* s = [self status];
@@ -420,7 +420,7 @@ static const NSTimeInterval kPatience = 90;
 
 // Pictures of what is tight on a small screen and lost on a large one. The workflow runs it on several devices.
 - (void)testLooksOnThisDevice {
-    NSArray* const driving = @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Bandage", @"Use Grenades", @"Choose what to throw" ];
+    NSArray* const driving = @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Repair", @"Use Grenades", @"Choose what to throw" ];
     // The right hand last, for what follows.
     for (NSString* left in @[ @"YES", @"NO" ]) {
         NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageLeftHanded", left ];
