@@ -294,6 +294,24 @@ TEST(a_level_does_not_begin_anew_while_something_else_is_under_way_there) {
     }
 }
 
+// Accepted before a job brought anybody anywhere, or set up so: at it still where it takes place, and lost anywhere else.
+TEST(who_is_where_a_job_brings_him_is_at_it_without_the_trip) {
+    for (const bool there : {true, false}) {
+        Rig r;
+        addErrands(r.files);
+        r.story.startAt(there ? "game/cave" : "town", there ? "other" : "spot_a", {{"jobs/errand_1", JobState::Accepted}}, there ? std::set<std::string>{"lay/errand"} : std::set<std::string>{});
+        CHECK(r.enter());
+        std::string error;
+        CHECK(r.story.load(r.story.save(*r.world, 1000), error) && r.enter());
+        CHECK(r.story.jobs().state("jobs/errand_1") == (there ? JobState::Accepted : JobState::Failed));
+        if (!there) continue;
+        r.story.setGameState("state/box", 1);
+        r.world->applyJob("jobs/errand_1", JobState::ReadyToTurnIn);
+        r.steps(120);
+        CHECK(r.story.jobs().state("jobs/errand_1") == JobState::Completed);
+    }
+}
+
 TEST(a_job_brings_the_player_there_and_back) {
     Rig r;
     addErrands(r.files);

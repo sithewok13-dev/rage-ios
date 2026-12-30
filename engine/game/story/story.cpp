@@ -274,12 +274,16 @@ void Story::endTrip(const World& world) {
     for (const auto& [name, bytes] : was.kept) extras_[name] = bytes;
 }
 
-// Jobs that can only be done on a trip, when there is none.
+// Jobs that can only be done on a trip, when there is none. But whoever is where the job takes him, with all that it puts there, is at
+// it: saved before there were trips.
 void Story::dropLost() {
     const std::map<std::string, JobState> all = jobs_.states();
-    for (const auto& [job, s] : all)
-        if (s == JobState::Accepted && !(trip_ && trip_->job == job) && !(ahead_ && ahead_->job == job) && !jobSpawn(decls_, job, s).layers.empty())
-            applyLayers(jobs_.setState(job, JobState::Failed, map_));
+    for (const auto& [job, s] : all) {
+        if (s != JobState::Accepted || (trip_ && trip_->job == job) || (ahead_ && ahead_->job == job)) continue;
+        const JobSpawn to = jobSpawn(decls_, job, s);
+        if (to.layers.empty() || (!trip_ && sameName(to.map, map_) && std::includes(layers_.begin(), layers_.end(), to.layers.begin(), to.layers.end()))) continue;
+        applyLayers(jobs_.setState(job, JobState::Failed, map_));
+    }
 }
 
 // What the player was not told yet, as when a job begins on the way to another level.
