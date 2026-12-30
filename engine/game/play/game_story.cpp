@@ -949,6 +949,17 @@ void Game::findWay() {
         if (boards) wayBlocked_ = kNoEntity;
         else if (dead || car || round || detour || plunge || walled || framed || locks.on(guide_.line(), false)) {
             std::vector<FloorWay::Shut> all = locks.shut;
+            // Where all who open it stand behind it, nobody waits for them: he may get there with a jump, and else it is as before.
+            for (size_t k = 0; k < locks.doors.size(); ++k) {
+                const EntityId id = locks.doors[k];
+                const auto by = behindIt_.find(id);
+                if (all[k].forGood || by == behindIt_.end() || by->second.empty() || openerOf(*world_->get(id)) != kNoEntity) continue;
+                all[k].forGood = true;
+                // Whom the way through there led to for another door, that now has to be found out anew.
+                if (allBehind_.insert(id).second)
+                    for (auto& [other, those] : behindIt_)
+                        if (!allBehind_.count(other)) those.clear();
+            }
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
             if (key)
                 for (const auto& k : locks.keys) all.push_back({k.first, false});
@@ -2148,8 +2159,12 @@ Game::Locks Game::locksOnTheWay() {
         if (pieces.empty()) continue;
         if (d->state() == DoorLogic::State::Open) out.open.insert(out.open.end(), pieces.begin(), pieces.end());
         if (d->state() != DoorLogic::State::Closed || opensByHand(*world_, e, *d)) continue;
-        const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
-        const bool never = key == kNoEntity && forGood(e, *d) && lockOn(e, true) == kNoEntity;
+        EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
+        bool never = key == kNoEntity && forGood(e, *d) && lockOn(e, true) == kNoEntity;
+        // What grinds the lock off may lie about as well. If not, whoever stands before it for a while finds a last one.
+        if (never)
+            if (const Entity* const lock = world_->get(Openers::lockOn(*world_, e, [](const std::string&) { return true; })))
+                key = lying(lock->fields.text("requiredInvDecl", "inventory/lockgrinder")), never = false;
         for (const Aabb& box : pieces)
             if (key != kNoEntity) out.keys.push_back({box, key});
             else out.shut.push_back({box, never}), out.doors.push_back(e.id);

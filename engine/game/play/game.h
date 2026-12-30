@@ -629,6 +629,7 @@ private:
     Locks locksOnTheWay();
     EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
+    std::set<EntityId> allBehind_;                      // doors that nothing on this side opens
     std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
     size_t fieldsAsked_ = 0;
     EntityId openerOf(const Entity& door) const;  // whom or what to go to for a door that only the mission opens
