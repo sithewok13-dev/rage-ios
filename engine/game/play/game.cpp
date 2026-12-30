@@ -139,7 +139,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed), luckRng_.seed(options.seed * 2654435761u + 77);
     people_.reset(), car_.reset();
-    news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = 0, opened_.clear(), searched_.clear();
+    news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = saidNothing_ = newJobFor_ = 0, opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
     sinceSave_ = sinceSpare_ = 0, carLook_ = {};
     Story* const story = options.story;

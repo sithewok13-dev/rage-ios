@@ -1099,6 +1099,7 @@ private:
         float seconds;
     };
     std::deque<News> news_;
+    float saidNothing_ = 0, newJobFor_ = 0;  // for how long nobody has; and that a new job waits to be told of
     std::vector<std::pair<std::string, int>> got_;  // what is told as things received, or is yet to be, by name
     std::string gotHint_;
     float gotFor_ = 0;  // how long that has been on the screen; 0: not yet
