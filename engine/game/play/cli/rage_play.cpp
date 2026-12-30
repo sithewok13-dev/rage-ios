@@ -160,7 +160,7 @@ const char* kUsage =
     "                 nothrow (nor gadgets), nobandage, nosearch (of the dead), runs (past everybody unless nothing leads on),\n"
     "                 stands (still while he shoots, and never hides), empties (each magazine at whoever he sees), nodefib,\n"
     "                 doors (his only save is that of the way in: whoever falls begins the level again; needs --save),\n"
-    "                 nofists (does not strike when nothing is left to fire)\n"
+    "                 nofists (does not strike when nothing is left to fire), newcomer (does not know that a great enemy has weak spots)\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
@@ -830,7 +830,7 @@ public:
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects, bot->savesEmps = emps;
         if (person) bot->beLike(has("clumsy") ? clumsyPlayer() : wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
-        bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties")};
+        bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties"), has("newcomer")};
         if (!sound && (sums || heard || !wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
             if (heard) heard->begin(*sound, assets.map);

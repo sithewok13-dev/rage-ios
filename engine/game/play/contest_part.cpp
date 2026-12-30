@@ -153,10 +153,10 @@ public:
     Screen* screen() override { return screen_ && !screen_->closed() ? screen_.get() : nullptr; }
 
     void hud(const Game&, HudState& h) override {
-        if (job_.empty() || h.dead) return;
+        if (job_.empty()) return;
         const std::string line = contest_.line(text_);
         if (h.way && left_ != kNoEntity) h.wayName = leftIs_;
-        h.objective = line.empty() ? goal_ : line, h.way = h.way && shows_;
+        h.objective = line.empty() ? goal_ : line, h.way = h.way && shows_ && !h.dead;
     }
     // Nothing is saved on the way there, nor in the middle of it: whoever falls starts over from the entrance. But the app may
     // be put away between the rounds. A card holds what is still to be paid, and what goes on after it.
