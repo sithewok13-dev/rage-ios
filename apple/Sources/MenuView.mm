@@ -96,7 +96,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     _detail.textColor = [UIColor colorWithWhite:1 alpha:r.primary ? 0.85 : 0.7];
 
     CGRect side = inside(at.value);
-    const char* mark = r.kind == Kind::Open ? "chevron.right" : r.kind == Kind::Choice ? "chevron.up.chevron.down" : r.on && r.kind != Kind::Toggle ? "checkmark" : nullptr;
+    const char* mark = r.folds ? r.on ? "chevron.down" : "chevron.right" : r.kind == Kind::Open ? "chevron.right" : r.kind == Kind::Choice ? "chevron.up.chevron.down" : r.on && r.kind != Kind::Toggle ? "checkmark" : nullptr;
     _mark.hidden = !mark;
     if (mark) {
         _mark.image = [UIImage systemImageNamed:@(mark)];

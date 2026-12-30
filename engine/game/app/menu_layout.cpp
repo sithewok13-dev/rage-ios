@@ -86,7 +86,8 @@ MenuLayout lay(const Menu& menu, const TouchArea& a, const TextHeight& height, f
 
 MenuLayout layMenu(const Menu& menu, const TouchArea& a, const TextHeight& height, float text) {
     MenuLayout l = lay(menu, a, height, text, kAround);
-    if (l.listHeight <= l.list.h) return l;
+    // Only where a tap begins at once what the page is about, and where no row changes its height: elsewhere all would jump.
+    if (menu.page() != MenuPage::NewDifficulty || l.listHeight <= l.list.h) return l;
     MenuLayout closer = lay(menu, a, height, text, kLittle);
     return closer.listHeight <= closer.list.h ? closer : l;
 }

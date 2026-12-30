@@ -97,6 +97,7 @@ void Menu::open(MenuFacts facts, const Settings& settings, MenuPage at) {
     facts_ = std::move(facts);
     settings_ = settings;
     open_ = true;
+    unfolded_.clear();
     tabs_.assign(1, MenuPage::Game);
     if (facts_.mission) tabs_.insert(tabs_.end(), {MenuPage::Jobs, MenuPage::Map, MenuPage::Things});
     tabs_.push_back(MenuPage::Settings);
@@ -199,6 +200,13 @@ MenuRow Menu::report() const {
     return r;
 }
 
+bool Menu::fold(const std::string& title, size_t rows) {
+    MenuRow r = opens(title, page());
+    r.value = std::to_string(rows), r.folds = true, r.on = unfolded_.count(title) > 0, r.onWord = "open";
+    rows_.push_back(std::move(r));
+    return rows_.back().on;
+}
+
 void Menu::build() {
     rows_.clear();
     const Place place = stack_.back();
@@ -295,7 +303,10 @@ void Menu::build() {
         bool open = false, done = false;
         for (const JournalJob& j : facts_.journal.jobs) {
             if (j.state != State::Done && !open) open = true, add(heading("Active"));
-            if (j.state == State::Done && !done) done = true, add(heading("Done"));
+            if (j.state == State::Done && !done) {  // the last ones, and late in the game there are dozens of them
+                done = true;
+                if (!fold("Done", size_t(std::count_if(facts_.journal.jobs.begin(), facts_.journal.jobs.end(), [](const JournalJob& o) { return o.state == State::Done; })))) break;
+            }
             const bool leads = j.state != State::Done && !j.job.empty();
             add(leads ? action(j.title, Do::FollowJob, j.text) : text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
             if (j.state == State::HandIn) rows_.back().value = "Hand it in";
@@ -314,9 +325,17 @@ void Menu::build() {
     case MenuPage::Things: {
         title_ = "Inventory";
         if (facts_.workbench) add(action("Workbench", Do::Workbench, "Make things from the parts you find"));
+        // A full bag: what is only looked at from time to time is folded, what he takes into his hands is not.
+        const bool full = facts_.things.size() > 20;
         std::string group;
+        bool shown = true;
         for (const MenuFacts::Thing& t : facts_.things) {
-            if (t.group != group) add(heading(group = t.group));
+            if (t.group != group) {
+                group = t.group, shown = true;
+                if (full && t.aside) shown = fold(group, size_t(std::count_if(facts_.things.begin(), facts_.things.end(), [&](const MenuFacts::Thing& o) { return o.group == group; })));
+                else add(heading(group));
+            }
+            if (!shown) continue;
             MenuRow r = t.usable ? action(t.title, Do::UseThing, t.use) : text(t.title);
             r.value = t.detail, r.on = t.held, r.onWord = "in your hands", r.command.item = t.item;
             add(std::move(r));
@@ -744,6 +763,12 @@ MenuCommand Menu::press(int i) {
     switch (r.kind) {
     case Kind::Open: {
         MenuCommand c;
+        if (r.folds) {
+            if (r.on) unfolded_.erase(r.title);
+            else unfolded_.insert(r.title);
+            build();
+            return c;
+        }
         if (r.page == MenuPage::News) c.kind = Do::NewsRead;
         // From one question to the next: the way back leads to all of them.
         if (page() == MenuPage::Question || page() == MenuPage::Answered) stack_.pop_back();

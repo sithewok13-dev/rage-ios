@@ -310,6 +310,12 @@ static const NSTimeInterval kPatience = 90;
     for (NSString* tab in @[ @"Jobs", @"Map", @"Inventory", @"Settings" ]) {
         [self press:_app.buttons[tab] until:^BOOL { return [[self statusNow][@"menu"] isEqual:tab]; }];
         [self screenshot:[@"menu-" stringByAppendingString:tab.lowercaseString]];
+        if (![tab isEqual:@"Jobs"]) continue;
+        // What is done is folded under one row.
+        XCUIElement* const over = _app.staticTexts[@"Another one"];
+        XCTAssertFalse(over.exists);
+        [self press:_app.buttons[@"Done"] for:over];
+        [self screenshot:@"menu-jobs-done"];
     }
     [self press:_app.buttons[@"Controls"] for:_app.sliders[@"Look speed"]];
     [self slide:@"Look speed" from:0.32 to:1];

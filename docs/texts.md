@@ -714,6 +714,11 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 
 - 22: Weapons
 - 22: To throw
+- 22: To use
+- 22: Ammo
+- 22: Parts
+- 22: Recipes
+- 22: Collector cards
 - 22: Everything else
 - 70: To throw
 - 70: To use
@@ -728,7 +733,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 9: From Steam on Windows, with a USB drive
 - 9: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
 - 9: 2. Copy the folder that opens, “RAGE”, to the drive (format: exFAT).
-- 9: 3. Plug it in here. “Add your game files”, “Choose the game's folder”.
+- 9: 3. Plug it in here; a Lightning port needs an adapter with power. “Add your game files”, “Choose the game's folder”.
 - 9: 4. Open “RAGE” on the drive and tap “Open” at the top.
 - 9: 5. Wait for the copy, often 5 to 10 minutes. Then: “New game”.
 - 9: What you need
@@ -748,6 +753,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 17: With a drive
 - 17: Copy the folder “RAGE” to a USB drive (format: exFAT) and plug it into this
 - 17: . Here, choose “Add your game files”, then “Choose the game's folder”, open the folder “RAGE” on the drive and tap “Open” at the top. The app takes only what it needs.
+- 17: If its port is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
 - 18: From a shared folder
 - 18: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive.
 - 19: As a zip

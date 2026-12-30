@@ -1360,6 +1360,40 @@ TEST(things_and_levels_are_picked) {
     CHECK(press(m, "Test level (built in)").kind == Do::TestLevel);
 }
 
+// Late in the game there are dozens of jobs that are done, and a bag of many screens.
+TEST(long_lists_are_folded_until_somebody_asks_for_them) {
+    const auto has = [](const Menu& m, const char* title) { return std::any_of(m.rows().begin(), m.rows().end(), [&](const MenuRow& r) { return r.title == title; }); };
+    MenuFacts f = playing();
+    f.journal.jobs = {{"Main", "What to do", JournalJob::State::Open, "jobs/main", true}};
+    for (int i = 0; i < 30; ++i) f.journal.jobs.push_back({"Old " + std::to_string(i), "", JournalJob::State::Done});
+    Menu m;
+    m.open(f, {}, MenuPage::Jobs);
+    const size_t closed = m.rows().size();
+    int at = find(m, "Done");
+    CHECK(at == int(closed) - 1 && m.rows()[size_t(at)].value == "30" && !m.rows()[size_t(at)].on && !has(m, "Old 0"));
+    // By keys alone, with the focus staying on it.
+    for (int i = 0; i < 40; ++i) m.key(MenuKey::Down);
+    CHECK(m.focus() == at && m.key(MenuKey::Accept).kind == Do::None && m.page() == MenuPage::Jobs && !m.canGoBack());
+    CHECK(m.rows().size() == closed + 30 && m.focus() == at && m.rows()[size_t(at)].on);
+    m.update(f);  // stays as it is while the menu is open
+    CHECK(m.rows().size() == closed + 30);
+    m.key(MenuKey::Accept);
+    CHECK(m.rows().size() == closed && m.focus() == at);
+    m.key(MenuKey::Accept);
+    m.open(f, {}, MenuPage::Jobs);
+    CHECK(m.rows().size() == closed);
+
+    for (const int parts : {5, 30}) {
+        f.things = {{"weapon/a", "Rifle", "", "Weapons", false, true}};
+        for (int i = 0; i < parts; ++i) f.things.push_back({"inventory/ingredients/" + std::to_string(i), "Part " + std::to_string(i), "", "Parts", false, false, "", true});
+        m.open(f, {}, MenuPage::Things);
+        CHECK(has(m, "Rifle") && has(m, "Part 0") == (parts == 5));
+        at = find(m, "Parts");
+        CHECK(at >= 0 && m.rows()[size_t(at)].folds == (parts == 30));
+        if (parts == 30) press(m, "Parts"), CHECK(find(m, "Part 29") == at + 30);
+    }
+}
+
 TEST(the_player_picks_the_job_that_the_arrow_leads_to) {
     using State = JournalJob::State;
     MenuFacts f = playing();
@@ -1368,11 +1402,12 @@ TEST(the_player_picks_the_job_that_the_arrow_leads_to) {
     m.open(f, {}, MenuPage::Jobs);
     MenuCommand c = press(m, "Aside");
     CHECK(c.kind == Do::FollowJob && c.item == "jobs/aside");
+    CHECK(m.rows().back().title == "Done" && press(m, "Done").kind == Do::None);
     CHECK(press(m, "Silent").kind == Do::None && press(m, "Over").kind == Do::None);
     // Once more, and it is left to the story again.
     f.journal.jobs[0].followed = false, f.journal.jobs[1].followed = f.journal.jobs[1].picked = true;
     m.update(f);
-    for (const MenuRow& r : m.rows()) CHECK(r.on == (r.title == "Aside" || r.title == "Over"));
+    for (const MenuRow& r : m.rows()) CHECK(r.on == (r.title == "Aside" || r.title == "Done" || r.title == "Over"));
     c = press(m, "Aside");
     CHECK(c.kind == Do::FollowJob && c.item.empty());
 }
