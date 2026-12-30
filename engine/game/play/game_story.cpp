@@ -2135,8 +2135,12 @@ Game::Locks Game::locksOnTheWay() {
         if (pieces.empty()) continue;
         if (d->state() == DoorLogic::State::Open) out.open.insert(out.open.end(), pieces.begin(), pieces.end());
         if (d->state() != DoorLogic::State::Closed || opensByHand(*world_, e, *d)) continue;
-        const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
-        const bool never = key == kNoEntity && forGood(e, *d) && lockOn(e, true) == kNoEntity;
+        EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
+        bool never = key == kNoEntity && forGood(e, *d) && lockOn(e, true) == kNoEntity;
+        // What grinds the lock off may lie about as well. If not, whoever stands before it for a while finds a last one.
+        if (never)
+            if (const Entity* const lock = world_->get(Openers::lockOn(*world_, e, [](const std::string&) { return true; })))
+                key = lying(lock->fields.text("requiredInvDecl", "inventory/lockgrinder")), never = false;
         for (const Aabb& box : pieces)
             if (key != kNoEntity) out.keys.push_back({box, key});
             else out.shut.push_back({box, never}), out.doors.push_back(e.id);

@@ -699,6 +699,25 @@ TEST(who_has_no_tool_for_the_lock_on_the_only_way_finds_a_last_one) {
     }
 }
 
+// One that lies about comes before the lock, and then nobody finds another in his bag.
+TEST(the_arrow_leads_to_the_tool_for_a_lock_that_lies_about) {
+    for (const bool lies : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav, true, true);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, 445, 0}, {20, 2000, 300}}, {{-20, -2000, 0}, {20, 355, 300}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, 400, 0)) + entity("door", "idDoor_Parametric", at(0, 400, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }") +
+                 entity("lock", "idProp_LockGrinder", at(-40, 400, 50)) + (lies ? entity("tool", "idProp_Moveable", at(-600, 300, 20) + "inventoryDecl = \"inventory/lockgrinder\";") : "");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({-150, 400, 1}, 0);
+        t.rig.run(30);
+        const HudState h = t.game().hud();
+        CHECK(h.way && (std::fabs(h.wayYaw) > 1.5f) == lies);  // it is behind him
+    }
+}
+
 // While he steers his last one it is in the bag no more, but still on its way to the store.
 TEST(who_steers_his_last_bomb_car_is_not_given_another) {
     Trip t;
