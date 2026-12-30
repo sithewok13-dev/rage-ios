@@ -327,7 +327,7 @@ TEST(a_zipline_does_not_end_before_a_railing) {
 TEST(a_ride_is_no_longer_heard_however_it_ended) {
     for (const bool dies : {false, true}) {
         Rig r;
-        CHECK(r.start(entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"way\"; } ziplineSounds = { sndStart = \"start\"; sndMoveDown = \"down\"; }") +
+        CHECK(r.start(entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"way\"; } ziplineSounds = { sndStart = \"start\"; sndMoveDown = \"down\"; sndMoveMinVolume = -20; sndMoveMaxVolumeSpeed = 500; }") +
                       entity("way", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 130; y = 0; z = 180; } item[1] = { x = 690; y = 0; z = 180; } }")));
         GameInput use;
         use.use = true;
@@ -337,18 +337,20 @@ TEST(a_ride_is_no_longer_heard_however_it_ended) {
         std::map<std::string, uint64_t> heard;
         const auto listen = [&] {
             for (const SoundCue& c : r.game->takeSounds()) {
-                if (c.kind == SoundCue::Kind::Play && (c.sound == "start" || c.sound == "down")) heard[c.sound] = c.owner;
+                if (c.kind == SoundCue::Kind::Play && c.sound == "start") heard[c.sound] = c.owner;
                 if (c.kind != SoundCue::Kind::Stop || !c.channel.empty()) continue;
                 for (auto it = heard.begin(); it != heard.end();) it = it->second == c.owner ? heard.erase(it) : std::next(it);
             }
         };
         listen();
-        CHECK(heard.size() == 2 && heard["start"] && heard["down"]);
+        CHECK(heard.size() == 1 && heard["start"]);
+        // The faster, the louder.
+        CHECK(r.game->hums().size() == 1 && *r.game->hums()[0].sound == "down" && r.game->hums()[0].volume < -10 && r.game->hums()[0].volume > -20);
         if (dies) r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
         r.run(dies ? 0.1 : 4);
         CHECK(!r.game->riding());
         listen();
-        CHECK(heard.empty());
+        CHECK(heard.empty() && r.game->hums().empty());
     }
 }
 
@@ -1162,6 +1164,17 @@ TEST(who_would_fall_on_crouching_out_of_a_niche_is_put_back) {
     r.game->placePlayer({290, 0, 1}, 0);
     for (int i = 0; i < 900 && !r.logged("crouching leads out of that niche"); ++i) r.run(0.1, forward());
     CHECK(r.logged("to where nothing leads on") == 1 && r.game->playerFeet().x < 190 && r.game->playerFeet().z > -10);
+}
+
+// He has just come back into his game there, so nobody knows any more where he was before, and nothing leads from the start to here.
+TEST(who_is_in_a_niche_after_loading_is_not_put_to_a_start_that_he_cannot_get_away_from) {
+    Rig r;
+    r.assets.solids.build(boxes({{{-900, -900, -20}, {440, 900, 0}}, {{60, -900, 0}, {70, 900, 400}}, {{440, -900, -700}, {2000, 900, -680}}, {{190, -30, 0}, {200, 30, 200}}, {{190, -40, 0}, {440, -30, 200}}, {{190, 30, 0}, {440, 40, 200}}, {{380, -30, 52}, {420, 30, 200}}}));
+    r.assets.nav = floorTo(40);
+    CHECK(r.start(entity("start_fromwasteland", "idPlayerStart", at(290, 0, 1))));  // the other one is at the middle
+    bool told = false;
+    for (int i = 0; i < 600; ++i) r.run(0.1, forward()), told |= r.game->hud().text.find("Crouch") != std::string::npos;
+    CHECK(told && r.game->playerFeet().x > 200 && r.game->playerFeet().x < 440);
 }
 
 // Who has lost the player looks into the marked corners nearby, each of them only once, and not where another one just does.

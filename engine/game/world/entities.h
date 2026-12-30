@@ -3,7 +3,7 @@
 // Defaults: the maps' editor left out every field that had its default value, so a value that is
 // written out somewhere is not the default. Defaults that are only guessed say so.
 #pragma once
-#include "engine/game/world/world.h"
+#include "engine/game/world/script_motion.h"
 
 namespace rage::game {
 
@@ -65,6 +65,7 @@ public:
     void rotateBy(World& world, Entity& self, float pitch, float yaw, float roll);
     void stop(World& world, Entity& self);  // stays where it is; no MoveDone
     bool moving() const { return moveTicks_ > 0 || turnTicks_ > 0; }
+    MovePhase phase(const World& world) const;
 
 private:
     float fraction(uint64_t ticks, uint64_t total) const;

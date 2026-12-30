@@ -362,7 +362,7 @@ void People::playScenes(World& world) {
         v.held = talk ? kBetweenLines : v.held - kStep;
     }
     for (size_t i = 0; i < voices_.size();)
-        if ((voices_[i].in += kStep) >= voices_[i].line.seconds) voices_.erase(voices_.begin() + std::ptrdiff_t(i));
+        if ((voices_[i].in += who_.skipping ? 0 : kStep) >= voices_[i].line.seconds) voices_.erase(voices_.begin() + std::ptrdiff_t(i));
         else ++i;
 }
 

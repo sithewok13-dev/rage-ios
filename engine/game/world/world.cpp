@@ -22,6 +22,7 @@ constexpr size_t kMaxMade = 4096;
 constexpr size_t kMaxEntities = 1u << 20;
 constexpr uint64_t kMaxTick = 1ull << 40;
 constexpr uint64_t kMaxDraws = 1u << 28;  // about a second to run through
+constexpr uint64_t kFreshSeed = 1u << 22;  // after so many the next numbers begin anew, so that a save has no more than these to run through
 const Aabb kPlayerBox{{-16, -16, 0}, {16, 16, 96}};
 
 Axis axisFrom(const LevelEntity& e) {
@@ -186,7 +187,9 @@ bool World::SavedState::state(StateIo& io, size_t entities) {
     io.io(version);
     if (version < 1 || version > kStateVersion) io.fail();
     io.io(level), io.io(seed), io.io(draws), io.io(tick), io.io(order);
-    if (draws > kMaxDraws || tick > kMaxTick || order > kMaxTick) io.fail();
+    if (tick > kMaxTick || order > kMaxTick) io.fail();
+    // Saves have been written with more than that, by a level that never stopped asking. They are good but for the numbers to come.
+    if (draws > kMaxDraws) draws = 0;
     io.io(layers), io.io(nextLayers);
     auto id = [&](EntityId& e) {  // of a level entity
         io.io(e);
@@ -1161,6 +1164,7 @@ void World::emit(Event::Type type, EntityId entity, EntityId other, std::string 
 }
 
 float World::random(float lo, float hi) {
+    if (draws_ >= kFreshSeed) rng_.seed(options_.seed = uint32_t(rng_())), draws_ = 0;
     ++draws_;
     return lo + (hi - lo) * (float(rng_() >> 8) / float(1u << 24));  // the same on every platform
 }

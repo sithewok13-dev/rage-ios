@@ -314,6 +314,10 @@ public:
     void setSpared(std::function<bool(EntityId who, EntityId by)> is) { spared_ = std::move(is); }
     bool spared(EntityId who, EntityId by) const { return spared_ && spared_(who, by); }
     void setVehicles(std::function<std::vector<Vec3>()> where) { vehicles_ = std::move(where); }
+    // Whether nothing is between the player and somebody who would stand there, and whether that is where he looks.
+    enum class Sight { None, Aside, Ahead };
+    void setSight(std::function<Sight(Vec3 feet)> sight) { sight_ = std::move(sight); }
+    Sight playerSight(Vec3 feet) const { return sight_ ? sight_(feet) : Sight::None; }
     std::vector<Vec3> vehicles() const { return vehicles_ ? vehicles_() : std::vector<Vec3>(); }
 
     // How long a sound is, or what somebody says; scripts wait for that. 0 if it is not known.
@@ -439,6 +443,7 @@ private:
     bool renewed_ = false;
     PlayerQuery query_;
     std::function<std::vector<Vec3>()> vehicles_;
+    std::function<Sight(Vec3)> sight_;
     std::function<bool(EntityId, EntityId)> spared_;
     SoundSeconds soundSeconds_;
     bool driving_ = false;

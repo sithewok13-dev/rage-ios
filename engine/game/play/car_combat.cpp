@@ -20,6 +20,7 @@ constexpr uint64_t kGunSound = (1ull << 42) + (1ull << 40);
 constexpr float kAimHelp = 16 * kPi / 180, kRocketHelp = 28 * kPi / 180, kGunReach = 5200, kRocketReach = 9000;
 constexpr float kPitchHelp = 14 * kPi / 180;               // his weapons go this much farther up and down than their decls say
 constexpr float kWarnFrom = 6000;                          // so near a rocket is heard to follow
+constexpr float kWarnRings = 0.32f;                        // seconds after the last one: a beep is that long, and none is cut
 constexpr float kMissileTurn = 2.6f;                       // radians per second
 constexpr float kMendAfter = 9, kMendRate = 0.035f;        // it recovers by itself: seconds without a hit; share per second
 constexpr float kBumpFrom = 170, kBumpDamage = 0.32f;      // speed that does not hurt yet; damage for what is above
@@ -1045,8 +1046,10 @@ private:
 
     // As long as a rocket is after the player's vehicle.
     void warn(Game& g) {
-        const bool hunted = g.driving() && g.car() && g.playerAlive() &&
-                            std::any_of(missiles_.begin(), missiles_.end(), [&](const Missile& m) { return m.follows && length(m.at - g.car()->vehicle.middle()) < kWarnFrom; });
+        const bool there = g.driving() && g.car() && g.playerAlive();
+        const bool follows = there && std::any_of(missiles_.begin(), missiles_.end(), [&](const Missile& m) { return m.follows && length(m.at - g.car()->vehicle.middle()) < kWarnFrom; });
+        rings_ = follows ? kWarnRings : there ? rings_ - kDt : 0;
+        const bool hunted = rings_ > 0;
         if (hunted == warned_) return;
         warned_ = hunted;
         if (hunted) g.sound(g.car()->kind->spec.sounds.lockedOn, g.playerEye(), kWarnSound, "warning");
@@ -1590,6 +1593,7 @@ private:
     std::vector<Wrecked> wrecked_;
     RaceArms arms_;
     bool warned_ = false;
+    float rings_ = 0;
     float guarded_ = 0;  // seconds that nothing throws the player's vehicle about
     bool racing_ = false, held_ = false, out_ = false;  // out_: the player's vehicle is a wreck in a race
     int full_ = 0;

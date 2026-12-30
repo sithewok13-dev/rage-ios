@@ -54,6 +54,8 @@ struct Listener {
     float yaw = 0;
     // Whether nothing is in the way. May be null.
     std::function<bool(Vec3 from, Vec3 to)> sees;
+    // The step is one of those that a skipped film is over with at once: no time for him, nor for what is being said to him.
+    bool skipping = false;
 };
 
 struct SpeechCue {

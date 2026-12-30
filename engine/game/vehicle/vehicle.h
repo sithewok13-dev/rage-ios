@@ -101,6 +101,7 @@ public:
     bool stuck() const { return stuckFor_ > 1.5f || overFor_ > 0.5f || (pocketFor_ > 5 && turns_ >= 2); }
     void recover();
     int recoveries() const { return recoveries_; }
+    int placesAsked() const { return placesAsked_; }  // so far, in search of where to put it back to
     bool caught() const { return again_ > 0; }  // the last time was not the first one there
 
     // Back to a place where it drove a while ago, at least so far from here if there is one, best with room around.
@@ -113,7 +114,7 @@ public:
     void lookAround(int places);
     bool looked() const { return around_.on && around_.done; }
     bool gotStuckAt(Vec3 at) const { return isBad(at); }  // lately
-    void beginHere() { start_ = {centre_, rotation_}, safe_.clear(); }  // forgets where it was before
+    void beginHere() { start_ = {centre_, rotation_}, safe_.clear(), wide_.clear(); }  // forgets where it was before
     // Turns it on the spot about that way, if it fits and has room ahead then.
     bool face(float yaw);
     // Stands it there, if it fits and has room on all sides.
@@ -175,9 +176,25 @@ private:
         std::optional<Safe> best, behind, some, someBehind;  // behind: with something in between
         const std::optional<Safe>& found() const { return best ? best : behind ? behind : some ? some : someBehind; }
     };
-    void search(Search& s, int places) const;
+    int search(Search& s, int places) const;  // returns how many it asked about
+    // Where to put it back to. Every place asked about takes long, so that a car that helps itself asks about a few in each step.
+    struct Rescue {
+        bool on = false, patient = false;
+        float least = 0;
+        Vec3 from;
+        enum class Look : uint8_t { Plenty, Any, Away, Near } look = Look::Plenty;  // where it came by with room around, any of those, around here
+        size_t tried = 0;
+        int each = 0;  // places in a step
+        std::optional<Safe> known;  // far away
+        Search around;
+    } rescue_;
+    void beginRescue();
+    void goOnRescue(int places);
+    void rescued(const Safe& to);
     Search around_;
     bool isBad(Vec3 at) const;
+    bool takeWide(Safe& out, float least);
+    bool isFree(size_t safe, Room wish, Safe& out) const;
     bool takeSafe(Safe& out, float least);  // the last one that it came by at least so far from here
     bool standAt(Vec3 near, float yaw, Safe& out) const;
     void settleAt(const Safe& s);
@@ -210,8 +227,9 @@ private:
     int turns_ = 0, again_ = 0;  // between ahead and back in there; how often it was put back from about here lately
     bool wasBack_ = false;
     std::deque<Safe> safe_;  // newest at the back
+    std::deque<Safe> wide_;  // far from each other, for who has gone about in one area for longer than those above reach back
     Safe start_;
-    int recoveries_ = 0;
+    int recoveries_ = 0, placesAsked_ = 0;
     std::vector<VehicleEvent> events_;
 };
 

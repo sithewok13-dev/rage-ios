@@ -7,6 +7,23 @@ const std::vector<News>& news() {
         {0,
          "December 30, 2026",
          {
+             "The arrow no longer goes in circles once you pick the job \"Grab the Pulse Cannon\".",
+             "If you die in your vehicle, you come back near the fight, not where you set out.",
+             "Sentry bots hum, fuses hiss, whirlwinds roar: many sounds that were missing are there.",
+             "Fewer short hitches in Dead City and near the lift in the second wasteland.",
+             "Skidding and the rocket warning no longer flutter.",
+         }},
+        {1926,
+         "December 30, 2026",
+         {
+             "Saves made in the power plant long after its boss can be loaded again.",
+             "People no longer talk over each other in Subway Town, and subtitles go when the voice does.",
+             "A skipped movie no longer cuts off what is said after it.",
+             "After loading, machines, loudspeakers and music sound as they did before.",
+         }},
+        {1899,
+         "December 30, 2026",
+         {
              "It no longer stutters in the second part of the Dead City.",
              "If you lose a race for a job, you can take it again, and Race again counts too.",
              "If you die in your car, enemy cars go back to where they came from.",

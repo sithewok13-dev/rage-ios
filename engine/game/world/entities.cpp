@@ -1,5 +1,4 @@
 #include "engine/game/world/entities.h"
-#include "engine/game/world/script_motion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -563,6 +562,11 @@ float MoverLogic::fraction(uint64_t ticks, uint64_t total) const {
     if (t < a) return top * t * t / (2 * a);
     if (t > 1 - d) return 1 - top * (1 - t) * (1 - t) / (2 * d);
     return top * (t - a / 2);
+}
+
+MovePhase MoverLogic::phase(const World& world) const {
+    if (moveTicks_) return movePhase(world.tick() - moveStart_, moveTicks_, accelerate_, decelerate_);
+    return turnTicks_ ? movePhase(world.tick() - turnStart_, turnTicks_, accelerate_, decelerate_) : MovePhase::Still;
 }
 
 void MoverLogic::place(World& world, Entity& self, Vec3 origin, const Axis& axis) {

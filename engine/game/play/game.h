@@ -285,6 +285,7 @@ public:
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
     EntityId ridesOn() const { return rideOn_; }  // the zipline, while riding()
+    float rideSpeed() const { return rideSpeed_; }  // the same, units a second
     bool seated() const { return seat_ != nullptr; }
     bool driving() const { return car_ && car_->driven; }
     // One of GameAssets::borrowed instead of his own, with him in it; the campaign has his own back afterwards.
@@ -342,6 +343,7 @@ public:
     const char* whereIs(const Bandit& man) const;  // in words, for the arrow
     const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
     const WayGuide& guide() const { return guide_; }
+    uint64_t wayWork() const { return guide_.work() + asideGuide_.work(); }  // see NavScratch
     void restThreads();  // before the process is copied: waits for all that is worked on beside the game
     bool wayLow() const;  // it goes on where one has to crouch
     std::vector<Vec3> carWay() const { return floorWay_->beyond(motion_.feet); }  // on from here, where only the bomb car gets through
@@ -720,7 +722,7 @@ private:
     void beginParts();
     void storeParts();
     bool stepParts(const GameInput& in);
-    void stepDirected();
+    void stepDirected(bool skipping = false);  // one of the many steps at once that a skipped film takes
     std::string partKey(const GamePart& part) const;
     void noteSounds();
     void placeBodies();
@@ -1119,6 +1121,7 @@ private:
     bool wayAsked_ = false;  // there is something to go to
     float unreached_ = 0;    // seconds of that with somebody who has to fall and stands where no way leads
     float noWayFor_ = 0;     // seconds of quiet without a way there
+    float beforePart_ = 0;   // and before something on the way out that nobody opens
     Aside<LastStretch> lastStretch_;
     std::vector<Vec3> overLand();
     bool straightOn();
@@ -1238,6 +1241,7 @@ private:
     size_t noted_ = 0;  // how many of them the parts have heard
     std::function<SoundNature(const std::string&)> nature_;
     std::vector<std::string> log_;
+    std::set<std::string> endless_;  // loops of the script already told of
     friend class Means;
     std::string means_;                       // see deeds.h
     std::map<std::string, int> killsWith_;    // of one turret, bomb car or such

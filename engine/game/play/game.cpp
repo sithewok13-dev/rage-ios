@@ -193,7 +193,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
-    lost_ = 0, noWayFor_ = unreached_ = noGrinder_ = 0, wayAsked_ = false, straight_ = notStraight_ = false;
+    lost_ = 0, noWayFor_ = beforePart_ = unreached_ = noGrinder_ = 0, wayAsked_ = false, straight_ = notStraight_ = false;
     solids_->collect(*world_, assets_.shapes);
     for (const Entity& e : world_->entities())
         if (openers_.untouched(*world_, e)) solids_->stay(e.id);
@@ -264,6 +264,13 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (by != world_->player() || who == by) return false;
         const Bandit* const b = banditAt(who);
         return !b || !b->quarry();
+    });
+    world_->setSight([this](Vec3 feet) {
+        const Vec3 eye = playerEye(), d = feet - eye;
+        if (film_.running) return World::Sight::None;  // what a film shows keeps its time
+        for (const float up : {15.0f, 40.0f, 65.0f})
+            if (solids_->sees(feet + Vec3{0, 0, up}, eye)) return std::fabs(std::remainder(std::atan2(d.y, d.x) - yaw_, 2 * kPi)) < radians(45.0f) ? World::Sight::Ahead : World::Sight::Aside;
+        return World::Sight::None;
     });
     world_->setVehicles([this] { return car_ ? std::vector<Vec3>{car_->vehicle.position()} : std::vector<Vec3>(); });
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
@@ -729,7 +736,10 @@ void Game::stepNiche(float wish) {
     // The arrow may lead through bars there. Where he was before he got in he got to by himself.
     if (worse || !onwards(niche)) {
         earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return niche.overlaps({p.at - Vec3{10, 10, 10}, p.at + Vec3{10, 10, 10}}); }), earlier_.end());
-        safePlace_ = motion_.feet, leaveDeadlyPlace(true);
+        const Vec3 was = safePlace_, here = motion_.feet;
+        safePlace_ = here, leaveDeadlyPlace(!worse);
+        // He can still crawl out by himself. Right after loading there may only be a start left that nothing leads here from.
+        if (worse && lengthSq(safePlace_ - here) < 1) return safePlace_ = was, message({}, "Crouch to get out of there", 4), log("only crouching leads out of that niche: told so");
     }
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     lately_.clear(), staysShut_.forget();
@@ -1204,6 +1214,10 @@ void Game::step(const GameInput& input) {
     for (const auto& p : parts_)
         if (p->holds(*this)) return;
     ++ticks_;
+    // Once for each: a loop of the level's script that found no end, which costs time for nothing and may be waited for.
+    if (options_.trace && ticks_ % kTicksPerSecond == 0)
+        for (const std::string& what : scriptComplaints(*world_))
+            if (what.rfind("no end in ", 0) == 0 && endless_.insert(what).second) log("the script of " + (options_.story ? options_.story->map() : "this level") + ": " + what);
     sparedFor_ = std::max(0.0f, sparedFor_ - kStep), sinceBack_ += kStep;
     stirred_ |= input.forward != 0 || input.right != 0 || input.jump;
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f), sinceFlash_ += kStep;
@@ -1230,7 +1244,7 @@ void Game::step(const GameInput& input) {
     }
     if (stepParts(in)) {
         stepDirected();
-        for (int i = 1; i < kFast && director_ && director_->hurry() && !(options_.story && options_.story->leaving()) && stepParts({}); ++i) stepDirected();
+        for (int i = 1; i < kFast && director_ && director_->hurry() && !(options_.story && options_.story->leaving()) && stepParts({}); ++i) stepDirected(true);
         stepSenses();
         return;
     }
@@ -2531,9 +2545,8 @@ void Game::handle(const Event& e) {
             rideSpeed_ = kSlowestRide;
             rideHeard_ = uint64_t(rideOn_) | kLineSound;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
-            // Both may go on and on.
+            // It may go on and on.
             sound(self->fields.text("ziplineSounds.sndStart"), playerEye(), rideHeard_);
-            sounds_.push_back({SoundCue::Kind::Play, self->fields.text("ziplineSounds.sndMoveDown"), {}, false, rideHeard_, {}, true});
         }
         break;
     default: break;

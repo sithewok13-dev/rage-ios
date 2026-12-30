@@ -61,6 +61,7 @@ const std::vector<std::pair<const char*, const char*>> kParts = {
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
+constexpr uint64_t kEndless = 30;     // and for so long, if it does not end by itself
 constexpr size_t kMostThreads = 1000;
 constexpr size_t kMostFrames = 64, kMostValues = 4096;
 constexpr int kMostNested = 12;       // threads that start others at once
@@ -507,7 +508,8 @@ private:
         while (!t.dead && t.wait == Thread::Wait::None) {
             if (--left <= 0) {
                 complain("no end in " + (t.frames.empty() ? "" : p_.functions()[size_t(t.frames.back().function)].name));
-                t.wait = Thread::Wait::Until, t.until = world.tick() + 1;
+                // It waits for somebody who is no more, say, and would do so for nothing in every step until something else ends it.
+                t.wait = Thread::Wait::Until, t.until = world.tick() + kEndless;
                 break;
             }
             step(world, t);
@@ -1181,6 +1183,12 @@ bool scriptMoves(World& world, EntityId mover) {
     const Machine* m = machineOf(world);
     const ScriptMotion* motion = m ? m->motion(mover) : nullptr;
     return motion && (motion->moving() || motion->turning());
+}
+
+MovePhase scriptMovePhase(World& world, EntityId mover) {
+    const Machine* m = machineOf(world);
+    const ScriptMotion* motion = m ? m->motion(mover) : nullptr;
+    return motion ? motion->phase(world) : MovePhase::Still;
 }
 
 ScriptValue scriptGlobal(World& world, const std::string& name) {
