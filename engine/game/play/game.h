@@ -991,7 +991,10 @@ private:
     std::vector<Vec3> beyondGap_;  // the road near, if there is one before it and nothing leads straight past it
     std::optional<Vec3> obstacle_;  // that it leads round
     ArrowSway sway_;
+    ArrowHold hold_;
     bool wayFoe_ = false;  // the arrow shows who has to fall first, see GamePart::foe
+    void holdArrow();
+    bool atHand() const;  // what the arrow leads to can be used from here
     OutOfReach noCar_;
     int missed_ = 0;  // how often he has tried for long
     void watchArrow();

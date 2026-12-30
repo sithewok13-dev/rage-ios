@@ -309,6 +309,38 @@ TEST(an_arrow_that_points_to_and_fro_is_looked_for_afresh) {
     CHECK(times({150, 0, 0}, -1, true, 200) == 0);  // he gets on
 }
 
+// Left of the middle the long way to the right is the better one, and right of it the short one to the left: that one is shut.
+TEST(who_is_sent_to_and_fro_between_two_places_is_told_one_way_in_the_end) {
+    const Vec3 goal{5000, 0, 0};
+    for (const bool helps : {false, true})
+        for (const float shutAt : {-60.f, 160.f}) {
+            ArrowHold hold;
+            Vec3 feet;
+            int turns = 0;
+            float before = 1;
+            for (int i = 0; i < 120 && std::fabs(feet.x) < 400; ++i) {
+                const bool left = feet.x < 50;
+                std::vector<Vec3> line = left ? std::vector<Vec3>{feet, {600, 0, 0}, goal} : std::vector<Vec3>{feet, {-600, 0, 0}, {-600, 100, 0}};
+                if (std::vector<Vec3> way = hold.look(feet, line[1], goal, line, true); helps && !way.empty()) line = std::move(way);
+                const float to = line[1].x > feet.x ? 1.f : -1.f;
+                turns += to != before, before = to;
+                feet.x += 100 * to;
+                feet.x = shutAt < 0 ? std::max(feet.x, shutAt) : std::min(feet.x, shutAt);  // whichever of both it is: he gets out by the other one
+            }
+            CHECK((std::fabs(feet.x) >= 400) == helps);
+            CHECK(helps ? turns < 10 : turns > 50);
+        }
+    // Two that lead to different places are, and one that is held to is given up as soon as something else is to be done.
+    ArrowHold other;
+    const auto turns = [&](ArrowHold& hold, int i, Vec3 to) { return !hold.look({}, {i % 2 ? 100.f : -100.f, 0, 0}, to, {{}, {i % 2 ? 600.f : -600.f, 0, 0}, to}, true).empty(); };
+    for (int i = 0; i < 100; ++i) CHECK(!turns(other, i, i % 2 ? goal : Vec3{-600, 0, 0}));
+    for (int i = 0; i < 10; ++i) turns(other, i, goal);
+    CHECK(other.holds() && !turns(other, 0, {0, 900, 0}) && !other.holds());
+    // One that only turns now and then is left alone.
+    ArrowHold hold;
+    for (int i = 0; i < 200; ++i) CHECK(hold.look({}, {i % 20 < 10 ? 100.f : -100.f, 0, 0}, goal, {{}, {i % 20 < 10 ? 100.f : -100.f, 0, 0}}, true).empty());
+}
+
 TEST(no_way_out_of_a_closed_shed) {
     std::vector<Vec3> out;
     CHECK(!findWayOut(shed(true), field(), {13, 7, 0}, {800, 0, 0}, out) && out.empty());

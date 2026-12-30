@@ -157,6 +157,25 @@ TEST(no_arrow_through_a_door_that_only_the_goal_unlocks) {
     }
 }
 
+// Behind a counter, where nobody walks: the way there ends beside him, but he can use it from where he is.
+TEST(the_arrow_leads_straight_to_what_is_at_hand) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idGuiEntity", at(440, 570, 60) + "initialState = \"INIT_STATE_READY\"; usable = true;");
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    const auto off = [&] {
+        const Vec3 to = Vec3{440, 570, 0} - t.game().playerFeet();
+        return std::fabs(std::remainder(t.game().hud().wayYaw + t.game().view().yaw - std::atan2(to.y, to.x), 2 * kPi));
+    };
+    t.game().placePlayer({380, 480, 1}, std::atan2(90.f, 60.f));
+    t.rig.run(2);
+    CHECK(t.game().useTarget() == t.game().world().find("goal")->id && t.game().hud().way);
+    CHECK(off() < 0.05f && t.game().guide().line().size() == 2);
+}
+
 // Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
 TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
     for (const bool guarded : {true, false}) {
