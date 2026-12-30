@@ -889,6 +889,14 @@ Objective Story::objective(World& world) {
         const Entity* out = wayOut(world, isOpenCountry);
         placeIs(world, out ? out : wayOut(world, [&](const std::string& map) { return map != map_; }), o);
     }
+    // Where there is no way out until something has been done, that comes before what has been picked from elsewhere.
+    if (!o.hasPlace && !isOpenCountry(map_) && !followed().empty() && !wayOut(world, [](const std::string&) { return true; })) {
+        const std::map<std::string, std::vector<uint8_t>> was = extras_;
+        extras_.erase(kFollowed), extras_.erase(kPickedIn);
+        const Objective first = nextGoal(world);
+        extras_ = was;
+        if (first.hasPlace) return first;
+    }
     // The way out may be shut, and somebody before it who has it opened.
     const Entity* const mark = world.get(o.entity);
     const Entity* const gate = !mark || mark->className == "idVolume_ShowGui_Leveltransition" ? mark : wayOutUnder(world, *mark);
