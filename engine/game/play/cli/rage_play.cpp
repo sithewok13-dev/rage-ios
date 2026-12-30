@@ -2105,6 +2105,9 @@ int main(int argc, char** argv) {
     bool elsewhere = false;  // it stopped because the arrow leads to another place by now
     std::optional<Vec3> getOff;  // no road leads all the way for a vehicle, only as far as this
     auto driveTo = [&](Vec3 p, double end, double patience, const std::function<bool()>& until = nullptr, bool arrow = false) {
+        // Before the first step he may only be about to be put into his vehicle.
+        if (s.time() <= 0) s.step({});
+        if (!s.game->driving()) return;
         const double begun = s.time();
         double turned = begun;
         elsewhere = false, getOff.reset();
