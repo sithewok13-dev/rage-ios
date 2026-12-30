@@ -79,8 +79,27 @@ private:
                 t.wanted = lengthSq(p.feet() - g.playerFeet()) < kNear * kNear && seen_.insert(map_ + p.name() + line).second;
                 if (t.wanted) std::printf("%8.2f  STAGE %s: %s\n", at_, p.name().c_str(), line.c_str()), out.push_back({name(p.name() + "-player"), {}});
             }
-            if (t.wanted && std::floor((t.since + kLine - 0.5) / kLine) != std::floor((before + kLine - 0.5) / kLine)) out.push_back({name(p.name()), face(g, p)});
+            if (t.wanted && std::floor((t.since + kLine - 0.5) / kLine) != std::floor((before + kLine - 0.5) / kLine)) std::printf("%8.2f  STANDS %s: %s\n", at_, p.name().c_str(), stands(g, p).c_str()), out.push_back({name(p.name()), face(g, p)});
         }
+    }
+
+    // What a picture may not show: how far he looks past the player, what is under his feet, and who stands in him.
+    static std::string stands(Game& g, Person& p) {
+        const Vec3 d = g.playerEye() - p.feet();
+        const float off = std::remainder(std::atan2(d.y, d.x) - p.facing(), 2 * kPi) * 180 / kPi;
+        TraceHit hit;
+        const Vec3 above = p.feet() + Vec3{0, 0, 30};
+        const float gap = g.solids().trace(above, above - Vec3{0, 0, 130}, ~0u, hit) ? 130 * hit.fraction - 30 : 100;
+        float nearest = 1e9f;
+        std::string who;
+        for (const Person& o : g.people()->all()) {
+            const Entity* const e = g.world().get(o.entity());
+            if (&o == &p || !e || !e->present()) continue;
+            if (const float away = length(o.feet() - p.feet()); away < nearest) nearest = away, who = o.name();
+        }
+        char s[200];
+        std::snprintf(s, sizeof s, "looks %.0f degrees past, %.1f above the ground, %.0f from %s, %s%s", double(off), double(gap), double(std::min(nearest, 9999.0f)), who.c_str(), p.clipName().c_str(), p.palette() ? "" : ", NO MODEL");
+        return s;
     }
 
     // From half a step to the side of where he looks; from wherever nothing is in between.
