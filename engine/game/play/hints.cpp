@@ -56,6 +56,7 @@ constexpr const char *kFirstJob = "jobs/wasteland1/hagar/quell_bandit_threat", *
 constexpr float kFromTable = 300, kStillNear = 3000;
 // Some jobs go away for good with the story, and nobody says so. Told are those that pay with a weapon or a recipe, in this order.
 constexpr const char* kLastCall = "own/last_call/";
+constexpr const char* kLabCard = "inventory/collectorcard/regime_mutant";
 constexpr const char* kLetter = "jobs/wasteland1/hagar/dans_message";
 constexpr struct {
     const char *job, *pay, *what, *pays;
@@ -426,9 +427,12 @@ private:
             const std::vector<RaceEntry> races = raceList(*g.assets().decls, *g.story(), {"circuit5", "circuit6"});
             const bool race = std::any_of(races.begin(), races.end(), [&](const RaceEntry& r) { return !d || d->count("won/" + r.race.name) == 0; });
             const bool song = !d || d->count(kSong) == 0;
-            if (!race && !song) return;
+            const bool card = g.inventory().count(kLabCard) == 0;  // carts stand in the door of the laboratory then
+            if (!race && !song && !card) return;
+            const std::string when = " once both generators at the blockade are destroyed.";
             h.name = kLastCall + std::string("blockade");
-            h.touch = std::string(race && song ? "The races and Strum" : race ? "The races" : "Strum") + " in Subway Town will be closed once both generators at the blockade are destroyed. If you want to win there, do it first.";
+            if (race || song) h.touch = std::string(race && song ? "The races and Strum" : race ? "The races" : "Strum") + " in Subway Town will be closed" + when + " If you want to win there, do it first.";
+            if (card) h.touch += race || song ? " And a collector card in the laboratory of the Resistance will be out of reach." : "A collector card in the laboratory of the Resistance will be out of reach" + when;
         }
         h.pad = h.touch;
         want(g, std::move(h));
