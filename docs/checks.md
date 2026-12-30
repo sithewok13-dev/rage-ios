@@ -13,3 +13,4 @@ what they write is made from it: keep it out of the repository.
    one from memory and one from the save, and tells what differs first. With `--twins-every 1 --twins-quick` it does so in the
    middle of a level, whenever the app would save on its way to the background. `--twins-do "close census wait 25 census"`
    compares the enemies, `surroundings` in place of `census` everything else.
+   How much somebody would lose whose app ends at any moment: `--losses`, with the whole game as in 3.

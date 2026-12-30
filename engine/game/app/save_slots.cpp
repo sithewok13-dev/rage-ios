@@ -64,6 +64,16 @@ WayOn wayOn(const SaveSlot& slot) {
     return on;
 }
 
+SaveSlot suddenOf(const SaveSlot& slot) {
+    SaveSlot s = readOne(game::suddenSave(slot.file));
+    if (s.good && slot.good && s.info.playSeconds <= slot.info.playSeconds) s.good = false;
+    return s;
+}
+
+void deleteSuddens(const std::string& folder) {
+    for (int i = 0; i < kSaveSlots; ++i) game::deleteSudden(slotFile(folder, i));
+}
+
 int latestSlot(const SaveSlots& slots, int last) {
     if (last >= 0 && last < kSaveSlots && slots[size_t(last)].good) return last;
     int best = -1;
@@ -86,6 +96,7 @@ bool deleteSlot(const std::string& folder, int slot, std::string& error) {
         if (readOne(f).good) std::filesystem::remove(f, none);
     for (int n = 1; n <= game::kEarlierSaves; ++n) std::filesystem::remove(game::earlierSave(file, n), none);
     game::deleteEntrances(file);
+    game::deleteSudden(file);
     std::filesystem::remove(file, ec);
     if (ec) error = "The saved game cannot be deleted: " + ec.message();
     return !ec;

@@ -104,6 +104,7 @@ bool Campaign::resume(std::string& error, const std::string& from) {
                              },
                              {}});
     story_ = std::move(story);
+    if (keeps() && !saveFile_.empty()) deleteSudden(saveFile_);
     entered({});
     return true;
 }
@@ -150,12 +151,17 @@ bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error, con
         if (worthKeeping(info, is, any ? &kept : nullptr)) keepEarlier(target);
     }
     if (!writeSaveFile(target, packed, error)) return false;
+    if (target == saveFile_) deleteSudden(target);
     // Only for a save of the same game. Where it cannot be kept, the next save tries again.
     if (const auto start = waiting()) {
         const std::vector<Entrance> all = Story::readEntrances(packed);
         if (all.empty() || !(all[0] == start->is) || keepEntrance(target, start->packed, all, start->packed == packed)) forgetEntered(start);
     }
     return true;
+}
+
+bool Campaign::writeSudden(const std::vector<uint8_t>& packed, std::string& error) const {
+    return !keeps() || saveFile_.empty() || writeSaveFile(suddenSave(saveFile_), packed, error);
 }
 
 bool Campaign::goBack(const std::string& from, std::string& error) {

@@ -23,6 +23,11 @@ bool worthKeeping(const SaveInfo& was, const SaveInfo& is, const SaveInfo* kept)
 // Without room for that nothing changes but the last of them.
 void keepEarlier(const std::string& file);
 
+// ---- For an end without warning, such as a crash: written every half minute wherever the app could be put away, in the
+// middle of a fight as well, and gone with the next real save. Only to be offered after such an end, or it would be a way to save in a fight.
+std::string suddenSave(const std::string& file);
+void deleteSudden(const std::string& file);
+
 // ---- Where the player came into this level, and into the one before it: apart from the others, so that however long
 // somebody stays there and saves, there is a way out. The files are only good for the game that knows them, see
 // Story::entrances: another one may have been begun in this place, or an earlier save gone back to.

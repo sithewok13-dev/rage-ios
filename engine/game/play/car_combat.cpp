@@ -129,6 +129,7 @@ public:
             for (RoadNetwork::Road& r : pathsForVehicles(g.world())) roads.push_back(std::move(r));
         roads_.build(std::move(roads));
         find(g);
+        if (!g.world().resumed()) under_.clear();  // of a level that he has left since
         // The vehicle is the same wherever he comes with it, and mends on the way as it does here. Earlier versions kept that with each level.
         story_ = g.story() && !g.story()->visiting() ? g.story() : nullptr;
         if (story_)
@@ -144,7 +145,6 @@ public:
                     savedShare_ = share > 0 ? clampf(share + kMendRate * float(clampf(float(story_->playSeconds() - when) - kMendAfter, 0, 3600)), 0, 1) : 0;
                 }
             }
-        if (!g.world().resumed()) under_.clear();  // of a level that he has left since
         if (Story* s = g.story(); s && s->gameState(kLostDrives) > 0 && !hunt()) s->setGameState(kLostDrives, 0);  // he got through
         if (!g.assets().foes.empty()) g.log("vehicles: " + std::to_string(g.assets().foes.size()) + " kinds, " + std::to_string(riders_.size()) + " about, " + std::to_string(roads_.roads().size()) + " roads");
     }
@@ -469,13 +469,6 @@ public:
                 io.io(text), io.io(p.over), io.io(p.count);
             }
         }
-        if (!io.reading() && story_ && kind_) {
-            StateIo own;
-            float share = hull_.health / std::max(1.0f, hull_.maxHealth);
-            double when = story_->playSeconds();
-            own.io(kind), own.io(share), own.io(when), own.io(slot);
-            story_->extras()[kWithHim] = std::move(own.bytes());
-        }
         std::map<std::string, Under> under;
         if (!io.reading()) {
             // Until the first step nobody has gone on yet.
@@ -489,6 +482,13 @@ public:
             if (under.size() > kMostUnder) return io.fail();
         }
         if (io.reading() && !io.failed()) under_ = std::move(under);
+        if (!io.reading() && story_ && kind_) {
+            StateIo own;
+            float share = hull_.health / std::max(1.0f, hull_.maxHealth);
+            double when = story_->playSeconds();
+            own.io(kind), own.io(share), own.io(when), own.io(slot);
+            story_->extras()[kWithHim] = std::move(own.bytes());
+        }
         if (io.failed() || !io.reading()) return;
         past_ = std::move(past), savedKind_ = kind, savedHealth_ = std::isfinite(health) ? health : 0, guns_.chosen = slot;
     }

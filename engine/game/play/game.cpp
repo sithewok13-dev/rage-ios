@@ -141,7 +141,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     people_.reset(), car_.reset();
     news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = 0, opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
-    sinceSave_ = 0, carLook_ = {};
+    sinceSave_ = sinceSpare_ = 0, carLook_ = {};
     Story* const story = options.story;
     WorldOptions w;
     if (story) {

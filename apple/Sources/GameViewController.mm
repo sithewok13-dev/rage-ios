@@ -88,6 +88,7 @@ NSString* str(const std::string& s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"(unreadable text)";
 }
 
+NSString* const kLeftUnsaved = @"RageLeftUnsaved";  // whether the app was put away last where nothing could be saved
 NSString* const kEndTold = @"RageEndTold";  // the bad end that was told last, see app::endKey
 NSString* endKeyNow() { return str(app::endKey(Diagnostics.version.UTF8String, [Diagnostics lastEnd].UTF8String ?: "")); }
 
@@ -255,6 +256,7 @@ struct SavingTo {
     BOOL _copied;  // the version, a moment ago
     unsigned _looks;  // of watchRun
     BOOL _reportCopied;  // since the menu was opened
+    BOOL _suddenEnd;     // the same, or it was ended where nothing could be saved, and what was written before was not offered yet
     BOOL _tellEnd;       // the app ended badly the last time, and that was not told yet
     app::Doings _doings;
     std::vector<std::string> _doingsKept;  // of the last half minute of playing before the menu was opened
@@ -361,6 +363,8 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     [nc addObserver:self selector:@selector(controllerLeft:) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
+    _suddenEnd = [Diagnostics endedBadly] || [args boolForKey:kLeftUnsaved];
+    if (!_suddenEnd) app::deleteSuddens([self saveFolder]);
     _tellEnd = [Diagnostics endedBadly] && ![[args stringForKey:kEndTold] isEqualToString:endKeyNow()];
     _writeStatus = [args boolForKey:@"RageStatus"];
     _wantCapture = [args boolForKey:@"RageCapture"];
@@ -944,6 +948,8 @@ static bool regionHasMiles() {
     _view.paused = !active;
     [self updateResolution];
     _lastFrame = 0;
+    // Should iOS end the app now, what was written for a sudden end is offered at the next start.
+    if (!active) [NSUserDefaults.standardUserDefaults setBool:[self ownGame] && _level->play && !_level->play->game().canLeave() forKey:kLeftUnsaved];
     if (!active && _level && _level->play) {
         _level->play->setPaused(true);  // drawing goes on with playing
         if (_level->campaign && _level->play->game().canLeave()) [self save], [self finishSaving];
@@ -1959,7 +1965,23 @@ static uint64_t ownState(uint64_t* bytes) {
     const app::SaveSlot from = [self readSlots][size_t(slot)];
     if (from.fromEarlier()) runlog::line("The last save cannot be used: %s", from.problem.c_str());
     const BOOL back = earlier >= 0 && earlier < int(from.earlier.size());
+    if (const app::SaveSlot sudden = _suddenEnd && !back ? app::suddenOf(from) : app::SaveSlot(); sudden.good) return [self offer:sudden or:from];
     [self continueFrom:back ? from.earlier[size_t(earlier)].file : from.goOnWith() back:back];
+}
+
+// The app ended where nothing could be saved, and there is something newer than the last save. Asked once.
+- (void)offer:(app::SaveSlot)sudden or:(app::SaveSlot)last {
+    _suddenEnd = NO;
+    NSString* when = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:NSTimeInterval(sudden.info.savedAt)]
+                                                    dateStyle:NSDateFormatterNoStyle
+                                                    timeStyle:NSDateFormatterShortStyle];
+    const std::string file = last.goOnWith();
+    __weak GameViewController* weak = self;
+    [self showPanel:@"The app ended before it could save"
+               body:[NSString stringWithFormat:@"You can go on from %@. That may be in the middle of a fight. With your last save you lose %@ more of playing time.", when,
+                                               str(app::roughTime(sudden.info.playSeconds - last.info.playSeconds))]];
+    [_panel addButton:[@"Go on from " stringByAppendingString:when] primary:YES action:^{ [weak continueFrom:sudden.file back:YES]; }];
+    [_panel addButton:@"Last save" primary:NO action:^{ [weak continueFrom:file back:NO]; }];
 }
 
 // For whoever is stuck: to where they came into this level, 0, or into the one before it, 1.
@@ -2095,6 +2117,17 @@ static uint64_t ownState(uint64_t* bytes) {
             if (ok) self->_savedTime = CACurrentMediaTime(), self->_toldNotSaved = 0, [self rememberSlot:slot];
             else [self couldNotSave:error];
         });
+    });
+}
+
+// Beside the real save and more often, see game::suddenSave. Nobody is told if it fails.
+- (void)saveForSuddenEnd {
+    if (![self ownGame] || _savingTo) return;
+    const std::shared_ptr<game::Campaign> campaign = _level->campaign;
+    std::vector<uint8_t> packed = campaign->pack(_level->play->game());
+    dispatch_async(_saver, ^{
+        std::string error;
+        if (!campaign->writeSudden(packed, error)) runlog::line("Could not save for a sudden end: %s", error.c_str());
     });
 }
 
@@ -2763,6 +2796,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 if (_tryWatch.step(play.game()) && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self tryOver]; });
             } else if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
             else if (play.game().takeSaveWish()) [self save];
+            else if (play.game().takeSpareWish()) [self saveForSuddenEnd];
         }
         if (hud.theEnd && playing && !_endFilmed && !_loading) {
             _endFilmed = YES;
