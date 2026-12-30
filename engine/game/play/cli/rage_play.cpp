@@ -2443,11 +2443,12 @@ int main(int argc, char** argv) {
         run(1, {});
     };
     int spent = 0;  // what was left in the purse after the last shop
+    std::string savedFor;  // the gun that he saves up for
     // To a store of bombs: with a car from where the way on foot ends, and one lies about if there is none in the bag.
     double cleared = -1e9, lacked = -1e9;
     int sent = 0;
     EntityId missed = kNoEntity;  // the car that it did not get to
-    afresh.push_back([&] { spent = sent = 0, cleared = lacked = -1e9, missed = kNoEntity; });
+    afresh.push_back([&] { savedFor.clear(), spent = sent = 0, cleared = lacked = -1e9, missed = kNoEntity; });
     auto blowUp = [&](const Entity& store) {
         const auto cars = [&] {
             int n = 0;
@@ -2892,12 +2893,22 @@ int main(int argc, char** argv) {
                     if (WeaponDef d; readWeapon(*s.assets.decls, w.name, d) && !d.melee && d.hitscan && d.interval < 0.2f) return true;
                 return false;
             };
+            constexpr int kPlenty = 300;  // rounds
             std::string best;
             int most = automatic() ? 60 : -1;
             for (const std::string& item : goods)
                 if (WeaponDef d; gunOf(item, d) && !owned(item))
-                    if (Goods g; price(item, g) && g.price + 60 <= have(kDollars) && rounds(d) > most) most = rounds(d), best = item;
+                    if (Goods g; price(item, g) && g.price + (rounds(d) >= kPlenty ? 0 : 60) <= have(kDollars) && rounds(d) > most) most = rounds(d), best = item;
             if (!best.empty()) act("buy", best, "do buy"), std::printf("  stockup: buys %s, %d rounds were there, money %d\n", best.c_str(), most, have(kDollars));
+            // A person who has hundreds of rounds for a gun that is on sale in this town saves up for it, and buys nothing but bandages before.
+            const auto savesFor = [&](const std::string& item) {
+                WeaponDef d;
+                Goods g;
+                return gunOf(item, d) && !owned(item) && rounds(d) >= kPlenty && readGoods(*s.assets.decls, item, g) && g.price > 0;
+            };
+            if (const auto gun = std::find_if(goods.begin(), goods.end(), savesFor); s.person && gun != goods.end()) savedFor = *gun;
+            if (!savedFor.empty() && owned(savedFor)) savedFor.clear();
+            const bool saves = !savedFor.empty();
             // Then a little of everything, in turn, till a few coins are left.
             int keep = 40, times = 1;
             const auto fill = [&](const std::string& item, int upTo) {
@@ -2907,7 +2918,9 @@ int main(int argc, char** argv) {
                 act("buy", item, "do buy");
                 return have(item) > had;
             };
-            for (bool more = true; more || times == 1;) {
+            while (saves && fill(kBandages, 5)) {}
+            if (saves) std::printf("  stockup: saves up for a gun\n");
+            for (bool more = true; !saves && (more || times == 1);) {
                 if (!more) keep = 300, times = 3;  // rich enough for more of the same
                 more = fill(kBandages, 10);
                 for (const char* w : {"throwable/wingstick", "throwable/grenade/highexplosive"}) more |= fill(w, times * 5);
