@@ -31,7 +31,7 @@ UIFont* font(float size, int weight) {
 }
 bool same(const Widget& a, const Widget& b) {
     return a.kind == b.kind && a.tone == b.tone && a.at.x == b.at.x && a.at.y == b.at.y && a.at.w == b.at.w && a.at.h == b.at.h && a.scrolls == b.scrolls && a.text == b.text && a.detail == b.detail && a.side == b.side &&
-           a.picture == b.picture && a.size == b.size && a.weight == b.weight && a.align == b.align && a.lines == b.lines && a.enabled == b.enabled && a.chosen == b.chosen && a.value == b.value && a.hint == b.hint;
+           a.picture == b.picture && a.size == b.size && a.weight == b.weight && a.align == b.align && a.lines == b.lines && a.enabled == b.enabled && a.chosen == b.chosen && a.edged == b.edged && a.value == b.value && a.hint == b.hint;
 }
 bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind == Widget::Kind::Row || w.kind == Widget::Kind::Tab || w.kind == Widget::Kind::Tile; }
 
@@ -46,6 +46,7 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
 @public
     Widget _shown;
     BOOL _focus;
+    UILabel* _edge;
     UILabel* _text;
     UILabel* _detail;
     UILabel* _side;
@@ -93,6 +94,13 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
         if (w.lines > 3) {
             const CGSize s = [l sizeThatFits:CGSizeMake(width, height)];
             l.frame = CGRectMake(0, 0, width, std::min(s.height, height));
+        }
+        if (w.edged) {
+            // The same letters below, only as thick outlines (a share of the size, in percent; half of it lies outside).
+            UILabel* e = [self label:&_edge];
+            e.attributedText = [[NSAttributedString alloc] initWithString:l.text attributes:@{NSFontAttributeName : l.font, NSStrokeWidthAttributeName : @24, NSStrokeColorAttributeName : UIColor.blackColor}];
+            e.textAlignment = l.textAlignment, e.numberOfLines = l.numberOfLines, e.frame = l.frame;
+            [self sendSubviewToBack:e];
         }
     } else if (w.kind == Kind::Picture || w.kind == Kind::Symbol) {
         [self pictureIn:self.bounds image:image tone:w.tone];

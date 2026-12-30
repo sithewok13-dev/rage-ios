@@ -41,6 +41,7 @@ struct Widget {
     int lines = 1;
     bool enabled = true, chosen = false;
     bool quick = false;  // counts as soon as the finger comes down
+    bool edged = false;  // a text on a picture: with a dark line around its letters
     float value = 0;
     std::string hint;    // the controller's button for it: "A"
 };

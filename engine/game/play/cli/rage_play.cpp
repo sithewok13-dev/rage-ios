@@ -44,6 +44,7 @@
 #include "engine/game/play/cli/one_thumb.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/leaps.h"
+#include "engine/game/play/cli/made_out.h"
 #include "engine/game/play/cli/things.h"
 #include "engine/game/play/cli/sudden_ends.h"
 #include "engine/game/play/cli/revisit.h"
@@ -216,6 +217,10 @@ const char* kUsage =
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
     "                              and so on: the two widest views and the closest wall; from the FIRST place on\n"
+    "  madeout NAME PLACES.txt [foes] [all]   how bright everything there to be taken or used is, or everybody hostile, and how it\n"
+    "                              stands out from what is around it, with pictures. PLACES: from where, made by the first run;\n"
+    "                              give the same to another build and compare the two outputs with made_out.py.\n"
+    "                              all: also what only comes or shows later, or was taken\n"
     "  answer yes|no|story               to the offer of a job\n"
     "  agree                       yes, if there is an offer\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
@@ -1473,6 +1478,24 @@ public:
         return s.loaded > 0 && s.waiting == 0;
     }
 
+    // The level as it is now, for MadeOut.
+    Image look(const GameView& v, ViewMode mode) {
+        game->draw(frame);
+        frame.viewModel.clear();
+        RenderParams p;
+        p.width = MadeOut::kWide, p.height = MadeOut::kHigh, p.threads = 2, p.mode = mode;
+        p.eye = v.eye, p.view = viewMatrix(v), p.fovY = v.fovY, p.nearPlane = 0.05f * assets.unitsPerMeter, p.time = time(), p.dynamic = &frame;
+        p.quality = quality, p.quality.calm = calm, p.quality.brightness = brightness;
+        if (mode == ViewMode::Shaded) {
+            DynamicDraws draws;
+            draws.build(scene);
+            draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(p.width) / float(p.height), p.nearPlane) * p.view, p.eye);
+            const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
+            for (int i = 0; i < 4; ++i) pages->update(streamingView(p), moving);
+        }
+        return renderSoftware(scene, p, nullptr, pages.get());
+    }
+
     void shot(const std::string& name) { shot(name, nullptr); }
     void shot(const std::string& name, const GameView* from) {
         if (!pictures) return;
@@ -1993,7 +2016,7 @@ int main(int argc, char** argv) {
     }
 #endif
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "madeout" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
     // Without the materials no fire is drawn.
     s.pictures |= std::count(todo.begin(), todo.end(), "surroundings") > 0;
 #ifdef __linux__
@@ -3357,6 +3380,16 @@ int main(int argc, char** argv) {
             sweep(s, name, every, first, count);
         } else if (c == "arrows") {
             arrows(s, std::max(100.0f, number(400)));
+        } else if (c == "madeout") {
+            const std::string name = word(), places = word();
+            const auto said = [&](const char* what) { return at < todo.size() && todo[at] == what ? ++at, true : false; };
+            const bool foes = said("foes"), all = said("all");
+            MadeOut check(*s.game, [&](const GameView& v, ViewMode m) { return s.look(v, m); });
+            if (all) {
+                check.everything();
+                for (int i = 0; i < 40; ++i) s.step({});
+            }
+            check.run(name, places, s.out, foes);
         } else if (c == "shotof") {
             const std::string who = word(), name = word();
             const float angle = radians(number(30)), distance = number(170);
