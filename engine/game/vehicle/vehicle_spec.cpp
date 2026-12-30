@@ -117,6 +117,7 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
     s.handbrakeGrip = clampf(positive(*v, "handbrakeFrictionScale", s.handbrakeGrip), 0.05f, 1);
     s.rollStabilization = clampf(float(v->number("rollStabilization", s.rollStabilization)), 0, 1);
     s.setBoost(int(clampf(float(v->number("baseBoostUpgrade", 0)), 0, 9)));
+    s.boostSpeed = clampf(positive(*v, "boostMaxSpeedScalar", s.boostSpeed), 1, 4);
     curve(*v, "motorTorque", s.torque);
     curve(*v, "steeringWheel.maxAngle", s.steerAngle);
     s.steerRate = positive(*v, "steeringWheel.speed", s.steerRate);

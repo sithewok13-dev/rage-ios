@@ -160,7 +160,7 @@ const char* kUsage =
     "                 nothrow (nor gadgets), nobandage, nosearch (of the dead), runs (past everybody unless nothing leads on),\n"
     "                 stands (still while he shoots, and never hides), empties (each magazine at whoever he sees), nodefib,\n"
     "                 doors (his only save is that of the way in: whoever falls begins the level again; needs --save),\n"
-    "                 nofists (does not strike when nothing is left to fire)\n"
+    "                 nofists (does not strike when nothing is left to fire), newcomer (does not know that a great enemy has weak spots)\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
@@ -830,7 +830,7 @@ public:
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects, bot->savesEmps = emps;
         if (person) bot->beLike(has("clumsy") ? clumsyPlayer() : wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
-        bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties")};
+        bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties"), has("newcomer")};
         if (!sound && (sums || heard || !wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
             if (heard) heard->begin(*sound, assets.map);
@@ -918,8 +918,12 @@ public:
                     double(whole) / 1048576, most, open, game->world().entities().size(), there, game->bandits().size(), game->solids().movingCount());
         if (sound) std::printf(", %d sounds", sound->system().stats().active), std::printf(", %.1f MB of recordings", double(sound->system().library().bytesLoaded()) / 1048576);
         if (campaign) std::printf(", save %zu", campaign->pack(*game).size());
-        std::printf(", %.0f s in the level\n", time());
+        const size_t n = steps - toldSteps;
+        std::printf(", %.3f ms a step since the last time, %.0f s in the level\n", n ? (total - toldTotal) / double(n) : 0, time());
+        toldSteps = steps, toldTotal = total;
     }
+    size_t toldSteps = 0;  // by printMemory
+    double toldTotal = 0;
 
     // One picture of the app, with all that is asked for in it. 0 seconds: behind the menu, where nothing goes on.
     void appPicture(float dt, const GameInput& in) {
@@ -5369,7 +5373,7 @@ int main(int argc, char** argv) {
         } else if (c == "car") {
             if (const Game::Car* v = s.game->car()) {
                 const Vec3 p = v->vehicle.position(), up = v->vehicle.up();
-                std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s, %s%s\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach", v->vehicle.spec().entityDef.c_str(), v->vehicle.spec().throwsDriver ? ", throws one off" : "");
+                std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s, %s%s, stands %.0f of %.0f\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach", v->vehicle.spec().entityDef.c_str(), v->vehicle.spec().throwsDriver ? ", throws one off" : "", double(s.game->hud().vehicleHealth), double(s.game->hud().vehicleMaxHealth));
             } else std::printf("          no vehicle here\n");
         } else if (c == "rests") {
             // Into each thing of the level that moves at times, as if it had come down on him: does he get out of all of them?

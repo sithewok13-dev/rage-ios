@@ -357,6 +357,26 @@ TEST(stairs_are_better_than_a_railing) {
     CHECK(g.known() && g.length() < 1200);
 }
 
+// Round a locked door it is the same way as without one, and does not take longer to find.
+TEST(a_locked_door_elsewhere_changes_nothing) {
+    AasReach over, stairs;
+    over.type = AasReach::kBarrierUp, over.from = 1, over.to = 2, over.start = {-30, -300, 0}, over.end = {30, -300, 0};
+    stairs.type = AasReach::kWalk, stairs.from = 1, stairs.to = 2, stairs.start = {-30, 400, 0}, stairs.end = {30, 400, 0};
+    const Aabb corner{{900, 400, 0}, {950, 450, 90}}, atStairs{{-60, 350, 0}, {60, 450, 90}};
+    const auto plan = [&](WayGuide& g, const std::vector<AasReach>& reaches, const std::vector<Aabb>& locked) {
+        g.locked(locked, locked.size());
+        g.plan(RoadNetwork(), twoRooms(reaches), {-500, -300, 0}, {600, -300, 0}, false, flat);
+        CHECK(g.known());
+        return g.length();
+    };
+    WayGuide plain, round, climbs, blocked;
+    const float far = plan(plain, {stairs}, {});
+    CHECK(far > 1500 && plan(round, {stairs}, {corner}) == far && round.work() == plain.work());
+    CHECK(plan(round, {over, stairs}, {corner}) > 1500);
+    CHECK(plan(climbs, {over}, {corner}) < 1200);
+    CHECK(plan(blocked, {over, stairs}, {atStairs}) < 1200);
+}
+
 TEST(who_is_on_the_stairs_does_not_go_back_to_their_foot) {
     AasReach stairs;
     stairs.type = AasReach::kBarrierUp, stairs.from = 1, stairs.to = 2, stairs.start = {-30, 400, 0}, stairs.end = {30, 400, 0};

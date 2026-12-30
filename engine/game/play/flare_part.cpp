@@ -14,6 +14,7 @@ constexpr float kFarthest = 10000;     // where nothing else is said; also what 
 constexpr float kWakes = 0.12f;        // seconds until one is there once it is in sight
 constexpr float kSunAway = 12000;      // nothing farther hides it: the sky begins somewhere there
 constexpr int kSightsPerStep = 3;
+constexpr uint8_t kSightEvery = 4;    // steps between two looks at the same one; it takes twice as long to come or go
 constexpr uint32_t kHides = kSightContents | kContentsShotClip;  // some rocks are marked as nothing but what stops bullets
 constexpr float kFlesh = 7, kTrunk = 0.7f;  // units around each joint; share of the radius of somebody without
 // Guess: the lamp of a projector sits in a housing whose solid is shut all around. From the side where the rest of the effect is
@@ -29,6 +30,7 @@ struct Lamp {
     Vec4 color{1, 1, 1, 1};
     bool sun = false;  // in a direction, not at a place
     bool seen = false;
+    uint8_t since = kSightEvery;  // steps since it was looked for
     float shown = 0;  // 0..1
     const FxPart* effect = nullptr;  // of what it is a part, and then
     Vec3 at{0, 0, 0};                // where, and how much of it is there
@@ -89,8 +91,11 @@ class FlarePart : public GamePart {
         const GameView v = g.view();
         const Vec3 eye = v.eye;  // in a film that is not where the player stands
         const Vec3 ahead = forwardFromAngles(v.yaw, v.pitch);
-        for (int tried = 0, i = 0; tried < kSightsPerStep && i < 48; ++i) {
+        // Each of them once: where there is only one, it was looked for three times along the same line.
+        const int all = int(std::min<size_t>(lamps_.size(), 48));
+        for (int tried = 0, i = 0; tried < kSightsPerStep && i < all; ++i) {
             Lamp& l = lamps_[next_ = (next_ + 1) % lamps_.size()];
+            if (l.since < kSightEvery) continue;
             const Entity* e = g.world().get(l.id);
             l.seen = false;
             if (!e || !e->present()) continue;
@@ -101,9 +106,9 @@ class FlarePart : public GamePart {
             const float clear = l.clear * (l.effect && dot(e->origin - l.at, d) < -0.1f * length(e->origin - l.at) * away ? kHoused : 1);
             l.seen = away < clear * 1.5f || !g.solids().trace(eye, eye + d * (1 - clear / away), kHides, hit);
             l.seen = l.seen && !somebodyBefore(g, eye, d);
-            ++tried;
+            ++tried, l.since = 0;
         }
-        for (Lamp& l : lamps_) l.shown = clampf(l.shown + (l.seen ? dt : -dt) / kWakes, 0, 1);
+        for (Lamp& l : lamps_) l.since = uint8_t(std::min<int>(l.since + 1, kSightEvery)), l.shown = clampf(l.shown + (l.seen ? dt : -dt) / kWakes, 0, 1);
         time_ += double(dt);
     }
 

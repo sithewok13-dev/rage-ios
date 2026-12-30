@@ -253,14 +253,18 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
 - (void)setGameFolder:(NSString*)folder {
     if (!folder || [folder isEqualToString:_folder]) return;
     _folder = [folder copy];
-    [_images removeAllObjects];
-    [_asked removeAllObjects];
+    [self forgetPictures];
     const std::string path = folder.fileSystemRepresentation;
     dispatch_async(_reader, ^{
         auto icons = std::make_shared<IconReader>();
         std::string error;
         self->_icons = icons->open(path, error) ? icons : nullptr;
     });
+}
+
+- (void)forgetPictures {
+    [_images removeAllObjects];
+    [_asked removeAllObjects];
 }
 
 // VoiceOver's gesture for the way back.
