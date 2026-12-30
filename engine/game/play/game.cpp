@@ -132,7 +132,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     talk_.clear();
-    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), shotLights_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
+    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), noted_ = 0, effects_.clear(), marks_.clear(), shotLights_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = farBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), hold_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
     walls_.clear(), blockers_.clear(), grindsAt_ = wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, noBombCar_ = 0, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), allBehind_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
     climbing_ = false, stepOver_ = {};
@@ -169,9 +169,15 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     w.clock = uint64_t(options.clock) * kTicksPerSecond;
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
+    nature_ = assets_.nature;
     if (assets_.game) {
         const auto sounds = std::make_shared<SoundLibrary>(makeGameSoundSource(*assets_.game), SoundLibrary::Options{false, 0});
         world_->setSoundSeconds([sounds, game = assets_.game](const std::string& name, bool voiceOver) { return sounds->seconds(name, voiceOver); });
+        if (!nature_)
+            nature_ = [sounds, game = assets_.game](const std::string& name) {
+                const auto decl = sounds->find(name);
+                return decl ? SoundNature{decl->parms.has(SoundParms::Looping), decl->parms.channel} : SoundNature();
+            };
     }
     makeParts();
     sides_ = std::make_unique<Allegiance>(*assets_.decls);
@@ -2483,6 +2489,7 @@ void Game::handle(const Event& e) {
         // Of a way out, what turns on and on there would still be heard if the journey comes to nothing.
         if (!self) break;
         sound(e.text, self->origin, self->className.find("Leveltransition") != std::string::npos ? 0 : uint64_t(e.entity));
+        if (!e.text.empty()) sounds_.back().lasts = true;
         break;
     case Event::Type::ScriptCall:
         // The level's script changes the music with these, where we have a logic of our own for it.
