@@ -44,6 +44,7 @@
 #include "engine/game/play/cli/one_thumb.h"
 #include "engine/game/play/cli/watcher.h"
 #include "engine/game/play/cli/heard.h"
+#include "engine/game/play/cli/stages.h"
 #include "engine/game/play/cli/leaps.h"
 #include "engine/game/play/cli/made_out.h"
 #include "engine/game/play/cli/things.h"
@@ -111,6 +112,7 @@ const char* kUsage =
     "  --walls HOW    what is hidden behind walls: on (left out, as in the app), off (drawn all the same), or check: both,\n"
     "                 and how many pixels differ\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
+    "  --stages       pictures of all that is staged: the first seconds in each level, the films (with --watch), and who speaks to the player\n"
     "  --wav FILE     what it sounds like\n"
     "  --slow MS      with monkey: tells of steps that take longer\n"
     "  --most-links N it is a failure if a step looks at more links of the paths for the arrow. That is what makes steps long in large\n"
@@ -464,6 +466,9 @@ public:
     std::string gameDir, level, out = ".", wav, table;
     std::FILE* told = nullptr;
     std::unique_ptr<Heard> heard;  // outlives the sound
+    std::unique_ptr<Stages> stages;
+    const Game* stagesOf = nullptr;
+    bool inFilm = false;
     std::string lastTold;
     uint32_t width = 960, height = 540;
     GameOptions options;
@@ -1447,6 +1452,21 @@ public:
         if (steps >= thingsFrom && steps <= thingsTo) tellThings();
         if (steps >= endAt) std::printf("ended after %zu steps\n", steps), std::fflush(stdout), std::_Exit(0);
         if (flashes) measureFlashes();
+        if (stages) {
+            if (stagesOf != game.get()) stagesOf = game.get(), stages->begin(assets.map);
+            for (const Stages::Shot& s : stages->step(*game, 1.0 / kTicksPerSecond)) shot(s.name, s.from ? &*s.from : nullptr);
+            // No command runs out of time while a film goes on.
+            if (watch && !inFilm) {
+                inFilm = true;
+                for (int i = 0; i < 600 * kTicksPerSecond && game->phase() == Game::Phase::Cinematic; ++i) {
+                    GameInput press;  // some wait for that
+                    const std::string prompt = i % kTicksPerSecond == 0 ? game->hud().prompt : "";
+                    press.use = !prompt.empty() && prompt != "Skip";
+                    step(press);
+                }
+                inFilm = false;
+            }
+        }
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
             std::snprintf(name, sizeof name, "film_%04d", filmed++);
@@ -2091,6 +2111,7 @@ int main(int argc, char** argv) {
             s.hideBehindWalls = how != "off", s.checkWalls = how == "check";
         }
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
+        else if (o == "--stages") s.stages = std::make_unique<Stages>();
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--calm") s.calm = true;
@@ -2130,7 +2151,7 @@ int main(int argc, char** argv) {
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
-    s.pictures = s.filmEvery > 0 || s.flashes || loads;
+    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || loads;
 #ifdef __linux__
     for (int k = 3; k < i; ++k) {
         const std::string o = argv[k];

@@ -187,7 +187,8 @@ public:
             view_.fade = std::max(view_.fade, clampf((fadeIn_ - ahead * kStep) / kFadeIn, 0, 1));
             return &view_;
         }
-        if (film || !(stage_ == Stage::Riding || (stage_ == Stage::Entering && seen_))) return nullptr;
+        // He is seen to get out from the next step on; until then it is still the seat.
+        if (film || !(stage_ == Stage::Riding || (stage_ == Stage::Entering && seen_) || (stage_ == Stage::Leaving && !seen_ && films_))) return nullptr;
         const Driven& d = *own();
         const RigidTransform at = d.car->vehicle.pose(ahead);
         RigidTransform seat{at.rotation, at.translation + rotate(at.rotation, kSeatEye)};
