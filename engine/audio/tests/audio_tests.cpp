@@ -937,6 +937,7 @@ TEST(a_report_says_what_became_of_each_sound) {
 }
 
 TEST(a_witness_hears_how_well_words_are_heard) {
+    std::vector<SoundSystem::Life> lives;  // before the sounds: what still plays at the end is told as well
     World w;
     Mixer::Meter meter;
     w.mixer.setMeter(&meter);
@@ -945,7 +946,6 @@ TEST(a_witness_hears_how_well_words_are_heard) {
     w.source->clips["hiss.wav"] = sine(1500, 8000, 0.9);   // 2000 Hz
     for (const char* const n : {"words", "more", "hum", "hiss"})
         w.source->decls[std::string("sound ") + n] = std::string("{ edit = { parms = { minDistance = 100; maxDistance = 1000;") + (*n == 'h' ? "" : " groups = \"SSG_VO\";") + " } soundFiles = { num = 1; item[0] = \"" + (n[0] == 'm' ? "words" : n) + ".wav\"; } } }";
-    std::vector<SoundSystem::Life> lives;
     w.sounds.setWitness([&](const SoundSystem::Life& l) { lives.push_back(l); });
     const auto run = [&](double seconds) {
         for (int i = 0; i < int(seconds * 100 + 0.5); ++i) w.run(0.01), w.sounds.measured(meter, 0.01), meter.clear();
