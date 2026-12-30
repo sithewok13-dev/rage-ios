@@ -112,8 +112,8 @@ bool walksTo(const Traces& trace, Vec3 from, Vec3& to, const Fits& fits) {
     return true;
 }
 
-void PitSearch::begin(Vec3 from, bool hall, bool voids) {
-    hall_ = hall, voids_ = voids, square_ = hall ? 2 * kSquare : kSquare;
+void PitSearch::begin(Vec3 from, bool hall, bool voids, float far) {
+    hall_ = hall, voids_ = voids, far_ = far > 0 ? far : !voids ? 1500 : hall ? 3000 : 600, square_ = hall ? 2 * kSquare : kSquare;
     from_ = from, cells_.assign(1, from), known_.clear(), known_.insert(key(from));
     reached_ = {from, from}, next_ = 0, way_ = traces_ = 0, state_ = State::Searching;
 }
@@ -140,14 +140,21 @@ PitSearch::State PitSearch::step(const Traces& trace, int most) {
 
 // From one place as far as a jump goes, one way. False if that leads out.
 bool PitSearch::leap(const Traces& trace, Vec3 at, int way) {
-    constexpr float kAbyss = 4000, kHalf = 12;
+    constexpr float kAbyss = 4000, kHalf = 12, kWide = 14, kDrops = 100;
     const float up = voids_ ? 80 : 64;  // or as high as he really gets
-    const float far = !voids_ ? 1500 : hall_ ? 3000 : 600;
     const int leap = hall_ ? 3 : 5;
     const size_t most = hall_ ? 3000 : 260;
     const Vec3 d{std::cos(float(way) * kPi / 8), std::sin(float(way) * kPi / 8), 0}, side = Vec3{-d.y, d.x, 0} * kHalf;
     TraceHit hit;
     const auto runsInto = [&](Vec3 a, Vec3 b) { return ++traces_, trace(a, b, hit); };
+    // Between where a floor ends and the wall there may be a crack: a trace goes down there, he does not. Off the walls beside
+    // him he has to have nothing under him.
+    const auto fallsAt = [&](Vec3 p, float below) {
+        const std::array<Vec3, 4> sides{Vec3{kWide, 0, 0}, Vec3{-kWide, 0, 0}, Vec3{0, kWide, 0}, Vec3{0, -kWide, 0}};
+        for (const Vec3& s : sides)
+            if (runsInto(p, p + s)) p = hit.position - s;
+        return std::none_of(sides.begin(), sides.end(), [&](const Vec3& s) { return runsInto(p + s * 0.8f, {p.x + s.x * 0.8f, p.y + s.y * 0.8f, below}); });
+    };
     for (int n = 1; n <= leap; ++n) {
         const Vec3 to = at + d * (square_ * float(n));
         bool open = false;
@@ -156,14 +163,20 @@ bool PitSearch::leap(const Traces& trace, Vec3 at, int way) {
             for (const float s : {0.0f, 1.0f, -1.0f}) free = free && !runsInto(at + side * s + Vec3{0, 0, h}, to + side * s + Vec3{0, 0, h});
             if (!free) continue;
             open = true;
-            if (!runsInto(to + Vec3{0, 0, h}, to - Vec3{0, 0, kAbyss})) {
+            const bool ground = runsInto(to + Vec3{0, 0, h}, to - Vec3{0, 0, kAbyss});
+            const TraceHit below = hit;
+            // A wall seen from behind stops nobody's look, but it stops him.
+            const Vec3 high{0, 0, h};
+            if ((!ground || below.position.z < at.z - kDrops) && (runsInto(to + high, at + high) || !fallsAt(to + high, at.z - kDrops))) continue;
+            hit = below;
+            if (!ground) {
                 if (voids_) return false;  // that is no place to stay, but it leads out
                 continue;
             }
             if (hit.position.z > at.z + up || (hit.normal.z < (voids_ ? 0.5f : 0.7f) && hit.position.z > at.z - kSquare)) continue;  // down a steep slope one slides
             const Vec3 p = hit.position;
             if (!known_.insert(key(p)).second) continue;
-            if (length(p - from_) > far || cells_.size() >= most) return false;
+            if (length(p - from_) > far_ || cells_.size() >= most) return false;
             cells_.push_back(p);
             for (int c = 0; c < 3; ++c) reached_.min[c] = std::min(reached_.min[c], p[c]), reached_.max[c] = std::max(reached_.max[c], p[c]);
         }

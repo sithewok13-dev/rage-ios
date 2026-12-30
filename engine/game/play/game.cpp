@@ -34,6 +34,7 @@ constexpr float kFastestRide = 3000, kRideEnds = 250, kSlowestRide = 150;       
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walking about in one place, and how far on from there
 constexpr float kDeepHall = 400, kHallWide = 3000, kTriesInHall = 15, kTriesInHallAtAll = 60;  // the same for a hall. Guess
+constexpr float kFarFromFloor = 300;  // of the paths: nobody is meant to be there. Guess
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kWedgeWide = 90, kTriesInGap = 8, kNiche = 250, kTriesInNiche = 40;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
@@ -585,7 +586,7 @@ void Game::stepHall(float wish) {
     if (!assets_.roads.empty() || motion_.feet.z > h.at.z + kDeepFall) return void(h.asks = false);
     if (length(motion_.feet - h.at) > kHallWide) {
         if (!underTheLevel()) return void(h.asks = false);
-        h.at = motion_.feet, h.pit.drop();
+        h.at = motion_.feet, h.pit.drop(), h.again = false;
     }
     if (h.pit.state() != PitSearch::State::Searching) {
         if (wish < 0.5f || !motion_.grounded || (h.tried += kStep) < (h.known ? kTriesInHall : kTriesInHallAtAll)) return;
@@ -598,8 +599,12 @@ void Game::stepHall(float wish) {
         h.pit.begin(motion_.feet, true);
     }
     if (h.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
+    const bool caught = h.pit.state() == PitSearch::State::Pit && nothingHelps(h.pit.reached(), 90);
+    // The search leaps somewhat higher than he does, and so onto roofs that he never gets to. Where nobody is meant to walk
+    // it is made once more with leaps like his.
+    if (!caught && !h.again && !assets_.nav.empty() && !assets_.nav.nearest(motion_.feet, kFarFromFloor)) return h.again = true, h.pit.begin(motion_.feet, true, false, 3000);
     h.asks = false;
-    if (h.pit.state() != PitSearch::State::Pit || !nothingHelps(h.pit.reached(), 90)) return;
+    if (!caught) return;
     outOfHall(h.pit.reached(), "nothing leads out of that hall: back up");
 }
 
