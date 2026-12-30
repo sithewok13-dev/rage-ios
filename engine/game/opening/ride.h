@@ -28,6 +28,7 @@ struct RideOrder {
 
 struct RideOrders {
     std::string vehicle;       // entity
+    std::string path;          // the road it keeps to
     bool fromHere = false;     // the vehicle starts where the entity with the orders is
     bool startActive = false;  // otherwise it has to be set off
     std::vector<RideOrder> orders;
@@ -48,9 +49,9 @@ std::vector<RideStop> rideStops(const World& world, const std::string& first);
 // The line that a vehicle follows.
 class RideWay {
 public:
-    // Along the roads where they go the same way.
+    // Along the roads where they go the same way, and along the one of that name also where it goes round something.
     RideWay() = default;
-    RideWay(Vec3 from, const std::vector<RideStop>& stops, const RoadNetwork& roads);
+    RideWay(Vec3 from, const std::vector<RideStop>& stops, const RoadNetwork& roads, const std::string& path = {});
 
     float length() const { return sums_.empty() ? 0 : sums_.back(); }
     float stopAt(size_t stop) const { return marks_[stop]; }  // how far that is

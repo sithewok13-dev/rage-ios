@@ -150,6 +150,19 @@ TEST(waypoints_lead_to_each_other) {
     CHECK(std::fabs(way.stopAt(0) - 1500) < 1 && std::fabs(way.length() - way.stopAt(2)) < 1);
     CHECK(std::fabs(way.point(700).x - 700) < 1 && std::fabs(way.nearest({700, 90, 0}, 500, 400) - 700) < 13);
 
+    // Straight on unless a road goes the same way, but round by the one that he is to keep to.
+    RoadNetwork::Road round;
+    round.name = "round";
+    for (const Vec3 p : {Vec3{-300, 0, 0}, Vec3{0, 60, 0}, Vec3{0, 1500, 0}, Vec3{1500, 1500, 0}, Vec3{1500, 60, 0}, Vec3{1900, 0, 0}}) round.points.push_back({p, 200});
+    RoadNetwork roads;
+    roads.build({round});
+    const std::vector<RideStop> there(1, {"there", "", {1500, 0, 0}, 0, 0, {}});
+    CHECK(std::fabs(RideWay({0, 0, 0}, there, roads).length() - 1500) < 1 && std::fabs(RideWay({0, 0, 0}, there, roads, "other").length() - 1500) < 1);
+    const RideWay by({0, 0, 0}, there, roads, "Round");
+    CHECK(std::fabs(by.length() - 4500) < 1 && std::fabs(by.stopAt(0) - 4500) < 1 && by.point(2250).y > 1499);
+    // Not back along it.
+    CHECK(std::fabs(RideWay({1500, 0, 0}, {{"back", "", {0, 0, 0}, 0, 0, {}}}, roads, "round").length() - 1500) < 1);
+
     // In a circle it ends.
     Rig r;
     CHECK(r.load(stop("a", 0, 0, "", {"b"}) + stop("b", 900, 0, "", {"a"})));
