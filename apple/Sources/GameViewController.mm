@@ -921,6 +921,7 @@ static bool regionHasMiles() {
     [_gameButtons setSize:_settings.buttonSize leftHanded:left];
     _gameButtons.aimHolds = _settings.aimHolds(false), _gameButtons.crouchHolds = _settings.crouchHolds();
     _gameHud.textScale = CGFloat(_settings.textScale(float([UIFontMetrics.defaultMetrics scaledValueForValue:100] / 100)));
+    _menuView.textScale = _panel.textScale = _gameHud.textScale;
     _gameHud.miles = _settings.miles(regionHasMiles());
     [NSLayoutConstraint deactivateConstraints:left ? _actionsRight : _actionsLeft];
     [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];

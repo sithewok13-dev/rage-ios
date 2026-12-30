@@ -10,8 +10,9 @@ constexpr float kTabWidth = 148, kNarrowTab = 60, kTabHeight = 46, kHead = 48, k
 
 }  // namespace
 
-MenuLayout layMenu(const Menu& menu, const TouchArea& a, const TextHeight& height) {
+MenuLayout layMenu(const Menu& menu, const TouchArea& a, const TextHeight& height, float text) {
     MenuLayout l;
+    l.text = text;
     // A large screen keeps the card at a size that is easy to read.
     const float w = std::min(a.width - a.left - a.right - 16, 900.0f), h = std::min(a.height - a.top - a.bottom - 16, 640.0f);
     l.card = {a.left + (a.width - a.left - a.right - w) / 2, a.top + (a.height - a.top - a.bottom - h) / 2, w, h};
@@ -38,10 +39,11 @@ MenuLayout layMenu(const Menu& menu, const TouchArea& a, const TextHeight& heigh
         }
         if (r.kind == MenuRow::Kind::Heading) {
             y += l.rows.empty() ? 0 : 10;
-            row.box = {0, y, l.list.w, 24};
-            row.title = {kPad, y, inner, 24};
+            const float high = std::ceil(24 * text);
+            row.box = {0, y, l.list.w, high};
+            row.title = {kPad, y, inner, high};
             l.rows.push_back(row);
-            y += 24 + 4;
+            y += high + 4;
             continue;
         }
         const bool slider = r.kind == MenuRow::Kind::Slider;
@@ -53,10 +55,17 @@ MenuLayout layMenu(const Menu& menu, const TouchArea& a, const TextHeight& heigh
         else if (r.kind == MenuRow::Kind::Open) side = r.value.empty() ? 24 : 130;
         else if (!r.value.empty()) side = 110;
         else if (r.on) side = 28;
+        // A longer word gets more room, or it would be written small. What follows is its mark.
+        if (!r.value.empty() && r.kind != MenuRow::Kind::Toggle) {
+            const float letters = float(std::count_if(r.value.begin(), r.value.end(), [](char c) { return (uint8_t(c) & 0xc0) != 0x80; }));
+            const bool mark = r.on || r.kind == MenuRow::Kind::Open || r.kind == MenuRow::Kind::Choice;
+            side = std::max(side, std::min(letters * MenuLayout::kValueSize * 0.56f + (mark ? 24.0f : 0.0f), inner * 0.38f));
+        }
+        if (r.kind != MenuRow::Kind::Toggle) side = std::min(side * text, std::max(side, inner * 0.38f));
         const float bar = slider ? std::max(120.0f, inner * 0.42f) : 0;
         const float words = inner - side - (side > 0 ? 10 : 0) - (bar > 0 ? bar + 14 : 0);
-        const float titleHeight = r.title.empty() ? 0 : height(r.title, MenuLayout::kTitleSize, r.kind != MenuRow::Kind::Text, words);
-        const float detailHeight = r.detail.empty() ? 0 : height(r.detail, MenuLayout::kDetailSize, false, words);
+        const float titleHeight = r.title.empty() ? 0 : height(r.title, MenuLayout::kTitleSize * text, r.kind != MenuRow::Kind::Text, words);
+        const float detailHeight = r.detail.empty() ? 0 : height(r.detail, MenuLayout::kDetailSize * text, false, words);
         const float between = titleHeight > 0 && detailHeight > 0 ? 3 : 0;
         const float content = titleHeight + between + detailHeight;
         // Easy to hit, if there is something to hit.
@@ -84,6 +93,13 @@ float MenuLayout::scrollTo(int row, float now) const {
     if (b.bottom() + margin > at + list.h) at = b.bottom() + margin - list.h;
     if (b.y - margin < at) at = b.y - margin;
     return clampf(at, 0, most);
+}
+
+float MenuLayout::readOn(int row, float now, bool down) const {
+    if (row < 0 || row >= int(rows.size()) || rows[size_t(row)].box.h <= list.h) return now;
+    const MenuBox& b = rows[size_t(row)].box;
+    const float step = list.h * 0.6f;
+    return down ? std::max(now, std::min(now + step, b.bottom() - list.h)) : std::min(now, std::max(now - step, b.y));
 }
 
 float MapView::least() const { return std::max(1e-3f, std::min(window_.x / map_.x, window_.y / map_.y)); }
