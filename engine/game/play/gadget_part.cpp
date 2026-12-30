@@ -486,7 +486,7 @@ private:
         if (p.look <= 0) p.look = 0.1f, search(g, p);
         p.look -= kStep;
         for (Sentry::Foe& f : p.foes)
-            if (const Bandit* b = g.banditAt(f.id)) f.at = b->chest(), f.clear = f.clear && !b->dead();
+            if (const Bandit* b = g.banditAt(f.id)) f.at = b->chest(), f.clear = f.clear && !b->dead() && b->quarry();
         const Sentry::Did did = p.sentry.step(kStep, p.eye(), p.bot() ? 0 : p.yaw, p.foes);
         if (did.woke) g.sound(p.def.readySound, p.eye(), p.sound);
         if (did.found) g.sound(p.def.foundSound, p.eye(), p.sound, "voice");
@@ -501,7 +501,7 @@ private:
         const float range = p.sentry.tuning().range;
         for (const auto& b : g.bandits()) {
             const Entity* e = g.world().get(b->entity());
-            if (!e || !e->present() || b->dead() || length(b->chest() - p.eye()) > range) continue;
+            if (!e || !e->present() || b->dead() || !b->quarry() || length(b->chest() - p.eye()) > range) continue;
             p.foes.push_back({b->entity(), b->chest(), g.solids().sees(p.eye(), b->chest()) && g.solids().shootsPast(p.eye(), b->chest())});
         }
         for (const Target* t : g.targets())
@@ -543,7 +543,7 @@ private:
         p.motion.step(kStep, p.blowFor < to && away > 45 ? p.leapWay : Vec3{}, 0, quick, solid);
         // The head follows whom it aims at anyway; the feet go with it.
         p.facing = p.sentry.yaw();
-        if (Bandit* b = g.banditAt(p.victim); b && !b->dead() && !p.landed && p.blowFor >= from && p.blowFor <= to && away < 60 + p.half() + 25 && std::fabs(b->feet().z - p.motion.feet.z) < 80) {
+        if (Bandit* b = g.banditAt(p.victim); b && !b->dead() && b->quarry() && !p.landed && p.blowFor >= from && p.blowFor <= to && away < 60 + p.half() + 25 && std::fabs(b->feet().z - p.motion.feet.z) < 80) {
             p.landed = true;
             const Means means(g, "bot " + std::to_string(p.sound));
             g.strikeBody(*b, nullptr, p.blow->damage * p.power, b->chest(), normalize(way(*b), {1, 0, 0}), kNoEntity);
@@ -578,7 +578,7 @@ private:
         if (g.phase() != Game::Phase::Dead)
             for (const auto& b : g.bandits()) {
                 const Entity* e = g.world().get(b->entity());
-                if (!e || !e->present() || !b->fighting() || b->dead() || length(b->feet() - g.playerFeet()) > kGoAfter) continue;
+                if (!e || !e->present() || !b->fighting() || b->dead() || !b->quarry() || length(b->feet() - g.playerFeet()) > kGoAfter) continue;
                 if (const float d = length(b->feet() - feet); d < best) best = d, goal = b->feet(), stop = p.def.blows.empty() ? kKeepOff : 0.6f * p.def.blows[0].most;
             }
         bool blocked = false;
@@ -644,7 +644,8 @@ private:
             if (n < 2) g.tracer(from, at);
             const float damage = w.damage * damageAt(w, length(at - eye)) * p.power;
             if (what) g.strikeTarget(*what, {damage, w.harm}, at, way, kNoEntity);
-            else if (who) g.strikeBody(*who, body.box, damage, at, way, kNoEntity, w.harm);
+            else if (who && who->quarry()) g.strikeBody(*who, body.box, damage, at, way, kNoEntity, w.harm);
+            else if (who) continue;  // as with the player's own shots: a friend who gets in the way is not hurt
             else if (stopped) g.impact(wall, n > 0);
         }
     }

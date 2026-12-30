@@ -1102,6 +1102,36 @@ TEST(a_start_that_is_shut_off_is_no_way_back) {
     }
 }
 
+// The same with the places where he has been: a door that has locked behind him keeps him from ever getting here again.
+TEST(who_falls_again_and_again_does_not_wake_up_before_a_locked_door) {
+    for (const bool locked : {false, true}) {
+        Rig r;
+        r.assets.nav = floorTo(100);  // beyond that no path says how he got to where he falls
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/gate" ? makeShape(boxes({{{-20, -3000, 0}, {20, 3000, 200}, 0x1}})) : was(name); };
+        CHECK(r.start(entity("door", "idDoor_Parametric", at(-400, 0, 0) + (locked ? "locked = true; " : "") + "clipModelInfo = { clipModelName = \"test/gate\"; }") + entity("flame", "idInfo", at(300, 0, 0))));
+        r.game->placePlayer({-800, 0, 1}, 0), r.run(8);
+        r.game->placePlayer({0, 0, 1}, 0), r.run(8);
+        const auto burn = [&] {
+            r.game->world().damage(r.game->world().player(), 1e6f, r.game->world().find("flame")->id);
+            r.run(0.1);
+            CHECK(r.game->phase() == Game::Phase::Dead);
+            r.game->respawn();
+        };
+        burn();
+        for (int i = 0; i < 3 && r.game->playerFeet().x > -300; ++i) {
+            CHECK(std::fabs(r.game->playerFeet().x) < 50);
+            GameInput in;
+            in.forward = 1;
+            for (int k = 0; k < 30 && r.game->playerFeet().x < 250; ++k) r.run(0.1, in);
+            r.run(7.5);
+            burn();
+        }
+        CHECK(std::fabs(r.game->playerFeet().x + (locked ? 0 : 800)) < 50);
+        CHECK((r.logged("all before it is locked") > 0) == locked);
+    }
+}
+
 // Nor one in the middle of something that kills at once; but a fight that goes on there is no reason to leave it.
 TEST(a_place_that_kills_is_left) {
     Rig r;

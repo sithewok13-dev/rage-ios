@@ -203,6 +203,7 @@ private:
     MenuCommand changed();
     MenuCommand resume();
     void moveFocus(int by);
+    std::vector<MenuRow> goOn(MenuRow row, int slot) const;
     MenuRow entranceRow(int slot, size_t which) const;
     bool asks(size_t question) const;       // it can be asked, and was not answered
     MenuRow report() const;

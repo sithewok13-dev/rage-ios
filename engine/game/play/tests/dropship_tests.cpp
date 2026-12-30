@@ -219,6 +219,34 @@ TEST(a_ship_goes_on_after_loading) {
     CHECK(!r.ship() && r.logged("Spawned") == 0);
 }
 
+// One that has landed is quiet, and does not run down once more after each load.
+TEST(a_ship_that_has_landed_stays_quiet_after_loading) {
+    ShipRig r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    const std::string level = ShipRig::level("splines = { num = 1; item[0] = { spline = \"way_out\"; type = \"DPST_ENDSPLINE\"; } } startOffHovering = true; powerDownAtEndOfSpline = true; timeToPowerDown = 4;"
+                                             " dropShipSound = { num = 1; item[0] = { sound = \"hum\"; minVolume = 0; maxVolume = 0; } }", "");
+    CHECK(r.start(level, told(story)));
+    const auto loud = [&] { return r.game->hums().empty() ? -100.0f : r.game->hums()[0].volume; };
+    r.run(2);
+    CHECK(loud() > -0.1f);
+    r.set("ship");
+    for (int i = 0; i < 60 && !r.logged("has landed"); ++i) r.run(1);
+    r.run(1.5);  // it runs down
+    const float before = loud();
+    CHECK(before < -2 && before > -20);
+    keep(r, story);
+    CHECK(r.start(level, told(story)));
+    r.run(1 / 60.0);
+    CHECK(std::fabs(loud() - before) < 0.5f);
+    r.run(4);
+    CHECK(loud() < -90);
+    keep(r, story);
+    CHECK(r.start(level, told(story)));
+    for (int i = 0; i < 60; ++i) r.run(1 / 60.0), CHECK(loud() < -90);
+    CHECK(length(r.ship()->origin - Vec3{5000, 0, 1500}) < 2);
+}
+
 TEST(damaged_or_old_saves_of_ships_and_drones) {
     DroneRig r;
     Story story(*r.assets.decls);

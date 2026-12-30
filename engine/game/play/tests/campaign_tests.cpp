@@ -45,6 +45,7 @@ struct Trip {
     ~Trip() {
         std::remove(file.c_str());
         deleteSudden(file);
+        deleteEntrances(file);
         for (int n = 1; n <= kEarlierSaves; ++n) std::remove(earlierSave(file, n).c_str());
     }
     bool enter() {
@@ -641,6 +642,104 @@ TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
     }
 }
 
+// Only a bomb car blows up a store of bombs. Without one he is led to the one that lies about; if that went to pieces it lies there
+// once more, and if there never was one within reach he finds one on himself. Not while he has one.
+TEST(who_has_no_bomb_car_left_is_led_to_one) {
+    enum { Lies, Broken, None, Has };
+    for (const int how : {Lies, Broken, None, Has}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+        t.rig.assets.nav = floorTo(2000);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idTrigger_RcBombcar_Damage", at(900, 0, 0)) +
+                 (how == None ? std::string() : entity("car", "idProp_Breakable", at(-300, 100, 10) + "inventoryDecl = \"vehicle/rcbombcontroller\"; health = 12;"));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        w.applyJob("m", JobState::Accepted);
+        t.game().placePlayer({100, 0, 1}, 0);
+        if (how == Has) t.game().give("vehicle/rcbombcontroller", 1);
+        if (how == Broken) w.activateByName("car", w.player());
+        const auto cars = [&] { return t.game().inventory().count("vehicle/rcbombcontroller"); };
+        t.rig.run(7);
+        CHECK(t.game().wayOpener() == kNoEntity && cars() == (how == Has));
+        t.rig.run(13);
+        const Entity* const car = w.find("car");
+        CHECK(cars() == (how == Has || how == None));
+        CHECK(t.rig.logged("a last one") == (how == None) && t.rig.logged("lie there again") == (how == Broken));
+        if (how == Lies || how == Broken) CHECK(car->present() && t.game().wayOpener() == car->id);
+        else CHECK(t.game().wayOpener() == kNoEntity);
+        t.rig.run(30);
+        CHECK(cars() <= 1);
+    }
+}
+
+// The lock is on the only way on, and what the tool for it is made of may have been sold. Not while he has one, nor for a lock that the arrow
+// does not lead through.
+TEST(who_has_no_tool_for_the_lock_on_the_only_way_finds_a_last_one) {
+    enum { Needed, Has, Beside };
+    for (const int how : {Needed, Has, Beside}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        // The gap that the way leads through has a door, and there is no other.
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, 445, 0}, {20, 2000, 300}}, {{-20, -2000, 0}, {20, 355, 300}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(how == Beside ? -600 : 600, 400, 0)) +
+                 entity("door", "idDoor_Parametric", at(0, 400, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }") + entity("lock", "idProp_LockGrinder", at(-40, 400, 50) + target("door"));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (how == Has) t.game().give("inventory/lockgrinder", 1);
+        t.game().placePlayer({-150, 400, 1}, 0);
+        const auto tools = [&] { return t.game().inventory().count("inventory/lockgrinder"); };
+        t.rig.run(30);
+        CHECK(tools() == (how == Has));
+        t.rig.run(25);
+        CHECK(tools() == (how != Beside) && t.rig.logged("a last one") == (how == Needed));
+        t.rig.run(60);
+        CHECK(tools() == (how != Beside));
+    }
+}
+
+// While he steers his last one it is in the bag no more, but still on its way to the store.
+TEST(who_steers_his_last_bomb_car_is_not_given_another) {
+    Trip t;
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+    t.rig.assets.nav = floorTo(2000);
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.files["inventoryitem/vehicle/rcbombcontroller"] = "{ edit = { maxCount = 9; entityDef = \"vehicle/car\"; } }";
+    t.rig.files["entitydef/vehicle/car"] = "{ class = \"idVehicle_Car\"; edit = { health = 12; remoteRange = 1000; remoteStaticRange = 300; startingWeapons = { num = 1; item[0] = \"weapon/bomb\"; } } }";
+    t.rig.files["vehicleweapon/weapon/bomb"] = "{ edit = { initialAmmoDecl = \"ammo/bomb\"; } }";
+    t.rig.files["ammo/ammo/bomb"] = "{ edit = { projectileDecl = \"bomb\"; } }";
+    t.rig.files["projectile/bomb"] = "{ edit = { hitscan = false; splashDamageDecl = \"bomb\"; } }";
+    t.rig.files["damage/bomb"] = "{ edit = { maxDamage = 10; radius = 40; } }";
+    auto toy = std::make_shared<GameAssets::Car>();
+    for (const Vec3 hub : {Vec3{12, 9, 5}, {12, -9, 5}, {-12, 9, 5}, {-12, -9, 5}}) {
+        WheelSpec w;
+        w.hub = hub, w.radius = 5, w.steering = hub.x > 0 ? 1.0f : 0.0f, w.up = 4, w.down = 2;
+        toy->spec.wheels.push_back(w);
+    }
+    toy->spec.box = {{-18, -8, 4}, {18, 8, 14}}, toy->spec.centreOfMass = {0, 0, 6}, toy->spec.maxSpeed = 400;
+    t.rig.assets.bombCars["vehicle/car"] = toy;
+    t.more = entity("goal", "idTrigger_RcBombcar_Damage", at(900, 0, 0));
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.game().placePlayer({-600, 0, 1}, 0);
+    t.game().give("vehicle/rcbombcontroller", 1);
+    t.rig.run(1);
+    CHECK(t.game().useItem("vehicle/rcbombcontroller"));
+    t.rig.run(25);
+    const auto cars = [&] { return t.game().inventory().count("vehicle/rcbombcontroller"); };
+    CHECK(t.game().seated() && cars() == 0 && t.rig.logged("a last one") == 0 && t.game().wayOpener() == kNoEntity);
+    t.press(&GameInput::fire);
+    CHECK(!t.game().seated() && t.rig.logged("set off the car") == 1);
+    t.rig.run(7);
+    CHECK(cars() == 0);
+    t.rig.run(13);
+    CHECK(cars() == 1 && t.rig.logged("a last one") == 1);
+}
+
 // All rounds lie behind a door that is shut just now, although somebody could open it: they are not offered at all.
 TEST(rounds_behind_a_shut_door_are_not_offered) {
     enum { Shut, Open, Padlock };  // that one he can grind open
@@ -789,6 +888,12 @@ TEST(who_stands_under_a_lift_that_comes_down_is_crushed) {
         CHECK(t.game().playerAlive());
         send(130, 60);
         CHECK(t.game().playerAlive() == !crushes);
+        if (crushes) continue;
+        // Down to the ground: he is beside it, and not below the level.
+        send(60, 20);
+        t.rig.run(1);
+        const Vec3 feet = t.game().playerFeet();
+        CHECK(t.game().playerAlive() && std::fabs(feet.z) < 2 && std::max(std::fabs(feet.x - 500), std::fabs(feet.y)) > 165);
     }
 }
 
@@ -829,9 +934,9 @@ TEST(nobody_stays_in_what_has_come_to_rest) {
 // Whoever went through it and is before it again gets behind it once more. But nobody does who has not been there, nor
 // when what shut it lies on this side.
 TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
-    for (const int how : {0, 1, 2}) {
+    for (const int how : {0, 1, 2, 3}) {  // 3: no path leads there either
         Trip t;
-        twoRooms(t.rig.assets.nav);
+        twoRooms(t.rig.assets.nav, how != 3);
         t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
@@ -849,8 +954,8 @@ TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
         t.rig.run(55, forward());
         CHECK(t.game().playerFeet().x < 0);
         t.rig.run(80, forward());
-        CHECK((t.game().playerFeet().x > 0) == (how == 0));
-        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 ? 1 : 0));
+        CHECK((t.game().playerFeet().x > 0) == (how == 0 || how == 3));
+        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 || how == 3 ? 1 : 0));
     }
 }
 
@@ -898,6 +1003,7 @@ TEST(whoever_is_shut_out_by_a_door_gets_back_there) {
         t.rig.run(130, forward());
         CHECK((t.game().playerFeet().x > 0) == (how == 0));
         CHECK(t.rig.logged("shut out of where he has been") == (how == 0 ? 1 : 0));
+        CHECK(t.rig.logged("no way on from here") == (how == 1 ? 1 : 0));  // told of the menu, if nothing else helps
     }
 }
 
@@ -1210,6 +1316,42 @@ TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
         const Vec3 car = t.game().car()->vehicle.position(), feet = t.game().playerFeet();
         CHECK(own ? length(car - feet) < 1600 : length(car - left) < 50);
         CHECK(length(feet - Vec3{-9000, 0, 0}) < 1000);
+    }
+}
+
+// He drove in one country, and a ferryman brought him to the other: that one knows nothing of his vehicle.
+TEST(who_comes_to_the_other_country_on_foot_finds_the_vehicle_near) {
+    enum Case { Plain, NoRoad, Garage, NeverDriven, Known };
+    for (const Case c : {Plain, NoRoad, Garage, NeverDriven, Known}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-12000, -2000, -50}, {3000, 2000, 0}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 300, 0}}, {{-5000, 300, 0}}, {{-11000, 300, 0}}}}});
+        CHECK(t.enter());
+        t.campaign.story().give(kKey, 1);
+        if (c != NeverDriven) {
+            t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            CHECK(t.game().driving());
+            t.rig.run(1);
+            t.press(&GameInput::use);
+        }
+        if (c == Garage) t.more = entity("gate_vehicle", "idPlayerStart", at(700, 0, 10));
+        if (c == NoRoad || c == Garage) t.rig.assets.roads.build({{"far", {{{-10000, 300, 0}}, {{-11000, 300, 0}}}}});
+        t.campaign.story().goTo("game/cave", "mouth");
+        t.campaign.leave(t.game());
+        CHECK(t.enter());
+        const auto car = [&] { return t.game().car(); };
+        CHECK((car() != nullptr) == (c == Plain || c == Garage || c == Known));
+        if (!car()) continue;
+        const Vec3 stands = car()->vehicle.position();
+        CHECK(c != Garage || std::hypot(stands.x - 700, stands.y) < 40);
+        CHECK(length(stands - t.game().playerFeet()) < 1600 && car()->kind->key == kKey && !t.game().driving());
+        // From then on it is there like any other, and the first country has none until he goes back.
+        CHECK(t.reload() && car() && length(car()->vehicle.position() - stands) < 60);
+        if (c != Known) continue;
+        t.campaign.story().goTo(kTown, "back");
+        t.campaign.leave(t.game());
+        CHECK(t.enter() && car() && length(car()->vehicle.position() - t.game().playerFeet()) < 1600);
     }
 }
 
@@ -1748,6 +1890,22 @@ TEST(the_arrow_names_the_man_the_door_waits_for) {
         const HudState h = t.game().hud();
         CHECK(t.game().guide().known() == leads && h.way == (near || leads) && h.wayName == (h.way ? "Enemy above" : "") && !waits && marks() == int(h.way));
         if (leads) CHECK(h.wayMeters > 20);
+        // Without a round left nobody gets at him up there: then there is one more magazine, but not where a way leads to him.
+        t.game().give("weapon/pistol", 1), t.game().give("ammo/a", 3), t.rig.run(2);
+        const auto left = [&] {
+            int n = t.game().inventory().count("ammo/a");
+            for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
+            return n;
+        };
+        const auto heals = [&](float s) {
+            for (float f = 0; f < s; f += 0.5f) t.game().world().get(t.game().world().player())->actor->health = 100, t.rig.run(0.5);
+        };
+        heals(30);
+        CHECK(t.rig.logged("a last magazine") == 0);
+        t.game().spend("ammo/a", left());
+        CHECK(left() == 0);
+        heals(30);
+        CHECK(t.rig.logged("a last magazine") == (near ? 1 : 0) && (left() > 0) == near);
         t.game().world().damage(t.game().world().find("raider")->id, 500, t.game().world().player());
         t.rig.run(1);
         CHECK(!t.game().wayMan() && t.game().hud().wayName.empty() && marks() == 0);
@@ -2211,6 +2369,11 @@ TEST(everywhere_on_a_lift_the_arrow_leads_to_where_it_goes) {
             CHECK(t.game().hud().way == lift);
             CHECK(!lift || (line.size() > 2 && std::any_of(line.begin(), line.end(), [](Vec3 p) { return length(p) < 30; }) && length(line.back() - Vec3{1500, 0, 0}) < 100));
         }
+        // Then he is told of what the menu has for that: once, after a while, and again only much later.
+        t.rig.run(10);
+        CHECK(t.rig.logged("no way on from here") == 0);
+        t.rig.run(80);
+        CHECK(t.rig.logged("no way on from here") == (lift ? 0 : 1));
     }
 }
 
