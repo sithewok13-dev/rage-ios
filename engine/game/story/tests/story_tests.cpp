@@ -873,6 +873,34 @@ TEST(what_was_picked_leads_out_also_where_all_doors_lead_into_the_town) {
     CHECK(o.job == "jobs/visit" && o.entity == r.world->find("out")->id);
 }
 
+TEST(a_picked_job_leads_to_what_was_put_here_for_it) {
+    Rig r;
+    r.files["job/jobs/fetch"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_far\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"weapon/big\"; triggerMessage = \"#fetch\"; } } } }";
+    r.files["map/game/base"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("other", "idProp_Moveable", at(100, 0) + "inventoryDecl = \"weapon/small\"; requiredJobDecl = \"jobs/fetch\";") +
+                               entity("case", "idProp_Moveable", at(400, 0) + "inventoryDecl = \"weapon/big\"; requiredJobDecl = \"jobs/fetch\";") +
+                               entity("out", "idVolume_ShowGui_Leveltransition", at(-300, 0) + kBox + "targets = { num = 1; item[0] = \"to_land\"; }") +
+                               entity("to_land", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/west/west\";");
+    r.story.newGame("game/base", "spot");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/fetch", JobState::Accepted);
+    r.story.follow("jobs/fetch");
+    CHECK(r.story.objective(*r.world).entity == r.world->find("case")->id);
+    r.world->find("case")->hidden = true;
+    CHECK(r.story.objective(*r.world).entity == r.world->find("out")->id);
+}
+
+TEST(what_goes_on_in_a_town_leads_from_outside_to_its_way_in_and_says_so) {
+    Rig r;
+    r.files["job/jobs/fetch"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"weapon/big\"; triggerMessage = \"#fetch\"; } } } }";
+    r.files["map/game/wasteland1/wasteland1"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("mark", "idEntity", at(3000, 0)) + entity("in", "idVolume_ShowGui_Leveltransition", at(3050, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/wasteland1/town\";");
+    r.story.newGame("game/wasteland1/wasteland1", "spot");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/fetch", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.entity == r.world->find("in")->id && o.job == "jobs/fetch" && o.noteKey == "#fetch");
+}
+
 TEST(where_the_way_out_has_shut_behind_him_what_is_left_to_do_here_comes_first) {
     Rig r;
     r.files["job/jobs/plant"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/plant\"; } } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";
