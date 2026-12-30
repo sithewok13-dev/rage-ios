@@ -539,7 +539,8 @@ void Game::stepStory(const GameInput& in) {
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav, outSearch_.toPlaces() ? kTracesAtAnEdge : kTracesPerStep);
     const bool looks = ticks_ % 30 == 1;
     seekRounds();
-    if (looks) findCar(), findWay(), holdArrow(), watchArrow(), missWay(), lastGrinder(), stepParked();
+    if (ticks_ % 30 == 16 && askAside_) std::exchange(askAside_, nullptr)();
+    if (looks) askAside_ = nullptr, findCar(), findWay(), holdArrow(), watchArrow(), missWay(), lastGrinder(), stepParked();
     // Where to put it if it stands in something is known before he gets in.
     if (car_ && (driving() ? carWedged_ : length(car_->vehicle.position() - motion_.feet) < kToCar)) {
         Vehicle& v = car_->vehicle;
@@ -1068,25 +1069,29 @@ void Game::findWay() {
             // Right before what is shut the paths may know no way round it, though they do from some steps away. Until the search is through.
             if (!round || dead || car || key || line.size() > 1 || !floorWay_->seeking()) aside_.reset();
             else {
-                const auto past = [&] {
-                    const std::vector<Vec3>& way = guide_.line();
-                    if (!guide_.known() || locks.on(way, true) || throughWall(way)) return false;
+                const auto past = [this, locks, closed](const WayGuide& by) {
+                    const std::vector<Vec3>& way = by.line();
+                    if (!by.known() || locks.on(way, true) || throughWall(way)) return false;
                     for (size_t i = 1; i < way.size(); ++i)
                         if (std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return FloorWay::crosses(way[i - 1], way[i], b); })) return false;
                     return true;
                 };
-                constexpr int kAsked = 4;  // each half second
-                if (past() || lengthSq(asideTo_ - wayTo_) > 1 || (aside_ && length(*aside_ - motion_.feet) < kBody * 2)) aside_.reset(), asideTo_ = wayTo_;
-                if (!past()) {
-                    bool leads = false;
-                    for (int n = 0; n < kAsked && !leads; ++n) {
+                constexpr int kForgets = 30 * 60;  // ticks. Something may have opened by then
+                const bool other = lengthSq(asideTo_ - wayTo_) > 1, leadsPast = past(guide_);
+                if (leadsPast || other || (aside_ && length(*aside_ - motion_.feet) < kBody * 2)) aside_.reset(), asideTo_ = wayTo_;
+                if (other || length(asideFrom_ - motion_.feet) > kBody * 2 || ticks_ - asideSince_ > kForgets) asideTried_ = 0, asideFrom_ = motion_.feet, asideSince_ = ticks_;
+                if (other) asideGuide_ = guide_;  // what it knows of the level
+                if (!leadsPast) {
+                    if (aside_) guide_.follow(asideGuide_.line(), ground), guide_.begin(motion_.feet, {*aside_}, ground);
+                    // Each takes a whole search, so it is one each time, in a step of its own, and none again that led nowhere.
+                    askAside_ = [this, past, ground, shut, firm, narrow, parked, walls] {
                         const std::optional<Vec3> at = aside_ ? aside_ : stepsAside();
                         aside_.reset();
-                        if (!at) continue;
-                        planPast({}, &*at);
-                        if (leads = past(); leads) aside_ = at, guide_.begin(motion_.feet, {*at}, ground);
-                    }
-                    if (!leads) plan();
+                        if (!at) return;
+                        asideGuide_.locked(shut, firm);
+                        asideGuide_.plan(assets_.roads, assets_.nav, *at, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls);
+                        if (past(asideGuide_)) aside_ = at;
+                    };
                 }
             }
             if (car) shutForCar(line);
@@ -1667,16 +1672,22 @@ EntityId Game::blockedBy(const std::vector<Vec3>& line) {
 std::optional<Vec3> Game::stepsAside() {
     constexpr int kWays = 8;
     constexpr float kFar[] = {150, 300, 450};
-    const int n = asideNext_++ % (kWays * int(std::size(kFar)));
-    const float a = float(n % kWays) * 2 * kPi / kWays;
-    Vec3 at = motion_.feet + Vec3{std::cos(a), std::sin(a), 0} * kFar[n / kWays];
-    TraceHit hit;
-    float z = at.z;
-    for (const float up : {30.0f, 60.0f})
-        if (solids_->trace(motion_.feet + Vec3{0, 0, up}, at + Vec3{0, 0, up}, kContentsSolid | kContentsPlayerClip, hit)) return std::nullopt;
-    if (!treadAt(at, z) || std::fabs(z - at.z) > 40) return std::nullopt;
-    at.z = z;
-    return at;
+    constexpr int kAll = kWays * int(std::size(kFar));
+    for (int i = 0; i < kAll; ++i) {
+        const int n = asideNext_++ % kAll;
+        if (asideTried_ & 1u << n) continue;
+        asideTried_ |= 1u << n;
+        const float a = float(n % kWays) * 2 * kPi / kWays;
+        Vec3 at = motion_.feet + Vec3{std::cos(a), std::sin(a), 0} * kFar[n / kWays];
+        TraceHit hit;
+        float z = at.z;
+        bool free = true;
+        for (const float up : {30.0f, 60.0f}) free = free && !solids_->trace(motion_.feet + Vec3{0, 0, up}, at + Vec3{0, 0, up}, kContentsSolid | kContentsPlayerClip, hit);
+        if (!free || !treadAt(at, z) || std::fabs(z - at.z) > 40) continue;
+        at.z = z;
+        return at;
+    }
+    return std::nullopt;
 }
 
 // What carries the player on: ziplines, one way, and the lift that hangs on a chain.
@@ -2601,7 +2612,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
         facing = f, best = i;
     }
     // Somebody behind the counter must not keep the player from what lies on it.
-    const Person* p = people_ && people_->usable() != kNoEntity ? people_->find(people_->usable()) : nullptr;
+    Person* p = people_ && people_->usable() != kNoEntity ? people_->find(people_->usable()) : nullptr;
     if (p && (best == pickups_.size() || facingTo(p->head(), 1) > facing)) {
         useTarget_ = p->entity();
         prompt_ = p->talking() ? "Continue" : !p->name().empty() ? "Talk to " + p->name() : "Talk";

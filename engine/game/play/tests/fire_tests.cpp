@@ -40,3 +40,29 @@ TEST(a_fire_is_seen_while_it_burns) {
     r.run(1.5);
     CHECK(broken.failed() && seen() == none);
 }
+
+// What is saved, and so what one can compare, is the same whether or not the game's own particles for it are there.
+TEST(which_fires_burn_does_not_depend_on_what_can_be_drawn) {
+    std::vector<uint8_t> kept[2];
+    size_t seen[2] = {};
+    for (int own = 0; own < 2; ++own) {
+        rig::Rig r;
+        if (own) {
+            ParticleDef def;
+            def.stages.emplace_back().sceneMaterial = 0;
+            r.assets.particles.put("fire/vent", def);
+        }
+        CHECK(r.start(rig::entity("gas", "idParticleEmitter", rig::at(200, 0, 40) + "startOff = true; particleSystem = \"fire/vent\";\n")));
+        r.assets.effects.glow = r.assets.effects.mark = r.assets.effects.streak = 0;
+        r.game->world().activateByName("gas", r.game->world().player()), r.run(1.5);
+        GamePart* const part = r.game->part("fires");
+        CHECK(part);
+        if (!part) return;
+        StateIo out;
+        part->state(out), kept[own] = out.bytes();
+        DynamicFrame frame;
+        r.game->draw(frame), seen[own] = frame.world.size();
+    }
+    CHECK(kept[0] == kept[1] && kept[0].size() > sizeof(EntityId));
+    CHECK(seen[0] > seen[1] + 8);  // no flames of our own over the game's
+}

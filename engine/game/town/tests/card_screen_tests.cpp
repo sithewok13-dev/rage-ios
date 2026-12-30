@@ -143,6 +143,7 @@ TEST(a_game_of_cards_by_touch_and_by_controller) {
         pad ? key(PadKey::A) : press("deck 1");
         // The dear one does not go with the others.
         CHECK(find("deal").enabled && find("own 0").kind == Widget::Kind::Tile);
+        CHECK(find("own 0 health").edged && find("own 0 damage").edged && !find("own 0 name").edged);  // to be read on the picture
         press("clear");
         CHECK(!find("deal").enabled && kept == 1);
         press("own 1"), press("own 2"), press("own 0");
@@ -181,5 +182,42 @@ TEST(a_game_of_cards_by_touch_and_by_controller) {
         CHECK(!find("choose").text.empty());
         pad ? key(PadKey::B) : press("close");
         CHECK(s->closed());
+    }
+}
+
+TEST(a_bet_on_cards_comes_back_when_the_game_is_gone) {
+    Parlour r;
+    CHECK(r.begin(""));
+    CardTalk talk;
+    std::map<std::string, int> bag{{kDollars, 100}};
+    for (const char* c : {"one", "two", "three"}) bag[kCards + c] = 1;
+    Purse purse;
+    purse.count = [&](const std::string& i) { return bag.count(i) ? bag[i] : 0; };
+    purse.give = [&](const std::string& i, int n) { return bag[i] += n, n; };
+    purse.take = [&](const std::string& i, int n) { return bag[i] >= n && (bag[i] -= n, true); };
+    purse.items = [&] {
+        std::vector<std::string> v;
+        for (const auto& [i, n] : bag) v.push_back(i);
+        return v;
+    };
+    const auto s = makeCardScreen(*r.assets.decls, purse, [](const std::string& k) { return k; }, {weakDeck()}, 3, {}, talk);
+    const auto press = [&](const std::string& id) { s->page({844, 390, 47, 0, 47, 21}), s->press(id); };
+    keepBet(*r.story, "cards bet", s.get());
+    CHECK(s->onTable() == 0 && !r.story->extras().count("cards bet"));
+    press("deck 0"), press("fill"), press("deal");
+    CHECK(s->onTable() == 25 && bag[kDollars] == 75);
+    keepBet(*r.story, "cards bet", s.get());
+    // As when he comes back to another level, or the same.
+    const int had = r.money();
+    CHECK(r.begin("") && r.money() == had + 25 && !r.story->extras().count("cards bet"));
+    r.game->store();
+    CHECK(r.begin("") && r.money() == had + 25);
+    press("quit"), press("leave");
+    CHECK(s->onTable() == 0);
+    // Anything else there is no bet.
+    for (const std::vector<uint8_t>& bad : {std::vector<uint8_t>{}, {1, 2}, std::vector<uint8_t>(8, 0xff)}) {
+        r.game->store();
+        r.story->extras()["cards bet"] = bad;
+        CHECK(r.begin("") && r.money() == had + 25);
     }
 }

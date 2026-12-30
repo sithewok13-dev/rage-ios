@@ -584,6 +584,20 @@ TEST(a_bandit_goes_round_what_only_stops_bullets) {
     CHECK(r.bandit("guy").fighting() && r.bandit("guy").feet().x < 260 && r.logged("Damaged player1") > 0);
 }
 
+// Two clips, which is all that he may have when he comes back, would never bring down a heavy one that is whole again.
+TEST(the_heavy_ones_keep_their_wounds_when_the_player_falls) {
+    Rig r;
+    CHECK(r.start(entity("heavy", "idAI2", at(3000, 0, 0) + facing(1, 0) + "health = 500; maxHealth = 500;" + carries("weapon/club")) +
+                  entity("light", "idAI2", at(3000, 300, 0) + facing(1, 0) + "health = 200; maxHealth = 200;" + carries("weapon/club"))));
+    const auto health = [&](const char* name) { return r.game->world().find(name)->actor->health; };
+    r.game->world().get(r.bandit("heavy").entity())->actor->health = 180;
+    r.game->world().get(r.bandit("light").entity())->actor->health = 80;
+    r.game->hurtPlayer(9000, {500, 0, 40}, kNoEntity);
+    CHECK(!r.game->playerAlive());
+    for (int i = 0; i < 60 * 10 && !r.game->playerAlive(); ++i) r.run(1 / 60.0);
+    CHECK(r.game->playerAlive() && health("heavy") == 180 && health("light") == 200);
+}
+
 TEST(player_dies_and_comes_back) {
     Rig r;
     GameOptions o;
@@ -928,11 +942,14 @@ int main() { return check::runAll(); }
 
 // A deep hole beside the way, without anything in it.
 TEST(who_falls_where_nothing_leads_out_is_put_back_up) {
-    for (const bool thing : {false, true}) {
+    // Nothing, a lamp that nothing in the level ever touches, one that something hides, and what can be used.
+    for (const int what : {0, 1, 2, 3}) {
+        const bool thing = what > 1;
         Rig r;
         r.assets.solids.build(boxes({{{-2000, -2000, -20}, {500, 2000, 0}}, {{800, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
                                      {{400, -300, -420}, {900, 300, -400}}, {{480, -170, -400}, {500, 170, -20}}, {{800, -170, -400}, {820, 170, -20}}, {{480, 150, -400}, {820, 170, -20}}, {{480, -170, -400}, {820, -150, -20}}}));
-        CHECK(r.start(thing ? entity("lever", "idProp_Zipline", at(650, 0, -380)) + entity("box", "idMover", at(650, 100, -390) + "clipModelInfo = { clipModelName = \"test/crate\"; }") : std::string()));
+        const std::string lamp = what == 1 || what == 2 ? entity("lamp", "idDynamicEntity", at(650, 100, -390) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }") : "";
+        CHECK(r.start(what == 2 ? lamp + entity("hide", "idTarget_Hide", target("lamp")) : what == 1 ? lamp : thing ? entity("lever", "idProp_Zipline", at(650, 0, -380)) + entity("box", "idMover", at(650, 100, -390) + "clipModelInfo = { clipModelName = \"test/crate\"; }") : std::string()));
         r.run(3);
         r.game->placePlayer({460, 0, 1}, 0);
         r.run(2, forward());
@@ -1104,6 +1121,34 @@ TEST(who_does_not_think_of_crouching_is_put_outside_of_the_niche) {
     CHECK(r.game->playerFeet().x < 380 && r.logged("only crouching leads out") == 0);
     for (int i = 0; i < 900 && !r.logged("only crouching leads out"); ++i) r.run(0.1, forward());
     CHECK(r.logged("only crouching leads out") == 1 && r.logged("nothing leads out of that niche") == 0 && r.game->playerFeet().x > 420);
+}
+
+// Over a railing and down to a floor that goes on for ever, below everything that the characters walk on. Without their paths
+// nobody can tell: it may be a part of the level.
+TEST(who_gets_below_the_whole_level_is_put_back_up) {
+    for (const bool paths : {true, false}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-900, -900, -20}, {400, 900, 0}}, {{-9000, -9000, -660}, {9000, 9000, -640}}}));
+        if (paths) r.assets.nav = floorTo(380);
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1))));
+        r.run(3);
+        r.game->placePlayer({350, 0, 1}, 0);
+        r.run(3, forward());
+        CHECK(r.game->playerFeet().z < -630);
+        for (int i = 0; i < 300 && !r.logged("below everything there is"); ++i) r.run(0.1, forward());
+        CHECK(r.logged("below everything there is") == int(paths) && (r.game->playerFeet().z > -10) == paths);
+    }
+}
+
+// There is nothing below the opening for a long way.
+TEST(who_would_fall_on_crouching_out_of_a_niche_is_put_back) {
+    Rig r;
+    r.assets.solids.build(boxes({{{-900, -900, -20}, {440, 900, 0}}, {{440, -900, -700}, {2000, 900, -680}}, {{190, -30, 0}, {200, 30, 200}}, {{190, -40, 0}, {440, -30, 200}}, {{190, 30, 0}, {440, 40, 200}}, {{380, -30, 52}, {420, 30, 200}}}));
+    CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1))));
+    r.run(1);
+    r.game->placePlayer({290, 0, 1}, 0);
+    for (int i = 0; i < 900 && !r.logged("crouching leads out of that niche"); ++i) r.run(0.1, forward());
+    CHECK(r.logged("to where nothing leads on") == 1 && r.game->playerFeet().x < 190 && r.game->playerFeet().z > -10);
 }
 
 // Who has lost the player looks into the marked corners nearby, each of them only once, and not where another one just does.

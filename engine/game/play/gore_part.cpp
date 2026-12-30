@@ -97,9 +97,9 @@ class GorePart : public GamePart {
             if (by && damage >= l.needs && who.model()->model.skeleton.find(l.joint) >= 0 && std::find(l.groups.begin(), l.groups.end(), where->damageGroup) != l.groups.end()) may.push_back(i);
         }
         if (may.empty()) return false;
-        const size_t i = may[std::min(may.size() - 1, size_t(g.looks(0, float(may.size()))))];
+        const size_t i = may[std::min(may.size() - 1, size_t(g.luck(0, float(may.size()))))];
         const GoreDef::Limb& l = def->limbs[i];
-        if (g.looks(0, 1) >= l.chance) return false;
+        if (g.luck(0, 1) >= l.chance) return false;
         lost_[who.entity()] |= 1u << i;
         const int joint = who.model()->model.skeleton.find(l.joint);
         if (Mat4 bone; who.bone(joint, 1, bone))

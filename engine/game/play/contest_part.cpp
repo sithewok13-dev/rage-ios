@@ -119,7 +119,10 @@ public:
         // The last one of a round may fall while he lies there himself, and the round does not go on without its card.
         if (owed_.first != kNoEntity && !screen_ && g.playerAlive()) asked(g);
         if (lost_ > 0 && !g.rising() && (lost_ -= kDt) <= 0) {
-            lost_ = 0, owed_ = {kNoEntity, {}};
+            lost_ = 0;
+            // Once it is won, nobody loses it any more on the way out.
+            if (g.world().jobs().state(job_) != JobState::Accepted) return g.respawn();
+            owed_ = {kNoEntity, {}};
             // He keeps what the rounds before brought him. That the job is lost takes him home, see Story::trip.
             g.world().applyJob(job_, JobState::Failed);
             if (Story* s = g.story()) s->setGameState(Game::kLostShows, std::min(s->gameState(Game::kLostShows) + 1, 1000));

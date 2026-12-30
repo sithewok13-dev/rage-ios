@@ -140,6 +140,24 @@ TEST(the_view_stays_up_as_long_as_the_round_says) {
     CHECK(after[1] > radians(1.0f));
 }
 
+// It turns the next shot, so it must not depend on how much dust the last one has raised.
+TEST(the_kick_does_not_depend_on_what_is_seen) {
+    Vec3 up[2];
+    for (const int k : {0, 1}) {
+        Rig r;
+        r.files["projectile/a"] = "{ edit = { damageDecl = \"a\"; weaponFeedBack = { pitchKickAmount = 4; pitchKickAmountDelta = 3; yawKick = 3; pitchKickSpeedInto = 100; pitchKickSpeedFrom = 40; } } }";
+        CHECK(r.start(entity("g", "idTarget", at(0, 0, 0))));
+        CHECK(r.game->give("weapon/pistol") == 1 && r.game->selectWeapon("weapon/pistol"));
+        r.run(1.5);
+        for (int i = 0; i < 5 * k; ++i) r.game->looks(0, 1);
+        GameInput in;
+        in.fire = true;
+        r.run(kTick, in), r.run(3 * kTick);
+        up[k] = {r.game->view().pitch, r.game->view().yaw, 0};
+    }
+    CHECK(length(up[0]) > radians(0.2f) && length(up[0] - up[1]) == 0);
+}
+
 TEST(some_aim_with_a_beam) {
     Rig r;
     r.files["weapon/weapon/ai/far"] = "{ edit = { hasLaserUpgrade = true; laserSightInfo = { laserBeamMtr = \"red\"; } } }";

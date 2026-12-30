@@ -107,10 +107,17 @@ void Story::startAt(const std::string& map, const std::string& spot, const std::
     if (!layers.empty()) layers_ = layers;
 }
 
-// What a job asked for stays with whoever asked, once it is over.
+// What a job asked for stays with whoever asked, once it is over, and so does what it lent if it is lost.
 void Story::handOver(const std::string& name) {
-    const Field* job = jobs_.state(name) == JobState::Completed ? decls_.find("job", name) : nullptr;
+    const JobState state = jobs_.state(name);
+    const Field* job = state == JobState::Completed || state == JobState::Failed ? decls_.find("job", name) : nullptr;
     if (!job) return;
+    if (state == JobState::Failed) {  // what it lent goes back, for it is lent again with the next try
+        for (const Field* r : job->list("edit.acceptRewards"))
+            if (const std::string item = lowerName(r->text("inventoryDecl")); r->text("reward") == "JOBREWARD_ITEM" && item.rfind("inventory/jobitems/", 0) == 0)
+                give(item, -std::min(count(item), std::max(1, int(clampf(float(r->number("count", 1)), 0, 1e6f)))));
+        return;
+    }
     for (const Field* c : job->list("edit.completion"))
         if (const std::string item = c->text("inventoryDecl"); c->boolean("removeInventory") && !item.empty())
             give(item, -std::min(count(item), std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))));
@@ -485,7 +492,7 @@ void Story::handle(const std::vector<Event>& events) {
                 const std::string name = jobs_.jobName(e.text);
                 const bool lost = e.text2 == jobStateName(JobState::Failed);
                 const JobState s = lost && jobs_.state(e.text) == JobState::Completed ? JobState::Failed : jobs_.state(e.text);
-                if (!lost) handOver(e.text);
+                if (!lost || jobs_.state(e.text) == JobState::Failed) handOver(e.text);
                 planTrip(lowerName(e.text), lost);
                 // A step of the main story without a note is still newer than what came off a board before it.
                 if (const Field* d = s == JobState::Accepted ? decls_.find("job", e.text) : nullptr) {

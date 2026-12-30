@@ -63,8 +63,8 @@ public:
     size_t places() const { return nodes_.size(); }
     const std::vector<Through>& through() const { return through_; }
 
-    // Places no wider than `wide` out of which nothing leads that was found.
-    std::vector<Trap> traps(float wide) const {
+    // Places no wider than `wide` out of which nothing leads that was found. Not those with one of the first `known` places in them.
+    std::vector<Trap> traps(float wide, size_t known = 0) const {
         const size_t count = nodes_.size();
         std::vector<uint32_t> first(count + 1, 0);
         for (const Edge& e : edges_) ++first[e.from + 1];
@@ -99,7 +99,7 @@ public:
             const Vec3 p = nodes_[i].m.feet;
             if (!t.places++) t.box = {p, p};
             for (int a = 0; a < 3; ++a) t.box.min[a] = std::min(t.box.min[a], p[a]), t.box.max[a] = std::max(t.box.max[a], p[a]);
-            if (i >= next_) open[size_t(part[i])] = 1;  // nobody has looked where it leads
+            if (i >= next_ || i < known) open[size_t(part[i])] = 1;  // nobody has looked where it leads
         }
         for (const Edge& e : edges_) {
             if (part[e.from] == part[e.to]) continue;

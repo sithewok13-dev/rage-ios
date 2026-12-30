@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 30, 2026",
          {
+             "It no longer stutters in the second part of the Dead City.",
+             "If you lose a race for a job, you can take it again, and Race again counts too.",
+             "If you die in your car, enemy cars go back to where they came from.",
+             "Driving into a pit right after loading no longer kills you over and over.",
+             "If the app closes during a table game, you get your bet back.",
+         }},
+        {1842,
+         "December 30, 2026",
+         {
              "The first pages are short now, and Getting started begins with five steps.",
              "Each difficulty says in a sentence what it is like.",
              "Finished jobs and a full bag are folded, so the lists are short.",

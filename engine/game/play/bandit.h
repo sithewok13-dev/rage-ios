@@ -577,6 +577,19 @@ private:
     std::string alias_;
     std::shared_ptr<const AnimClip> pain_;
     float painFrame_ = 0, aimPitch_ = 0, voiceWait_ = 0;
+    // What the pose was made of. It has to follow from how things are now, and not from when somebody last asked, or a shot
+    // hits something else where nothing is drawn, or fewer pictures a second.
+    struct Posed {
+        uint32_t moves = 0;
+        const AnimClip* pain = nullptr;
+        float painFrame = 0, up = 0, yaw = 0;
+        Vec3 feet;
+        bool dead = false, doll = false;
+        bool operator==(const Posed& o) const {
+            return moves == o.moves && pain == o.pain && painFrame == o.painFrame && up == o.up && yaw == o.yaw && feet.x == o.feet.x && feet.y == o.feet.y && feet.z == o.feet.z && dead == o.dead && doll == o.doll;
+        }
+    };
+    Posed posedOf_;
     bool posed_ = false;
     Pose pose_;
     std::vector<JointMatrix> joints_, palette_, gunPalette_, secondPalette_;
