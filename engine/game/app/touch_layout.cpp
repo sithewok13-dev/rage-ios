@@ -139,6 +139,14 @@ void TouchHolds::up(TouchButton b, double now) {
         if (h.kept) h = {now, false};
 }
 
+void TouchHolds::stick(bool atEnd) {
+    // Only the push counts: who walks ahead all the time may still be on the way to the trigger.
+    if (atEnd && !atEnd_)
+        for (Hold& h : holds_)
+            if (!h.kept) h = {};
+    atEnd_ = atEnd;
+}
+
 bool TouchHolds::goesOn(TouchButton b, double now) const {
     const int i = slot(b);
     if (i < 0) return false;

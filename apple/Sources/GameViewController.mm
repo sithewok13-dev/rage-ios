@@ -66,6 +66,7 @@ constexpr size_t kMegabyte = 1 << 20;
 constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages are given up
 constexpr bool kPagesComeBack = true;              // off: they stay few until the next level
 constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
+constexpr float kRunsFrom = 0.96f;                  // of the stick's way ahead
 constexpr double kLogEvery = 30;                   // seconds
 constexpr double kQuiet = 0.8;                     // seconds, see waitForPlayer
 
@@ -2482,7 +2483,7 @@ static uint64_t ownState(uint64_t* bytes) {
     }
     TouchInput& touch = [_controls input];
     Vec2 move = touch.move(), look = touch.takeLook();
-    [_gameButtons addTo:in];
+    [_gameButtons addTo:in stickAtEnd:move.y > kRunsFrom];
     look = look * _settings.lookScale(false, _aimingNow);
     const game::HudState::Rise rise = _hudPreview ? _preview.rise : _level->play->game().rising() ? _level->play->game().hud().rise : game::HudState::Rise();
     if (_controls.stickHidden != (_usingPad || rise.on)) _controls.stickHidden = _usingPad || rise.on;  // it would lie under an arrow
@@ -2589,7 +2590,7 @@ static uint64_t ownState(uint64_t* bytes) {
     in.right = clampf(move.x, -1, 1);
     in.forward = clampf(move.y, -1, 1);
     // On the glass the stick pushed all the way forward runs.
-    in.sprint = _sprinting || (!_usingPad && in.forward > 0.96f);
+    in.sprint = _sprinting || (!_usingPad && in.forward > kRunsFrom);
     in.yaw = look.x;
     in.pitch = look.y * _settings.pitchSign();
     in.heal |= _healQueued;

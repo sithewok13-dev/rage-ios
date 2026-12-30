@@ -1691,6 +1691,19 @@ TEST(who_goes_on_to_the_trigger_keeps_what_he_held) {
         h.up(b, 13), h.clear();
         CHECK(!h.goesOn(b, 13.1));
     }
+    // Who runs has let go, but not who was at the end of the stick already.
+    for (const bool before : {false, true}) {
+        TouchHolds r;
+        r.stick(before);
+        r.down(B::Crouch, 1), r.up(B::Crouch, 2), r.stick(before);
+        CHECK(r.goesOn(B::Crouch, 2.1));
+        r.stick(true);
+        CHECK(r.goesOn(B::Crouch, 2.1) == before);
+        r.down(B::Fire, 2.2);
+        CHECK(r.goesOn(B::Crouch, 5) == before);
+        r.stick(false), r.stick(true);
+        CHECK(r.goesOn(B::Crouch, 5) == before);  // while he fires it stays
+    }
     TouchHolds h;
     h.down(B::Reload, 1), h.up(B::Reload, 1.1), h.down(B::Fire, 1.2);
     CHECK(!h.goesOn(B::Reload, 1.3) && !h.goesOn(B::Aim, 1.3));

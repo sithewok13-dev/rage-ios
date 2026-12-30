@@ -53,11 +53,12 @@ struct TextPlace {
 TextPlace besideButtons(const TouchLayout& layout, const TouchShown& shown, TextPlace wanted, float top, float bottom);
 
 // One thumb can hold only one button. Who goes from aiming, crouching or the boost straight on to the trigger goes on
-// with that for as long as he fires. `now` in seconds.
+// with that for as long as he fires. Who starts to run instead has let go. `now` in seconds.
 class TouchHolds {
 public:
     void down(TouchButton b, double now);
     void up(TouchButton b, double now);
+    void stick(bool atEnd);  // pushed all the way forward; each frame
     bool goesOn(TouchButton b, double now) const;
     void clear() { *this = {}; }
 
@@ -68,6 +69,7 @@ private:
         bool kept = false;
     };
     Hold holds_[3];
+    bool atEnd_ = false;
 };
 
 }  // namespace rage::app

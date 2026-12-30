@@ -202,7 +202,8 @@ const Look kLooks[kCount] = {
     [self paint:Crouch];
 }
 
-- (void)addTo:(GameInput&)in {
+- (void)addTo:(GameInput&)in stickAtEnd:(BOOL)end {
+    _goesOn.stick(end);
     [self endHolds];
     if (_pressed[Jump] && _crouching) {
         // Up first; the next press jumps.
