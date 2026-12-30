@@ -704,8 +704,8 @@ void Game::fireGun() {
     // It is as high as that at most, however fast the shots come.
     const float kicks = kKickShare * upgraded_.kick * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
     // The next shot goes where this has turned the view.
-    kickTo_ = std::max(kick_, (w.kick.pitch + w.kick.pitchVaries * random(-1, 1)) * kicks);
-    kickYawTo_ = w.kick.yaw * kicks * (w.kick.oneWay ? 1 : random(-1, 1));
+    kickTo_ = std::max(kick_, (w.kick.pitch + w.kick.pitchVaries * luck(-1, 1)) * kicks);
+    kickYawTo_ = w.kick.yaw * kicks * (w.kick.oneWay ? 1 : luck(-1, 1));
     kicking_ = true;
     muzzleFlash_ = 1, ++shots_;
     flashSize_ = ownFlashSize(w.automatic, sinceFlash_), sinceFlash_ = 0;
