@@ -1301,7 +1301,7 @@ public:
         std::string error;
         if (campaign && !campaign->keeps() && tryWatch.step(*game) && !tryOver) tryOver = true, std::printf("%8.2f  what was tried is over\n", time());
         if (campaign && game->takeSaveWish() && !has("doors") && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
-        saveSpare();
+        if (!has("doors")) saveSpare();
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
             if (log && sound->room() != room) {

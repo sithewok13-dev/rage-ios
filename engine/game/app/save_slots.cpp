@@ -51,6 +51,12 @@ void readEntrances(SaveSlot& slot, const std::vector<game::Entrance>& of) {
     for (const std::string& f : game::entranceSaves(slot.file, of)) slot.entrances.push_back(f.empty() ? SaveSlot() : readOne(f));
 }
 
+SaveSlot suddenOf(const SaveSlot& slot) {
+    SaveSlot s = readOne(game::suddenSave(slot.file));
+    if (s.good && slot.good && s.info.playSeconds <= slot.info.playSeconds) s.good = false;
+    return s;
+}
+
 WayOn wayOn(const SaveSlot& slot) {
     WayOn on;
     if (!slot.good || !slot.over) return on;
@@ -62,16 +68,6 @@ WayOn wayOn(const SaveSlot& slot) {
     on.entrance = before(slot.entrances);
     if (on.entrance < 0) on.earlier = before(slot.earlier);
     return on;
-}
-
-SaveSlot suddenOf(const SaveSlot& slot) {
-    SaveSlot s = readOne(game::suddenSave(slot.file));
-    if (s.good && slot.good && s.info.playSeconds <= slot.info.playSeconds) s.good = false;
-    return s;
-}
-
-void deleteSuddens(const std::string& folder) {
-    for (int i = 0; i < kSaveSlots; ++i) game::deleteSudden(slotFile(folder, i));
 }
 
 int latestSlot(const SaveSlots& slots, int last) {

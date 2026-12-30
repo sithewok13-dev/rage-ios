@@ -304,6 +304,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 1530: %zu places found in “%@”.
 - 1878: Could not save
 - 1880: OK
+- 1980: The app ended before it could save
+- 1981: You can go on from %@. That may be in the middle of a fight. With your last save you lose %@ more of playing time.
+- 1983: Go on from (and the time of day)
+- 1984: Last save
 - 1962: Could not load the saved game
 - 1963: OK
 - 1979: Could not load this place

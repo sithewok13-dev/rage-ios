@@ -70,7 +70,7 @@ public:
     // under another name, "... (old).dat". `to`: into that file instead of saveFile().
     bool write(const std::vector<uint8_t>& packed, std::string& error, const std::string& to = {}) const;
     // What pack() gave when Game::takeSpareWish said so, for an end without warning: beside the save, which stays as it is.
-    // The next write() deletes it, and so does resume(), as he goes on from somewhere else.
+    // Only once something else is safely in the save file, by write() or goBack(), is it deleted.
     bool writeSudden(const std::vector<uint8_t>& packed, std::string& error) const;
     // The player goes on to the next level: map() is that one afterwards.
     void leave(Game& game);

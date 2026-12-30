@@ -45,8 +45,8 @@ struct Trip {
     }
     ~Trip() {
         std::remove(file.c_str());
-        deleteEntrances(file);
         deleteSudden(file);
+        deleteEntrances(file);
         for (int n = 1; n <= kEarlierSaves; ++n) std::remove(earlierSave(file, n).c_str());
     }
     bool enter() {
