@@ -40,6 +40,8 @@ struct TraceHit {
 // count. The model must hold its chunks (see BcmModel::external); chunks that are missing let
 // everything through. Safe to call from several threads.
 bool traceSegment(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit);
+// Only what is nearer than that share of the way, as when something else was hit there already.
+bool traceSegment(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, float nearer);
 
 // The polygons of some contents that reach into a box, for many segments within it. Those get the very same answers as from
 // the whole model, which must stay where it is.

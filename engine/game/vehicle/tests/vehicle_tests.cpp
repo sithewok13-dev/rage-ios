@@ -808,6 +808,29 @@ TEST(stands_only_where_there_is_room) {
     CHECK(!d.v.freeAhead());
 }
 
+// The answer is kept while nothing moves, so whatever is put down around it, or taken away, has to be noticed.
+TEST(wedged_is_asked_anew_when_things_move) {
+    Ground g;
+    g.floor(3000);
+    Drive d(g);
+    TriangleBvh crate;
+    std::vector<Vec3> v;
+    for (int i = 0; i < 8; ++i) v.push_back({i & 1 ? 20.f : -20.f, i & 2 ? 200.f : -200.f, i & 4 ? 150.f : 0.f});
+    crate.build(v, {0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 4, 5, 7, 4, 7, 6});
+    const auto put = [&](std::vector<Vec3> at) {
+        d.ground.placed.clear();
+        for (const Vec3 p : at) d.ground.placed.push_back({&crate, p, {}, {p + Vec3{-20, -200, 0}, p + Vec3{20, 200, 150}}});
+    };
+    CHECK(!d.v.wedged() && !d.v.wedged());
+    put({{130, 0, 0}, {-130, 0, 0}});
+    CHECK(d.v.wedged() && d.v.wedged());
+    put({{130, 0, 0}, {-900, 0, 0}});  // one is pushed away
+    CHECK(!d.v.wedged());
+    put({{130, 0, 0}, {-130, 0, 0}});
+    CHECK(d.v.wedged());
+    CHECK(d.v.moveTo({0, 1000, 0}, 0) && !d.v.wedged());
+}
+
 TEST(no_ground) {
     Ground g;
     Drive d(g.box({0, 0, 0}, {10, 10, 10}), {500, 500, 500});

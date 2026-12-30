@@ -233,6 +233,17 @@ Vehicle::Room Vehicle::room(const Safe& s) const {
     return Room::Plenty;
 }
 
+bool Vehicle::wedged() const {
+    const auto same = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+    const Quat &q = rotation_, &was = stood_.rotation;
+    const bool stands = stood_.known && !ground_.comesOut && same(centre_, stood_.centre) && q.x == was.x && q.y == was.y && q.z == was.z && q.w == was.w &&
+                        std::equal(ground_.placed.begin(), ground_.placed.end(), stood_.placed.begin(), stood_.placed.end(), [&](const VehicleGround::Placed& a, const VehicleGround::Placed& b) {
+                            return a.mesh == b.mesh && same(a.origin, b.origin) && same(a.axis.x, b.axis.x) && same(a.axis.y, b.axis.y) && same(a.axis.z, b.axis.z);
+                        });
+    if (!stands) stood_ = {centre_, rotation_, ground_.placed, true, room({centre_, rotation_}) == Room::None};
+    return stood_.wedged;
+}
+
 bool Vehicle::isBad(Vec3 at) const {
     return std::any_of(bad_.begin(), bad_.end(), [&](Vec3 b) { return length(at - b) < 150; });
 }
