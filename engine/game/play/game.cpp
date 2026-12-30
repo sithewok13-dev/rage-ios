@@ -241,7 +241,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     for (const Entity& e : world_->entities()) {
         if (const auto it = assets_.objects.find(lowerName(e.name)); it != assets_.objects.end() && it->second.mesh != kNone)
             objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos || e.className == "idProp_Explosive",
-                objects_.back().second.scenery = !objects_.back().second.blinks && isScenery(*world_, e);
+                objects_.back().second.scenery = !objects_.back().second.blinks && isScenery(*world_, e), objects_.back().second.ownLamps = hasOwnLamps(e);
         showSpawned(e);
         // A door is held by its hinge; one aims for the middle of the leaf, wherever that is.
         if (e.className == "idDoor_Parametric" && assets_.shapes)
@@ -2225,7 +2225,7 @@ void Game::showSpawned(const Entity& e) {
     const auto it = assets_.props.find(lowerName(e.fields.text("renderModelInfo.model")));
     if (it == assets_.props.end() || it->second == kNone) return;
     if (std::any_of(objects_.begin(), objects_.end(), [&](const auto& o) { return o.first == e.id; })) return;
-    objects_.push_back({e.id, {it->second, {1, 1, 1}, {1, 1, 1, 1}, false}});
+    objects_.push_back({e.id, {it->second, {1, 1, 1}, {1, 1, 1, 1}, false}}), objects_.back().second.ownLamps = hasOwnLamps(e);
 }
 
 void Game::handle(const Event& e) {
@@ -2790,7 +2790,7 @@ void Game::drawAll(DynamicFrame& frame) {
         // There are hundreds of those panels.
         if (!e.present() || (e.className == "idRegimeTile" && !e.fields.boolean("damageable") && lengthSq(e.origin - motion_.feet) > kPanelsSeen * kPanelsSeen)) continue;
         DynamicInstance& drawn = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale));
-        drawn.scenery = object.scenery;
+        drawn.scenery = object.scenery, drawn.ownLamps = object.ownLamps;
         Vec4& tint = drawn.tint;
         tint = object.tint;
         if (object.flared >= 0) {

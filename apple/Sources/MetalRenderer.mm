@@ -1314,7 +1314,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
             const DynamicInstance& d = DynamicDraws::instance(*dynamic, i);
             // What is held in the hands has the light of the eye, which does not jump when it moves.
             const bool world = i < dynamic->world.size(), seen = !world || lengthSq(g.dynamic.middles[i]) > 0;
-            const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world, length(g.dynamic.middles[i] - cam.eye), d.portrait, leastLight(d)) : PlaceLight();
+            const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world, length(g.dynamic.middles[i] - cam.eye), d.portrait, leastLight(d), d.ownLamps) : PlaceLight();
             *out = instanceUniforms(d.transform, screenColor(d.tint), d.firstJoint, &light);
             out->firstWound = uint32_t(dynamic->joints.size() * 3) + d.firstWound, out->woundCount = d.woundCount, out->wounded = d.wounded;
             ++out;

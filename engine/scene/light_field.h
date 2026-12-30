@@ -83,7 +83,8 @@ public:
     float smooth = 40;     // the light is averaged over about this distance, so that it does not jump
     float sunSoftness = 20;
 
-    PlaceLight at(Vec3 p) const;
+    PlaceLight at(Vec3 p) const { return at(p, true); }
+    PlaceLight at(Vec3 p, bool withLamps) const;
     // Of the portrait lamps and what is baked. That this stays is a guess: some who are only for such lamps have none near,
     // and would be black. How much it counts, 0 to 1: less at the edge of their reach, so that nobody who walks
     // out of it changes all at once.
@@ -109,7 +110,7 @@ PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p);
 // The same for what moves, never quite dark: the game also shows reflections on it, which are not drawn here, and in dim
 // rooms they are what one sees of it. `held`: in the player's hands, where it must be made out. `away`: from the eye;
 // what is as near as his hands, such as his arms in a film, has the same upper limit.
-PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away = 1e9f, bool portrait = false, float least = kLeastLight);
+PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away = 1e9f, bool portrait = false, float least = kLeastLight, bool ownLamps = false);
 struct DynamicInstance;
 float leastLight(const DynamicInstance& i);
 constexpr float kLeastOfSide = 0.42f;                            // of each of the six, where it is bright

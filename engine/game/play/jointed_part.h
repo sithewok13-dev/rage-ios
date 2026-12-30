@@ -11,5 +11,6 @@ struct Entity;
 bool standsJointed(std::string_view className, std::string_view model);
 // Only stands about, or hangs on something that does: nothing to take, use, open, shoot to pieces or fight.
 bool isScenery(World& world, const Entity& e);
+bool hasOwnLamps(const Entity& e);  // DynamicInstance::ownLamps
 
 }  // namespace rage::game
