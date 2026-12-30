@@ -140,6 +140,7 @@ std::unique_ptr<GamePart> makeFlarePart();       // flare_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeDrivenPart();      // driven_part.cpp
 std::unique_ptr<GamePart> makeJumpPart();        // jump_part.cpp
+std::unique_ptr<GamePart> makeHumPart();         // hum_part.cpp
 std::unique_ptr<GamePart> makeDeedsPart();       // deeds.cpp
 std::unique_ptr<GamePart> makeHintPart();        // hints.cpp
 std::unique_ptr<GamePart> makeDriveMusicPart();  // drive_music.cpp; after all that may have music

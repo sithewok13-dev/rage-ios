@@ -65,6 +65,8 @@ public:
     void rotateBy(World& world, Entity& self, float pitch, float yaw, float roll);
     void stop(World& world, Entity& self);  // stays where it is; no MoveDone
     bool moving() const { return moveTicks_ > 0 || turnTicks_ > 0; }
+    enum class Phase : uint8_t { Still, SpeedingUp, Steady, SlowingDown };
+    Phase phase(const World& world) const;
 
 private:
     float fraction(uint64_t ticks, uint64_t total) const;
