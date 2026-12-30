@@ -143,6 +143,7 @@ TEST(a_game_of_cards_by_touch_and_by_controller) {
         pad ? key(PadKey::A) : press("deck 1");
         // The dear one does not go with the others.
         CHECK(find("deal").enabled && find("own 0").kind == Widget::Kind::Tile);
+        CHECK(find("own 0 health").edged && find("own 0 damage").edged && !find("own 0 name").edged);  // to be read on the picture
         press("clear");
         CHECK(!find("deal").enabled && kept == 1);
         press("own 1"), press("own 2"), press("own 0");
