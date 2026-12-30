@@ -901,6 +901,21 @@ TEST(script_objects_and_functions) {
     CHECK(r.count(Type::Signal, "armed") == 1);
 }
 
+TEST(entities_by_class_and_doors) {
+    Rig r;
+    r.files["entitydef/late"] = "{ class = \"idDoor_Parametric\"; edit = { } }";
+    CHECK(r.load(entity("b", "idDoor_Parametric", "") + entity("lamp", "idTarget_Count", "") + entity("a", "idDoor_Animated", "") + entity("c", "idDoor_Parametric", "")));
+    r.world.spawnPlayer();
+    const auto id = [&](const char* name) { return r.world.find(name)->id; };
+    CHECK((r.world.ofClass("idDoor_Parametric") == std::vector<EntityId>{id("b"), id("c")}) && r.world.ofClass("idNone").empty());
+    CHECK((r.world.doors() == std::vector<EntityId>{id("b"), id("a"), id("c")}));
+    // One that comes later, and another level.
+    const EntityId late = r.world.spawn("late", {}, Axis());
+    CHECK((r.world.doors() == std::vector<EntityId>{id("b"), id("a"), id("c"), late}) && r.world.ofClass("idDoor_Parametric").back() == late);
+    CHECK(r.load(entity("lamp", "idTarget_Count", "")) && r.world.doors().empty() && r.world.ofClass("idTarget_Count").size() == 1);
+    CHECK(sameName("", "") && sameName("aB", "Ab") && !sameName("ab", "ac") && !sameName("ab", "bb") && NameHash()("Key") == NameHash()("kEY"));
+}
+
 TEST(somebody_comes_during_play) {
     const auto rig = [] {
         auto r = std::make_unique<Rig>();

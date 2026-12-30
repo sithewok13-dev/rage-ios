@@ -5,6 +5,7 @@
 #include "engine/game/world/entities_regime.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <set>
@@ -160,17 +161,20 @@ static bool sendsTo(World& world, const Entity& orders, const Aabb& place) {
 // Who points at whom, the other way round. That only changes when something new comes into the level.
 void Openers::know(const World& world) const {
     if (known_ == &world && count_ == world.entities().size()) return;
-    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), losses_.clear(), spawns_.clear(), named_.clear();
-    std::unordered_set<std::string> parts;
-    for (const Entity& e : world.entities())
-        if (e.className == "idDynamicEntity") parts.insert(lowerName(e.name));
+    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), things_.clear(), boxes_.clear(), losses_.clear(), spawns_.clear(), named_.clear();
+    std::unordered_set<std::string_view, NameHash, SameName> parts;
+    std::array<bool, 256> begins{};  // hardly anything that is written in a level begins like one of them
+    for (const EntityId id : world.ofClass("idDynamicEntity"))
+        if (const std::string& name = world.entities()[size_t(id)].name; !name.empty()) parts.insert(name), begins[uint8_t(std::tolower(uint8_t(name[0])))] = begins[uint8_t(std::toupper(uint8_t(name[0])))] = true;
     const std::function<void(const Field&, const std::string&)> look = [&](const Field& f, const std::string& self) {
         for (const Field& c : f.children)
             if (c.block) look(c, self);
-            else if (std::string to = lowerName(c.value); to != self && parts.count(to)) named_.insert(std::move(to));
+            else if (!c.value.empty() && begins[uint8_t(c.value[0])] && !sameName(c.value, self) && parts.count(c.value)) named_.insert(lowerName(c.value));
     };
     for (const Entity& e : world.entities()) {
-        if (!parts.empty()) look(e.fields, lowerName(e.name));
+        if (!parts.empty()) look(e.fields, e.name);
+        if (const std::string t = e.fields.text("inventoryDecl"); !t.empty()) things_[lowerName(t)].push_back(e.id);
+        if (const std::string t = e.fields.text("scriptObject.s_InventoryItem"); !t.empty()) boxes_[lowerName(t)].push_back(e.id);
         if (e.className == "idEncounterGroupMgr")
             for (const Field* g : e.fields.list("groups")) {
                 const std::string group = lowerName(g->text("groupName"));
@@ -201,6 +205,13 @@ void Openers::know(const World& world) const {
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
             if (const std::string t = e.fields.text(death); !t.empty()) by_[lowerName(t)].push_back(e.id);
     }
+}
+
+const std::vector<EntityId>& Openers::of(const World& world, const ByName& all, const std::string& item) const {
+    static const std::vector<EntityId> none;
+    know(world);
+    const auto it = all.find(lowerName(item));
+    return it == all.end() ? none : it->second;
 }
 
 bool Openers::untouched(const World& world, const Entity& e) const {
@@ -330,7 +341,8 @@ std::vector<EntityId> Openers::heldBy(World& world, const Entity& lock) {
     std::vector<EntityId> out;
     float best = kReach;
     for (const bool find : {true, false})
-        for (const Entity& d : world.entities()) {
+        for (const EntityId id : world.doors()) {
+            const Entity& d = *world.get(id);
             const float away = d.present() ? length(d.origin - lock.origin) : kReach;
             if (away >= kReach || (!find && away > best + kSame)) continue;
             if (const DoorLogic* door = doorOf(world.get(d.id)); !door || !door->locked()) continue;
@@ -341,8 +353,9 @@ std::vector<EntityId> Openers::heldBy(World& world, const Entity& lock) {
 }
 
 EntityId Openers::lockOn(World& world, const Entity& door, const std::function<bool(const std::string& item)>& has) {
-    for (const Entity& e : world.entities()) {
-        if (e.className != "idProp_LockGrinder" || !e.present() || !world.promptOf(e) || !has(lowerName(e.fields.text("requiredInvDecl", "inventory/lockgrinder")))) continue;
+    for (const EntityId id : world.ofClass("idProp_LockGrinder")) {
+        const Entity& e = *world.get(id);
+        if (!e.present() || !world.promptOf(e) || !has(lowerName(e.fields.text("requiredInvDecl", "inventory/lockgrinder")))) continue;
         const std::vector<EntityId> held = heldBy(world, e);
         if (std::find(held.begin(), held.end(), door.id) != held.end()) return e.id;
     }

@@ -332,3 +332,25 @@ TEST(what_only_a_friend_sets_off_leads_to_what_sends_him_there) {
         CHECK(o.find(w, *w.find("door"), {}) == (there ? w.find("panel")->id : kNoEntity));
     }
 }
+
+TEST(things_and_boxes_are_known_by_what_is_in_them) {
+    test::Rig r;
+    CHECK(r.load(entity("one", "idItem", "inventoryDecl = \"Inventory/Key\";") + entity("box", "idMover", "scriptObject = { type = \"b\"; s_InventoryItem = \"ammo/bolt\"; }") +
+                 entity("two", "idItem", "inventoryDecl = \"inventory/key\";") + entity("none", "idItem", "")));
+    const Openers o;
+    const auto id = [&](const char* name) { return r.world.find(name)->id; };
+    CHECK((o.things(r.world, "inventory/KEY") == std::vector<EntityId>{id("one"), id("two")}));
+    CHECK((o.boxesWith(r.world, "Ammo/Bolt") == std::vector<EntityId>{id("box")}));
+    CHECK(o.things(r.world, "ammo/bolt").empty() && o.things(r.world, "").empty());
+}
+
+// By name, in whatever case it is written, and also when much else begins like it.
+TEST(a_part_of_the_level_that_something_names_is_not_untouched) {
+    test::Rig r;
+    CHECK(r.load(entity("Wall_1", "idDynamicEntity", "") + entity("wall_2", "idDynamicEntity", "look = \"wall_2\"; other = \"wall_22\";") +
+                 entity("lamp", "idTarget_Count", "deep = { deeper = { by = \"WALL_1\"; } } also = \"wa\"; empty = \"\";")));
+    const Openers o;
+    CHECK(!o.untouched(r.world, *r.world.find("wall_1")));
+    CHECK(o.untouched(r.world, *r.world.find("wall_2")));  // its own name does not count
+    CHECK(!o.untouched(r.world, *r.world.find("lamp")));
+}
