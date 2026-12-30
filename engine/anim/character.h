@@ -73,7 +73,9 @@ private:
 // Plays one clip at a time, fading from whatever was showing when the next one starts.
 class ClipPlayer {
 public:
-    // Null stops the motion and keeps the pose of the bind position. Restarts if the clip is already playing.
+    // Null stops the motion and keeps the pose of the bind position. Restarts if the clip is already playing. It fades from
+    // what the one before has come to, whether or not anybody asked for that pose: what a shot hits must not depend on what is
+    // drawn. One that has not lasted for a step was never seen, and is left out.
     void play(std::shared_ptr<const AnimClip> clip, bool loop, float fadeSeconds = 0.15f);
     // Advances time and returns the root motion of this step, in the character's space before it.
     RigidTransform update(float seconds);
@@ -84,15 +86,25 @@ public:
     float frame() const { return frame_; }
     float previousFrame() const { return previous_; }  // before the last update; for eventsBetween
     bool looping() const { return loop_; }
+    uint32_t changes() const { return changes_; }  // another number once the pose may be another
     bool finished() const { return !clip_ || (!loop_ && frame_ >= clip_->lastFrame()); }
     float speed = 1;  // playback rate, not negative
 
 private:
+    struct Moment {
+        std::shared_ptr<const AnimClip> clip;
+        float frame = 0, fade = 0, fadeLength = 0;
+    };
+    static constexpr size_t kMostPast = 16;  // that fade into one another at once
+    static void show(const Moment& m, const Skeleton& skeleton, const Pose& from, Pose& out);
+
     std::shared_ptr<const AnimClip> clip_;
-    bool loop_ = false;
+    bool loop_ = false, lasted_ = false;
     float frame_ = 0, previous_ = 0;
     float fade_ = 0, fadeLength_ = 0;
-    Pose shown_, from_;
+    uint32_t changes_ = 0;
+    Pose from_;
+    std::vector<Moment> past_;  // what comes after from_ and before the clip: worked out once somebody asks
 };
 
 }  // namespace rage
