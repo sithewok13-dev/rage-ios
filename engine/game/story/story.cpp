@@ -841,9 +841,15 @@ void Story::byFerry(World& world, Objective& o) {
 // One may have to wait for another that is under way as well: its own mark is before a level, and in there it would lead out
 // again, back to that mark. Then to where the other one goes on.
 void Story::byAnother(World& world, Objective& o) {
+    // He who only says that it is not done yet is no goal either.
     const auto outside = [&](const Objective& a) {
         const Entity* const mark = world.get(a.entity);
-        return !a.hasPlace || (mark && mark->className == "idVolume_ShowGui_Leveltransition");
+        if (!a.hasPlace || (mark && mark->className == "idVolume_ShowGui_Leveltransition")) return true;
+        const std::string talks = mark && isFriendly(*mark) ? mark->fields.text("aiEditable.interactions.playerInteraction") : "";
+        if (talks.empty()) return false;
+        const Interactions all = interactions(talks, mark->fields.text("npcName"));
+        const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
+        return t.what == TalkChoice::What::Progress && sameName(t.item->job, a.job);
     };
     if (o.job.empty() || jobs_.state(o.job) != JobState::Accepted || isOpenCountry(map_) || !outside(o)) return;
     std::vector<std::string> waits{lowerName(o.job)};
@@ -1163,7 +1169,8 @@ Objective Story::nextGoal(World& world) {
         };
         if (!isOpenCountry(map_) && to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), endsIt); }))) return o;
         if (unmarked && there(wayOut(world, from))) return o;
-        if (!isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
+        // Some places only lead back into the town.
+        if (!isOpenCountry(map_) && !there(wayOut(world, isOpenCountry))) there(wayOut(world, [&](const std::string& map) { return map != map_; }));
         return o;
     }
     // One without a note, that the player picked: to whoever it names, or to where he is to be found.

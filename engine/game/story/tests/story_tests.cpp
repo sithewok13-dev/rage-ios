@@ -772,17 +772,20 @@ TEST(a_job_of_the_other_country_leads_to_the_ferryman) {
 }
 
 TEST(a_job_that_waits_for_another_leads_to_where_that_goes_on) {
-    for (const bool taken : {true, false}) {
+    // Whoever gave the first one is no goal either: he only says that it is not done yet.
+    for (const bool giver : {false, true}) for (const bool taken : {true, false}) {
         Rig r;
         r.files["job/jobs/car"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/race\"; } } } }";
         r.files["job/jobs/race"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/letter\"; } } } }";
         r.files["job/jobs/letter"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
         // The one has its mark outside, the other one somebody in here.
-        r.files["jobnotes/note/car"] = "{ edit = { jobDeclReference = \"jobs/car\"; hudInformation = \"#car\"; waypointEntOverride = \"mark_outside\"; } }";
+        r.files["jobnotes/note/car"] = std::string("{ edit = { jobDeclReference = \"jobs/car\"; hudInformation = \"#car\"; waypointEntOverride = \"") + std::string(giver ? "boss" : "mark_outside") + "\"; } }";
         r.files["jobnotes/note/letter"] = "{ edit = { jobDeclReference = \"jobs/letter\"; hudInformation = \"#letter\"; waypointEntOverride = \"producer\"; } }";
         r.files["map/game/show"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("producer", "idAI2", at(400, 0)) +
+                                   entity("boss", "idAI2", at(200, 0) + "npcName = \"#boss\"; aiEditable = { interactions = { playerInteraction = \"talk/boss\"; } }") +
                                    entity("out", "idVolume_ShowGui_Leveltransition", at(-300, 0) + kBox + "targets = { num = 1; item[0] = \"to_west\"; }") +
                                    entity("to_west", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/west/west\";");
+        r.files["aiplayerinteraction/talk/boss"] = "{ edit = { interactList = { num = 1; item[0] = { interactionJob = \"jobs/car\"; interactionJobVO = { jobInProgressVO = \"vo/not_yet\"; } } } } }";
         r.story.newGame("game/show", "spot");
         CHECK(r.enter());
         if (taken) r.world->applyJob("jobs/letter", JobState::Accepted), r.world->jobs().giveNote("note/letter");
@@ -791,8 +794,20 @@ TEST(a_job_that_waits_for_another_leads_to_where_that_goes_on) {
         const Objective o = r.story.objective(*r.world);
         CHECK(o.job == "jobs/car" && o.noteKey == "#car" && r.story.followed() == "jobs/car");
         CHECK(!taken || (o.hasPlace && o.entity == r.world->find("producer")->id));
-        CHECK(taken || !o.hasPlace || o.entity == r.world->find("out")->id);
+        CHECK(taken || !o.hasPlace || o.entity == r.world->find(giver ? "boss" : "out")->id);
     }
+}
+
+TEST(what_was_picked_leads_out_also_where_all_doors_lead_into_the_town) {
+    Rig r;
+    r.files["job/jobs/bounty"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#sally\"; readyToTurnInMiniMapCompletionEnt = { num = 1; item[0] = \"mark_far\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";
+    r.files["map/game/well"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("out", "idVolume_ShowGui_Leveltransition", at(-300, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                               entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/west/town\";");
+    r.story.newGame("game/well", "spot");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/bounty", JobState::ReadyToTurnIn);
+    r.story.follow("jobs/bounty");
+    CHECK(r.story.objective(*r.world).entity == r.world->find("out")->id);
 }
 
 TEST(what_is_picked_inside_goes_before_what_the_place_is_about) {
