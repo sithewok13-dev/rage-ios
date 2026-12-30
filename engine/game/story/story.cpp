@@ -1180,7 +1180,8 @@ Objective Story::nextGoal(World& world) {
             if (isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who && there(&e)) return o;
         const Field& job = *decls_.find("job", picked);
         if (firstOf(job, "edit.acceptedMiniMapTravelEnt")) return o;
-        if (!isOpenCountry(map_) && !job.names("edit.acceptedMiniMapTravelEnt").empty() && there(wayOut(world, isOpenCountry))) return o;
+        if (!isOpenCountry(map_) && !job.names("edit.acceptedMiniMapTravelEnt").empty() &&
+            (there(wayOut(world, isOpenCountry)) || there(wayOut(world, [&](const std::string& map) { return map != map_; })))) return o;
         o = {};
     }
     if (newest.empty()) {

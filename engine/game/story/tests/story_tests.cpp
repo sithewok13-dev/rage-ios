@@ -808,6 +808,12 @@ TEST(what_was_picked_leads_out_also_where_all_doors_lead_into_the_town) {
     r.world->applyJob("jobs/bounty", JobState::ReadyToTurnIn);
     r.story.follow("jobs/bounty");
     CHECK(r.story.objective(*r.world).entity == r.world->find("out")->id);
+    // So does one that only sends to somebody in there.
+    r.files["job/jobs/visit"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#brick\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_far\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } } }";
+    r.world->applyJob("jobs/visit", JobState::Accepted);
+    r.story.follow("jobs/visit");
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/visit" && o.entity == r.world->find("out")->id);
 }
 
 TEST(what_is_picked_inside_goes_before_what_the_place_is_about) {
