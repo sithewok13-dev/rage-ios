@@ -71,6 +71,20 @@ TEST(a_fight_ends_orders_only_where_it_may) {
     CHECK(busy.logged("gate_opens") == 1 && busy.bandit("guard").fighting());
 }
 
+// That a fight may end it does not end it: as long as he sees nobody he goes on.
+TEST(orders_that_a_fight_may_end_last_until_there_is_one) {
+    for (const bool endless : {true, false}) {
+        Rig r({{{200, -600, 0}, {220, 600, 300}}});  // nobody sees anybody
+        CHECK(r.start(guard(endless ? std::vector<Step>{kFree, {"Wait", {number(-1)}}} : std::vector<Step>{kFree, {"Wait", {number(1500)}}, kOpen, {"Wait", {number(-1)}}}) + kGate));
+        r.run(3);
+        CHECK(r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+        CHECK(r.logged("gate_opens") == (endless ? 0 : 1));
+        r.game->placePlayer({300, 0, 0}, 0);
+        r.run(2);
+        CHECK(!r.bandit("guard").ordered() && r.bandit("guard").fighting());
+    }
+}
+
 // Allowed to fight first and told whom afterwards, without seeing anybody: a robot let down behind the player's back.
 TEST(told_of_an_enemy_he_goes_for_him) {
     Rig r({{{180, -300, 0}, {200, 300, 300}}});
