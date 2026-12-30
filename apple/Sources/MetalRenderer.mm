@@ -1869,7 +1869,10 @@ void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, 
         encodeScene(cmd, pass, *scene, dynamic, width, height, slot);
         if (screen) encodeScreen(cmd, screen, *scene, dynamic ? dynamic->screen : ScreenEffects());
     }
-    if (!scene) [[cmd renderCommandEncoderWithDescriptor:pass] endEncoding];
+    if (!scene) {
+        [[cmd renderCommandEncoderWithDescriptor:pass] endEncoding];
+        around_ = aroundBefore_ = nil;  // of the level that is gone: the next one needs the memory
+    }
     [cmd presentDrawable:drawable];
     finish(cmd, scene);
 }

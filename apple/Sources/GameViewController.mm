@@ -1670,6 +1670,13 @@ static uint64_t ownState(uint64_t* bytes) {
     }
 }
 
+// Several MB, also in the menu that showed it. Whoever looks at it again waits a moment.
+- (void)forgetMap {
+    if (_mapOf.empty()) return;
+    _mapOf.clear(), _areaMap = {}, _areaImage = nil;
+    [_menuView setMapImage:nil map:_areaMap marks:app::MapMarks()];
+}
+
 // The map is read when it is first looked at.
 - (void)menuTurned {
     if (_menuView.menu.page() != app::MenuPage::Map || ![self mission]) return;
@@ -2246,6 +2253,8 @@ static uint64_t ownState(uint64_t* bytes) {
     if (entry && left && (left < kRoomForTwo || _renderer->blockFormats() == BlockFormats::None) && _level) {
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
+        [_townView forgetPictures];
+        [self forgetMap];
     }
     const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
     const int kept = before ? 1 : 0;
@@ -2361,6 +2370,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)enterLevel:(std::shared_ptr<Level>)level {
     [_townView show:nullptr pad:nil dt:0];  // what it showed belongs to the level before
     _inTown = NO;
+    if (level != _level) [_townView forgetPictures];
     _level = level;
     _resolution.reset(), _extras.reset();
     [self updateResolution];
@@ -2371,7 +2381,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _endShown = _endFilmed = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset(), _doings.reset(), _doingsKept.clear();
     _healQueued = NO;
-    if (!level->play || level->play->map() != _mapOf) _mapOf.clear(), _areaMap = {}, _areaImage = nil;  // several MB; whoever looks at it again waits a moment
+    if (!level->play || level->play->map() != _mapOf) [self forgetMap];
     if (level->play) {
         __weak GameViewController* weak = self;
         level->play->onSoundLost(^(BOOL unplugged) { [weak waitForPlayer:unplugged ? app::Pause::Headphones : app::Pause::Call]; });
