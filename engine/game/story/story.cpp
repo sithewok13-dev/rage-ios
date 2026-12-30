@@ -1132,6 +1132,16 @@ Objective Story::nextGoal(World& world) {
             if (to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), after); }))) return o;
             if (to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return sameName(i.job, o.job); }); }))) return o;
         }
+        // One that names nobody may be over with what somebody in here has to offer.
+        const auto endsIt = [&](const Interaction& i) {
+            const Field* const other = i.job.empty() || sameName(i.job, o.job) || jobs_.state(i.job) == JobState::Completed ? nullptr : decls_.find("job", i.job);
+            if (!other || (jobs_.state(i.job) == JobState::None && !jobs_.available(i.job, query()))) return false;
+            for (const char* const key : {"edit.acceptRewards", "edit.readyRewards", "edit.rewards"})
+                for (const Field* r : other->list(key))
+                    if (r->text("reward") == "JOBREWARD_JOBCOMPLETION" && sameName(r->text("jobDecl"), o.job)) return true;
+            return false;
+        };
+        if (!isOpenCountry(map_) && to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), endsIt); }))) return o;
         if (unmarked && there(wayOut(world, from))) return o;
         if (!isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
         return o;

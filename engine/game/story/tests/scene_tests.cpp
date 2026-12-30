@@ -920,6 +920,24 @@ TEST(a_challenge_that_was_not_won_leads_back_to_who_gave_it) {
     }
 }
 
+// "See what he needs" is over once he has told, but only says so in what he then gives.
+TEST(a_job_that_names_nobody_leads_to_who_ends_it) {
+    for (const bool offers : {true, false}) {
+        Rig r(settler("bob", 500) + entity("out", "idVolume_ShowGui_Leveltransition", at(700, 0) + "targets = { num = 1; item[0] = \"to_wild\"; }") + entity("to_wild", "idTarget_LevelTransition", "mapName = \"game/wild/wild\"; spawnSpot = \"s\";"));
+        r.files["job/jobs/see"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_outside\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; triggerMessage = \"#see\"; } } } }";
+        r.files["job/jobs/first"] = "{ edit = { } }";
+        r.files["job/jobs/wheels"] = "{ edit = { preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/first\"; } } acceptRewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBCOMPLETION\"; jobDecl = \"jobs/see\"; } } } }";
+        r.files["aiplayerinteraction/talk/bob"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"b\"; interactionJob = \"jobs/wheels\"; } } } }";
+        CHECK(r.enter());
+        r.world->applyJob("jobs/see", JobState::Accepted);
+        if (offers) r.world->applyJob("jobs/first", JobState::Completed);
+        r.story.follow("jobs/see");
+        const Objective o = r.story.objective(*r.world);
+        const Entity* const e = r.world->get(o.entity);
+        CHECK(o.job == "jobs/see" && o.noteKey == "#see" && e && e->name == (offers ? "bob" : "out"));
+    }
+}
+
 // The main story goes on with somebody in another level, and only has a mark there.
 TEST(who_is_done_in_a_side_level_is_led_out) {
     for (const std::string type : {"JOBTYPE_OPTIONAL", "JOBTYPE_OPTIONAL_POSTED", "JOBTYPE_REQUIRED"}) {
