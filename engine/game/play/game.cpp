@@ -1769,8 +1769,8 @@ void Game::useThings(const GameInput& in) {
     EntityId shut = kNoEntity;
     float shutBest = 0;
     for (const Entity& e : world_->entities()) {
+        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;  // nearly all of them
         const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
-        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;
         const char* const other = door || line ? nullptr : world_->promptOf(e);
         if (!door && !line && !other) continue;
         const Vec3 there = gripOf(e);
