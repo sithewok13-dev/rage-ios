@@ -71,7 +71,7 @@ constexpr float kUnderLift = 400;  // so far below it one still fell down its sh
 constexpr float kFloorBelow = 200;  // a place to come back to has one this close
 constexpr float kEarlier = 300;  // so far apart are the places kept to go back to
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
-constexpr float kGreat = 600;  // health of those who keep their wounds when the player dies
+constexpr float kGreat = 450;  // health of those who keep their wounds when the player dies: two clips, which is what he comes back with, do not bring them down
 constexpr float kSettlerRadius = 14;
 constexpr float kPushFor = 0.6f;   // seconds of pushing until a settler lets the player by
 constexpr float kUnitsPerMeter = 39.37f;
