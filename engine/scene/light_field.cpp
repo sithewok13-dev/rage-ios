@@ -175,10 +175,10 @@ void LightField::addBaked(Vec3 p, PlaceLight& l) const {
         for (int i = 0; i < 6; ++i) l.cube[i] += sum[i] * (1 / count);
 }
 
-PlaceLight LightField::at(Vec3 p) const {
+PlaceLight LightField::at(Vec3 p, bool withLamps) const {
     PlaceLight l;
     addBaked(p, l);
-    shine(lamps, p, l.cube);
+    if (withLamps) shine(lamps, p, l.cube);
     for (Vec3& c : l.cube) c = c * scale;
     l.toSun = sun.empty() ? Vec3{0, 0, 1} : sun.toSun();
     if (!sun.empty()) l.sun = sunColor * (scale * sun.visible(p, sunSoftness));
@@ -187,12 +187,12 @@ PlaceLight LightField::at(Vec3 p) const {
 
 PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p) { return field ? field->at(p) : placeLight(env); }
 
-float leastLight(const DynamicInstance& i) { return i.scenery ? kLeastLightOfScenery : kLeastLight + (kLeastLightOfFoe - kLeastLight) * clampf(i.foe, 0, 1); }
+float leastLight(const DynamicInstance& i) { return i.scenery || i.ownLamps ? kLeastLightOfScenery : kLeastLight + (kLeastLightOfFoe - kLeastLight) * clampf(i.foe, 0, 1); }
 
-PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away, bool portrait, float least) {
+PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away, bool portrait, float least, bool ownLamps) {
     PlaceLight l, own;
-    const float counts = portrait && field ? field->portraitAt(p, own) : 0;
-    if (counts < 1) l = lightAt(field, env, p);
+    const float counts = (portrait || ownLamps) && field ? field->portraitAt(p, own) : 0;
+    if (counts < 1) l = field ? field->at(p, !ownLamps) : placeLight(env);
     if (counts > 0) l = counts < 1 ? mix(l, own, counts) : own;
     auto gray = [](Vec3 c) { return c.x * 0.3f + c.y * 0.59f + c.z * 0.11f; };
     // The bare arm so close to a lamp would be nothing but white.

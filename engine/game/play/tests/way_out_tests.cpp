@@ -113,6 +113,26 @@ TEST(a_far_search_gets_to_a_road_that_a_near_one_does_not) {
     }
 }
 
+// The only gap in a railing is narrow, and may lie between the squares of the search wherever it begins.
+TEST(a_narrow_gap_is_found_wherever_he_stands) {
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {2000, 1000, 0}}, {{-210, -200, 0}, {-200, 200, 150}}, {{-200, 200, 0}, {200, 210, 150}}, {{-200, -210, 0}, {200, -200, 150}},
+                                  {{200, -200, 0}, {210, -30, 150}}, {{200, 30, 0}, {210, 200, 150}}});
+    for (float y = -60; y <= 60; y += 10) {
+        WayOutSearch s;
+        s.onto({0, y, 0}, {{1000, 0, 0}}, {});
+        int steps = 0;
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching && ++steps < 5000) {}
+        CHECK(s.state() == WayOutSearch::State::Found && !s.shutIn());
+    }
+    // Where there is none it says so all the same.
+    const BcmModel shut = boxes({{{-1000, -1000, -20}, {2000, 1000, 0}}, {{-210, -200, 0}, {-200, 200, 150}}, {{-200, 200, 0}, {200, 210, 150}}, {{-200, -210, 0}, {200, -200, 150}}, {{200, -200, 0}, {210, 200, 150}}});
+    WayOutSearch s;
+    s.onto({0, 10, 0}, {{1000, 0, 0}}, {});
+    int steps = 0;
+    while (s.step(shut, NavMesh()) == WayOutSearch::State::Searching && ++steps < 5000) {}
+    CHECK(steps < 5000 && s.shutIn());
+}
+
 // Close to a wall that leans over him he has no room as he stands. That is no reason to find nothing.
 TEST(who_leans_on_a_wall_finds_round_it_as_well) {
     const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{100, -200, 0}, {120, 150, 150}}});

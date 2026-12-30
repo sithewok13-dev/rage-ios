@@ -2381,6 +2381,8 @@ bool Game::ontoRoad(Vec3& on, bool& toCar) {
     return toCar;
 }
 
+constexpr float kRoadIsFree = 600;  // so far one has to get along a road, for it to be a way round
+
 bool Game::leaveShed() {
     const BcmModel& solid = assets_.solids.model();
     const Vec3 feet = motion_.feet;
@@ -2406,17 +2408,25 @@ bool Game::leaveShed() {
         wayOut_ = outSearch_.corners(), downMountain_ = outSearch_.far();
         cutShort(solid, feet, wayOut_, kAstray - 10, fits);
     }
-    const auto leads = [this, to = wayTo_](Vec3 p) {
+    const auto leads = [this, &solid, fits, to = wayTo_](Vec3 p) {
         const std::vector<RoadPoint> way = assets_.roads.route(p, to, RoadNetwork::Use::Walk);
-        return !way.empty() && length(way.front().position - p) < 150;
+        if (way.empty() || length(way.front().position - p) >= 150) return false;
+        // Not back to the same railing, which the roads for people may lead through.
+        std::vector<Vec3> on;
+        for (const RoadPoint& r : way) on.push_back(r.position);
+        return walksAlong(solid, on, kRoadIsFree, fits);
     };
     if (outSearch_.state() == WayOutSearch::State::None) {
         log("no way round found");
-        if (outSearch_.far()) farBefore_.looked(feet);
-        else if (outSearch_.toPlaces()) gapBefore_.looked(feet);
+        constexpr float kFar = 10000, kApart = 300;
+        const bool narrow = std::exchange(outNarrow_, false);
+        if (outSearch_.far()) {
+            farBefore_.looked(feet);
+            // Its squares are larger than the way out of a narrow place may be.
+            if (outSearch_.shutIn()) return outNarrow_ = true, outSearch_.onto(feet, roadNear(feet, kFar, kApart), leads, fits), false;
+        } else if (outSearch_.toPlaces() && !narrow) gapBefore_.looked(feet);
         // High up on a mountain the nearest road is below a cliff, and the way down to another begins far from here.
-        if (!outSearch_.far() && !outOfShed_ && !assets_.roads.empty() && farBefore_.counts(feet)) {
-            constexpr float kFar = 10000, kApart = 300;
+        if (!outSearch_.far() && !narrow && !outOfShed_ && !assets_.roads.empty() && farBefore_.counts(feet)) {
             return outSearch_.onto(feet, roadNear(feet, kFar, kApart), leads, fits, false, true), false;
         }
     }
@@ -2431,7 +2441,7 @@ bool Game::leaveShed() {
     const bool gap = !beyondGap_.empty() && gapBefore_.counts(feet);
     if (!shed && !gap && ((!tries_.stuck() && !walled) || !guide_.known() || walksAlong(solid, guide_.line(), 300, fits))) return false;
     searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
-    outOfShed_ = shed;
+    outOfShed_ = shed, outNarrow_ = false;
     obstacle_.reset();
     if (walled && !tries_.stuck()) wallBefore_.looked(feet);
     if (gap) return outSearch_.onto(feet, beyondGap_, leads, fits), false;

@@ -168,6 +168,34 @@ bool near(float a, float b, float by = 0.02f) { return std::fabs(a - b) <= by; }
 
 }  // namespace
 
+TEST(a_figure_takes_hold_of_something) {
+    Set s;
+    CharacterModel& man = *s.assets.models.at("test/man.md6");
+    man.model.def.tags = {{"", "left_hand", "head", {}}};
+    man.model.def.events = {{"walk", {happening("ae_attachEntity", 10, {"stone", "left_hand"}), happening("ae_detachEntity", 18, {"stone"})}}};
+    s.start(Set::man() + entity("stone", "idDynamicEntity", at(515, 3, 4)));
+    const auto stone = [&] { return s.game->world().find("stone")->origin; };
+    s.set("walk");
+    s.run(0.3f);
+    CHECK(near(stone().x, 515));
+    // A frame is a unit; it lies five units ahead of the hand when that closes.
+    s.run(0.2f);
+    CHECK(stone().x > 517 && stone().x < 522 && near(stone().y, 3) && near(stone().z, 4));
+    s.run(0.6f);
+    const float left = stone().x;
+    CHECK(near(left, 523, 1.1f));
+    s.run(1);
+    CHECK(near(stone().x, left) && !s.game->world().find("stone")->hidden);
+    // Never told to let go of it, he has put it away when he is called again.
+    man.model.def.events = {{"walk", {happening("ae_attachEntity", 10, {"stone", "left_hand"})}}};
+    s.set("walk");
+    s.run(1.5);
+    CHECK(!s.game->world().find("stone")->hidden);
+    s.set("walk");
+    s.run(0.1);
+    CHECK(s.game->world().find("stone")->hidden);
+}
+
 TEST(looking_along_a_joint) {
     for (const GameView& v : {GameView{{1, 2, 3}, 0.5f, 0.3f, 1, 0}, GameView{{}, -2, -1.2f, 1, 3}, GameView{{}, 3, 1.4f, 1, -1.5f}}) {
         const Mat4 want = viewMatrix(v);

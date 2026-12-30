@@ -7,6 +7,13 @@ const std::vector<News>& news() {
         {0,
          "December 30, 2026",
          {
+             "The arrow finds the way off the platform in the feltrite crater.",
+             "Shadows no longer hang in the air at edges, and lamps no longer light what is behind a wall.",
+             "Dust and reflections look cleaner, and what people hold stays in their hands.",
+         }},
+        {1780,
+         "December 30, 2026",
+         {
              "If the app ever ends all of a sudden, Continue mostly takes you back to half a minute before.",
              "Leaving a place and coming back no longer puts you back to a task that is done.",
              "Whoever gets shut in under the platform in the well, or below a lift, gets out.",

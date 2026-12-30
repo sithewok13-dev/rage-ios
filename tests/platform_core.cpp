@@ -222,6 +222,29 @@ TEST(bc1_encoder_round_trips) {
     CHECK(!std::memcmp(px, out, 64));
 }
 
+// A groove along one side of a block, whose slopes lie on both sides of what the flat rest has.
+TEST(bc1_encoder_for_slopes_keeps_what_is_flat) {
+    uint8_t px[64], block[8], out[64];
+    for (int i = 0; i < 16; ++i) {
+        const uint8_t c[4] = {uint8_t(i < 2 ? 40 : i < 4 ? 230 : 128), uint8_t(i % 4 == 0 && i < 4 ? 220 : 128), 160, 90};
+        std::memcpy(px + i * 4, c, 4);
+    }
+    const auto worst = [&] {
+        decodeBC1(block, out);
+        int most = 0;
+        for (int i = 16; i < 64; ++i)
+            if (i % 4 != 3) most = std::max(most, std::abs(out[i] - px[i]));
+        return most;
+    };
+    encodeBC1(px, block);
+    CHECK(worst() > 12);
+    encodeBC1Leaning(px, block);
+    CHECK(worst() <= 5);
+    for (int i = 0; i < 16; ++i) std::memcpy(px + i * 4, px + 60, 4);
+    encodeBC1Leaning(px, block);
+    CHECK(worst() <= 5);
+}
+
 TEST(touch_swipes) {
     TouchInput t;
     t.setViewSize(800, 400);
