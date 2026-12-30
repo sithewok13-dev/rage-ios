@@ -928,11 +928,14 @@ int main() { return check::runAll(); }
 
 // A deep hole beside the way, without anything in it.
 TEST(who_falls_where_nothing_leads_out_is_put_back_up) {
-    for (const bool thing : {false, true}) {
+    // Nothing, a lamp that nothing in the level ever touches, one that something hides, and what can be used.
+    for (const int what : {0, 1, 2, 3}) {
+        const bool thing = what > 1;
         Rig r;
         r.assets.solids.build(boxes({{{-2000, -2000, -20}, {500, 2000, 0}}, {{800, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
                                      {{400, -300, -420}, {900, 300, -400}}, {{480, -170, -400}, {500, 170, -20}}, {{800, -170, -400}, {820, 170, -20}}, {{480, 150, -400}, {820, 170, -20}}, {{480, -170, -400}, {820, -150, -20}}}));
-        CHECK(r.start(thing ? entity("lever", "idProp_Zipline", at(650, 0, -380)) + entity("box", "idMover", at(650, 100, -390) + "clipModelInfo = { clipModelName = \"test/crate\"; }") : std::string()));
+        const std::string lamp = what == 1 || what == 2 ? entity("lamp", "idDynamicEntity", at(650, 100, -390) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }") : "";
+        CHECK(r.start(what == 2 ? lamp + entity("hide", "idTarget_Hide", target("lamp")) : what == 1 ? lamp : thing ? entity("lever", "idProp_Zipline", at(650, 0, -380)) + entity("box", "idMover", at(650, 100, -390) + "clipModelInfo = { clipModelName = \"test/crate\"; }") : std::string()));
         r.run(3);
         r.game->placePlayer({460, 0, 1}, 0);
         r.run(2, forward());

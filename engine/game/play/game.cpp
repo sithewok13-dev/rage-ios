@@ -363,9 +363,9 @@ bool Game::nothingHelps(Aabb pit, float around) const {
         if (in({l.foot, l.foot}) || in({l.landing, l.landing})) return false;
     for (const World::Passage& p : world_->passages())
         if (in({p.a, p.a}) || in({p.b, p.b})) return false;
-    // Whatever can be used, opened, broken or moved there may be the way out. An enemy who came after him is not.
+    // Whatever can be used, opened, broken or moved there may be the way out. An enemy who came after him is not, nor is a lamp.
     for (const Entity& e : world_->entities())
-        if (e.present() && e.id != world_->player() && ((!(e.actor && e.actor->kind == ActorKind::Ai) && in(solids_->boxOf(e.id))) || (in({e.origin, e.origin}) && (doorOf(world_->get(e.id)) || world_->promptOf(e))))) return false;
+        if (e.present() && e.id != world_->player() && !openers_.untouched(*world_, e) && ((!(e.actor && e.actor->kind == ActorKind::Ai) && in(solids_->boxOf(e.id))) || (in({e.origin, e.origin}) && (doorOf(world_->get(e.id)) || world_->promptOf(e))))) return false;
     return true;
 }
 
