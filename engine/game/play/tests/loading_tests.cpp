@@ -37,48 +37,70 @@ size_t threads() {
 
 }  // namespace
 
-// What testPagesComeBack in the simulator stands on: the first place of the made-up game has pages enough to give some up.
+// What checkPagesComeBack in the simulator stands on: the first place of the made-up game has pages enough to give some up.
+// The same order here, with the pools that it has there, and with pages that are not compressed, in case its GPU cannot read
+// ETC2: a warning, all of them back, and hardly any memory left. On a large tablet the floor may get less sharp, but by no
+// more than what manyPagesFile() hides.
 TEST(the_made_up_game_has_pages_to_give_up) {
     const MadeUpGame made;
     LevelRegistry registry;
     registerFormatProviders(registry);
-    bool found = false;
-    for (const LevelRegistry::Entry& e : registry.list(made.at.string())) {
-        if (mapOfLevel(e.info.id) != "game/wasteland1/wasteland1") continue;
-        found = true;
-        LoadOptions options;
-        options.blockFormats = BlockFormats::ETC2;
-        Scene scene;
-        std::string error;
-        CHECK(LevelRegistry::load(e, made.at.string(), options, scene, error));
-        PageStreamer streamer(scene, scene.virtualPoolBytes);
-        const auto bytes = [&] {
-            size_t n = 0;
-            for (const PagePool& p : streamer.pools()) n += p.bytes();
-            return n;
-        };
-        PageStreamer::View view;  // as createPages() has it
-        view.eye = scene.spawn.position + Vec3{0, 0, 1.7f * scene.unitsPerMeter};
-        view.viewProjection = perspectiveReversedInfinite(radians(65), 2, 0.05f * scene.unitsPerMeter) * viewFromAngles(view.eye, scene.spawn.yaw, scene.spawn.pitch);
-        streamer.setView(view);
-        while (streamer.wait()) {
-            std::vector<PageStreamer::Upload> uploads;
-            std::vector<PageStreamer::TableChange> changes;
-            streamer.take(64, uploads, changes);
+    int found = 0;
+    for (const BlockFormats formats : {BlockFormats::ETC2, BlockFormats::None})
+        for (const LevelRegistry::Entry& e : registry.list(made.at.string())) {
+            if (mapOfLevel(e.info.id) != "game/wasteland1/wasteland1") continue;
+            ++found;
+            LoadOptions options;
+            options.blockFormats = formats;
+            options.memoryBudget = 0;  // it does not say how much there is
+            Scene scene;
+            std::string error;
+            CHECK(LevelRegistry::load(e, made.at.string(), options, scene, error));
+            PageStreamer streamer(scene, scene.virtualPoolBytes);
+            const auto bytes = [&] {
+                size_t n = 0;
+                for (const PagePool& p : streamer.pools()) n += p.bytes();
+                return n;
+            };
+            PageStreamer::View view;  // as in the app, on the screen of a large tablet
+            view.eye = scene.spawn.position + Vec3{0, 0, 1.7f * scene.unitsPerMeter};
+            view.viewProjection = perspectiveReversedInfinite(radians(65), 4.0f / 3, 0.05f * scene.unitsPerMeter) * viewFromAngles(view.eye, scene.spawn.yaw, scene.spawn.pitch);
+            view.pixelsPerRadian = 2064 / (2 * std::tan(radians(65) / 2));
+            const auto rest = [&] {
+                streamer.setView(view);
+                while (streamer.wait()) {
+                    std::vector<PageStreamer::Upload> uploads;
+                    std::vector<PageStreamer::TableChange> changes;
+                    streamer.take(64, uploads, changes);
+                }
+                CHECK(streamer.stats().waiting == 0);
+                CHECK(streamer.stats().sharpness < 3);
+            };
+            rest();
+            const size_t all = bytes(), loaded = streamer.stats().loaded;
+            CHECK(all > size_t(40) << 20 && all < size_t(190) << 20 && loaded > 1000);
+            PageRoom room;
+            room.begin(all);
+            // Later it is the same again, but nothing is kept, and what is in view has to be read once more.
+            for (const bool keep : {true, false}) {
+                const double at = keep ? 100 : 200;
+                const size_t less = room.cut(at, bytes());
+                CHECK(less > 0 && less < all / 10 * 7);
+                CHECK(streamer.shrink(less, keep) && bytes() <= less);
+                CHECK(streamer.stats().loaded < loaded && (keep ? streamer.stats().loaded > 0 : streamer.stats().loaded == 0));
+                rest();
+                for (double now = at + 60; keep && bytes() < all && now < at + 60 * 13; now += 60) {
+                    const size_t more = room.more(now, bytes(), size_t(1) << 40);
+                    CHECK(more > bytes());
+                    std::vector<PagePool> to;
+                    for (int i = 0; i < 1000 && (to = streamer.grown(more)).empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                    CHECK(!to.empty() && streamer.grow(to));
+                    rest();
+                }
+                CHECK(!keep || bytes() == all);
+            }
         }
-        const size_t all = bytes(), loaded = streamer.stats().loaded;
-        PageRoom room;
-        room.begin(all);
-        const size_t less = room.cut(100, all);
-        CHECK(less > 0 && loaded > 1000);
-        CHECK(streamer.shrink(less, true) && bytes() <= less);
-        CHECK(streamer.stats().loaded < loaded);  // so there were some in the layers that go
-        std::vector<PagePool> to;
-        for (int i = 0; i < 1000 && (to = streamer.grown(all)).empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        CHECK(!to.empty() && streamer.grow(to) && bytes() == all);
-        break;
-    }
-    CHECK(found);
+    CHECK(found == 2);
 }
 
 TEST(loading_can_be_left_at_any_time) {

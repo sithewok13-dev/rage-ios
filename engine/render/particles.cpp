@@ -63,19 +63,19 @@ float ParticleDef::seconds() const {
     return clampf(most, 0, 30);
 }
 
-void ParticleShow::start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale) {
+void ParticleShow::start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale, float longest) {
     if (!def || !isFinite(at) || !(scale > 0)) return;
     if (running_.size() >= kMostRunning) running_.pop_front();
     const float seconds = def->seconds();
-    running_.push_back({std::move(def), at, {axis[0], axis[1], axis[2]}, scale, 0, seconds, seed_ += 7919});
+    running_.push_back({std::move(def), at, {axis[0], axis[1], axis[2]}, scale, 0, seconds, seed_ += 7919, longest});
 }
 
-void ParticleShow::start(std::shared_ptr<const ParticleDef> def, Vec3 at, Vec3 up, float scale) {
+void ParticleShow::start(std::shared_ptr<const ParticleDef> def, Vec3 at, Vec3 up, float scale, float longest) {
     Vec3 a[3];
     a[2] = normalize(up, {0, 0, 1});
     a[0] = normalize(cross(std::fabs(a[2].z) < 0.9f ? Vec3{0, 0, 1} : Vec3{0, 1, 0}, a[2]));
     a[1] = cross(a[2], a[0]);
-    start(std::move(def), at, a, scale);
+    start(std::move(def), at, a, scale, longest);
 }
 
 Sprite* ParticleShow::mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn) {
@@ -102,7 +102,7 @@ void ParticleShow::draw(DynamicFrame& frame, const SunMap* sun) const {
     }
     for (const Running& r : running_) {
         ParticlePlay p;
-        p.at = r.at, p.scale = r.scale, p.age = r.age, p.seed = r.seed, p.sun = sun;
+        p.at = r.at, p.scale = r.scale, p.age = r.age, p.seed = r.seed, p.sun = sun, p.longest = r.longest;
         for (int i = 0; i < 3; ++i) p.axis[i] = r.axis[i];
         drawParticles(*r.def, p, frame);
     }
@@ -185,6 +185,7 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
             const Vec3 velocity = (world(speed) + gained + down * (g * t)) * r.scale;
 
             o.size = 2 * s.size.at(u, chance.next()) * r.scale, o.aspect = s.aspect.at(u, chance.next());
+            if (r.longest > 0 && o.size > 0) o.aspect = std::min(o.aspect, std::max(1.0f, r.longest / o.size));
             const float angle = s.angle.at(0, chance.next()), any = chance.next() * 360;
             o.turn = radians((angle == 0 ? any : angle) + s.turning.sum(u, chance.next()) * life);
             if (s.facing == ParticleStage::Facing::Flat) {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <thread>
 #include <unordered_set>
 
@@ -105,6 +106,7 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
     // is expanded to RGBA8 on upload.
     if (@available(iOS 16.4, *)) r->nativeBC_ = device.supportsBCTextureCompression;
     r->nativeETC_ = [device supportsFamily:MTLGPUFamilyApple2];
+    r->tryETC2();
 
     NSError* e = nil;
     id<MTLLibrary> lib = [device newDefaultLibrary];
@@ -598,6 +600,87 @@ void MetalRenderer::uploadAround(GpuScene& g) {
     }
 }
 
+#if TARGET_OS_SIMULATOR
+bool MetalRenderer::readBack(NSString* name, id<MTLTexture> first, id<MTLTexture> second, simd_uint4 at, simd_float4 out[2]) {
+    id<MTLLibrary> lib = [device_ newDefaultLibrary];
+    id<MTLFunction> function = [lib newFunctionWithName:name];
+    if (!function || !first || !second) return false;
+    NSError* e = nil;
+    id<MTLComputePipelineState> pipeline = [device_ newComputePipelineStateWithFunction:function error:&e];
+    id<MTLBuffer> result = [device_ newBufferWithLength:2 * sizeof(simd_float4) options:MTLResourceStorageModeShared];
+    if (!pipeline || !result) return false;
+    id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+    id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+    [enc setComputePipelineState:pipeline];
+    [enc setTexture:first atIndex:0];
+    [enc setTexture:second atIndex:1];
+    [enc setBytes:&at length:sizeof(at) atIndex:0];
+    [enc setBuffer:result offset:0 atIndex:1];
+    [enc dispatchThreadgroups:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
+    [enc endEncoding];
+    [cmd commit];
+    [cmd waitUntilCompleted];
+    if (cmd.status != MTLCommandBufferStatusCompleted) return false;
+    memcpy(out, result.contents, 2 * sizeof(simd_float4));
+    return true;
+}
+
+// It says that it can, but what is copied into such a texture may come out black, and with it every level of the game.
+// Every GPU of an iPhone can (Metal feature set tables, Apple2 and later), so nothing of this is done there.
+void MetalRenderer::tryETC2() {
+    if (!nativeETC_ || nativeBC_) return;
+    constexpr NSUInteger kSide = 16, kBytes = kSide * kSide / 2;
+    const uint8_t white[8] = {0xff, 0xff, 0xff, 0, 0, 0, 0, 0};
+    id<MTLBuffer> staging = [device_ newBufferWithLength:kBytes options:MTLResourceStorageModeShared];
+    if (!staging) return;
+    for (NSUInteger i = 0; i < kBytes; ++i) static_cast<uint8_t*>(staging.contents)[i] = white[i % 8];
+    MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatETC2_RGB8 width:kSide height:kSide mipmapped:NO];
+    d.storageMode = MTLStorageModePrivate, d.usage = MTLTextureUsageShaderRead;
+    id<MTLTexture> one = [device_ newTextureWithDescriptor:d];
+    d.textureType = MTLTextureType2DArray, d.arrayLength = 2;
+    id<MTLTexture> many = [device_ newTextureWithDescriptor:d];
+    if (!one || !many) return;
+    id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+    for (id<MTLTexture> t : {one, many})
+        [blit copyFromBuffer:staging
+                   sourceOffset:0
+              sourceBytesPerRow:kSide * 2
+            sourceBytesPerImage:kBytes
+                     sourceSize:MTLSizeMake(kSide, kSide, 1)
+                      toTexture:t
+               destinationSlice:t.arrayLength - 1
+               destinationLevel:0
+              destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [blit endEncoding];
+    [cmd commit];
+    simd_float4 seen[2] = {};
+    const bool read = readBack(@"readTexel", one, many, simd_make_uint4(9, 9, 1, 0), seen);
+    nativeETC_ = read && seen[0].x > 0.9f && seen[1].x > 0.9f;
+    char text[120];
+    std::snprintf(text, sizeof(text), "white in ETC2 reads as %.2f, in a layer as %.2f%s", double(seen[0].x), double(seen[1].x), read ? "" : " (nothing could be read)");
+    triedETC2_ = text;
+}
+
+std::string MetalRenderer::lookAtPages(const std::shared_ptr<GpuScene>& scene) {
+    std::string all = triedETC2_;
+    if (!scene || !scene->streamer || scene->pageTables.empty()) return all + "; no pages";
+    const GpuScene& g = *scene;
+    const uint32_t pool = g.streamer->poolOf(0);
+    const VirtualTextureInfo& v = g.streamer->info(0);
+    simd_float4 seen[2] = {};
+    const bool read = readBack(@"readPage", g.pageTables[0], g.pagePools[pool], simd_make_uint4(v.levels - 1, v.pageSize, 0, 0), seen);
+    char text[240];
+    std::snprintf(text, sizeof(text), "; the coarsest page is tile %.0f %.0f of layer %.0f, level %.0f, and reads as %.3f %.3f %.3f%s; the picture asked for %zu pages, %zu are there",
+                  double(seen[0].x), double(seen[0].y), double(seen[0].z), double(seen[0].w), double(seen[1].x), double(seen[1].y), double(seen[1].z),
+                  read ? "" : " (nothing could be read)", g.feedback ? g.feedback->wanted : size_t(0), g.streamer->stats().loaded);
+    return all + text;
+}
+#else
+void MetalRenderer::tryETC2() {}
+std::string MetalRenderer::lookAtPages(const std::shared_ptr<GpuScene>&) { return std::string(); }
+#endif
+
 bool MetalRenderer::shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, bool keep) {
     GpuScene& g = *scene;
     {
@@ -866,6 +949,7 @@ void MetalRenderer::streamPages(id<MTLCommandBuffer> cmd, GpuScene& g, const Dyn
         std::vector<PageStreamer::Seen> seen;
         for (uint64_t v : unique)
             if (v >> 32) seen.push_back(PageStreamer::Seen::unpack(uint32_t(v), uint32_t(v >> 32)));
+        f.wanted = seen.size();
         g.streamer->addFeedback(seen);
         f.state = 0;
     }

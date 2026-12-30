@@ -114,7 +114,15 @@ bool Campaign::save(Game& game, std::string& error) {
 
 std::vector<uint8_t> Campaign::pack(Game& game) {
     game.store();
-    return story_->save(game.world(), int64_t(std::time(nullptr)));
+    World& world = game.world();
+    const std::optional<Vec3> stood = game.stoodLast();
+    if (!stood) return story_->save(world, int64_t(std::time(nullptr)));
+    const Vec3 at = world.get(world.player())->origin;
+    const Axis axis = world.get(world.player())->axis;
+    world.setTransform(world.player(), *stood, axis);
+    std::vector<uint8_t> packed = story_->save(world, int64_t(std::time(nullptr)));
+    world.setTransform(world.player(), at, axis);
+    return packed;
 }
 
 bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error, const std::string& to) const {

@@ -218,9 +218,28 @@ public:
     }
 
     // What lies and flies about is gone after a pause; the shield's time and the choice are not worth more.
-    void state(StateIo& io) override { io.io(chosen_); }
+    void state(StateIo& io) override {
+        io.io(chosen_);
+        // It is the same vehicle in every level; the first of these is of earlier versions. In a race he has others.
+        if (io.reading() || !story_ || racing_) return;
+        StateIo own;
+        own.io(chosen_);
+        story_->extras()[kWithHim] = std::move(own.bytes());
+    }
+    void begin(Game& g) override {
+        story_ = g.story();
+        if (!story_) return;
+        const auto it = story_->extras().find(kWithHim);
+        if (it == story_->extras().end()) return;
+        StateIo io(it->second);
+        std::string chosen;
+        io.io(chosen);
+        if (!io.failed()) chosen_ = chosen;
+    }
 
 private:
+    static constexpr const char* kWithHim = "vehicle gadget with him";
+    Story* story_ = nullptr;
     const CarGadgetDef* find(Game& g, const std::string& item) {
         const auto [it, fresh] = defs_.try_emplace(item);
         if (fresh && !readCarGadget(*g.assets().decls, item, it->second)) it->second.item.clear();

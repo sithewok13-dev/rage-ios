@@ -66,7 +66,7 @@ inline void writePlayableGame(const std::filesystem::path& root) {
     std::vector<Entry> all;
     const auto file = [&](const std::string& name, const std::string& data) { all.push_back({"file", name, name, data}); };
     const auto decl = [&](const std::string& name, const std::string& data) { file("generated/decls/" + name + ".decl", data); };
-    const float size = 4000;
+    const float size = 8000;  // whoever begins in the middle runs for some twelve seconds until its edge
     for (const char* const map : {"game/wasteland1/wasteland1", "game/wasteland1/wellspring", "game/wasteland1/bash_tv", "game/tracks/dusty8"}) {
         const std::string at = std::string("maps/") + map + "/", name = std::string(map).substr(std::string(map).rfind('/') + 1);
         file(at + "_combo/" + name + ".proc", "mapProcFile005\ninterAreaPortals { 1 0 }\n");
@@ -74,7 +74,7 @@ inline void writePlayableGame(const std::filesystem::path& root) {
         all.push_back({"material", at + "mega.decl", at + "mega.decl", "{\nstageProgram landUniqueBump\nlandDimensions 1\nlandPageFile \"" + name + "\"\n}"});
         all.push_back({"cm", at + "_combo/world", at + "_combo/world.bcm", text(floorCollision(size, 0x1))});
         file(std::string("maps/") + map + ".entities",
-             "Version 3\nentity {\nentityDef start {\nclass = \"idPlayerStart\";\nedit = {\nspawnPosition = { x = 2000; y = 2000; z = 1; }\n}\n}\n}\n");
+             "Version 3\nentity {\nentityDef start {\nclass = \"idPlayerStart\";\nedit = {\nspawnPosition = { x = 4000; y = 4000; z = 1; }\n}\n}\n}\n");
         // The first place has so many that their pools can be made smaller and larger again: testPagesComeBack.
         put("virtualtextures/" + name + ".pages", text(name == "wasteland1" ? manyPagesFile(kLevelsOfPages) : pagesFile()));
         file(std::string("generated/buildgame/") + map + ".mapresources", name == "dusty8" ? levelList({name, "dirttrack_terrain"}) : levelList({name}));  // a track has its ground in a file of its own

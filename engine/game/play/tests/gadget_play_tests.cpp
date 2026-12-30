@@ -2,6 +2,7 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/gadget.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/world/entities_common2.h"
 
 using namespace rig;
 using namespace rage;
@@ -95,6 +96,25 @@ TEST(the_players_machines_leave_his_friends_alone) {
         for (const char* const name : {"near", "between"}) CHECK(!r.bandit(name).dead() && r.game->world().find(name)->actor->health == 100);
         if (item == std::string("deployable/bot")) CHECK(r.bandit("guy").dead());  // it walks round
     }
+}
+
+// Nor does a barrel that he shoots, though it hurts everybody else; what a script blows up asks nobody.
+TEST(a_barrel_that_the_player_shoots_leaves_his_friends_alone) {
+    Yard r;
+    r.files["faction/faction/settlers"] =
+        "{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_LIKE\"; } } } } }";
+    const auto friendAt = [](const char* name, int x, int y) { return entity(name, "idAI2", at(x, y, 0) + facing(1, 0) + "health = 100;\nfaction = { myFaction = \"faction/settlers\"; } factionType = \"FACTIONTYPE_BANDIT\";\n" + carries("weapon/club")); };
+    r.files["damage/boom"] = "{ edit = { minDamage = 50; maxDamage = 50; radius = 300; } }";
+    CHECK(r.start(Yard::guy("guy", 700, 60) + friendAt("near", 700, -60) +
+                  entity("barrel", "idProp_Breakable", at(700, 0, 0) + "clipModelInfo = { size = { x = 40; y = 40; z = 60; } } renderModelInfo = { model = \"barrel\"; } health = 20; explodes = true; explodeDamage = \"boom\";")));
+    World& w = r.game->world();
+    const auto health = [&](const char* name) { return w.find(name)->actor->health; };
+    const float foe = health("guy"), kin = health("near");
+    w.strike(w.find("barrel")->id, {50, {}, w.player()});
+    r.run(0.3);
+    CHECK(health("guy") < foe && health("near") == kin);
+    blast(w, {700, 0, 16}, "boom", w.player());
+    CHECK(health("near") < kin);
 }
 
 TEST(a_booster_does_what_its_upgrades_say) {
@@ -295,6 +315,34 @@ TEST(a_car_is_steered_from_afar_and_set_off) {
     ahead.yaw = 0;
     r.run(8, ahead);
     CHECK(r.logged("lost the car") == 1 && !r.hud().remote && r.hud().gadgets == 0);
+}
+
+// As when he is sent elsewhere while it drives about.
+TEST(a_car_that_was_out_is_with_him_in_the_next_level) {
+    Yard r;
+    CHECK(r.start(""));
+    Story story(*r.assets.decls);
+    GameOptions options;
+    std::string error;
+    options.story = &story;
+    const auto enter = [&](const char* map) {
+        story.goTo(map, "");
+        if (r.game->story()) r.game->store(), story.leave(r.game->world());
+        else story.goThere();
+        r.assets.map = map;
+        r.game = std::make_unique<Game>(r.assets);
+        return r.game->start(options, error);
+    };
+    CHECK(enter("game/one"));
+    r.game->give("vehicle/rcbombcontroller", 2), r.game->give("damageboost/twice", 1);
+    r.run(0.2);
+    CHECK(r.game->useItem("vehicle/rcbombcontroller"));
+    r.run(0.1);
+    CHECK(r.hud().remote && r.game->inventory().count("vehicle/rcbombcontroller") == 1);
+    CHECK(enter("game/two") && r.game->inventory().count("vehicle/rcbombcontroller") == 2);
+    r.run(0.2);
+    CHECK(r.hud().gadgets == 2);  // still the chosen one
+    CHECK(enter("game/one") && r.game->inventory().count("vehicle/rcbombcontroller") == 2);
 }
 
 // The real one is modelled with its middle at zero, not its wheels.

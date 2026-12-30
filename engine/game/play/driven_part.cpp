@@ -44,6 +44,7 @@ public:
     void struck(Game& game, const Harm& harm, Vec3, Vec3, EntityId by) override {
         const Entity* e = game.world().get(id_);
         if (!harm.is(kHarmHealth) || (e && e->actor && e->actor->unhurt)) return;
+        if (settlers && by == game.world().player()) return;  // nothing that he does hurts a friend
         if ((health -= harm.damage) <= 0 && !over) over = true, killer = by;
     }
     bool hostile() const override { return foe && ride && ride->active(); }
@@ -52,7 +53,7 @@ public:
     Game::Car car;
     std::unique_ptr<Ride> ride;
     float health = 1000;
-    bool foe = false, bomb = false;
+    bool foe = false, settlers = false, bomb = false;
     bool there = false, over = false, wreck = false;
     EntityId killer = kNoEntity;
     std::string trigger;
@@ -89,7 +90,8 @@ public:
                 if (d->ride || !own || !sameName(own->name, orders.vehicle)) continue;
                 d->orders = e.id, d->ride = std::make_unique<Ride>(orders, world, roads_);
                 d->trigger = e.fields.text("setup.death.trigger");
-                d->foe = e.fields.text("setup.faction.myFaction").find("bandit") != std::string::npos;
+                const std::string whose = e.fields.text("setup.faction.myFaction");
+                d->foe = whose.find("bandit") != std::string::npos, d->settlers = whose.find("settlers") != std::string::npos;
             }
         }
         for (const Saved& was : std::exchange(saved_, {})) {

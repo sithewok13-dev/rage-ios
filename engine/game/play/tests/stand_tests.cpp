@@ -233,3 +233,24 @@ TEST(one_with_a_way_goes_it_first_and_does_what_is_to_be_done_there) {
     CHECK(r.logged("ScriptCall bell") == 1);
     CHECK(std::fabs(r.where("bob").x - 3400) < 120);
 }
+
+TEST(the_player_cannot_shoot_up_the_vehicle_of_settlers) {
+    for (const char* const whose : {"faction/settlers", "faction/regime", "faction/bandits"}) {
+        Stand r(true);
+        CHECK(r.go(rides(kThere + std::string(" faction = { myFaction = \"") + whose + "\"; }"), "weapon/long", 90));
+        r.run(0.5);
+        World& w = r.game->world();
+        const Vec3 at = r.where("car") + Vec3{0, 0, 20};
+        Game::TargetHit met;
+        Target* const car = r.game->targetOn(at - Vec3{300, 0, 0}, at + Vec3{300, 0, 0}, met);
+        CHECK(car != nullptr);
+        if (!car) continue;
+        r.game->strikeTarget(*car, {1e5f, kHarmHealth}, at, {1, 0, 0}, w.player());
+        r.run(0.2);
+        const bool settlers = whose == std::string("faction/settlers");
+        CHECK((r.logged("blows up") == 1) == !settlers);
+        // Anybody else can.
+        if (settlers) r.game->strikeTarget(*car, {1e5f, kHarmHealth}, at, {1, 0, 0}, kNoEntity), r.run(0.2);
+        CHECK(r.logged("blows up") == 1);
+    }
+}

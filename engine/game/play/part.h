@@ -100,6 +100,7 @@ std::unique_ptr<GamePart> makeOpeningPart();  // opening/opening_part.cpp; befor
 std::unique_ptr<GamePart> makeFilmPart();    // cinematic/film_part.cpp
 std::unique_ptr<GamePart> makeTurretPart();  // turret.cpp
 std::unique_ptr<GamePart> makeScenePart();   // scene_part.cpp
+std::unique_ptr<GamePart> makeMemoryPart();  // bandit_memory.cpp; before the orders, which have the last word
 std::unique_ptr<GamePart> makeOrderPart();   // order_part.cpp; after the turrets, whose gunners have no orders
 std::unique_ptr<GamePart> makeWingstickPart();  // wingstick_game.cpp
 std::unique_ptr<GamePart> makeDropShipPart();    // dropship.cpp
