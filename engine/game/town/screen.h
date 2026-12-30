@@ -70,6 +70,7 @@ public:
     virtual bool pauses() const { return false; }   // the game stands still behind it
     virtual bool moving() const { return false; }   // the page changes by itself
     virtual bool closable() const { return true; }  // not while a bet is on the table
+    virtual int64_t onTable() const { return 0; }   // dollars of the player's that are neither his now nor lost
     void close() { closed_ |= closable(); }
     bool closed() const { return closed_; }
     // What was done in it that counts for the achievements; see play/deeds.h.

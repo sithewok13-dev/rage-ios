@@ -75,6 +75,7 @@ public:
     }
     bool moving() const override { return !rules_ && table_.stage() == Stage::Match; }
     bool closable() const override { return table_.stage() != Stage::Match; }
+    int64_t onTable() const override { return closable() ? 0 : table_.opponent().cost; }
 
 protected:
     bool shortcut(PadKey k) override {
