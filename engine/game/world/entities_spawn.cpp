@@ -12,6 +12,8 @@ constexpr double kLook = 0.25;       // seconds between two looks at whether the
 constexpr int kPatience = 48;        // looks, after which somebody in the way no longer counts
 constexpr int kMostFighting = 12;    // guess: how many may fight at a time before the next has to wait
 constexpr float kNotInFrontOf = 160; // units from the player that a safe spawn keeps
+constexpr float kNotInSight = 590;   // the same where he could see it: 15 m, a guess
+constexpr float kSameFloor = 100;    // units up or down
 
 // A list of names, or an empty one that hides what is inherited.
 Field listOf(const std::string& key, const std::vector<std::string>& names) {
@@ -116,9 +118,17 @@ private:
             const Actor& a = *e.actor;
             fighting += a.kind == ActorKind::Ai && a.inCombat;
             blocked |= box.overlaps({a.box.min + e.origin, a.box.max + e.origin});
-            blocked |= a.kind == ActorKind::Player && self.fields.boolean("spawnEditable.safeSpawnFlag") && lengthSq(e.origin - at) < kNotInFrontOf * kNotInFrontOf;
+            blocked |= a.kind == ActorKind::Player && tooNear(world, self, e.origin, at);
         }
         return fighting < kMostFighting && (!blocked || looks_ >= kPatience);
+    }
+
+    // Nobody comes out of nothing beside the player. The levels ask for that with a flag. Where they do not, only who would
+    // stand at his back waits: before his eyes it is a scene, whose script goes on at once, and from another floor he climbs up.
+    static bool tooNear(const World& world, const Entity& self, Vec3 player, Vec3 at) {
+        const float away = lengthSq(player - at);
+        if (self.fields.boolean("spawnEditable.safeSpawnFlag")) return away < kNotInFrontOf * kNotInFrontOf || (away < kNotInSight * kNotInSight && world.playerSight(at) != World::Sight::None);
+        return away < kNotInFrontOf * kNotInFrontOf && std::fabs(player.z - at.z) < kSameFloor && world.playerSight(at) == World::Sight::Aside;
     }
 
     // What this spawner wants different from the pattern.

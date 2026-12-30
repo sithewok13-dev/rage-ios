@@ -77,6 +77,29 @@ TEST(a_spawner_waits_for_its_time_and_for_room) {
     CHECK(r.made().size() == 5);
 }
 
+TEST(nobody_appears_beside_the_player_out_of_nothing) {
+    using Sight = World::Sight;
+    // Whether somebody has come after so many seconds.
+    const auto comes = [](const char* flag, Vec3 spot, Sight sight, double seconds) {
+        SpawnRig r;
+        CHECK(r.load(entity("door", "idTarget_Spawn", at(int(spot.x), int(spot.y), int(spot.z)) + targets({"raider"}) + kDefs + "spawnEditable = { " + flag + " }")));
+        r.world.spawnPlayer();
+        r.world.setTransform(r.world.player(), {0, 0, 0}, Axis());
+        r.world.setSight([sight](Vec3) { return sight; });
+        r.call("door", 1, seconds);
+        return r.made().size() == 1;
+    };
+    const char *const safe = "safeSpawnFlag = true;", *const plain = "";
+    // With the flag: not near by, and further off only where he could not see it.
+    CHECK(!comes(safe, {100, 0, 0}, Sight::None, 2) && comes(safe, {400, 0, 0}, Sight::None, 0.5));
+    CHECK(!comes(safe, {400, 0, 0}, Sight::Ahead, 2) && !comes(safe, {400, 0, 0}, Sight::Aside, 2) && comes(safe, {700, 0, 0}, Sight::Ahead, 0.5));
+    // Without it: only at his back.
+    CHECK(!comes(plain, {100, 0, 0}, Sight::Aside, 2) && comes(plain, {100, 0, 0}, Sight::Ahead, 0.5) && comes(plain, {100, 0, 0}, Sight::None, 0.5));
+    CHECK(comes(plain, {400, 0, 0}, Sight::Aside, 0.5) && comes(plain, {100, 0, -150}, Sight::Aside, 0.5));
+    // But not for ever: a fight would never end.
+    CHECK(comes(safe, {400, 0, 0}, Sight::Ahead, 14) && comes(plain, {100, 0, 0}, Sight::Aside, 14));
+}
+
 TEST(no_more_than_a_dozen_fight_at_a_time) {
     SpawnRig r;
     CHECK(r.load(entity("many", "idTarget_Spawn", at(0, 0, 0) + targets({"raider"}) + kDefs + "spawnEditable = { maxCount = 0; }")));
