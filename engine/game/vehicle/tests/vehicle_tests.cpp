@@ -608,6 +608,20 @@ TEST(goes_back_along_its_way) {
     CHECK_NEAR(d.v.position().x, -9000, 5);
 }
 
+// In a fight one circles about for minutes. Who loses it does not begin anew where he set out, a kilometer away.
+TEST(goes_back_a_short_way_after_circling_about_in_one_place) {
+    Ground g;
+    Drive d(g.floor(), {-10000, 0, 0});
+    d.run(14, go(1));
+    DriveInput round = go(0.5f);
+    round.steer = 1;
+    d.run(60, round);
+    const Vec3 fell = d.v.position();
+    CHECK(length(fell - Vec3{-10000, 0, 0}) > 6000);
+    d.v.goBack(2500);
+    CHECK(length(d.v.position() - fell) > 2400 && length(d.v.position() - fell) < 4500);
+}
+
 // It would die in there for ever.
 TEST(does_not_go_back_into_the_pit_it_died_in) {
     Ground g;

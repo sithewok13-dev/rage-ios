@@ -2,6 +2,8 @@
 
 namespace rage::game {
 namespace {
+constexpr float kWideApart = 1200;
+constexpr size_t kMostWide = 32;
 constexpr float kFarBack = 3000;    // a way that nobody wants to drive again
 constexpr int kNothingHelps = 5;    // so often put back about here
 
@@ -189,7 +191,7 @@ bool Vehicle::place(Vec3 position, float yaw) {
     if (!ok) s.rotation = upright(yaw, {0, 0, 1}), s.centre = position + rotate(s.rotation, spec_.centreOfMass);
     settleAt(s);
     start_ = s;
-    safe_.clear(), bad_.clear(), again_ = 0;
+    safe_.clear(), wide_.clear(), bad_.clear(), again_ = 0;
     return ok;
 }
 
@@ -243,6 +245,19 @@ bool Vehicle::takeSafe(Safe& out, float least) {
             return out = s, true;
         }
     return false;
+}
+
+// The nearest of them that is not too near.
+bool Vehicle::takeWide(Safe& out, float least) {
+    float best = FLT_MAX;
+    for (Safe s : wide_) {
+        const float far = length(s.centre - centre_);
+        s.centre += rotate(s.rotation, {0, 0, 2});
+        if (far < least || far >= best || isBad(s.centre) || !fits(s) || room(s) != Room::Plenty) continue;
+        best = far, out = s;
+    }
+    if (best == FLT_MAX) return false;
+    return safe_.clear(), true;
 }
 
 void Vehicle::recover() {
@@ -333,7 +348,7 @@ bool Vehicle::makeRoom(bool plenty) {
     if (plenty && room(s) != Room::Plenty) return false;
     settleAt(s);
     start_ = s;
-    safe_.clear();
+    safe_.clear(), wide_.clear();
     return true;
 }
 
@@ -356,7 +371,7 @@ bool Vehicle::moveTo(Vec3 at, float yaw) {
 
 void Vehicle::goBack(float distance) {
     Safe s;
-    if (!takeSafe(s, distance)) {
+    if (!takeSafe(s, distance) && !takeWide(s, distance)) {
         safe_.clear(), s = start_;
         // One can die at the start as well. But whoever died elsewhere, in a pit perhaps, is not to begin anew beside that.
         const bool here = length(start_.centre - centre_) < 200;
@@ -663,6 +678,11 @@ void Vehicle::watch(const DriveInput& in) {
             safe_.push_back({centre_, rotation_});
             if (safe_.size() > 24) safe_.pop_front();
             sinceSafe_ = 0;
+            const auto away = [&](const Safe& s) { return lengthSq(s.centre - centre_); };
+            if (std::none_of(wide_.begin(), wide_.end(), [&](const Safe& s) { return away(s) < kWideApart * kWideApart; })) {
+                wide_.push_back({centre_, rotation_});
+                if (wide_.size() > kMostWide) wide_.erase(std::max_element(wide_.begin(), wide_.end(), [&](const Safe& a, const Safe& b) { return away(a) < away(b); }));
+            }
         }
     }
 }
