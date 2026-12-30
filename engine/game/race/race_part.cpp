@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cmath>
 #include <set>
+#include <utility>
 
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/car_combat.h"
@@ -85,9 +86,9 @@ public:
             one.car->driven = one.car->started = true;
             // Where each stands counts by the one line in a rally, so nobody has a way of his own there.
             RaceLine own = rally() ? course_.line : findLap(course_.paths, course_.stops, uint32_t(g.rng()() | 1));
-            const float side = (seed % 2 ? 1.0f : -1.0f) * g.random(0.2f, 0.9f);
-            one.driver = RaceDriver(own.empty() ? course_.line : std::move(own), side, g.random(kWorst, kBest) * course_.difficulty);
+            one.driver = RaceDriver(own.empty() ? course_.line : std::move(own), 0, 1);
             rivals_.push_back(std::move(one));
+            luck(g, rivals_.size() - 1);
             Racer who;
             who.name = r.name.empty() ? "" : g.assets().strings.get(r.name);
             if (who.name.empty()) who.name = "Racer " + std::to_string(seed + 1);
@@ -113,16 +114,26 @@ public:
         state_ = State::Waiting;
     }
 
+    // How well a rival does this time.
+    void luck(Game& g, size_t i) {
+        const float side = (i % 2 ? -1.0f : 1.0f) * g.random(0.2f, 0.9f);
+        rivals_[i].driver.fares(side, g.random(kWorst, kBest) * course_.difficulty);
+    }
+
     void restart(Game& g) override {
         if (problem_ || state_ == State::None || state_ == State::Left) return;
         screen_.reset();
         state_ = State::Waiting, ready_ = true;
         g.story()->settleVisit(false);
+        // Once more for the same job: it would stay lost, whoever wins now.
+        for (const std::string& job : std::exchange(forfeit_, {}))
+            if (g.world().jobs().state(job) == JobState::Failed) g.world().applyJob(job, JobState::Accepted);
         active_ = 0;
         since_ = clock_ = wrong_ = reset_ = lost_ = 0, shown_ = -1, over_ = false;
         const RaceCourse::Start& first = course_.starts[0];
         g.seat(*g.assets().car, first.at, first.yaw);
         for (size_t i = 0; i < rivals_.size(); ++i) {
+            luck(g, i);  // or whoever has lost to the fastest of them would meet him again and again
             const RaceCourse::Start& s = course_.starts[i + 1];
             Game::Car& c = *rivals_[i].car;
             g.solids().near(s.at, 500, c.ground.placed);
@@ -153,7 +164,7 @@ public:
         state_ = State::Left;
         screen_.reset();
         // Whoever gives up what a job is about has lost it; it may be offered again.
-        if (!over_ && !race_.during.empty()) g.story()->raceOver(race_.name, kNoPlace, &g.world());
+        if (!over_ && (!race_.during.empty() || !race_.atStake.empty())) g.story()->raceOver(race_.name, kNoPlace, &g.world());
         g.hush(kAnnouncer);
         g.story()->endVisit();
         g.log("the race is left");
@@ -170,7 +181,7 @@ public:
         if (state_ == State::Left) {
             if (problem_ && g.story() && !g.story()->leaving()) {
                 g.tell("This race does not work");
-                if (!race_.during.empty()) g.story()->raceOver(race_.name, kNoPlace, &g.world());
+                if (!race_.during.empty() || !race_.atStake.empty()) g.story()->raceOver(race_.name, kNoPlace, &g.world());
                 g.story()->endVisit();
             }
             return;
@@ -574,6 +585,9 @@ private:
         won_.clear();
         for (const RaceDef::Prize& p : race_.prizes)
             if (me.place == 1 && g.story()->count(p.item) == 0) won_.push_back(p.item);
+        forfeit_.clear();
+        for (const std::string& job : race_.atStake)
+            if (g.world().jobs().state(job) == JobState::Accepted) forfeit_.push_back(job);
         g.story()->raceOver(race_.name, me.place, &g.world());
         g.deed("met/race");
         if (me.place == 1) g.deed("won/" + race_.name);
@@ -608,6 +622,7 @@ private:
     }
 
     State state_ = State::None;
+    std::vector<std::string> forfeit_;  // the jobs that were under way when it was over
     bool problem_ = false, ready_ = false, self_ = false, over_ = false, cleared_ = false;
     std::set<EntityId> runners_;  // see ofTrack
     RaceDef race_;

@@ -933,7 +933,73 @@ TEST(a_job_that_is_done_leads_to_whom_it_names_without_a_mark) {
         };
         CHECK(to("jobs/wild/inn/lap") == (here ? "bob" : "inn"));
         CHECK(to("jobs/wild/camp/lap") == (here ? "bob" : "wild"));
+        // Where one is put after losing it, there he is, whatever the job is called.
+        r.files["job/jobs/wild/camp/show"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#bob\"; jobAutoTransitionInfo = { failSpawnInfo = { mapName = \"game/wild/inn.map\"; } } } }";
+        r.world->applyJob("jobs/wild/camp/show", JobState::ReadyToTurnIn);
+        CHECK(to("jobs/wild/camp/show") == (here ? "bob" : "inn"));
     }
+}
+
+// A race that somebody dared him to: who has left it, or lost it, finds the way back to him.
+TEST(a_challenge_that_was_not_won_leads_back_to_who_gave_it) {
+    for (const std::string more : {"", "jobTimerEvent = \"show/one\"; "}) for (const bool here : {true, false}) {
+        Rig r((here ? settler("bob", 500) : std::string()) + entity("inn", "idVolume_ShowGui_Leveltransition", at(700, 0) + "targets = { num = 1; item[0] = \"to_inn\"; }") +
+              entity("to_inn", "idTarget_LevelTransition", "mapName = \"game/wild/inn\"; spawnSpot = \"s\";"));
+        const std::string job = "jobs/wild/inn/dare";
+        r.files["job/" + job] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#bob\"; " + more + "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#win\"; } } } }";
+        CHECK(r.enter());
+        CHECK(!r.story.canFollow(job));
+        r.world->applyJob(job, JobState::Accepted);
+        CHECK(r.story.canFollow(job) == more.empty());
+        if (!more.empty()) continue;
+        r.story.follow(job);
+        const Objective o = r.story.objective(*r.world);
+        const Entity* const e = r.world->get(o.entity);
+        CHECK(o.job == job && o.noteKey == "#win" && e && e->name == (here ? "bob" : "inn") && o.personKey == (here ? "#bob" : ""));
+        // Or to where it is played.
+        Rig stand(settler("bob", 500) + entity("stand", "idInfo", at(-300, 0) + "completionJob = \"" + job + "\";"));
+        stand.files["job/" + job] = r.files["job/" + job];
+        CHECK(stand.enter());
+        stand.world->applyJob(job, JobState::Accepted), stand.story.follow(job);
+        CHECK(stand.story.objective(*stand.world).entity == stand.world->find("stand")->id);
+    }
+}
+
+// "See what he needs" is over once he has told, but only says so in what he then gives.
+TEST(a_job_that_names_nobody_leads_to_who_ends_it) {
+    for (const bool offers : {true, false}) {
+        Rig r(settler("bob", 500) + entity("out", "idVolume_ShowGui_Leveltransition", at(700, 0) + "targets = { num = 1; item[0] = \"to_wild\"; }") + entity("to_wild", "idTarget_LevelTransition", "mapName = \"game/wild/wild\"; spawnSpot = \"s\";"));
+        r.files["job/jobs/see"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_outside\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; triggerMessage = \"#see\"; } } } }";
+        r.files["job/jobs/first"] = "{ edit = { } }";
+        r.files["job/jobs/wheels"] = "{ edit = { preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/first\"; } } acceptRewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBCOMPLETION\"; jobDecl = \"jobs/see\"; } } } }";
+        r.files["aiplayerinteraction/talk/bob"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"b\"; interactionJob = \"jobs/wheels\"; } } } }";
+        CHECK(r.enter());
+        r.world->applyJob("jobs/see", JobState::Accepted);
+        if (offers) r.world->applyJob("jobs/first", JobState::Completed);
+        r.story.follow("jobs/see");
+        const Objective o = r.story.objective(*r.world);
+        const Entity* const e = r.world->get(o.entity);
+        CHECK(o.job == "jobs/see" && o.noteKey == "#see" && e && e->name == (offers ? "bob" : "out"));
+    }
+}
+
+// Behind a door that opens when somebody has said his piece, what was picked from elsewhere has to wait.
+TEST(what_opens_the_only_way_out_comes_before_a_job_from_elsewhere) {
+    Rig r(settler("bob", 500) + entity("out", "idVolume_ShowGui_Leveltransition", at(700, 0) + "availableJobDecl = \"jobs/next\"; targets = { num = 1; item[0] = \"to_wild\"; }") + entity("to_wild", "idTarget_LevelTransition", "mapName = \"game/wild/wild\"; spawnSpot = \"s\";"));
+    r.files["job/jobs/far"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_outside\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#far\"; } } } }";
+    r.files["job/jobs/next"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    r.files["aiplayerinteraction/talk/bob"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"b\"; interactionJob = \"jobs/next\"; } } } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/far", JobState::Accepted);
+    r.story.follow("jobs/far");
+    const auto to = [&] {
+        const Objective o = r.story.objective(*r.world);
+        const Entity* const e = r.world->get(o.entity);
+        return e ? e->name : "";
+    };
+    CHECK(to() == "bob" && r.story.followed() == "jobs/far");
+    r.world->applyJob("jobs/next", JobState::Accepted);
+    CHECK(to() == "out");
 }
 
 // The main story goes on with somebody in another level, and only has a mark there.

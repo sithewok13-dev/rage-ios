@@ -11,6 +11,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kPosedWithin = 1500;  // further off nobody sees or hears the player
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kFromBoard = 260;    // so far away one reads no more
 constexpr float kWholeRoom = 1000, kReachInRoom = 600;
@@ -410,6 +411,8 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     }
     if (!present_ || life_ != e->life) begin(all, world);
     age_ += dt;
+    // As the last step left him, before anything of this one comes to it. Where every step is drawn he has that already.
+    if (length(who.feet - feet_) < kPosedWithin) palette();
     feet_ = e->origin;
     carried_.reset();
     if (world.get(e->bindParent)) carried_ = e->axis, yaw_ = home_ = std::atan2(e->axis.x.y, e->axis.x.x);
@@ -472,7 +475,7 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     gaze_.reset();
     if (!focus_.empty())
         if (Entity* f = world.find(focus_)) {
-            const Person* other = all.find(f->id);
+            Person* other = all.find(f->id);
             gaze_ = f->id == world.player() ? who.eye : other && other != this ? other->head() : f->origin;
         }
     if (!acting_ && !speaking_ && !waiting_) roam(all, world, dt);
@@ -565,7 +568,9 @@ void Person::animate(People& all, float dt, const Listener& who) {
     posed_ = false;
 }
 
-Vec3 Person::head() const {
+// Whoever is out of view, or in a program that draws nothing, has eyes as well: whether they see the player depends on it.
+Vec3 Person::head() {
+    palette();
     if (model_ && !joints_.empty())
         if (const JointGroup* g = model_->def.group("focusGroup", "look_focus"); g && !g->members.empty())
             if (const int j = model_->skeleton.find(g->members[0].joint); j >= 0 && size_t(j) < joints_.size())
@@ -649,7 +654,7 @@ void People::enter(World& world) {
         if (isFriendly(e)) people_.emplace_back().entity_ = e.id;
 }
 
-void People::cue(const Person& p, const std::string& sample) { cues_.push_back({p.entity_, sample, p.head(), p.why_ != Person::Reason::Greeting && p.why_ != Person::Reason::Bye, kNoEntity}); }
+void People::cue(Person& p, const std::string& sample) { cues_.push_back({p.entity_, sample, p.head(), p.why_ != Person::Reason::Greeting && p.why_ != Person::Reason::Bye, kNoEntity}); }
 
 Person* People::find(EntityId entity) {
     for (Person& p : people_)

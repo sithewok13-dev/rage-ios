@@ -297,6 +297,7 @@ TEST(a_level_does_not_begin_anew_while_something_else_is_under_way_there) {
 TEST(a_job_brings_the_player_there_and_back) {
     Rig r;
     addErrands(r.files);
+    r.files["job/jobs/elsewhere"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark_far\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#far\"; } } } }";
     r.story.newGame("town", "spot_a");
     CHECK(r.enter());
     // The cave as the campaign knows it.
@@ -327,6 +328,12 @@ TEST(a_job_brings_the_player_there_and_back) {
         CHECK(x->enter());
         CHECK(x->world->layerOn("lay/errand") && !x->world->layerOn("lay/new") && !x->world->find("other")->hidden);
         CHECK_NEAR(x->world->get(x->world->player())->origin.x, 700, 0.1);
+        // What he picked before has to wait: there is no way to it from here.
+        const std::string goes = x->story.objective(*x->world).job;
+        x->world->applyJob("jobs/elsewhere", JobState::Accepted);
+        x->story.follow("jobs/elsewhere");
+        CHECK(x->story.followed() == "jobs/elsewhere" && x->story.objective(*x->world).job == goes);
+        x->story.follow("");
         x->story.extras()["part x game/cave"] = {9};
         auto half = x->again();
         CHECK(half->story.trip() && half->world->layerOn("lay/errand"));
@@ -804,6 +811,67 @@ TEST(a_job_of_the_other_country_leads_to_the_ferryman) {
     }
 }
 
+TEST(a_job_that_waits_for_another_leads_to_where_that_goes_on) {
+    // Whoever gave the first one is no goal either: he only says that it is not done yet.
+    for (const bool giver : {false, true}) for (const bool taken : {true, false}) {
+        Rig r;
+        r.files["job/jobs/car"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/race\"; } } } }";
+        r.files["job/jobs/race"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/letter\"; } } } }";
+        r.files["job/jobs/letter"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+        // The one has its mark outside, the other one somebody in here.
+        r.files["jobnotes/note/car"] = std::string("{ edit = { jobDeclReference = \"jobs/car\"; hudInformation = \"#car\"; waypointEntOverride = \"") + std::string(giver ? "boss" : "mark_outside") + "\"; } }";
+        r.files["jobnotes/note/letter"] = "{ edit = { jobDeclReference = \"jobs/letter\"; hudInformation = \"#letter\"; waypointEntOverride = \"producer\"; } }";
+        r.files["map/game/show"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("producer", "idAI2", at(400, 0)) +
+                                   entity("boss", "idAI2", at(200, 0) + "npcName = \"#boss\"; aiEditable = { interactions = { playerInteraction = \"talk/boss\"; } }") +
+                                   entity("out", "idVolume_ShowGui_Leveltransition", at(-300, 0) + kBox + "targets = { num = 1; item[0] = \"to_west\"; }") +
+                                   entity("to_west", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/west/west\";");
+        r.files["aiplayerinteraction/talk/boss"] = "{ edit = { interactList = { num = 1; item[0] = { interactionJob = \"jobs/car\"; interactionJobVO = { jobInProgressVO = \"vo/not_yet\"; } } } } }";
+        r.story.newGame("game/show", "spot");
+        CHECK(r.enter());
+        if (taken) r.world->applyJob("jobs/letter", JobState::Accepted), r.world->jobs().giveNote("note/letter");
+        r.world->applyJob("jobs/car", JobState::Accepted), r.world->jobs().giveNote("note/car");
+        r.story.follow("jobs/car");
+        const Objective o = r.story.objective(*r.world);
+        CHECK(o.job == "jobs/car" && o.noteKey == "#car" && r.story.followed() == "jobs/car");
+        CHECK(!taken || (o.hasPlace && o.entity == r.world->find("producer")->id));
+        CHECK(taken || !o.hasPlace || o.entity == r.world->find(giver ? "boss" : "out")->id);
+    }
+}
+
+TEST(what_was_picked_leads_out_also_where_all_doors_lead_into_the_town) {
+    Rig r;
+    r.files["job/jobs/bounty"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#sally\"; readyToTurnInMiniMapCompletionEnt = { num = 1; item[0] = \"mark_far\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";
+    r.files["map/game/well"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("out", "idVolume_ShowGui_Leveltransition", at(-300, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                               entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/west/town\";");
+    r.story.newGame("game/well", "spot");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/bounty", JobState::ReadyToTurnIn);
+    r.story.follow("jobs/bounty");
+    CHECK(r.story.objective(*r.world).entity == r.world->find("out")->id);
+}
+
+TEST(what_is_picked_inside_goes_before_what_the_place_is_about) {
+    Rig r;
+    r.files["map/game/town"] = entity("spot", "idPlayerStart", at(0, 0)) + entity("done", "idTarget_Job", "jobDecl = \"jobs/drain\"; action = \"TARGETJOB_COMPLETED\";");
+    r.story.newGame("game/town", "spot");
+    r.files["job/jobs/drain"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; relevantMaps = { num = 1; item[0] = \"maps/game/game/town.map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#drain\"; } } } }";
+    r.files["job/jobs/main"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    r.files["jobnotes/note/main"] = "{ edit = { jobDeclReference = \"jobs/main\"; hudInformation = \"#main\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/drain", JobState::Accepted), r.world->applyJob("jobs/main", JobState::Accepted);
+    r.world->jobs().giveNote("note/main");
+    CHECK(r.story.objective(*r.world).job == "jobs/drain");
+    r.story.follow("jobs/main");
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
+    r.story.follow("");
+    CHECK(r.story.objective(*r.world).job == "jobs/drain");
+    // Picked before he came in here, the place comes first.
+    r.story.follow("jobs/main");
+    r.story.goTo("game/cellar", ""), CHECK(r.story.goThere());
+    r.story.goTo("game/town", ""), CHECK(r.story.goThere());
+    CHECK(r.story.followed() == "jobs/main" && r.story.objective(*r.world).job == "jobs/drain");
+}
+
 TEST(a_note_leads_to_what_gives_the_next_one) {
     Rig r;
     r.files["job/jobs/blast"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"cave_door_outside\"; } "
@@ -1133,6 +1201,28 @@ TEST(starting_further_on) {
         }
     }
     CHECK(!startAtStep(r.story, r.decls, "nowhere") && r.story.jobs().state("jobs/wasteland1/hagar/dans_message") == JobState::Completed);
+}
+
+// Else whoever fails has one more of them with every try, and is asked for only one.
+TEST(what_a_job_lends_goes_back_when_it_fails) {
+    Rig r;
+    r.files["job/jobs/lent"] =
+        "{ edit = { acceptRewards = { num = 2; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/jobitems/flare\"; count = 2; }"
+        " item[1] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/coin\"; count = 5; } }"
+        " readyRewards = { num = 1; item[0] = { reward = \"JOBREWARD_ITEM_REMOVE\"; inventoryDecl = \"inventory/jobitems/flare\"; count = 2; } } } }";
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    const int coins = r.story.count("inventory/coin");
+    for (int i = 1; i <= 3; ++i) {
+        r.world->applyJob("jobs/lent", JobState::Accepted), r.steps(1);
+        CHECK(r.story.count("inventory/jobitems/flare") == 2 && r.story.count("inventory/coin") == coins + 5 * i);
+        if (i == 2) r.story.give("inventory/jobitems/flare", -1);  // one is used up
+        if (i == 3) break;
+        r.world->applyJob("jobs/lent", JobState::Failed), r.steps(1);
+        CHECK(r.story.count("inventory/jobitems/flare") == 0 && r.story.count("inventory/coin") == coins + 5 * i);  // the rest is his
+    }
+    r.world->applyJob("jobs/lent", JobState::ReadyToTurnIn), r.steps(1);
+    CHECK(r.story.count("inventory/jobitems/flare") == 0);
 }
 
 TEST(a_note_about_a_job_nobody_took) {

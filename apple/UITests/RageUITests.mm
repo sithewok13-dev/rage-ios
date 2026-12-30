@@ -1338,7 +1338,8 @@ static const NSTimeInterval kPatience = 90;
     // The first page and the guide behind it, on every device, with the largest text and with the usual one.
     for (NSArray<NSString*>* text in @[ @[ @"UICTContentSizeCategoryAccessibilityXXXL", @"-large" ], @[ @"UICTContentSizeCategoryL", @"" ] ]) {
         [self launch:[start arrayByAddingObjectsFromArray:@[ @"-UIPreferredContentSizeCategoryName", text[0] ]]];
-        XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience] && how.isHittable);
+        // Not in the same moment as the page: it may still be turning.
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return choose.exists && how.exists && how.isHittable; }]);
         [self screenshot:[@"look-setup-1-add" stringByAppendingString:text[1]]];
         [self press:how for:[_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label == 'Getting started'"]].firstMatch];
         [NSThread sleepForTimeInterval:1];
