@@ -1,5 +1,6 @@
 // Fights between vehicles, in a level made up for it. The rules without a Game are tested in vehicle/tests.
 #include "engine/game/play/car_combat.h"
+#include "engine/game/play/deeds.h"
 #include "engine/game/world/script_acts.h"
 
 #include "engine/game/play/part.h"
@@ -73,7 +74,7 @@ struct Road : Rig {
     }
     bool go(const std::string& entities) {
         GameOptions o;
-        o.story = story.get();
+        o.story = story.get(), o.deeds = &deeds;
         return start(entity("car", "idVehicle_Car", at(200, 0, 10) + "keys = \"" + std::string(kMine) + "\";") + entities, o);
     }
     CarCombat& cars() { return *CarCombat::of(*game); }
@@ -103,6 +104,7 @@ struct Road : Rig {
     }
     std::shared_ptr<GameAssets::Car> foe;
     std::unique_ptr<Story> story;
+    Deeds deeds;
 };
 
 using State = CarCombat::Foe::State;
@@ -545,6 +547,39 @@ TEST(vehicles_of_the_last_drive_stay_where_they_are_when_the_player_falls) {
     r.board();
     fallsNear(r, "foe", home);
     CHECK(length(r.foeOf("foe").at - home) > 1000 && r.logged("is back at its place") == 0);
+}
+
+TEST(vehicles_on_an_errand_stay_where_they_are_when_the_player_falls) {
+    Road r;
+    const Vec3 home{2000, 5500, 10};
+    std::string foe = Road::enemy("foe", 2000, 5500);
+    const std::string waits = "VEHICLE_AMBUSH";
+    foe.replace(foe.find(waits), waits.size(), "VEHICLE_METEOR_SHOWER");
+    CHECK(r.begin(foe));
+    r.board();
+    fallsNear(r, "foe", home);
+    CHECK(length(r.foeOf("foe").at - home) > 1000 && r.logged("is back at its place") == 0);
+}
+
+TEST(a_wreck_counts_once_although_the_vehicle_went_back_to_its_place) {
+    Road r;
+    const Vec3 home{2000, 5500, 10};
+    CHECK(r.begin(Road::enemy("foe", 2000, 5500)));
+    r.board();
+    const auto kills = [&] { return r.deeds.count("RAGE_STAT_VEHICLE_KILLS"); };
+    const auto before = kills();
+    ProjectileDef bang;
+    bang.name = "test", bang.blast = 5000, bang.blastRadius = 500;
+    fallsNear(r, "foe", home);
+    CHECK(r.logged("is back at its place") == 1 && kills() == before);
+    r.game->explode(bang, r.foeOf("foe").at + Vec3{0, 0, 60}, r.game->world().player());
+    r.run(0.2);
+    CHECK(r.foeOf("foe").state == State::Wreck && kills() == before + 1);
+    // And one that is a wreck neither goes back nor counts again when he falls once more.
+    r.game->hurtPlayer(9000, {3000, 0, 40}, kNoEntity);
+    for (int i = 0; i < 600 && !r.game->playerAlive(); ++i) r.run(1 / 60.0);
+    r.run(1);
+    CHECK(r.game->playerAlive() && r.logged("is back at its place") == 1 && kills() == before + 1);
 }
 
 TEST(the_vehicle_has_music_that_grows_wild_in_a_fight) {
