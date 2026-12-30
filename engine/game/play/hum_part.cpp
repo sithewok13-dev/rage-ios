@@ -10,6 +10,7 @@ namespace {
 constexpr uint64_t kHumKey = 0x48554d0000000000ull;
 constexpr float kHeard = 4096;  // units; none of these is made to be heard farther
 constexpr float kBreast = 45;   // above the feet
+constexpr double kSame = 0.2;   // seconds: what a script lets sound with the move is not heard twice
 
 struct Alive {
     EntityId id = kNoEntity;
@@ -23,6 +24,8 @@ struct Moves {
     bool startsOn = false, goesOn = false;
     MovePhase was = MovePhase::Still;
     bool known = false;  // what it did a step ago
+    std::string told;    // the level's script had it make this sound
+    double toldAt = 0;
 };
 
 class HumPart : public GamePart {
@@ -31,6 +34,12 @@ class HumPart : public GamePart {
     static bool loops(Game& g, const std::string& sound) {
         const Field* f = sound.empty() ? nullptr : g.assets().decls->find("sound", sound);
         return f && f->text("edit.parms.soundShaderFlags").find("SSF_LOOPING") != std::string::npos;
+    }
+
+    void event(Game& g, const Event& e) override {
+        if (e.type != Event::Type::Signal || e.text.compare(0, 13, "script sound ") != 0) return;
+        for (Moves& m : moves_)
+            if (m.id == e.entity) m.told = e.text2, m.toldAt = g.world().seconds();
     }
 
     void step(Game& g, const GameInput&) override {
@@ -66,14 +75,14 @@ class HumPart : public GamePart {
             m.was = is, m.known = true;
             if (is == Phase::Still && was == Phase::Still) continue;
             const auto once = [&](const std::string& s) {
-                if (!s.empty()) g.sound(s, e->origin, uint64_t(m.id));
+                if (!s.empty() && (s != m.told || g.world().seconds() > m.toldAt + kSame)) g.sound(s, e->origin, uint64_t(m.id));
             };
             const bool begins = was == Phase::Still || (was == Phase::SlowingDown && is != was && is != Phase::Still);
             if (begins && !m.startsOn) once(m.starts);
             if (is == Phase::Steady && (begins || was != is) && !m.goesOn) once(m.goes);
             if ((is == Phase::SlowingDown || is == Phase::Still) && was != Phase::SlowingDown) once(m.stops);
             const std::string* on = is == Phase::SpeedingUp && m.startsOn ? &m.starts : is == Phase::Steady && m.goesOn ? &m.goes : nullptr;
-            if (on && lengthSq(e->origin - ear) < kHeard * kHeard) g.hum(kHumKey + uint64_t(m.id), *on, e->origin, 0, 0);
+            if (on && *on != m.told && lengthSq(e->origin - ear) < kHeard * kHeard) g.hum(kHumKey + uint64_t(m.id), *on, e->origin, 0, 0);
         }
     }
 

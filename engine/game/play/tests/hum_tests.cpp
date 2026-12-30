@@ -84,3 +84,14 @@ TEST(what_a_script_moves_is_heard_too) {
     r.run(0.7);
     CHECK(r.game->hums().empty() && r.heard() == "out ");
 }
+
+TEST(what_a_script_lets_sound_with_a_move_is_heard_once) {
+    Humming r;
+    r.assets.script = "object lift { void onTrigger( entity a ); };\nvoid lift::onTrigger( entity a ) { self.startSoundShader( \"in\", 1 ); self.time( 2 ); self.move( DIR_UP, 100 ); }\n";
+    CHECK(r.start(entity("world", "idWorldspawn", "") + entity("arm", "idMover", at(600, 0, 0) + "scriptObject = { type = \"lift\"; } sndAccel = \"in\"; sndMove = \"goes\";")));
+    r.run(0.5);
+    r.game->world().activateByName("arm", r.game->world().player());
+    r.run(0.5);
+    const std::string s = r.heard();
+    CHECK(s == "in goes " || s == "goes in ");
+}
