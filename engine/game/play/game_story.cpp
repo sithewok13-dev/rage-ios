@@ -47,6 +47,7 @@ constexpr float kInSight = 400;          // so near the goal nobody has to be le
 constexpr float kInTheThing = 60;         // what the goal is in may reach that far
 constexpr float kLookAbout = 3;           // seconds that somebody has who goes on with a saved game
 constexpr float kSaveEvery = 60;          // seconds
+constexpr float kSpareEvery = 30;  // of play between two for an end without warning
 constexpr float kFitToGoOn = 0.4f;         // of the health: with less nobody goes on in the middle of a fight
 constexpr float kJumpBack = 200, kDropBack = 120;  // of whoever is saved in the air
 constexpr float kCarBack = 4000;           // the same of a vehicle
@@ -436,7 +437,7 @@ bool Game::takeSaveWish() {
 }
 
 bool Game::takeSpareWish() {
-    if (sinceSpare_ < kSaveEvery || calm() || !canLeave()) return false;
+    if (sinceSpare_ < kSpareEvery || !canLeave()) return false;
     sinceSpare_ = 0;
     return true;
 }

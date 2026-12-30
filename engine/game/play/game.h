@@ -369,7 +369,7 @@ public:
     // True once after something worth saving, as soon as it is calm, and otherwise now and then.
     bool takeSaveWish();
     void wishSave() { saveWish_ = true; }
-    // He could not be saved for a while, but whoever has to leave could be: for Campaign::writeSudden.
+    // More often than that, and wherever somebody who has to leave could be saved: for Campaign::writeSudden.
     bool takeSpareWish();
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }

@@ -465,7 +465,7 @@ public:
 
     // What would be lost if the app went to the background now and was ended there, and if it broke off without a chance to save.
     struct Loss {
-        size_t steps = 0, much = 0, longest = 0;
+        size_t steps = 0, much = 0, more = 0, longest = 0;
         std::string where;
     };
     std::map<std::string, Loss> lost;
@@ -473,20 +473,22 @@ public:
     size_t unsaved = 0, unspared = 0;  // steps since the last save; since one of either kind
     void risk() {
         ++unsaved, ++unspared;
+        if (credits) return;  // there is nothing left to lose
         const auto note = [&](const std::string& what, size_t n) {
             Loss& l = lost[what];
-            ++l.steps, l.much += n > size_t(30 * kTicksPerSecond);
+            ++l.steps, l.much += n > size_t(30 * kTicksPerSecond), l.more += n > size_t(60 * kTicksPerSecond);
             if (n > l.longest) l.longest = n, l.where = level + ", " + std::to_string(int(time())) + " s";
         };
         const char* why = game->whyNot();
-        note(why ? std::string("not saved: ") + why : "saved", why ? unsaved : 0);
-        if (why && level.find("/tracks/") != std::string::npos) note("  of that on a race track", unsaved);
+        note(why ? std::string("not saved: ") + why : "saved", why ? unspared : 0);
+        note("put away at any moment", why ? unspared : 0);
+        if (why && level.find("/tracks/") != std::string::npos) note("  of that on a race track", unspared);
         note("broken off at any moment", unspared);
         note("  without the save for that", unsaved);
     }
     void printLosses() const {
         std::printf("LOSS %zu saves for a sudden end, slowest %.1f ms to pack\n", spared, slowestSpare);
-        for (const auto& [what, l] : lost) std::printf("LOSS %-44s %8zu steps, %6zu of them more than 30 s, longest %4.0f s in %s\n", what.c_str(), l.steps, l.much, double(l.longest) / kTicksPerSecond, l.where.c_str());
+        for (const auto& [what, l] : lost) std::printf("LOSS %-44s %8zu steps, %6zu of them more than 30 s, %6zu more than a minute, longest %4.0f s in %s\n", what.c_str(), l.steps, l.much, l.more, double(l.longest) / kTicksPerSecond, l.where.c_str());
     }
 
     // Goes on where the campaign is. `again`: in the same level as before.

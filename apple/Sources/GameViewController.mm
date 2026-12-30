@@ -2114,7 +2114,7 @@ static uint64_t ownState(uint64_t* bytes) {
     });
 }
 
-// Where he cannot be saved for good, see game::suddenSave. Nobody is told if it fails.
+// Beside the real save and more often, see game::suddenSave. Nobody is told if it fails.
 - (void)saveForSuddenEnd {
     if (![self ownGame] || _savingTo) return;
     const std::shared_ptr<game::Campaign> campaign = _level->campaign;

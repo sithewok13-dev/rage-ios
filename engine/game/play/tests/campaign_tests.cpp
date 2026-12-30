@@ -2014,7 +2014,7 @@ TEST(a_long_fight_is_kept_for_a_sudden_end) {
         CHECK(t.campaign.writeSudden(t.campaign.pack(t.game()), error) && error.empty());
         CHECK(t.game().world().get(t.game().world().player())->actor->health == health);
     }
-    CHECK(spares == 2);
+    CHECK(spares == 4);
 }
 
 // Its nose stands against a wall, and the way leads back.
