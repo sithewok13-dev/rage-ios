@@ -109,7 +109,8 @@ public:
     // For where it was left, once everything that stands there is known: out of what it is in, to where it can drive
     // off; `plenty`: to where there is room on all sides. True if that moved it.
     bool makeRoom(bool plenty = false);
-    bool wedged() const { return room({centre_, rotation_}) == Room::None; }  // that is when makeRoom() looks for a place, which may take long
+    // That is when makeRoom() looks for a place, which may take long. The answer is kept while it stands still and so does all around.
+    bool wedged() const;
     // Looks for that place beforehand, a few at a time, so that makeRoom() need not take long. Good for where it stands now.
     void lookAround(int places);
     bool looked() const { return around_.on && around_.done; }
@@ -204,6 +205,13 @@ private:
 
     const VehicleSpec& spec_;
     const VehicleGround& ground_;
+    struct Stood {
+        Vec3 centre;
+        Quat rotation;
+        std::vector<VehicleGround::Placed> placed;
+        bool known = false, wedged = false;
+    };
+    mutable Stood stood_;  // when it was last asked whether it is wedged
     std::vector<Ball> balls_;  // the body, for collisions; in model space
     Vec3 inverseInertia_;      // about the body's axes; the mass is 1
     float wheelbase_ = 70, frontGrip_ = 1;
