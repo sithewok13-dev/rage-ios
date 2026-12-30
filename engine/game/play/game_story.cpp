@@ -431,7 +431,13 @@ bool Game::calm() const {
 bool Game::takeSaveWish() {
     if ((!saveWish_ && sinceSave_ < kSaveEvery) || !calm()) return false;
     saveWish_ = false;
-    sinceSave_ = 0;
+    sinceSave_ = sinceSpare_ = 0;
+    return true;
+}
+
+bool Game::takeSpareWish() {
+    if (sinceSpare_ < kSaveEvery || calm() || !canLeave()) return false;
+    sinceSpare_ = 0;
     return true;
 }
 
@@ -497,7 +503,7 @@ void Game::stepStand() {
 }
 
 void Game::stepStory(const GameInput& in) {
-    sinceSave_ += kStep;
+    sinceSave_ += kStep, sinceSpare_ += kStep;
     Listener who;
     who.feet = motion_.feet, who.eye = playerEye(), who.yaw = yaw_;
     // Some stand in what only keeps the enemies from seeing them; that is no wall.

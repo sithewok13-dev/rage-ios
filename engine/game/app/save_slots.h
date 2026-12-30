@@ -26,6 +26,11 @@ struct SaveSlot {
 };
 using SaveSlots = std::array<SaveSlot, kSaveSlots>;
 
+// After an end without warning: what was written shortly before, if it is further on than the slot's last save, see
+// story/save_history.h. Not `good` if there is none.
+SaveSlot suddenOf(const SaveSlot& slot);
+void deleteSuddens(const std::string& folder);  // after an end that was none of that kind
+
 std::string slotFile(const std::string& folder, int slot);  // slot from 0
 SaveSlots readSlots(const std::string& folder);
 // The entrances of a slot are those of its last save. A game that is being played may have gone back to another one since,

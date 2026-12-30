@@ -90,6 +90,7 @@ const char* kUsage =
     "  --twins-do COMMANDS     what both of them do, in one word: \"close census wait 25\"\n"
     "  --losses       at the end: how much would be lost if the app was put away and ended, over all moments, and by what keeps\n"
     "                 it from saving\n"
+    "  --no-spares    without the saves for an end without warning\n"
     "  --stop         at the first failure\n"
     "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
@@ -439,13 +440,25 @@ public:
     int thumbs = 0;     // steps since the last pair of arrows
     bool lies = false;
 
+    // The other one, for an end without warning.
+    void saveSpare() {
+        if (!spares || !campaign || !campaign->keeps() || game->leaving() || !game->takeSpareWish()) return;
+        const auto t = std::chrono::steady_clock::now();
+        const std::vector<uint8_t> packed = campaign->pack(*game);
+        slowestSpare = std::max(slowestSpare, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
+        if (std::string error; !campaign->writeSudden(packed, error)) std::printf("FAILED to save: %s\n", error.c_str()), ++broken;
+        unspared = 0, ++spared;
+    }
+    bool spares = true;
+    size_t spared = 0;
+    double slowestSpare = 0;
     bool save(std::string& error) {
         const auto since = [t = std::chrono::steady_clock::now()] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); };
         const std::vector<uint8_t> packed = campaign->pack(*game);
         const double pack = since();  // the app does the rest beside the game
         if (!campaign->write(packed, error)) return false;
         slowestPack = std::max(slowestPack, pack), slowestSave = std::max(slowestSave, since());
-        unsaved = 0;
+        unsaved = unspared = 0;
         return ++saves, true;
     }
     const std::vector<Material>& materials() const { return scene.materials; }
@@ -457,9 +470,9 @@ public:
     };
     std::map<std::string, Loss> lost;
     bool losses = false;
-    size_t unsaved = 0;  // steps since the last save
+    size_t unsaved = 0, unspared = 0;  // steps since the last save; since one of either kind
     void risk() {
-        ++unsaved;
+        ++unsaved, ++unspared;
         const auto note = [&](const std::string& what, size_t n) {
             Loss& l = lost[what];
             ++l.steps, l.much += n > size_t(30 * kTicksPerSecond);
@@ -468,9 +481,11 @@ public:
         const char* why = game->whyNot();
         note(why ? std::string("not saved: ") + why : "saved", why ? unsaved : 0);
         if (why && level.find("/tracks/") != std::string::npos) note("  of that on a race track", unsaved);
-        note("broken off at any moment", unsaved);
+        note("broken off at any moment", unspared);
+        note("  without the save for that", unsaved);
     }
     void printLosses() const {
+        std::printf("LOSS %zu saves for a sudden end, slowest %.1f ms to pack\n", spared, slowestSpare);
         for (const auto& [what, l] : lost) std::printf("LOSS %-44s %8zu steps, %6zu of them more than 30 s, longest %4.0f s in %s\n", what.c_str(), l.steps, l.much, double(l.longest) / kTicksPerSecond, l.where.c_str());
     }
 
@@ -1221,6 +1236,7 @@ public:
         std::string error;
         if (campaign && !campaign->keeps() && tryWatch.step(*game) && !tryOver) tryOver = true, std::printf("%8.2f  what was tried is over\n", time());
         if (campaign && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
+        saveSpare();
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
             if (log && sound->room() != room) {
@@ -1813,6 +1829,7 @@ int main(int argc, char** argv) {
             s.neverLoads = how == "never", s.loadsOften = how == "often";
         }
         else if (o == "--losses") s.losses = true;
+        else if (o == "--no-spares") s.spares = false;
         else if (o == "--stop") stop = true;
         else if (o == "--piles") s.piles = true;
         else if (o == "--log") s.log = true;

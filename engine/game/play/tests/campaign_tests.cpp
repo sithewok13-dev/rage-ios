@@ -43,6 +43,7 @@ struct Trip {
     }
     ~Trip() {
         std::remove(file.c_str());
+        deleteSudden(file);
         for (int n = 1; n <= kEarlierSaves; ++n) std::remove(earlierSave(file, n).c_str());
     }
     bool enter() {
@@ -1941,6 +1942,30 @@ TEST(saving_in_the_air_leaves_the_jump_alone) {
     const Vec3 at = t.game().playerFeet(), was = t.game().world().get(t.game().world().player())->origin;
     t.campaign.pack(t.game());
     CHECK(length(t.game().playerFeet() - at) == 0 && length(t.game().world().get(t.game().world().player())->origin - was) == 0);
+}
+
+// In a fight that does not end nothing is saved for good, but there is something for when the app breaks off.
+TEST(a_long_fight_is_kept_for_a_sudden_end) {
+    Trip t;
+    t.options.damageToPlayer = 0;
+    t.more = entity("guy", "idAI2", at(800, 0, 0) + facing(-1, 0) + "health = 100000;" + carries("weapon/rifle"));
+    CHECK(t.enter());
+    t.game().placePlayer({0, 0, 1}, 0);
+    t.rig.run(3);
+    int spares = 0;
+    for (int i = 0; i < 130 * 60; ++i) {
+        t.rig.run(1.0 / 60);
+        CHECK(!t.game().calm());
+        if (!t.game().takeSpareWish()) continue;
+        ++spares;
+        // Which changes nothing for who goes on.
+        const float health = 5;
+        t.game().world().get(t.game().world().player())->actor->health = health;
+        std::string error;
+        CHECK(t.campaign.writeSudden(t.campaign.pack(t.game()), error) && error.empty());
+        CHECK(t.game().world().get(t.game().world().player())->actor->health == health);
+    }
+    CHECK(spares == 2);
 }
 
 // Its nose stands against a wall, and the way leads back.

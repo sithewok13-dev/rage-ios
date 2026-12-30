@@ -369,6 +369,8 @@ public:
     // True once after something worth saving, as soon as it is calm, and otherwise now and then.
     bool takeSaveWish();
     void wishSave() { saveWish_ = true; }
+    // He could not be saved for a while, but whoever has to leave could be: for Campaign::writeSudden.
+    bool takeSpareWish();
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
@@ -1039,6 +1041,7 @@ private:
     float gotFor_ = 0;  // how long that has been on the screen; 0: not yet
     std::set<std::string> opened_, searched_;  // containers and bodies, by name
     bool saveWish_ = false;
+    float sinceSpare_ = 0;  // since the last save of either kind
     float sinceSave_ = 0, health_ = 0;  // health_: brought along; 0 for all of it
     bool acceptHeld_ = false, recoverHeld_ = false;
     bool wayKnown_ = false, wayToCar_ = false;
