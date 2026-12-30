@@ -2778,7 +2778,7 @@ TEST(one_comes_to_a_level_out_of_the_black) {
     for (int i = 0; i < 2; ++i) {
         t.rig.run(0.1);
         CHECK(t.game().hud().fade == 1);
-        t.rig.run(0.35);
+        t.rig.run(0.5);
         CHECK_NEAR(t.game().hud().fade, 0.5, 0.1);
         t.rig.run(0.35);
         CHECK(t.game().hud().fade == 0);

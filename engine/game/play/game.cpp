@@ -2815,7 +2815,7 @@ HudState Game::hud() const {
     h.prompt = prompt_, h.title = title_, h.text = text_;
     // Whoever comes to a level sees it out of the black: the gun comes up, the picture gets sharp, and a film that begins
     // at once does so a few steps later.
-    constexpr float kBlack = 0.2f, kArrives = 0.5f;
+    constexpr float kBlack = 0.35f, kArrives = 0.5f;
     const float arrives = options_.story ? clampf((kBlack + kArrives - float(ticks_ - uint64_t(options_.clock) * kTicksPerSecond) * kStep) / kArrives, 0, 1) : 0;
     h.fade = director_ ? view().fade : std::max(fade_, arrives);
     h.dead = !playerAlive();

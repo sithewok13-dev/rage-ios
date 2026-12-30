@@ -107,6 +107,11 @@ public:
         f.running = true;
         f.held = !f.flight && e->fields.boolean("shouldPauseOnStart");
         film_ = std::move(f);
+        // One that begins in the black would else show its first picture for a step before that.
+        for (const FilmEvent& e : film_.events) {
+            if (e.at > 0 || film_.held) break;
+            if (e.event->type == "ae_cameraFade" && !(numberOf(*e.event, 2, 0) > 0)) fade_.set(clampf(numberOf(*e.event, 1, 0), 0, 1));
+        }
         holdFor_ = 0;
         released_ = false;
         return true;

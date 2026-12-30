@@ -98,7 +98,7 @@ private:
             if (const float away = length(o.feet() - p.feet()); away < nearest) nearest = away, who = o.name();
         }
         char s[200];
-        std::snprintf(s, sizeof s, "looks %.0f degrees past, %.1f above the ground, %.0f from %s, %s%s", double(off), double(gap), double(std::min(nearest, 9999.0f)), who.c_str(), p.clipName().c_str(), p.palette() ? "" : ", NO MODEL");
+        std::snprintf(s, sizeof s, "looks %.0f degrees past, %.1f above the ground, %.0f from %s, head %.0f off his feet, player %.0f from that, %s%s", double(off), double(gap), double(std::min(nearest, 9999.0f)), who.c_str(), double(std::hypot(p.head().x - p.feet().x, p.head().y - p.feet().y)), double(std::hypot(p.head().x - g.playerEye().x, p.head().y - g.playerEye().y)), p.clipName().c_str(), p.palette() ? "" : ", NO MODEL");
         return s;
     }
 
