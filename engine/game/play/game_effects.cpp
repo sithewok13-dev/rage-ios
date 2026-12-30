@@ -1,6 +1,7 @@
 // What a fight leaves in the air and on the walls: the game's own particles where they could be loaded (see
 // GameAssets::particles), plain discs otherwise. And the soft shadows under what stands on the ground.
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "engine/game/play/impacts.h"
@@ -210,14 +211,25 @@ void Game::layOnGround(Sprite& s) const {
     sidesOnSurface(s, x, y);
     const float reach = std::max(length(x), length(y)) * 0.5f;
     auto over = std::make_shared<std::vector<Vec3>>();
+    std::array<Vec3, kRow * kRow> normals;  // zero: nothing there to lie on
     for (int j = 0; j < kRow; ++j)
         for (int i = 0; i < kRow; ++i) {
             Vec3 p = s.position + x * (float(i) * 2 / (kRow - 1) - 1) - y * (float(j) * 2 / (kRow - 1) - 1);
             TraceHit hit;
-            // Not up a wall, and over the edge of a roof it goes straight on.
-            if (solids_->trace(p + Vec3{0, 0, reach}, p - Vec3{0, 0, reach}, kSeen, hit) && hit.normal.z > 0.4f) p = hit.position;
+            Vec3& n = normals[size_t(j * kRow + i)] = {};
+            if (solids_->trace(p + Vec3{0, 0, reach}, p - Vec3{0, 0, reach}, kSeen, hit) && hit.normal.z > 0.4f) p = hit.position, n = hit.normal;
             over->push_back(p);
         }
+    // Not up a wall, where one corner is on top of it, and not past the edge of a roof: it would hang in the air.
+    const auto apart = [&](int a, int b) {
+        const Vec3 d = (*over)[size_t(b)] - (*over)[size_t(a)], &n = normals[size_t(a)], &m = normals[size_t(b)];
+        return lengthSq(n) == 0 || lengthSq(m) == 0 || std::min(std::fabs(dot(d, n)), std::fabs(dot(d, m))) > length(d) * 0.4f;
+    };
+    s.gaps = 0;
+    for (int cell = 0; cell < (kRow - 1) * (kRow - 1); ++cell) {
+        const int a = cell / (kRow - 1) * kRow + cell % (kRow - 1);
+        if (apart(a, a + 1) || apart(a, a + kRow) || apart(a + kRow, a + kRow + 1) || apart(a + 1, a + kRow + 1)) s.gaps |= 1u << cell;
+    }
     s.over = std::move(over);
 }
 

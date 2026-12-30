@@ -145,6 +145,34 @@ TEST(cars_and_people_have_shadows_in_the_sun) {
         }
 }
 
+// Where a corner of a shadow is on top of a wall and the next one is before it, or past the edge of a platform, nothing hangs in the air.
+TEST(shadows_leave_gaps_at_walls_and_edges) {
+    for (const int beside : {0, 1, 2}) {
+        Road r;
+        r.assets.car->spec.box = {{-80, -40, 5}, {80, 40, 65}};
+        const float end = beside == 2 ? 100.0f : -20000.0f;
+        std::vector<rig::Box> level{{{end, -20000, -50}, {20000, 20000, 0}}};
+        if (beside == 1) level.push_back({{-100, -2000, 0}, {100, 2000, 60}});
+        r.assets.solids.build(boxes(level));
+        CHECK(r.begin(""));
+        r.run(0.5);
+        DynamicFrame frame;
+        r.game->draw(frame);
+        size_t found = 0;
+        for (const Sprite& s : frame.sprites) {
+            if (!s.shadow || !s.over) continue;
+            ++found;
+            CHECK((s.gaps != 0) == (beside != 0) && s.gaps != (1u << 25) - 1);
+            for (int cell = 0; cell < 25; ++cell) {
+                if (s.gaps >> cell & 1) continue;
+                const Vec3 a = (*s.over)[size_t(cell / 5 * 6 + cell % 5)], b = (*s.over)[size_t(cell / 5 * 6 + cell % 5 + 7)];
+                CHECK(std::fabs(a.z - b.z) < 1 && (beside != 2 || std::min(a.x, b.x) >= 99));
+            }
+        }
+        CHECK(found >= 1);
+    }
+}
+
 TEST(vehicles_of_the_level_come_and_attack) {
     Road r;
     CHECK(r.begin(Road::enemy("near", 3000, 0) + Road::enemy("far", 19000, 19000) + Road::enemy("asleep", 3000, 1500, "", "startActive = false;")));

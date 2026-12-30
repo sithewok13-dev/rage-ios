@@ -140,6 +140,7 @@ struct Sprite {
     bool onLens = false;      // right before the eyes: never too large or too near to be drawn
     // For a large one with a normal: a square of points, row by row from its top left, where it lies on uneven ground.
     std::shared_ptr<const std::vector<Vec3>> over;
+    uint32_t gaps = 0;        // bit n: the square between those points with number n, in the same order, is not there
 };
 
 // ---- The finished picture ----------------------------------------------------------------------
