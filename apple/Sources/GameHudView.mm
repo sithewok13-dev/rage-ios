@@ -12,6 +12,66 @@ static NSString* text(const std::string& s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
 }
 
+// Over sand and clouds white letters need something dark round them. It is shaped like the letters, so it hides little of
+// the game, and it is made only when they change.
+@interface HudText : UILabel
+- (void)takeHalo;
+- (void)updateHalo;
+@end
+
+@implementation HudText {
+    CALayer* _halo;
+    NSString* _haloText;
+    UIFont* _haloFont;
+    CGSize _haloSize;
+}
+
+- (void)takeHalo {
+    self.shadowColor = nil;
+    _halo = [CALayer layer];
+    [self.superview.layer insertSublayer:_halo below:self.layer];
+}
+
+- (void)updateHalo {
+    if (!_halo) return;
+    constexpr CGFloat kReach = 5;
+    const CGRect f = self.frame, all = CGRectInset(f, -kReach, -kReach);
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    if (!CGRectEqualToRect(_halo.frame, all)) _halo.frame = all;
+    if (![(self.text ?: @"") isEqualToString:_haloText] || ![self.font isEqual:_haloFont] || !CGSizeEqualToSize(f.size, _haloSize)) {
+        _haloText = [self.text copy] ?: @"", _haloFont = self.font, _haloSize = f.size;
+        _halo.contents = _haloText.length && f.size.width > 0 && f.size.height > 0 ? (__bridge id)[self haloOf:all.size reach:kReach].CGImage : nil;
+    }
+    [CATransaction commit];
+}
+
+- (UIImage*)haloOf:(CGSize)size reach:(CGFloat)reach {
+    // It is soft: it needs no more pixels than that.
+    UIGraphicsImageRendererFormat* const format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1.5, format.opaque = NO;
+    UIGraphicsImageRenderer* const renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    UIImage* const letters = [renderer imageWithActions:^(UIGraphicsImageRendererContext* c) {
+        CGContextTranslateCTM(c.CGContext, reach, reach);
+        [super drawTextInRect:self.bounds];
+    }];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext*) {
+        [letters drawAtPoint:CGPointZero];
+        // The letters all round themselves, fainter farther out.
+        static const struct { CGFloat radius; int count; CGFloat strength; } kRings[] = {{1.2, 8, 0.35}, {2.4, 8, 0.25}, {3.8, 12, 0.12}};
+        for (const auto& ring : kRings)
+            for (int i = 0; i < ring.count; ++i) {
+                const CGFloat turn = 2 * M_PI * i / ring.count;
+                [letters drawAtPoint:CGPointMake(ring.radius * std::cos(turn), ring.radius * std::sin(turn)) blendMode:kCGBlendModeNormal alpha:ring.strength];
+            }
+        // Whatever color they have: all of it black.
+        [UIColor.blackColor setFill];
+        UIRectFillUsingBlendMode(CGRectMake(0, 0, size.width, size.height), kCGBlendModeSourceIn);
+    }];
+}
+
+@end
+
 @implementation GameHudView {
     CAShapeLayer* _tube;   // what a scope leaves dark, and its lines
     CAShapeLayer* _lines;
@@ -42,6 +102,7 @@ static NSString* text(const std::string& s) {
     rage::app::TouchLayout _buttons;
     rage::app::TouchShown _shownButtons;
     UILabel* _speech;
+    NSArray<HudText*>* _overGame;  // the texts with nothing behind them but the game
     UILabel* _distance;
     CAShapeLayer* _arrow;
     CAShapeLayer* _rise[2];  // the ways for the thumbs, or where they hold on
@@ -137,12 +198,14 @@ static NSString* text(const std::string& s) {
             [_offer addSubview:l];
         }
         for (UILabel* l in @[ _objective, _prompt, _title, _message, _gear, _speech, _distance ]) l.textAlignment = NSTextAlignmentCenter;
+        _overGame = @[ (HudText*)_health, (HudText*)_ammo, (HudText*)_objective, (HudText*)_prompt, (HudText*)_title, (HudText*)_message, (HudText*)_gear, (HudText*)_speech, (HudText*)_distance ];
+        for (HudText* l in _overGame) [l takeHalo];
     }
     return self;
 }
 
 - (UILabel*)label:(CGFloat)size weight:(UIFontWeight)weight name:(NSString*)name {
-    UILabel* l = [UILabel new];
+    UILabel* l = [HudText new];
     l.font = [UIFont monospacedDigitSystemFontOfSize:size weight:weight];
     l.textColor = UIColor.whiteColor;
     l.shadowColor = [UIColor colorWithWhite:0 alpha:0.85];
@@ -448,7 +511,7 @@ static CGPathRef risePath(bool arrow) {
     if (hud.fists || hud.film) count = @"";
     if (hud.driving && !hud.film) count = text(rage::app::speedText(hud.speed, _miles));
     put(_ammo, count);
-    _ammo.textColor = hud.clip == 0 && !hud.reloading && !hud.driving ? UIColor.systemRedColor : UIColor.whiteColor;
+    _ammo.textColor = hud.clip == 0 && !hud.reloading && !hud.driving ? [UIColor colorWithRed:1 green:0.43 blue:0.37 alpha:1] : UIColor.whiteColor;  // the usual red is too dark for sand
     NSMutableArray<NSString*>* gear = [NSMutableArray array];
     if (hud.film) {
         // nothing: a cinematic has the picture to itself
@@ -514,6 +577,7 @@ static CGPathRef risePath(bool arrow) {
     if (!_hint.hidden && x < CGRectGetMaxX(_hint.frame) && x + said > CGRectGetMinX(_hint.frame)) y = std::max(y, CGRectGetMaxY(_hint.frame) + 6);
     // No higher than its lines, as there may be buttons right below.
     [self place:_speech at:CGRectMake(x, y, said, 0) most:most up:NO];
+    for (HudText* l in _overGame) [l updateHalo];
 }
 
 @end
