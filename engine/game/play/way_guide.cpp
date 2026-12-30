@@ -552,7 +552,10 @@ void WayGuide::byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders)
 
 std::vector<Aabb> WayGuide::closed() const {
     std::vector<Aabb> out;
+    Aabb all;
+    for (const Vec3 p : line_) all.add(p);
     for (const Aabb& box : inTheWay_) {
+        if (box.min.x > all.max.x + 1 || box.max.x < all.min.x - 1 || box.min.y > all.max.y + 1 || box.max.y < all.min.y - 1) continue;  // nearly all of them
         // Neither a step nor what hangs above the head.
         const Aabb body{{box.min.x, box.min.y, box.min.z - 70}, {box.max.x, box.max.y, box.max.z - 24}};
         if (!box.valid() || !body.valid() || line_.empty()) continue;
