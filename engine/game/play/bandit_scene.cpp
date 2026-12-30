@@ -128,7 +128,8 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
         const bool begun = s.kind == Kind::Play && told_.begun == s.text && !s.text.empty();
         if (t <= 0 && !begun) {
             // The animation web knows which clip a node is; most have an alias of the same name besides.
-            const auto find = [&](const std::string& node) {
+            const auto find = [&](std::string node) {
+                std::replace(node.begin(), node.end(), ':', '/');  // some are written so: "hands_actionScript:paint"
                 std::string alias = aliasOf(node);
                 if (!alias.empty() && !clip(game, alias) && moves_) alias = moves_->clipOf(node);
                 return alias;
