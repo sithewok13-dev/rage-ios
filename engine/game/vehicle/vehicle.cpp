@@ -4,6 +4,8 @@ namespace rage::game {
 namespace {
 constexpr float kFarBack = 3000;    // a way that nobody wants to drive again
 constexpr int kNothingHelps = 5;    // so often put back about here
+constexpr int kPlacesEach = 3;      // asked about in one step by a car that helps itself; of up to 300
+constexpr int kPlacesAsked = 24;    // the same when somebody wants it now
 
 constexpr int kSubsteps = 2;
 constexpr float kMinGroundZ = 0.35f;   // a wheel does not stand on what is steeper; or it would drive up walls
@@ -181,6 +183,7 @@ void Vehicle::settleAt(const Safe& s) {
     steer_ = previousSteer_ = 0;
     boosting_ = false;
     stuckAt_ = centre_;
+    rescue_ = {};
 }
 
 bool Vehicle::place(Vec3 position, float yaw) {
@@ -232,21 +235,25 @@ bool Vehicle::isBad(Vec3 at) const {
     return std::any_of(bad_.begin(), bad_.end(), [&](Vec3 b) { return length(at - b) < 150; });
 }
 
+bool Vehicle::isFree(size_t safe, Room wish, Safe& out) const {
+    out = safe_[safe];
+    out.centre += rotate(out.rotation, {0, 0, 2});
+    return !isBad(out.centre) && fits(out) && room(out) >= wish;
+}
+
 bool Vehicle::takeSafe(Safe& out, float least) {
     for (const Room wish : {Room::Plenty, Room::None})
-        for (size_t i = safe_.size(); i-- > 0;) {
-            Safe s = safe_[i];
-            if (length(s.centre - centre_) < least) continue;
-            s.centre += rotate(s.rotation, {0, 0, 2});
-            if (isBad(s.centre) || !fits(s) || room(s) < wish) continue;
-            safe_.resize(i);
-            return out = s, true;
-        }
+        for (size_t i = safe_.size(); i-- > 0;)
+            if (Safe s; length(safe_[i].centre - centre_) >= least && isFree(i, wish, s)) return safe_.resize(i), out = s, true;
     return false;
 }
 
 void Vehicle::recover() {
-    ++recoveries_;
+    beginRescue();
+    while (rescue_.on) goOnRescue(1 << 20);
+}
+
+void Vehicle::beginRescue() {
     again_ = int(std::count_if(bad_.begin(), bad_.end(), [&](Vec3 b) { return length(centre_ - b) < 400; }));
     // Where it is, if it only fell over. Being wedged needs to get away from here, and further each time.
     const bool wedged = (overFor_ <= 0 && up().z > 0.5f) || again_ > 1;
@@ -254,27 +261,60 @@ void Vehicle::recover() {
         bad_.push_back(centre_);
         if (bad_.size() > 8) bad_.pop_front();
     }
-    const float least = wedged ? std::min(150.0f * float(1 + again_), 900.0f) : 0;
-    Safe s;
-    bool found = false;
-    if (!wedged && !buried(middle())) {
+    if (Safe s; !wedged && !buried(middle())) {
         TraceHit hit;
-        found = standAt(middle(), yaw(), s) && !ground_.trace(middle(), s.centre + Vec3{0, 0, 20}, hit);
+        if (standAt(middle(), yaw(), s) && !ground_.trace(middle(), s.centre + Vec3{0, 0, 20}, hit)) return rescued(s);
     }
+    rescue_ = {};
+    rescue_.on = true, rescue_.from = centre_;
+    rescue_.least = wedged ? std::min(150.0f * float(1 + again_), 900.0f) : 0;
     // Not all the way back at once to a place that is far away. Only out of a pit, say, where nothing nearby helps.
-    const bool patient = std::count_if(bad_.begin(), bad_.end(), [&](Vec3 b) { return length(centre_ - b) < 0.5f * kFarBack; }) < kNothingHelps;
-    const auto far = [&](const Safe& to) { return patient && length(to.centre - centre_) > kFarBack; };
-    const auto nearby = [&] { return freeNear(s, least) || (least > 0 && freeNear(s)); };
-    if (!found && (found = takeSafe(s, least)) && far(s))
-        if (const Safe known = s; !nearby()) s = known;
-    // Where it began may be the very place where it is wedged, as after loading: then the nearest free ground.
-    if (!found && (far(start_) || !fits(start_) || isBad(start_.centre) || length(start_.centre - centre_) < std::max(least, 60.0f))) found = nearby();
-    if (!found) s = start_;
-    settleAt(s);
+    rescue_.patient = std::count_if(bad_.begin(), bad_.end(), [&](Vec3 b) { return length(centre_ - b) < 0.5f * kFarBack; }) < kNothingHelps;
+}
+
+void Vehicle::goOnRescue(int places) {
+    using Look = Rescue::Look;
+    Rescue& r = rescue_;
+    const auto far = [&](const Safe& to) { return r.patient && length(to.centre - centre_) > kFarBack; };
+    const auto around = [&](Look look, float least) { r.look = look, r.around = {}, r.around.from = middle(), r.around.least = least; };
+    for (; places > 0 && (r.look == Look::Plenty || r.look == Look::Any);) {
+        if (r.tried >= safe_.size()) {
+            r.tried = 0;
+            if (r.look == Look::Plenty) {
+                r.look = Look::Any;
+                continue;
+            }
+            // Where it began may be the very place where it is wedged, as after loading: then the nearest free ground.
+            if (!far(start_) && fits(start_) && !isBad(start_.centre) && length(start_.centre - centre_) >= std::max(r.least, 60.0f)) return rescued(start_);
+            around(Look::Away, r.least);
+            break;
+        }
+        const size_t i = safe_.size() - ++r.tried;
+        Safe s;
+        if (length(safe_[i].centre - centre_) < r.least) continue;
+        --places, ++placesAsked_;
+        if (!isFree(i, r.look == Look::Plenty ? Room::Plenty : Room::None, s)) continue;
+        safe_.resize(i);
+        if (!far(s)) return rescued(s);
+        r.known = s;
+        around(Look::Away, r.least);
+    }
+    if (places <= 0) return;
+    placesAsked_ += search(r.around, places);
+    if (!r.around.done) return;
+    if (r.around.found()) return rescued(*r.around.found());
+    if (r.look == Look::Away && r.least > 0) return around(Look::Near, 0);
+    rescued(r.known ? *r.known : start_);
+}
+
+void Vehicle::rescued(const Safe& to) {
+    ++recoveries_;
+    settleAt(Safe(to));  // which forgets the rescue, and that place may be of it
     event(VehicleEvent::Type::Recovered, 0, centre_);
 }
 
-void Vehicle::search(Search& s, int places) const {
+int Vehicle::search(Search& s, int places) const {
+    int asked = 0;
     constexpr float kAway[] = {90, 150, 220, 300, 400, 520, 700, 900};
     constexpr int kWays = 16, kAll = int(std::size(kAway)) * kWays;
     for (; places > 0 && !s.done; ++s.next) {
@@ -284,7 +324,7 @@ void Vehicle::search(Search& s, int places) const {
         }
         const float away = kAway[s.next / kWays];
         if (away < s.least) continue;
-        --places;
+        --places, ++asked;
         const int i = s.next % kWays;
         const float a = yaw() + float(i % 2 ? -(i + 1) / 2 : i / 2) * kPi / 8;
         const Vec3 at = s.from + Vec3{std::cos(a), std::sin(a), 0} * away;
@@ -307,6 +347,7 @@ void Vehicle::search(Search& s, int places) const {
             }
         }
     }
+    return asked;
 }
 
 bool Vehicle::freeNear(Safe& out, float least) const {
@@ -619,6 +660,12 @@ void Vehicle::watch(const DriveInput& in) {
         return;
     }
     const int grounded = groundedWheels();
+    if (rescue_.on) {
+        recoverHeld_ = in.recover;
+        // It may have got out by itself meanwhile.
+        if (grounded >= 3 && length(centre_ - rescue_.from) > 150) rescue_ = {};
+        else return goOnRescue(rescue_.each);
+    }
     const float moving = length(velocity_);
     overFor_ = up().z < 0.45f && moving < 120 && grounded < 3 ? overFor_ + kStep : 0;
     if (length(centre_ - stuckAt_) > 45) stuckAt_ = centre_, stuckFor_ = 0, triedAhead_ = triedBack_ = false;
@@ -646,7 +693,9 @@ void Vehicle::watch(const DriveInput& in) {
     const bool gone = (under && !droveIn_) || (grounded == 0 && !ground_.trace(middle(), middle() - Vec3{0, 0, 1500}, hit));
     goneFor_ = gone ? goneFor_ + kStep : 0;
     if (asked || goneFor_ > 0.6f || (in.engine && overFor_ > 1.4f) || (stuckFor_ > 4 && triedAhead_ && triedBack_) || (pocketFor_ > 10 && turns_ >= 4)) {
-        recover();
+        beginRescue();
+        rescue_.each = asked ? kPlacesAsked : kPlacesEach;
+        if (rescue_.on) goOnRescue(rescue_.each);
         return;
     }
 
