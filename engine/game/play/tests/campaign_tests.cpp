@@ -134,6 +134,29 @@ TEST(a_parked_bomb_car_can_be_taken) {
     CHECK((!parked || !parked->present()) && barrel && barrel->present());
 }
 
+// The short way back opens once he has what lies behind it, so the way there leads round it. If there is none, the arrow stays.
+TEST(no_arrow_through_a_door_that_only_the_goal_unlocks) {
+    for (const bool round : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 355, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 445, 0}, {20, 2000, 300}},
+                                              // round the goal, so that only the paths of the characters know a way
+                                              {{480, -420, 0}, {490, -180, 300}}, {{710, -420, 0}, {720, -180, 300}}, {{480, -190, 0}, {720, -180, 300}}, {{480, -420, 0}, {720, -410, 300}}}));
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idGuiEntity", at(600, -300, 40) + "initialState = \"INIT_STATE_READY\"; usable = true; " + target("unlock")) + entity("unlock", "idTarget_UnlockDoor", target("door")) +
+                 entity("door", "idDoor_Parametric", at(0, -300, 0) + "locked = true; clipModelInfo = { clipModelName = \"test/crate\"; }") +
+                 (round ? "" : entity("wall", "idDynamicEntity", at(0, 400, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"));
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(4);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(t.game().hud().way && t.game().guide().known());
+        CHECK(!round || std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.y > 300; }));
+    }
+}
+
 // Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
 TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
     for (const bool guarded : {true, false}) {

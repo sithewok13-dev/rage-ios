@@ -713,6 +713,9 @@ void Game::findWay() {
             if (const Entity* const e = world_->get(solids_->ownerOf(b)); e && openers_.untouched(*world_, *e)) shut.push_back(b), untouched.insert(e->id);
     const size_t firm = shut.size();
     for (const auto& k : locks.keys) shut.push_back(k.first);
+    if (std::exchange(byGoalFor_, o.entity) != o.entity) byGoal_.clear();
+    for (size_t k = 0; k < locks.doors.size(); ++k)
+        if (byGoal_.count(locks.doors[k]) && !locks.shut[k].forGood) shut.push_back(locks.shut[k].box);
     const auto planPast = [&](const std::vector<Aabb>& beyond, const Vec3* from = nullptr) {
         std::vector<Aabb> all = beyond;
         all.insert(all.end(), shut.begin(), shut.end());
@@ -783,7 +786,11 @@ void Game::findWay() {
         if (wayDoor_ != kNoEntity && std::exchange(openedFor_, wayDoor_) != wayDoor_) openedFrom_ = motion_.feet;
         const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openerOf(*world_->get(wayDoor_)));
         // If that is the goal itself, the door says nothing new, and another one on the way there may have to open first.
-        if (opener && opener->id == o.entity) wayDoor_ = kNoEntity, opener = nullptr;
+        if (opener && opener->id == o.entity) {
+            if (std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) != locks.doors.end() && openers_.find(*world_, *world_->get(wayDoor_), motion_.feet, {o.entity}) == kNoEntity && byGoal_.insert(wayDoor_).second)
+                log("only what he is after opens " + world_->get(wayDoor_)->name + ": looks for a way round");
+            wayDoor_ = kNoEntity, opener = nullptr;
+        }
         // And whoever comes to a flame, or to a gate with a valve of its own, has to turn that first, or the one that turns it.
         if (const Entity* flame = key || opener ? nullptr : world_->get(wayFlame_)) {
             const Entity *gate = Openers::gateOf(*world_, *flame), *valve = world_->get(wayValve_);
@@ -953,6 +960,7 @@ void Game::findWay() {
             for (size_t k = 0; k < locks.doors.size(); ++k) {
                 const EntityId id = locks.doors[k];
                 const auto by = behindIt_.find(id);
+                all[k].forGood |= byGoal_.count(id) > 0;
                 if (all[k].forGood || by == behindIt_.end() || by->second.empty() || openerOf(*world_->get(id)) != kNoEntity) continue;
                 all[k].forGood = true;
                 // Whom the way through there led to for another door, that now has to be found out anew.
