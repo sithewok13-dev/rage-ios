@@ -622,9 +622,9 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-help-touch"];
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-UIPreferredContentSizeCategoryName", @"UICTContentSizeCategoryAccessibilityL" ]];
     [self openMenu];
-    for (int i = 0; i < 6 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    for (int i = 0; i < 10 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [self pressAway:help];
-    for (int i = 0; i < 14 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    for (int i = 0; i < 30 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(glass.isHittable);
     [self screenshot:@"look-help-touch-large"];
 }
@@ -1234,6 +1234,51 @@ static const NSTimeInterval kPatience = 90;
     [self pressAway:[self rowOf:@"Continue"]];
     [self waitFor:@"ownGame" toBe:@YES];
     XCTAssertFalse(goOn().exists || _app.buttons[@"Last save"].exists);
+    [files removeItemAtPath:own error:nil];
+}
+
+// Who puts an older version of the app back on is told that the save is from a newer one, and can go on all the same. After the
+// next save it is one of this version, and there is nothing to ask.
+- (void)testSaveOfANewerVersion {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    XCTSkipIf(!game, @"without the made up game");
+    NSFileManager* const files = NSFileManager.defaultManager;
+    NSString* const own = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    XCTAssertTrue([files createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil]);
+    NSArray* const start = @[ @"-RageTestGame", game, @"-RageTestDocuments", own ];
+    const auto saveAndEnd = [&] {
+        [self waitFor:@"ownGame" toBe:@YES];
+        [self waitFor:@"playing" toBe:@YES];
+        [self goHome];
+        [NSThread sleepForTimeInterval:2];
+        [self->_app terminate];
+        XCTAssertTrue([files fileExistsAtPath:[own stringByAppendingPathComponent:@"Rage saved game.dat"]]);
+    };
+    [self launch:[start arrayByAddingObjectsFromArray:@[ @"-RageBuild", @"999999" ]]];
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    [[self rowOf:@"Play the opening"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
+    saveAndEnd();
+
+    XCUIElement* yes = nil;
+    for (NSArray<NSString*>* size in @[ @[ @"UICTContentSizeCategoryAccessibilityXXXL", @"look-newer-save-large" ], @[ @"UICTContentSizeCategoryL", @"look-newer-save" ] ]) {
+        [self launch:[start arrayByAddingObjectsFromArray:@[ @"-UIPreferredContentSizeCategoryName", size[0] ]]];
+        yes = _app.buttons[@"Play it"];
+        [self press:[self rowOf:@"Continue"] for:yes];
+        XCTAssertTrue([_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'saved by a newer version'"]].firstMatch.exists);
+        [NSThread sleepForTimeInterval:1];
+        [self screenshot:size[1]];
+        XCTAssertTrue(yes.isHittable);
+    }
+    XCTAssertTrue(_app.buttons[@"Cancel"].isHittable);
+    [self pressAway:yes];
+    saveAndEnd();
+
+    [self launch:start];
+    [self pressAway:[self rowOf:@"Continue"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    XCTAssertFalse(yes.exists);
     [files removeItemAtPath:own error:nil];
 }
 
