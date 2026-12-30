@@ -150,7 +150,7 @@ bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error, con
         if (worthKeeping(info, is, any ? &kept : nullptr)) keepEarlier(target);
     }
     if (!writeSaveFile(target, packed, error)) return false;
-    if (target == saveFile_) deleteSudden(target);
+    deleteSudden(target);  // of whatever game was there
     // Only for a save of the same game. Where it cannot be kept, the next save tries again.
     if (const auto start = waiting()) {
         const std::vector<Entrance> all = Story::readEntrances(packed);
