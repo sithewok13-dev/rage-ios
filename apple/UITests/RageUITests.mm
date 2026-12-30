@@ -1100,7 +1100,7 @@ static const NSTimeInterval kPatience = 90;
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-report-3-help"];
     text = copied();
-    XCTAssertTrue([text containsString:@"story)"] && [text containsString:@" s ago: at 2"], @"%@", [text substringToIndex:MIN(text.length, 2500u)]);
+    XCTAssertTrue([text containsString:@"story)"] && [text containsString:@" s ago: at 4"], @"%@", [text substringToIndex:MIN(text.length, 2500u)]);
     XCTAssertFalse([text containsString:@"Place: no level"]);
     [self screenshot:@"look-report-4-help-copied"];
     [files removeItemAtPath:own error:nil];
