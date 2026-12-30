@@ -793,7 +793,7 @@ TEST(sizes_and_times_are_said_roughly) {
     CHECK(sizeText(0) == "1 MB" && sizeText(34'800'000) == "35 MB" && sizeText(1'208'000'000) == "1.2 GB");
     CHECK(roughTime(5) == "less than a minute" && roughTime(59) == "about a minute" && roughTime(61) == "about 2 minutes" && roughTime(23 * 60) == "about 25 minutes");
     CHECK(roughTime(3600) == "about an hour" && roughTime(95 * 60) == "about 1½ hours" && roughTime(3 * 3600) == "about 3 hours" && roughTime(1e12) == "several days" && roughTime(NAN) == "several days");
-    CHECK(addFilesText("iPad").find("On My iPad") != std::string::npos);
+    CHECK(addFilesText("iPad").find("into this iPad.") != std::string::npos);
 }
 
 // ---- The menu.
@@ -946,7 +946,6 @@ TEST(menu_says_what_paused_the_game) {
 // The app has a name of its own, and its folder in Files that name: every sentence that leads there says it.
 TEST(ways_to_the_files_name_the_app) {
     const std::string way = "On My iPad, then " + std::string(kAppName);
-    CHECK(addFilesText("iPad").find(way) != std::string::npos);
     std::string all;
     for (const GuidePart& p : gettingStarted("iPad")) all += p.text + "\n";
     CHECK(all.find(way) != std::string::npos && all.find("onto " + std::string(kAppName)) != std::string::npos);
@@ -1361,6 +1360,40 @@ TEST(things_and_levels_are_picked) {
     CHECK(press(m, "Test level (built in)").kind == Do::TestLevel);
 }
 
+// Late in the game there are dozens of jobs that are done, and a bag of many screens.
+TEST(long_lists_are_folded_until_somebody_asks_for_them) {
+    const auto has = [](const Menu& m, const char* title) { return std::any_of(m.rows().begin(), m.rows().end(), [&](const MenuRow& r) { return r.title == title; }); };
+    MenuFacts f = playing();
+    f.journal.jobs = {{"Main", "What to do", JournalJob::State::Open, "jobs/main", true}};
+    for (int i = 0; i < 30; ++i) f.journal.jobs.push_back({"Old " + std::to_string(i), "", JournalJob::State::Done});
+    Menu m;
+    m.open(f, {}, MenuPage::Jobs);
+    const size_t closed = m.rows().size();
+    int at = find(m, "Done");
+    CHECK(at == int(closed) - 1 && m.rows()[size_t(at)].value == "30" && !m.rows()[size_t(at)].on && !has(m, "Old 0"));
+    // By keys alone, with the focus staying on it.
+    for (int i = 0; i < 40; ++i) m.key(MenuKey::Down);
+    CHECK(m.focus() == at && m.key(MenuKey::Accept).kind == Do::None && m.page() == MenuPage::Jobs && !m.canGoBack());
+    CHECK(m.rows().size() == closed + 30 && m.focus() == at && m.rows()[size_t(at)].on);
+    m.update(f);  // stays as it is while the menu is open
+    CHECK(m.rows().size() == closed + 30);
+    m.key(MenuKey::Accept);
+    CHECK(m.rows().size() == closed && m.focus() == at);
+    m.key(MenuKey::Accept);
+    m.open(f, {}, MenuPage::Jobs);
+    CHECK(m.rows().size() == closed);
+
+    for (const int parts : {5, 30}) {
+        f.things = {{"weapon/a", "Rifle", "", "Weapons", false, true}};
+        for (int i = 0; i < parts; ++i) f.things.push_back({"inventory/ingredients/" + std::to_string(i), "Part " + std::to_string(i), "", "Parts", false, false, "", true});
+        m.open(f, {}, MenuPage::Things);
+        CHECK(has(m, "Rifle") && has(m, "Part 0") == (parts == 5));
+        at = find(m, "Parts");
+        CHECK(at >= 0 && m.rows()[size_t(at)].folds == (parts == 30));
+        if (parts == 30) press(m, "Parts"), CHECK(find(m, "Part 29") == at + 30);
+    }
+}
+
 TEST(the_player_picks_the_job_that_the_arrow_leads_to) {
     using State = JournalJob::State;
     MenuFacts f = playing();
@@ -1369,11 +1402,12 @@ TEST(the_player_picks_the_job_that_the_arrow_leads_to) {
     m.open(f, {}, MenuPage::Jobs);
     MenuCommand c = press(m, "Aside");
     CHECK(c.kind == Do::FollowJob && c.item == "jobs/aside");
+    CHECK(m.rows().back().title == "Done" && press(m, "Done").kind == Do::None);
     CHECK(press(m, "Silent").kind == Do::None && press(m, "Over").kind == Do::None);
     // Once more, and it is left to the story again.
     f.journal.jobs[0].followed = false, f.journal.jobs[1].followed = f.journal.jobs[1].picked = true;
     m.update(f);
-    for (const MenuRow& r : m.rows()) CHECK(r.on == (r.title == "Aside" || r.title == "Over"));
+    for (const MenuRow& r : m.rows()) CHECK(r.on == (r.title == "Aside" || r.title == "Done" || r.title == "Over"));
     c = press(m, "Aside");
     CHECK(c.kind == Do::FollowJob && c.item.empty());
 }
@@ -1408,6 +1442,19 @@ TEST(the_menu_fits_the_screens) {
                 }
             }
         }
+}
+
+// On the smallest phone but one, and as large as usual: a tap on a difficulty begins the game, so all has to be read before it.
+TEST(the_page_that_begins_a_game_needs_no_scrolling) {
+    Menu m;
+    m.open(playing(), {});
+    press(m, "New game");
+    press(m, "Slot 2");
+    CHECK(m.rows().size() == 5 && m.rows()[0].title == "Play the opening");
+    for (const MenuRow& r : m.rows()) CHECK(!r.detail.empty());
+    const MenuLayout l = layMenu(m, {667, 375, 0, 0, 0, 0}, textHeight);
+    CHECK(l.listHeight <= l.list.h);
+    for (const MenuLayout::Row& r : l.rows) CHECK(r.box.h >= 48);
 }
 
 TEST(what_a_row_is_set_to_has_room_and_a_high_one_is_read_to_its_end) {
@@ -1775,6 +1822,7 @@ TEST(a_controller_reaches_all_of_the_menu) {
             m.open(facts, {});
             for (int i = 0; i < way[0]; ++i) m.key(MenuKey::NextTab);
             for (size_t i = 1; i < way.size(); ++i) {
+                for (size_t k = 0; k < m.rows().size(); ++k) m.key(MenuKey::Up);
                 while (m.focus() < way[i]) {
                     const int was = m.focus();
                     m.key(MenuKey::Down);
@@ -1798,6 +1846,7 @@ TEST(a_controller_reaches_all_of_the_menu) {
             if (!stood.count(int(i))) std::printf("out of reach: \"%s\" on \"%s\"\n", r.title.c_str(), m.title().c_str());
             CHECK(stood.count(int(i)));
             Menu at = there();
+            for (size_t k = 0; k < rows.size(); ++k) at.key(MenuKey::Up);
             while (at.focus() < int(i)) at.key(MenuKey::Down);
             const Settings old = at.settings();
             if (r.kind == Kind::Slider || r.kind == Kind::Toggle || r.kind == Kind::Choice) {

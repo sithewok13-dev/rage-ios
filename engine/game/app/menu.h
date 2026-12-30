@@ -7,6 +7,7 @@
 #pragma once
 #include <array>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -111,6 +112,7 @@ struct MenuFacts {
         std::string item, title, detail, group;
         bool held = false, usable = false;
         std::string use = {};  // what using it does, if it is not to take it in hand
+        bool aside = false;    // its group is folded in a full bag
     };
     std::vector<Thing> things;
     bool workbench = false;  // things can be made now
@@ -157,6 +159,7 @@ struct MenuRow {
     MenuCommand command;
     MenuPage page = MenuPage::Game;
     int number = 0;
+    bool folds = false;    // Open: not another page but the rows below it, which come and go; `on` while they are there
     std::string ask, answer;  // first a question; `answer` is what the button says
     std::function<void(Settings&, int step)> change;      // -1, 1, or 0 for the next one, around
     std::function<void(Settings&, float fraction)> slide;
@@ -203,6 +206,7 @@ private:
     MenuCommand changed();
     MenuCommand resume();
     void moveFocus(int by);
+    bool fold(const std::string& title, size_t rows);  // a row for them; whether they are to be shown
     std::vector<MenuRow> goOn(MenuRow row, int slot) const;
     MenuRow entranceRow(int slot, size_t which) const;
     bool asks(size_t question) const;       // it can be asked, and was not answered
@@ -216,6 +220,7 @@ private:
     std::vector<Place> stack_;
     std::string title_;
     std::vector<MenuRow> rows_;
+    std::set<std::string> unfolded_;
     MenuRow asked_;  // what the question is about
 };
 

@@ -151,6 +151,39 @@ TEST(the_giant_is_hurt_at_its_heart_and_then_at_its_brain) {
     CHECK(a.game->hud().foeOpen && std::fabs(a.game->hud().foeAt.z - 200) < 1);
 }
 
+// The way on is shut until it is dead.
+TEST(the_arrow_shows_the_giant_until_it_is_dead) {
+    Arena a;
+    a.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    a.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    a.more = entity("goal", "idInfo", at(-900, 0, 0));
+    Story story(*a.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story, o.damageToPlayer = 0.01f;
+    CHECK(a.fight(o));
+    a.game->world().applyJob("m", JobState::Accepted);
+    const auto shown = [&] {
+        const HudState h = a.game->hud();
+        const float yaw = std::remainder(h.wayYaw + a.game->view().yaw, 2 * kPi);
+        return !h.way ? 0 : std::fabs(yaw) < 0.3f ? 1 : -1;  // towards it, or away from it to the goal
+    };
+    a.run(2);
+    CHECK(shown() == -1 && a.game->hud().wayName.empty());
+    a.begin();
+    CHECK(a.until("giant: throw_into", 10));
+    a.run(1);
+    CHECK(shown() == 1 && a.game->hud().wayName == "Enemy" && !a.game->guide().known());
+    ProjectileDef big;
+    big.name = "test", big.blast = 900, big.blastRadius = 500, big.blastOnPlayer = 0;
+    for (int i = 0; i < 400 && !a.logged("the giant is dead"); ++i) {
+        if (a.game->hud().foeOpen) a.game->explode(big, a.game->hud().foeAt, a.game->world().player());
+        a.run(0.25);
+    }
+    a.run(2);
+    CHECK(a.logged("the giant is dead") == 1 && shown() == -1 && a.game->hud().wayName.empty());
+}
+
 TEST(the_giant_dies_once_and_says_so) {
     Arena a;
     Story story(*a.assets.decls);

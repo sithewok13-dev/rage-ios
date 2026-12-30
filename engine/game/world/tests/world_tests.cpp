@@ -133,6 +133,23 @@ TEST(triggers_touch_arm_and_filter) {
         if (e.type == Type::ScriptCall) CHECK(e.other == (e.text == "inert" ? p : r.world.find("guy")->id));
 }
 
+TEST(who_has_no_body_sets_off_what_names_him) {
+    Rig r;
+    CHECK(r.load(entity("named", "idTrigger", kBox + "playerCanActivate = false; entityCanActivate = \"Guy\"; call = \"named\";") + entity("any", "idTrigger", kBox + "aiCanActivate = true; call = \"any\";") +
+                 entity("guy", "idPath_Corner", at(-3000, 0, 0)) + entity("other", "idPath_Corner", at(-3000, 0, 0))));
+    const Aabb here{{-20, -20, -20}, {20, 20, 20}};
+    r.world.passes(r.world.find("other")->id, here);
+    r.world.passes(r.world.find("guy")->id, {{900, 0, 0}, {940, 40, 40}});
+    r.steps(1);
+    r.take();
+    CHECK(r.count(Type::ScriptCall) == 0);
+    r.world.passes(r.world.find("guy")->id, here);
+    r.world.passes(r.world.find("guy")->id, here);
+    r.steps(1);
+    r.take();
+    CHECK(r.count(Type::ScriptCall, "named") == 1 && r.count(Type::ScriptCall) == 1);
+}
+
 TEST(clip_volume_follows_rotation) {
     ClipVolume v;
     v.pieces.push_back({{{0, -1, 0}, {100, 1, 10}}, {}});

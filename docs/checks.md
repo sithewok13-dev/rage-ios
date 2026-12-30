@@ -14,3 +14,9 @@ what they write is made from it: keep it out of the repository.
    middle of a level, whenever the app would save on its way to the background. `--twins-do "close census wait 25 census"`
    compares the enemies, `surroundings` in place of `census` everything else.
    How much somebody would lose whose app ends at any moment: `--losses`, with the whole game as in 3.
+5. **Ended without warning at any moment:** `rage_play GAMEDIR continue --ends DIR --save FILE --seed N monkey 20 wild killed 80
+   monkey 80 wild`, over and over with other seeds, kills its own process while it plays. DIR holds the slots as the app names
+   them, the first one being "Rage saved game.dat". The next run goes on from what is there, by either answer, and compares.
+   With `killed 80` before any other commands they are what goes on until then. Look at the lines with `ENDS`: `WRONG` is a
+   fault, and after `MORE` stands what he has more of than when it was saved. A wingstick that was on its way back is one of
+   these, rightly.

@@ -156,6 +156,13 @@ public:
         }
     }
 
+    // The wall behind the player opens only when it is dead.
+    bool foe(Game&, Vec3& at) override {
+        if (!fights()) return false;
+        at = brainOpen_ ? brain_ : heart_;
+        return true;
+    }
+
     void event(Game& g, const Event& e) override {
         if (e.type != Event::Type::ScriptCall) return;
         const auto play = [&](size_t level) {

@@ -6,6 +6,13 @@ namespace rage::app {
 
 std::vector<GuidePart> gettingStarted(const std::string& device) {
     return {
+        {"In short", ""},
+        {"From Steam on Windows, with a USB drive",
+         "1. Install RAGE with Steam. Right-click it: Manage, Browse local files.\n"
+         "2. Copy the folder that opens, “RAGE”, to the drive (format: exFAT).\n"
+         "3. Plug it in here; a Lightning port needs an adapter with power. “Add your game files”, “Choose the game's folder”.\n"
+         "4. Open “RAGE” on the drive and tap “Open” at the top.\n"
+         "5. Wait for the copy, often 5 to 10 minutes. Then: “New game”."},
         {"What you need", ""},
         {"Nothing leaves this " + device, "The app never sends anything by itself, and it does not need the internet."},
         {"Your own copy of RAGE", "The game from 2011, for Windows, for example from Steam. Not RAGE 2. This app, " + std::string(kAppName) + ", comes without the game."},
@@ -14,10 +21,11 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"Windows", "Install RAGE with Steam. Then, in Steam, right-click RAGE and choose Manage, then Browse local files. The folder that opens is the one you need. It has a folder “base” in it."},
         {"Mac", "Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, Valve's free tool SteamCMD can download the Windows version with your own account. We have not tried this way ourselves."},
         {"Copy it to this " + device, ""},
-        {"With a drive", "Copy the folder “RAGE” to a USB drive (format: exFAT) and plug it into this " + device + ". Here, choose “Add your game files”, then “Choose the game's folder”, open the folder “RAGE” on the drive and tap “Open” at the top. The app takes only what it needs."},
+        {"With a drive", "Copy the folder “RAGE” to a USB drive (format: exFAT) and plug it into this " + device + ". Here, choose “Add your game files”, then “Choose the game's folder”, open the folder “RAGE” on the drive and tap “Open” at the top. The app takes only what it needs. If its port is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it."},
         {"From a shared folder", "Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive."},
         {"As a zip", "A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: on a drive, choose the folder that the zip is in. Or put the zip into the app's folder: in the Files app, open " + appFolder(device) + ". Then you need free space for both the zip and the game. Unpack other kinds, such as 7z or rar, on the computer."},
         {"With a cable", "Connect this " + device + " to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this " + device + ", then Files, and drag the folder “RAGE” onto " + kAppName + ", which is this app. This copies everything, about 23 GB. The app notices when it is done."},
+        {"With the Files app", "However the folder gets to this " + device + ": you can also put it into " + appFolder(device) + ", yourself. The folders “base” and “virtualtextures” must be inside it. The app notices when it is there."},
         {"While it copies", "Keep the app open and this " + device + " awake; it says how long it takes. As a rough idea, 10 GB takes about 5 minutes from a drive or by cable and 15 to 20 minutes over a slow network. If it stops, start it again: it continues where it left off."},
         {"If something is missing", ""},
         {"“This folder cannot be used”", "Choose the folder “RAGE” itself, the one that has “base” in it, and wait until Steam has downloaded the whole game."},

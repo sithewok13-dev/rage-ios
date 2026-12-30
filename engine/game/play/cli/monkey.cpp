@@ -390,7 +390,7 @@ void Monkey::meddle() {
     } else if (r < 0.91f) {
         pause(), say("back to the entrance"), host_.menu("entrance");
     } else if (r < 0.96f) {
-        host_.menu("picture");
+        if (!host_.menu(r < 0.935f ? "another slot" : r < 0.945f ? "new game" : "picture")) host_.menu("picture");
     } else if (wild_) {
         wander();
     }
