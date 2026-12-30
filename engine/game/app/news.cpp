@@ -7,6 +7,14 @@ const std::vector<News>& news() {
         {0,
          "December 30, 2026",
          {
+             "The first pages are short now, and Getting started begins with five steps.",
+             "Each difficulty says in a sentence what it is like.",
+             "Finished jobs and a full bag are folded, so the lists are short.",
+             "The arrow no longer leads to a door that only opens later, and swings to and fro less.",
+         }},
+        {1823,
+         "December 30, 2026",
+         {
              "The side job Caravan Cover can be won: the bandits no longer drive right through the guards.",
              "The arrow leads on when you go back to the first wasteland, and off the platform in the feltrite crater.",
              "Shadows no longer hang in the air at edges, and lamps no longer light what is behind a wall.",

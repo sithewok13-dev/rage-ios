@@ -97,6 +97,7 @@ void Menu::open(MenuFacts facts, const Settings& settings, MenuPage at) {
     facts_ = std::move(facts);
     settings_ = settings;
     open_ = true;
+    unfolded_.clear();
     tabs_.assign(1, MenuPage::Game);
     if (facts_.mission) tabs_.insert(tabs_.end(), {MenuPage::Jobs, MenuPage::Map, MenuPage::Things});
     tabs_.push_back(MenuPage::Settings);
@@ -199,6 +200,13 @@ MenuRow Menu::report() const {
     return r;
 }
 
+bool Menu::fold(const std::string& title, size_t rows) {
+    MenuRow r = opens(title, page());
+    r.value = std::to_string(rows), r.folds = true, r.on = unfolded_.count(title) > 0, r.onWord = "open";
+    rows_.push_back(std::move(r));
+    return rows_.back().on;
+}
+
 void Menu::build() {
     rows_.clear();
     const Place place = stack_.back();
@@ -295,7 +303,10 @@ void Menu::build() {
         bool open = false, done = false;
         for (const JournalJob& j : facts_.journal.jobs) {
             if (j.state != State::Done && !open) open = true, add(heading("Active"));
-            if (j.state == State::Done && !done) done = true, add(heading("Done"));
+            if (j.state == State::Done && !done) {  // the last ones, and late in the game there are dozens of them
+                done = true;
+                if (!fold("Done", size_t(std::count_if(facts_.journal.jobs.begin(), facts_.journal.jobs.end(), [](const JournalJob& o) { return o.state == State::Done; })))) break;
+            }
             const bool leads = j.state != State::Done && !j.job.empty();
             add(leads ? action(j.title, Do::FollowJob, j.text) : text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
             if (j.state == State::HandIn) rows_.back().value = "Hand it in";
@@ -314,9 +325,17 @@ void Menu::build() {
     case MenuPage::Things: {
         title_ = "Inventory";
         if (facts_.workbench) add(action("Workbench", Do::Workbench, "Make things from the parts you find"));
+        // A full bag: what is only looked at from time to time is folded, what he takes into his hands is not.
+        const bool full = facts_.things.size() > 20;
         std::string group;
+        bool shown = true;
         for (const MenuFacts::Thing& t : facts_.things) {
-            if (t.group != group) add(heading(group = t.group));
+            if (t.group != group) {
+                group = t.group, shown = true;
+                if (full && t.aside) shown = fold(group, size_t(std::count_if(facts_.things.begin(), facts_.things.end(), [&](const MenuFacts::Thing& o) { return o.group == group; })));
+                else add(heading(group));
+            }
+            if (!shown) continue;
             MenuRow r = t.usable ? action(t.title, Do::UseThing, t.use) : text(t.title);
             r.value = t.detail, r.on = t.held, r.onWord = "in your hands", r.command.item = t.item;
             add(std::move(r));
@@ -411,17 +430,21 @@ void Menu::build() {
     case MenuPage::NewDifficulty: {
         const bool fresh = place.page == MenuPage::NewDifficulty;
         title_ = fresh ? "Choose a difficulty to begin" : "Difficulty";
+        // Above them: a tap on one of them begins the game.
+        if (fresh) add(toggle("Play the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "Five minutes. When off, you start at the first settlement."));
+        static constexpr const char* kSays[Settings::kDifficulties] = {"For the story. Enemies do little damage.", "Right for a first game. You can change it at any time.",
+                                                                       "Hits hurt much more, and enemies shoot more often.", "For experts. Every mistake costs you dearly."};
         for (int i = 0; i < Settings::kDifficulties; ++i) {
             MenuRow r = action(facts_.difficulties[size_t(i)], fresh ? Do::NewGame : Do::Settings);
             r.on = i == settings_.difficulty;
             r.change = [i](Settings& s, int step) { if (step == 0) s.difficulty = i; };
             r.command.slot = place.number;
+            if (fresh) r.detail = kSays[i];
             if (fresh && facts_.slots[size_t(place.number)].there) r.ask = "Start a new game in " + slotName(place.number) + "?\nThe game there is kept among the earlier saves.", r.answer = "New game";
             add(std::move(r));
         }
-        if (fresh) add(toggle("Play the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "You wake up and ride to the first settlement. It takes about five minutes. Without it, you start there."));
         if (!fresh) add(toggle("Help after many deaths", settings_.help, [](Settings& s, bool on) { s.help = on; }, "If you die in the same place again and again: more ammo and bandages, later weaker enemies"));
-        add(text("", fresh ? "You can change it at any time in the settings." : "Damage changes right away. Enemies change when they next appear."));
+        if (!fresh) add(text("", "Damage changes right away. Enemies change when they next appear."));
         break;
     }
     case MenuPage::Slots:
@@ -740,6 +763,12 @@ MenuCommand Menu::press(int i) {
     switch (r.kind) {
     case Kind::Open: {
         MenuCommand c;
+        if (r.folds) {
+            if (r.on) unfolded_.erase(r.title);
+            else unfolded_.insert(r.title);
+            build();
+            return c;
+        }
         if (r.page == MenuPage::News) c.kind = Do::NewsRead;
         // From one question to the next: the way back leads to all of them.
         if (page() == MenuPage::Question || page() == MenuPage::Answered) stack_.pop_back();

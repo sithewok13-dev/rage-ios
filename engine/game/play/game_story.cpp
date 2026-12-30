@@ -538,7 +538,7 @@ void Game::stepStory(const GameInput& in) {
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav, outSearch_.toPlaces() ? kTracesAtAnEdge : kTracesPerStep);
     const bool looks = ticks_ % 30 == 1;
     seekRounds();
-    if (looks) findCar(), findWay(), watchArrow(), missWay(), lastGrinder(), stepParked();
+    if (looks) findCar(), findWay(), holdArrow(), watchArrow(), missWay(), lastGrinder(), stepParked();
     // Where to put it if it stands in something is known before he gets in.
     if (car_ && (driving() ? carWedged_ : length(car_->vehicle.position() - motion_.feet) < kToCar)) {
         Vehicle& v = car_->vehicle;
@@ -596,6 +596,7 @@ void Game::findWay() {
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
     const bool wantedCar = std::exchange(wayToCar_, false);
+    wayFoe_ = false;
     wayKnown_ = wayAsked_ = o.hasPlace;
     if (!o.hasPlace) return floorWay_->clear(), lastStretch_->clear(), guide_.clear();
     // Halfway up a ladder there is no floor to look for a way from: the one that leads up it holds.
@@ -614,6 +615,13 @@ void Game::findWay() {
     guide_.barred(shutPieces());
     wayFor_ = o.entity, wayForPlace_ = o.place;
     way_ = wayTo_ = o.place;
+    if (!driving())
+        for (const auto& p : parts_)
+            if (Vec3 at; p->foe(*this, at)) {
+                way_ = wayTo_ = at, wayFoe_ = true;
+                wayOpener_ = wayDoor_ = wayLever_ = kNoEntity, wayOnto_.reset(), wayOut_.clear();
+                return floorWay_->clear(), lastStretch_->clear(), guide_.clear();
+            }
     if (car_) {
         const Vec3 car = car_->vehicle.position();
         const float far = length(o.place - motion_.feet);
@@ -713,6 +721,9 @@ void Game::findWay() {
             if (const Entity* const e = world_->get(solids_->ownerOf(b)); e && openers_.untouched(*world_, *e)) shut.push_back(b), untouched.insert(e->id);
     const size_t firm = shut.size();
     for (const auto& k : locks.keys) shut.push_back(k.first);
+    if (std::exchange(byGoalFor_, o.entity) != o.entity) byGoal_.clear();
+    for (size_t k = 0; k < locks.doors.size(); ++k)
+        if (byGoal_.count(locks.doors[k]) && !locks.shut[k].forGood) shut.push_back(locks.shut[k].box);
     const auto planPast = [&](const std::vector<Aabb>& beyond, const Vec3* from = nullptr) {
         std::vector<Aabb> all = beyond;
         all.insert(all.end(), shut.begin(), shut.end());
@@ -783,7 +794,11 @@ void Game::findWay() {
         if (wayDoor_ != kNoEntity && std::exchange(openedFor_, wayDoor_) != wayDoor_) openedFrom_ = motion_.feet;
         const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openerOf(*world_->get(wayDoor_)));
         // If that is the goal itself, the door says nothing new, and another one on the way there may have to open first.
-        if (opener && opener->id == o.entity) wayDoor_ = kNoEntity, opener = nullptr;
+        if (opener && opener->id == o.entity) {
+            if (std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) != locks.doors.end() && openers_.find(*world_, *world_->get(wayDoor_), motion_.feet, {o.entity}) == kNoEntity && byGoal_.insert(wayDoor_).second)
+                log("only what he is after opens " + world_->get(wayDoor_)->name + ": looks for a way round");
+            wayDoor_ = kNoEntity, opener = nullptr;
+        }
         // And whoever comes to a flame, or to a gate with a valve of its own, has to turn that first, or the one that turns it.
         if (const Entity* flame = key || opener ? nullptr : world_->get(wayFlame_)) {
             const Entity *gate = Openers::gateOf(*world_, *flame), *valve = world_->get(wayValve_);
@@ -953,6 +968,7 @@ void Game::findWay() {
             for (size_t k = 0; k < locks.doors.size(); ++k) {
                 const EntityId id = locks.doors[k];
                 const auto by = behindIt_.find(id);
+                all[k].forGood |= byGoal_.count(id) > 0;
                 if (all[k].forGood || by == behindIt_.end() || by->second.empty() || openerOf(*world_->get(id)) != kNoEntity) continue;
                 all[k].forGood = true;
                 // Whom the way through there led to for another door, that now has to be found out anew.
@@ -2256,10 +2272,33 @@ std::vector<Vec3> Game::overLand() {
     return way;
 }
 
+// Nothing else is to be done first for it, such as to fetch a key.
+bool Game::atHand() const {
+    return useTarget_ != kNoEntity && useTarget_ == wayFor_ && wayOpener_ == kNoEntity && wayKey_ == kNoEntity && !wayToCar_ && !driving();
+}
+
+// See arrow_sway.h.
+void Game::holdArrow() {
+    // Across a counter the way there ends at some corner beside him.
+    if (wayKnown_ && atHand()) {
+        way_ = wayTo_ = wayForPlace_;
+        guide_.follow({motion_.feet, wayTo_}, [this](Vec3 at, float& height) { return floorAt(at, height); });
+        return hold_.drop();
+    }
+    if (!wayKnown_ || driving() || climbing_ || !guide_.known()) return hold_.drop();
+    const bool held = hold_.holds();
+    // Not where it leads now to one thing and now to another, such as to what is to be shot and to where that is seen from.
+    const std::vector<Vec3> way = hold_.look(motion_.feet, way_, wayTo_, guide_.line(), length(wish_) > 0.3f);
+    if (way.empty()) return;
+    if (!held) log("the arrow turns round and round: it stays with one way");
+    guide_.follow(way, [this](Vec3 at, float& height) { return floorAt(at, height); });
+    way_ = wayAhead(kWalkAhead) + Vec3{0, 0, 40};
+}
+
 // Out of a trailer or round a rock first, see way_out.h. False if there is no need or no way.
 // Everything that was found out while the player went about here, and that a saved game does not hold either.
 void Game::watchArrow() {
-    if (!wayKnown_ || driving() || climbing_) return sway_.drop(), noCar_.drop(), void(missed_ = 0);
+    if (!wayKnown_ || driving() || climbing_ || atHand()) return sway_.drop(), noCar_.drop(), void(missed_ = 0);
     missCar();
     if (!sway_.look(motion_.feet, way_, wayForPlace_, length(wish_) > 0.3f)) return;
     log("the arrow points to and fro: looks afresh");

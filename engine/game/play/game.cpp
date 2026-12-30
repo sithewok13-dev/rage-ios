@@ -133,7 +133,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     talk_.clear();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), shotLights_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = farBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = gapBefore_ = farBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), hold_.drop(), noCar_.drop(), missed_ = 0, ledge_ = {};
     walls_.clear(), blockers_.clear(), grindsAt_ = wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = carLeftFor_ = viewFor_ = lastRounds_ = roundsAt_ = kNoEntity, outOfReach_.clear(), sought_ = {}, noBombCar_ = 0, shutRoad_ = {}, shutWalls_.clear(), fieldAsked_ = wallAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), allBehind_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false, storyWaits_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -2782,6 +2782,7 @@ HudState Game::hud() const {
         h.wayMeters = length(wayTo_ - motion_.feet) / kUnitsPerMeter;
         const Bandit* const man = wayMan();
         if (wayToCar_) h.wayName = "Your vehicle";
+        else if (wayFoe_) h.wayName = "Enemy";
         // The arrow only turns to the sides, and he may stand on a gallery.
         else if (man) h.wayName = whereIs(*man);
         h.wayWaits = !driving() && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {

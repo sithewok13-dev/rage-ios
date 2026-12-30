@@ -77,7 +77,7 @@ constexpr const char* kEasierHint = "own/easier";
 // Nobody says how to walk and to drive, nor what to do in the Ark: there is no job yet, and no arrow. For who stands still.
 constexpr const char* kForwardHint = "new/veh/intro/forward";  // the level says it itself with the first one
 constexpr const char *kWalkHint = "own/walk", *kOutHint = "own/way_out", *kDriveHint = "own/drive";
-constexpr float kStands = 2.5f, kSearches = 75, kQuiet = 5;  // seconds; the last one: since somebody spoke, for who says more than one sentence
+constexpr float kStands = 2.5f, kSearches = 40, kQuiet = 5;  // seconds; the last one: since somebody spoke, for who says more than one sentence
 constexpr float kWaitsNear = 1500;
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
 constexpr int kShieldShots = 20, kShieldFalls = 2, kPrisonFalls = 3, kManyFalls = 10;
