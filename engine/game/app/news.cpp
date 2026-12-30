@@ -11,7 +11,7 @@ const std::vector<News>& news() {
              "Ground far away gets sharp while you stand still. Some of it stayed blurred before.",
              "The Ghosts in the well do not know that you are coming until one of them sees you.",
              "Fewer short hitches, most of all in the first seconds after loading.",
-             "New page in Help: Notices, with whose game this is and whose code is in here.",
+             "Without headphones, what people say to you is louder.",
          }},
         {2008,
          "December 30, 2026",
