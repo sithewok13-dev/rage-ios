@@ -85,9 +85,9 @@ public:
             one.car->driven = one.car->started = true;
             // Where each stands counts by the one line in a rally, so nobody has a way of his own there.
             RaceLine own = rally() ? course_.line : findLap(course_.paths, course_.stops, uint32_t(g.rng()() | 1));
-            const float side = (seed % 2 ? 1.0f : -1.0f) * g.random(0.2f, 0.9f);
-            one.driver = RaceDriver(own.empty() ? course_.line : std::move(own), side, g.random(kWorst, kBest) * course_.difficulty);
+            one.driver = RaceDriver(own.empty() ? course_.line : std::move(own), 0, 1);
             rivals_.push_back(std::move(one));
+            luck(g, rivals_.size() - 1);
             Racer who;
             who.name = r.name.empty() ? "" : g.assets().strings.get(r.name);
             if (who.name.empty()) who.name = "Racer " + std::to_string(seed + 1);
@@ -113,6 +113,12 @@ public:
         state_ = State::Waiting;
     }
 
+    // How well a rival does this time.
+    void luck(Game& g, size_t i) {
+        const float side = (i % 2 ? -1.0f : 1.0f) * g.random(0.2f, 0.9f);
+        rivals_[i].driver.fares(side, g.random(kWorst, kBest) * course_.difficulty);
+    }
+
     void restart(Game& g) override {
         if (problem_ || state_ == State::None || state_ == State::Left) return;
         screen_.reset();
@@ -123,6 +129,7 @@ public:
         const RaceCourse::Start& first = course_.starts[0];
         g.seat(*g.assets().car, first.at, first.yaw);
         for (size_t i = 0; i < rivals_.size(); ++i) {
+            luck(g, i);  // or whoever has lost to the fastest of them would meet him again and again
             const RaceCourse::Start& s = course_.starts[i + 1];
             Game::Car& c = *rivals_[i].car;
             g.solids().near(s.at, 500, c.ground.placed);

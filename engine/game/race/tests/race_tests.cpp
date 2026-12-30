@@ -639,6 +639,23 @@ TEST(a_race_against_others) {
     CHECK(place >= 1 && place <= 3 && t.story->count(kMoney) == won[place - 1] && t.story->count("inventory/cup") == (place == 1 ? 1 : 0));
 }
 
+// The rivals are not the same each time that he runs it again: else whoever has met fast ones would never get past them.
+TEST(a_race_run_again_is_another_race) {
+    Track t;
+    CHECK(t.go("races/ring/many"));
+    Race* race = Race::of(*t.game);
+    CHECK(race && race->racers().size() == 3);
+    if (!race) return;
+    float least = 1e9f, most = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (i > 0) race->restart(*t.game);
+        t.run(124);
+        CHECK(race->racers()[1].finished > 0);
+        least = std::min(least, race->racers()[1].finished), most = std::max(most, race->racers()[1].finished);
+    }
+    CHECK(most - least > 0.5f);
+}
+
 // Those of the war stay away from a race, but not those whom the track sends across the road.
 TEST(who_belongs_to_the_track_runs_across_it) {
     Track t;
