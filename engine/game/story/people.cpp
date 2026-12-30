@@ -421,7 +421,9 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     if (away > interactions_.departureRadius && (length(d) > kTalkReach + 16 || std::fabs(who.feet.z - feet_.z) > 116)) {
         near_ = false;
         // Some let go of a listener sooner than one can speak to them.
-        if (away > kTalkReach + 40 && ((speaking_ && why_ != Reason::Scene) || waiting_)) {
+        const auto finishes = [&](const Interaction& i) { return i.finishes && i.name == item_; };
+        const bool cut = speaking_ && why_ != Reason::Scene && std::none_of(interactions_.list.begin(), interactions_.list.end(), finishes);
+        if (away > kTalkReach + 40 && (cut || waiting_)) {
             silence(all);
             waiting_ = false;
             why_ = Reason::None;

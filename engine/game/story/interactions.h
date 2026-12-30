@@ -25,6 +25,7 @@ struct Interaction {
     std::string trigger;      // entity to activate after the message
     std::string gameState;    // a gamestateint that is 1 from then on
     bool noShop = false;      // a merchant does not trade now
+    bool finishes = false;    // says it to the end also when the player goes away
     // Things to choose one of, for nothing; then `outfitJob` is ready to be turned in.
     struct Outfit {
         std::string item, responseVo;

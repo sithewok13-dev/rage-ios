@@ -534,6 +534,28 @@ TEST(whoever_can_be_talked_to_is_not_out_of_earshot) {
     CHECK(r.people->offer() != nullptr);
 }
 
+TEST(some_say_it_to_the_end_when_he_goes_away) {
+    for (const bool finishes : {false, true}) {
+        Rig r;
+        std::string& ann = r.files["aiplayerinteraction/talk/ann"];
+        const std::string name = "interactName = \"Fetch\";";
+        if (finishes) ann.insert(ann.find(name), "forceDoNotStopOnPlayerDepature = true; ");
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        const Vec3 her = r.world->get(r.ann().entity())->origin;
+        r.look(her - Vec3{100, 0, 0}, 0);
+        r.steps(2);
+        r.people->use(*r.world);
+        r.steps(10);
+        CHECK(r.ann().talking());
+        r.look(her - Vec3{500, 0, 0}, 0);
+        r.steps(10);
+        CHECK(r.ann().talking() == finishes);
+        r.steps(200);
+        CHECK(!r.ann().talking() && !r.people->offer());  // nothing to answer from there
+    }
+}
+
 TEST(jobs_that_follow_jobs_and_keep_what_they_asked_for) {
     Rig r;
     r.files["job/jobs/parent"] = "{ edit = { jobNameId = \"#parent\"; completion = { num = 1; item[0] = { jobDecl = \"jobs/fetch\"; } } } }";  // no kind given
