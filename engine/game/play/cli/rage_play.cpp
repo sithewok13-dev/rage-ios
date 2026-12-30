@@ -119,6 +119,7 @@ const char* kUsage =
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
     "                 dead, and looks for a view of whom it cannot get to\n"
     "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
+    "  --emp          the bot makes EMP grenades as soon as it has the plan and the parts, for turrets and those of the Authority\n"
     "  --gadgets      the bot puts out sentry bots and turrets in a fight, and makes more of them from the parts it finds\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
     "  --knows-shields  the bot goes round who has a shield, or throws what bursts, before it has learnt that by falling\n"
@@ -666,7 +667,7 @@ public:
         }
         if (Race* race = first.empty() ? nullptr : Race::of(*game)) first == "again" ? race->restart(*game) : race->leave(*game), askAll();
         bot = std::make_unique<Bot>(*game);
-        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects;
+        bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects, bot->savesEmps = emps;
         if (person) bot->beLike(has("clumsy") ? clumsyPlayer() : wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
         bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties")};
         if (!sound && (sums || !wav.empty() || !table.empty())) {
@@ -1101,6 +1102,13 @@ public:
         return true;
     }
 
+    // What stops a turret and what the Authority wears, once he has the plan for it and nobody is near.
+    bool emps = false;
+    void makesEmps() {
+        constexpr const char *kEmp = "throwable/grenade/emp", *kPlan = "inventory/recipes/emp_grenade";
+        if (!campaign || !game->playerAlive() || game->driving() || game->screen() || game->phase() != Game::Phase::Playing || own(kPlan) < 1 || own(kEmp) > 0 || bot->nearest(true)) return;
+        if (makes(kEmp, kPlan)) std::printf("%8.2f  makes EMP grenades\n", time());
+    }
     // Puts out a sentry bot or turret where somebody fights him, and makes the next out of the parts in the bag once it is
     // quiet. Two of what a lock grinder needs are kept.
     void puts() {
@@ -1165,6 +1173,7 @@ public:
     void step(GameInput in) {
         if (eachStep) eachStep();
         getUp(in);
+        if (emps && !within && steps % 60 == 0) within = true, makesEmps(), within = false;
         if (gadgets && !within && steps % 15 == 0) within = true, puts(), within = false;
         bot->lookAround();
         if (trail > 0 && std::fabs(time() - trailed) >= trail) {
@@ -1817,6 +1826,7 @@ int main(int argc, char** argv) {
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
         else if (o == "--gadgets") s.gadgets = true;
+        else if (o == "--emp") s.emps = true;
         else if (o == "--collects") s.collects = 4000;
         else if (o == "--faults") s.watcher = std::make_unique<Watcher>();
         else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
