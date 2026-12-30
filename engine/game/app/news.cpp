@@ -7,6 +7,14 @@ const std::vector<News>& news() {
         {0,
          "December 30, 2026",
          {
+             "Boost and fire at the same time: slide from the boost button to the fire button.",
+             "If aiming is set to \"hold\", you can now fire while aiming, in the same way.",
+             "Long job messages end with a whole sentence and wait until people have finished talking.",
+             "The RC bomb car has its boost and handbrake, and you can hear it.",
+         }},
+        {1956,
+         "December 30, 2026",
+         {
              "The arrow no longer goes in circles once you pick the job \"Grab the Pulse Cannon\".",
              "If you die in your vehicle, you come back near the fight, not where you set out.",
              "Sentry bots hum, fuses hiss, whirlwinds roar: many sounds that were missing are there.",
