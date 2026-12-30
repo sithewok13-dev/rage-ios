@@ -948,7 +948,10 @@ static const NSTimeInterval kPatience = 90;
     __block NSDate* since = [NSDate date];
     XCTAssertTrue([self within:kPatience comes:^BOOL {
         const BOOL still = [[self statusNow][@"pagesWaiting"] intValue] == 0 && [self changedSince:last] == 0;
-        if (!still) last = [self middleOfTheScreen], since = [NSDate date];
+        if (!still) {  // no comma here: this stands in a macro, which would take it for its own
+            last = [self middleOfTheScreen];
+            since = [NSDate date];
+        }
         return -since.timeIntervalSinceNow > 5;  // far off the finer pages come last, after a moment without any
     }], @"the picture never comes to rest");
     const std::vector<double> first = last;
