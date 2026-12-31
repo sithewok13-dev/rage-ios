@@ -1425,8 +1425,11 @@ private:
         g.explode(blast, v.middle(), own ? g.world().player() : r.entity);
         if (const Entity* e = g.world().get(r.entity)) g.world().activateTargets(*e, g.world().player());
         if (!own) return;
-        for (const KillReward& k : r.rewards)
-            if (k.job.empty() || g.world().jobs().state(lowerName(k.job)) == JobState::Accepted) g.give(k.item, k.count);
+        for (const KillReward& k : r.rewards) {
+            const JobState s = g.world().jobs().state(lowerName(k.job));
+            // Every one counts, also those after the first, until the bounty is fetched.
+            if (k.job.empty() || s == JobState::Accepted || s == JobState::ReadyToTurnIn) g.give(k.item, k.count);
+        }
         const VehicleWeaponDef* mine = guns_.main();
         if (mine && !mine->missile && !bomb && r.guns.main()) g.give(mine->ammo, kSpoils);
         for (Squad& s : squads_) {
