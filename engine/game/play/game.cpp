@@ -55,6 +55,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
 constexpr float kFarOff = 24;
+constexpr float kNear = 400;  // what may be used at all
 constexpr float kBeforeRungs = 6;
 constexpr float kEdge = 60, kDeep = 300;  // no waking up so close to such a fall
 constexpr float kMostCover = 2.5f;  // pictures full of smoke and blood from explosions and hits, on top of each other
@@ -1828,7 +1829,9 @@ void Game::useThings(const GameInput& in) {
     EntityId shut = kNoEntity;
     float shutBest = 0;
     for (const Entity& e : world_->entities()) {
-        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;  // nearly all of them
+        if (!e.present()) continue;
+        // Nearly all of them. A few stand far from where they are hung up.
+        if (lengthSq(e.origin - middle) > kNear * kNear && (e.className != "idMover" || lengthSq(gripOf(e) - middle) > kNear * kNear)) continue;
         const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
         const char* const other = door || line ? nullptr : world_->promptOf(e);
         if (!door && !line && !other) continue;
