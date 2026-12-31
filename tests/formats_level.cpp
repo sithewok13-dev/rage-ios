@@ -303,6 +303,20 @@ TEST(glass_that_reflects) {
 }
 
 // A door is drawn as its leaf, not as the frame that its model may be; of anything else that field means nothing.
+TEST(entities_end_at_their_own_brace) {
+    // Where they end is found in a quick way, and word by word where there are comments in them.
+    const auto read = [](const std::string& text, EntityFile& f, std::string& error) { return parseEntities("Version 3\n" + text, f, error); };
+    const std::string odd = "entity {\n entityDef a {\n class = \"id}Thing\";\n edit = { path = a//b; name = \"\\\"}{\"; }\n}\n}\n";
+    const std::string noted = "entity {\n entityDef b { // }\n class = /* } */ \"idB\";\n}\n}\n", plain = "entity { entityDef c { class = \"idC\"; } }";
+    EntityFile f;
+    std::string error;
+    CHECK(read(odd + noted + plain, f, error) && f.entities.size() == 3);
+    if (f.entities.size() == 3) CHECK(f.entities[0].className == "id}Thing" && f.entities[1].className == "idB" && f.entities[2].className == "idC");
+    CHECK(!read(plain + "\nentity { entityDef d {", f, error) && error.find("missing '}' for entity at line 3") != std::string::npos);
+    CHECK(!read(plain + "\nentity { entityDef d { class = \"idD", f, error) && error.find("line 3: unterminated string") != std::string::npos);
+    CHECK(!read("entity c { }", f, error) && !read("entity", f, error));
+}
+
 TEST(door_has_the_model_of_its_leaf) {
     const auto thing = [](const char* type, const char* leaf) { return std::string("entity {\nentityDef a {\nclass = \"") + type + "\";\nedit = {\ndoor = \"" + leaf + "\";\nrenderModelInfo = {\nmodel = \"frame\";\n}\n}\n}\n}\n"; };
     EntityFile f;
