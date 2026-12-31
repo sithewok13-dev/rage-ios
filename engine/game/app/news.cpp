@@ -8,6 +8,7 @@ const std::vector<News>& news() {
          "December 31, 2026",
          {
              "Hints stay until they can be read, come again if they were cut short, and wait for the end of a fight.",
+             "Controllers: a vehicle no longer drives off by the stick alone, and buttons held in a menu do nothing after it.",
          }},
         {2255,
          "December 31, 2026",
