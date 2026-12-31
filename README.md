@@ -15,9 +15,10 @@ Windows, for example from Steam. Not RAGE 2.
 - **Getting the app:** the file, an `.ipa`, is under "Releases" on this page. It is not in the App Store and not signed, so you sign
   it yourself, with a signing app such as Feather and an Apple account or a certificate of your own. With a Mac you can also build
   it. Both ways are in [apple/README.md](apple/README.md).
-- **Getting the game onto the device:** as a folder or as zips, from a USB drive, a shared folder, over a cable, or from
+- **Getting the game onto the device:** three of its folders are enough, `base`, `virtualtextures` and `dlc`, together 16 GB:
+  as a folder or as zips, from a USB drive, a shared folder, over a cable, or from
   the Files app. The app copies or unpacks what it needs and tells you every step, under "Getting started". What it takes, and what
-  it makes of incomplete files, is in [docs/own-copy.md](docs/own-copy.md).
+  it makes of incomplete files, is in [docs/own-copy.md](docs/own-copy.md), also a way with a Mac alone that we have not tried.
 - **When something is wrong, or feels off:** choose "Copy a report" under "Help" in the app and paste it into a new issue on this
   page, with a few words from you. It has the version, the device, your place in the game and what happened last, but not who you are.
 - **The code:** [docs/architecture.md](docs/architecture.md) tells how it is built, where to begin reading, and how to build and test
