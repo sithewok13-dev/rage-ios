@@ -685,7 +685,7 @@ public:
         if (phase == Phase::Betting) say = "Listen, then play the same. One wrong note, or too slow, and you lose your bet.";
         else if (phase == Phase::Listening) say = "Listen...";
         else if (phase == Phase::Playing) say = game_.left() < 0.4f ? "Hurry, your turn!" : "Your turn", tone = game_.left() < 0.4f ? Tone::Bad : Tone::Accent;
-        else if (phase == Phase::Choice) say = "Round won. The next tune is longer and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Choice) say = "Round won. The same tune with more notes raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
         else if (phase == Phase::Won) say = "You take " + dollars(won_) + ".", tone = Tone::Good;
         else say = slow_ ? "Too slow. You lost your bet." : "That was number " + std::to_string(right_ + 1) + ". You lost your bet.", tone = Tone::Bad;
         p.widgets.push_back(textAt("say", {x, table.bottom() - 34, table.w - 28, 26}, say, 15, 1, tone, 0));

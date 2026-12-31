@@ -1817,7 +1817,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 673: Listen...
 - 674: Hurry, your turn!
 - 674: Your turn
-- 675: Round won. The next tune is longer and raises it to
+- 675: Round won. The same tune with more notes raises it to
 - 676: You take
 - 677: Too slow. You lost your bet.
 - 677: That was number

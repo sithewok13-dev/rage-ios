@@ -1,5 +1,5 @@
 // Strum. The banjo player plays a few notes; whoever plays the same after him wins the round. Then one may take what there
-// is or go on for more: a longer tune, and a faster one. A single wrong note ends it.
+// is or go on for more: the same tune from its beginning with a few notes added, and faster. A single wrong note ends it.
 #pragma once
 #include <cstdint>
 #include <random>

@@ -296,13 +296,16 @@ TEST(town_strum_by_somebody_who_listens) {
     g.start(rng);
     CHECK(g.pot(10) == 10 && g.next(10) == 14);
     int64_t before = 10;
+    std::vector<int> tune;  // of the round before
     for (int round = 1; round <= Strum::kRounds; ++round) {
         std::vector<int> heard;
         for (int i = 0; i < 60 * 30 && g.phase() == Strum::Phase::Listening; ++i) {
             CHECK(g.play(0) == Strum::Hit::None);  // it is not our turn
             if (const int n = g.step(1 / 60.0f); n >= 0) heard.push_back(n), CHECK(g.sounding() == n);
         }
-        CHECK(g.phase() == Strum::Phase::Playing && int(heard.size()) == g.length() && g.length() == 3 + round);
+        CHECK(g.phase() == Strum::Phase::Playing && int(heard.size()) == g.length() && g.length() == 1 + 3 * round);
+        CHECK(heard.size() > tune.size() && std::equal(tune.begin(), tune.end(), heard.begin()));  // the same, and more
+        tune = heard;
         for (size_t i = 0; i < heard.size(); ++i) CHECK(g.next() == heard[i] && g.play(heard[i]) == (i + 1 < heard.size() ? Strum::Hit::Right : Strum::Hit::RoundOver));
         CHECK(g.pot(10) > before), before = g.pot(10);
         g.ride(rng);
