@@ -1187,7 +1187,8 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([resume waitForExistenceWithTimeout:kPatience], @"nobody is ready the moment the app comes back");
     s = [self status];
     [self note:[NSString stringWithFormat:@"loading: the app was put away, and the level came %@", [s[@"loadedAway"] boolValue] ? @"while it was away" : @"before that or after"]];
-    XCTAssertFalse([s[@"sounding"] boolValue] || [s[@"playing"] boolValue], @"%@", s);
+    XCTAssertFalse([s[@"sounding"] boolValue], @"%@", s);  // "playing" only says that there is a game, also behind the menu
+    XCTAssertNotEqualObjects(s[@"menu"], @"");
     [self pressAway:resume];
     [self waitFor:@"tried" toBe:@"show"];
     [self checkStanding:@"after a load that ended while the app was away"];
