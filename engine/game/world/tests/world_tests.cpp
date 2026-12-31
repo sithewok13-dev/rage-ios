@@ -708,6 +708,46 @@ TEST(the_dead_of_a_group_count_when_their_bodies_are_gone) {
     CHECK(d.load(level, o) && d.world.stateProblem().empty() && d.world.countGroup("yard").alive == 3);
 }
 
+// What happened after the last step is dealt with in the next one. Whoever loads in between would never get it.
+TEST(what_nobody_has_dealt_with_yet_is_saved_too) {
+    const std::map<std::string, std::string> decls = {{"job/jobs/pays", "{ edit = { readyRewards = { num = 1; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/coin\"; count = 7; } } } }"}};
+    const std::string level = entity("spot", "idPlayerStart", at(0, 0, 0)) + entity("ann", "idAI2", at(0, 99, 0));
+    Rig a;
+    a.files = decls;
+    CHECK(a.load(level));
+    a.world.spawnPlayer(), a.world.step(), a.world.takeEvents();
+    a.world.applyJob("jobs/pays", JobState::Accepted), a.world.step(), a.world.takeEvents();
+    CHECK(a.world.saveState()[0] == 3);  // as before, when there is nothing
+    a.world.applyJob("jobs/pays", JobState::ReadyToTurnIn);
+    a.world.damage(a.world.find("ann")->id, 1000, a.world.player());
+    const std::vector<uint8_t> state = a.world.saveState();
+    WorldOptions o;
+    o.state = &state, o.resume = true;
+    Rig b;
+    b.files = decls;
+    CHECK(b.load(level, o) && b.world.stateProblem().empty() && b.world.saveState() == state);
+    b.take();
+    CHECK(b.count(Type::JobReward, "JOBREWARD_ITEM") == 1 && b.count(Type::JobChanged, "jobs/pays") == 1 && b.count(Type::Died) == 1 && b.count(Type::Damaged) == 0);
+    // Not for whoever comes back to the level: he has it, see Story::settle.
+    o.resume = false;
+    Rig c;
+    c.files = decls;
+    CHECK(c.load(level, o) && c.world.stateProblem().empty());
+    c.take();
+    CHECK(c.count(Type::JobReward) == 0);
+    // Cut off or changed anywhere it must not crash.
+    o.resume = true;
+    for (size_t n = 0; n < state.size(); ++n) {
+        std::vector<uint8_t> bad(state.begin(), state.begin() + long(n));
+        o.state = &bad;
+        Rig d;
+        CHECK(d.load(level, o) && !d.world.stateProblem().empty());
+        bad = state, bad[n] ^= 0xff;
+        Rig e;
+        CHECK(e.load(level, o));
+    }
+}
+
 TEST(a_saved_world_goes_on_as_it_would_have) {
     const std::map<std::string, std::string> decls = {{"entitydef/none", "{ edit = { } }"}, {"damage/acid", "{ edit = { minDamage = 1; maxDamage = 3; } }"}};
     for (int at : {0, 1, 35, 41, 65, 90, 120, 170}) {

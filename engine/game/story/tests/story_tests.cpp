@@ -1335,6 +1335,33 @@ TEST(starting_further_on) {
     CHECK(!startAtStep(r.story, r.decls, "nowhere") && r.story.jobs().state("jobs/wasteland1/hagar/dans_message") == JobState::Completed);
 }
 
+// A job may be ready by itself, after all else of a step. Its pay must not be lost if he saves, or leaves the level, just then.
+TEST(what_a_job_pays_is_there_after_a_save_or_a_way_out_in_the_same_moment) {
+    for (const bool leaves : {false, true}) {
+        Rig r;
+        r.files["job/jobs/errand"] =
+            "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/letter\"; count = 1; } }"
+            " readyRewards = { num = 1; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/coin\"; count = 7; } } } }";
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        r.world->applyJob("jobs/errand", JobState::Accepted), r.steps(20);
+        const int coins = r.story.count("inventory/coin");
+        r.story.give("inventory/letter", 1);
+        for (int i = 0; i < 20 && r.story.jobs().state("jobs/errand") != JobState::ReadyToTurnIn; ++i) r.steps(1);
+        CHECK(r.story.jobs().state("jobs/errand") == JobState::ReadyToTurnIn && r.story.count("inventory/coin") == coins);
+        if (leaves) {
+            r.story.goTo("game/cave", "mouth"), r.story.leave(*r.world);
+            CHECK(r.enter());
+            r.steps(5);
+            CHECK(r.story.count("inventory/coin") == coins + 7);
+        } else {
+            const auto s = r.again();
+            s->steps(5), r.steps(5);
+            CHECK(s->story.count("inventory/coin") == coins + 7 && r.story.count("inventory/coin") == coins + 7);
+        }
+    }
+}
+
 // Else whoever fails has one more of them with every try, and is asked for only one.
 TEST(what_a_job_lends_goes_back_when_it_fails) {
     Rig r;

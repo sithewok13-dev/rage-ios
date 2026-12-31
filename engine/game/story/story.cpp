@@ -175,6 +175,7 @@ void Story::goTo(const std::string& map, const std::string& spot) {
 
 void Story::leave(World& world) {
     if (!next_) return;
+    settle(world);
     if (visit_) {
         layers_ = world.nextLayers();
         for (const std::string& l : visit_->layers) layers_.erase(l);
@@ -515,6 +516,15 @@ void Story::handle(const std::vector<Event>& events) {
             }
             default: break;
         }
+}
+
+void Story::settle(World& world) {
+    for (int i = 0; i < 8; ++i) {
+        std::vector<Event> events = world.takeEvents();
+        events.erase(std::remove_if(events.begin(), events.end(), [](const Event& e) { return e.type == Event::Type::LevelTransition; }), events.end());
+        if (events.empty()) return;
+        handle(events);
+    }
 }
 
 void Story::step(World& world) {
