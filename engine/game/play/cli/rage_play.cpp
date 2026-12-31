@@ -54,6 +54,7 @@
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/cli/gun_table.h"
 #include "engine/game/play/cli/race_life.h"
+#include "engine/game/play/cli/stranger.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -305,6 +306,8 @@ const char* kUsage =
     "  event                       at a board of races: chooses what the mission needs, or buys what that needs, and goes back\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
+    "  stranger PLACE full|empty   tries everything there is in the hands and every button on the glass, here and as he stands now: what comes\n"
+    "                              of each, and ODD where it is nothing. PLACE is only what the lines call it; hands out all of it\n"
     "  throwbench                  throws what is chosen at whoever is there, from 3 to 45 m and with the eyes beside him\n"
     "  bagtable                    all else in the bag: what it does, costs and is made of\n"
     "  carguntable                 the same for the guns and rockets of vehicles\n"
@@ -5147,6 +5150,11 @@ int main(int argc, char** argv) {
             std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "guntable") {
             printGunTable(*s.game);
+        } else if (c == "stranger") {
+            Stranger who;
+            who.game = [&]() -> Game& { return *s.game; };
+            who.place = word(), who.pockets = word() != "empty";
+            who.tryAll();
         } else if (c == "throwbench") {
             throwBench(s);
         } else if (c == "bagtable") {
