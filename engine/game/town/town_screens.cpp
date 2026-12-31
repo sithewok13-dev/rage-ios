@@ -431,7 +431,7 @@ protected:
 
 class DiceScreen : public Table {
 public:
-    using Table::Table;
+    DiceScreen(const Purse& purse, TableRules rules, uint32_t seed) : Table(purse, atMost(std::move(rules), Tombstones::kMostBet), seed) {}
     Page page(const ScreenSize& size) override {
         using Phase = Tombstones::Phase;
         using Face = Tombstones::Face;
@@ -443,7 +443,7 @@ public:
         const float side = std::min(230.0f, body.w * 0.32f), foot = 52 + 12;
         const Box pays{body.right() - side, body.y, side, body.h - foot}, table{body.x, body.y, body.w - side - 14, body.h - foot};
         p.widgets.push_back(card("table", table)), p.widgets.push_back(card("pays", pays));
-        p.widgets.push_back(textAt("pays title", {pays.x + 14, pays.y + 8, side - 28, 24}, "Your bet back, plus", 14, 1, Tone::Dim));
+        p.widgets.push_back(textAt("pays title", {pays.x + 14, pays.y + 8, side - 28, 24}, "You get back", 14, 1, Tone::Dim));
         static constexpr const char* const after[] = {"after 1 roll", "after 2 rolls", "after 3 rolls"};
         const float line = std::min(40.0f, (pays.h - 40) / 3);
         for (int i = 0; i < Tombstones::kRolls; ++i) {
@@ -458,20 +458,23 @@ public:
         for (int i = 0; i < Tombstones::kMutants; ++i) {
             const float x = table.x + slot * (float(i) + 0.5f);
             // While the dice roll, everybody still stands who stood before.
-            const bool down = game_.down(i) && !(busy && game_.face(i) != Face::None);
+            const bool down = busy ? i < Tombstones::kMutants - before_ : game_.down(i);
             const std::string id = std::to_string(i);
             p.widgets.push_back(picture("mutant " + id, {x - mark / 2, table.y + 14, mark, mark}, down ? "xmark" : "figure.walk", Kind::Symbol, down ? Tone::Dim : Tone::Bad));
             p.widgets.back().text = "Mutant " + std::to_string(i + 1) + (down ? ", down" : ", coming");
+        }
+        for (int i = 0; i < Tombstones::kDice; ++i) {
+            const float x = table.x + slot * (float(i) + 0.5f);
+            const std::string id = std::to_string(i);
             const Face f = game_.face(i);
-            const bool thrown = busy ? !game_.down(i) || f != Face::None : f != Face::None;
-            if (!thrown || phase == Phase::Betting || shaking()) continue;
+            if (f == Face::None || phase == Phase::Betting || shaking()) continue;
             const char* shape = busy ? (int(rolling_ * 12) + i) % 3 == 0 ? "scope" : "circle.dotted" : f == Face::Hit ? "scope" : "circle.dotted";
             p.widgets.push_back(picture("die " + id, {x - die / 2, table.y + 14 + mark + 8, die, die}, shape, Kind::Symbol, busy ? Tone::Plain : f == Face::Hit ? Tone::Good : Tone::Dim));
         }
         std::string say = "Each crosshair kills one mutant. Get all four before they reach the sheriff.";
         Tone tone = Tone::Plain;
         if (busy) say = "";
-        else if (phase == Phase::Won) say = "All four are down. You get " + dollars(game_.payout(staked_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Won) say = game_.payout(staked_) > staked_ ? "All four are down. You get " + dollars(game_.payout(staked_)) + "." : "All four are down. You get your " + dollars(staked_) + " back.", tone = Tone::Good;
         else if (phase == Phase::Lost) say = "They got the sheriff. You lost your " + dollars(staked_) + ".", tone = Tone::Bad;
         else if (phase == Phase::Playing && game_.rolls() > 0) say = std::to_string(game_.standing()) + (game_.standing() == 1 ? " is" : " are") + " still coming. Roll " + std::to_string(game_.rolls() + 1) + " of 3.";
         else if (phase == Phase::Playing) say = "Roll 1 of 3.";
@@ -490,12 +493,14 @@ public:
         rolling_ = 0;
         using Phase = Tombstones::Phase;
         sound("games/dicegame/endroll");
+        // All or none has a sound of its own.
+        const int hits = game_.hits();
+        sound(hits == Tombstones::kDice ? "games/dicegame/four_dice_good" : hits > 0 ? "games/dicegame/dice_good" : "games/dicegame/four_dice_bad");
         if (game_.phase() == Phase::Won) {
             pay(game_.payout(staked_)), sound("games/dicegame/win"), deed("table/dice");
             if (game_.rolls() == 1) deed("RAGE_STAT_MINIGAME_ROLL_4_COMETS");
         }
         else if (game_.phase() == Phase::Lost) sound("games/dicegame/lose");
-        else sound(game_.standing() < before_ ? "games/dicegame/dice_good" : "games/dicegame/dice_bad");
     }
     bool moving() const override { return rolling_ > 0; }
     bool closable() const override { return rolling_ <= 0 && game_.phase() != Tombstones::Phase::Playing; }
@@ -518,11 +523,15 @@ protected:
     }
 
 private:
+    static TableRules atMost(TableRules r, int most) {
+        r.limit = std::max(r.step, std::min(r.limit, most));
+        return r;
+    }
     void throwNow() { rolling_ = rules_.roll, sound("games/dicegame/roll"); }
     bool shaking() const { return rolling_ > rules_.roll; }
     Tombstones game_;
     float rolling_ = 0;  // seconds until the dice lie still; what they show is known already
-    int before_ = 4;
+    int before_ = 4;  // who stood before the last roll
 };
 
 class FilletScreen : public Table {
@@ -567,8 +576,8 @@ public:
         Tone tone = Tone::Plain;
         if (phase == Phase::Betting) say = "Stab above the marked space, and in time. Three strikes in a round and you lose.";
         else if (phase == Phase::Warmup) say = count();
-        else if (phase == Phase::Playing) say = std::to_string(Fillet::kStabs - game_.stabs()) + " to go";
-        else if (phase == Phase::Choice) say = "Round won. The next one is faster and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Playing) say = std::to_string(game_.toGo()) + " to go";
+        else if (phase == Phase::Choice) say = "Round won. The next one is longer and faster, and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
         else if (phase == Phase::Won) say = "You take " + dollars(won_) + ".", tone = Tone::Good;
         else say = "Three strikes. You lost your bet.", tone = Tone::Bad;
         p.widgets.push_back(textAt("say", {x, table.bottom() - 34, table.w - 28, 26}, say, 15, 1, tone, 0));
@@ -676,7 +685,7 @@ public:
         if (phase == Phase::Betting) say = "Listen, then play the same. One wrong note, or too slow, and you lose your bet.";
         else if (phase == Phase::Listening) say = "Listen...";
         else if (phase == Phase::Playing) say = game_.left() < 0.4f ? "Hurry, your turn!" : "Your turn", tone = game_.left() < 0.4f ? Tone::Bad : Tone::Accent;
-        else if (phase == Phase::Choice) say = "Round won. The next tune is longer and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Choice) say = "Round won. The same tune with more notes raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
         else if (phase == Phase::Won) say = "You take " + dollars(won_) + ".", tone = Tone::Good;
         else say = slow_ ? "Too slow. You lost your bet." : "That was number " + std::to_string(right_ + 1) + ". You lost your bet.", tone = Tone::Bad;
         p.widgets.push_back(textAt("say", {x, table.bottom() - 34, table.w - 28, 26}, say, 15, 1, tone, 0));

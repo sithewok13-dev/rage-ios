@@ -108,6 +108,12 @@ void VehicleTrigger::reset(const std::vector<const VehicleWeaponDef*>& weapons) 
     weapons_ = weapons;
 }
 
+void VehicleTrigger::rest(float dt) {
+    firing_ = held_ = false;
+    wait_ = std::max(0.0f, wait_ - dt);
+    if (reload_ > 0 && (reload_ -= dt) <= 1e-4f) reload_ = 0, fired_ = 0;
+}
+
 VehicleTrigger::Result VehicleTrigger::step(float dt, bool pull, int rounds) {
     Result r;
     if (weapons_.empty()) return r;

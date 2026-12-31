@@ -33,6 +33,8 @@ if(TARGET rage_play)
     add_test(NAME ${name} COMMAND rage_play ${MADE_UP} ${level} --size 320x180 --out ${CMAKE_CURRENT_BINARY_DIR} wait 1 shot ${name} state)
     set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED made_up_game)
   endforeach()
+  # What there is to do comes from the job that a new game has under way.
+  set_tests_properties(play_new PROPERTIES PASS_REGULAR_EXPRESSION "objective \"Walk to the far edge.*goes down\".* 0 failures")
   set_tests_properties(play_try_clock PROPERTIES PASS_REGULAR_EXPRESSION "what was tried is over")
   # The other one is driven to its end, as whoever does nothing loses it, and asked all that the app asks for on the way.
   add_test(NAME play_try_race COMMAND rage_play ${MADE_UP} try:race --asks --log racemenu again wait 30 racemenu leave wait 1)

@@ -67,6 +67,7 @@ struct Mounted {
     std::vector<int> slots;  // in order
     size_t chosen = 0;
     VehicleTrigger trigger;
+    std::vector<VehicleTrigger> triggers;  // of all slots; that of the chosen one is `trigger`
     std::vector<const VehicleWeaponDef*> firing;  // those of the chosen slot
     float yaw = 0, pitch = 0;  // against the vehicle
     float spin = 0;
@@ -77,13 +78,26 @@ struct Mounted {
         for (const VehicleWeaponDef& w : all)
             if (std::find(slots.begin(), slots.end(), w.slot) == slots.end()) slots.push_back(w.slot);
         std::sort(slots.begin(), slots.end());
-        choose(std::min(chosen, slots.empty() ? 0 : slots.size() - 1));
+        triggers.assign(slots.size(), {});
+        for (size_t i = 0; i < slots.size(); ++i) triggers[i].reset(of(i));
+        chosen = std::min(chosen, slots.empty() ? 0 : slots.size() - 1);
+        firing = of(chosen), trigger = slots.empty() ? VehicleTrigger() : triggers[chosen];
     }
-    void choose(size_t slot) {
-        chosen = slot, firing.clear();
+    std::vector<const VehicleWeaponDef*> of(size_t slot) const {
+        std::vector<const VehicleWeaponDef*> out;
         for (const VehicleWeaponDef& w : all)
-            if (!slots.empty() && w.slot == slots[slot]) firing.push_back(&w);
-        trigger.reset(firing);
+            if (slot < slots.size() && w.slot == slots[slot]) out.push_back(&w);
+        return out;
+    }
+    // What has to reload is not ready any sooner for having been put away.
+    void choose(size_t slot) {
+        triggers[chosen] = trigger;
+        chosen = slot, firing = of(slot), trigger = triggers[slot];
+        trigger.rest(0);
+    }
+    void restOthers(float dt) {
+        for (size_t i = 0; i < triggers.size(); ++i)
+            if (i != chosen) triggers[i].rest(dt);
     }
     const VehicleWeaponDef* main() const { return firing.empty() ? nullptr : firing[0]; }
 };
@@ -1195,8 +1209,10 @@ private:
                 }
         const VehicleWeaponDef* w = guns_.main();
         if (!w) return;
+        guns_.restOthers(kDt);
         if (!here) {
-            if (guns_.trigger.firing()) g.silence(kGunSound), guns_.trigger.reset(guns_.firing);
+            if (guns_.trigger.firing()) g.silence(kGunSound);
+            guns_.trigger.rest(kDt);
             unlock(g), target_ = kNoEntity;
             return;
         }

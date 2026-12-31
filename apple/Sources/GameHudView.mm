@@ -135,9 +135,12 @@ constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
     NSArray<HudText*>* _overGame;  // the texts with nothing behind them but the game
     UILabel* _distance;
     CAShapeLayer* _arrow;
-    CAShapeLayer* _rise[2];  // the ways for the thumbs, or where they hold on
-    CAShapeLayer* _held[2];
+    CAShapeLayer* _rise[2];  // the ways for the thumbs
     CAShapeLayer* _riseTime;
+    CAShapeLayer* _riseRoom;    // the charge, and below it all that it can become
+    CAShapeLayer* _riseCharge;
+    CAShapeLayer* _riseMark;
+    CAShapeLayer* _riseLight;
     UIView* _offer;
     UILabel* _offerTitle;
     UILabel* _offerText;
@@ -211,12 +214,20 @@ constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
         _arrow.path = arrow.CGPath;
         for (int i = 0; i < 2; ++i) {
             _rise[i] = [self line:5 color:UIColor.whiteColor];
-            _held[i] = [self line:9 color:[UIColor colorWithRed:0.4 green:0.8 blue:1 alpha:1]];
-            _held[i].path = [UIBezierPath bezierPathWithArcCenter:CGPointZero radius:62 startAngle:-M_PI_2 endAngle:1.5 * M_PI clockwise:YES].CGPath;
-            _rise[i].opacity = _held[i].opacity = 0;
+            _rise[i].opacity = 0;
+            _rise[i].path = riseArrow();
         }
         _riseTime = [self line:6 color:UIColor.whiteColor];
         _riseTime.opacity = 0;
+        UIColor* const charge = [UIColor colorWithRed:0.4 green:0.8 blue:1 alpha:1];
+        _riseRoom = [self line:14 color:[UIColor colorWithWhite:1 alpha:0.25]];
+        _riseCharge = [self line:14 color:charge];
+        _riseMark = [self line:5 color:UIColor.whiteColor];
+        _riseMark.path = [UIBezierPath bezierPathWithArcCenter:CGPointZero radius:21 startAngle:0 endAngle:2 * M_PI clockwise:YES].CGPath;
+        _riseLight = [self line:0 color:charge];
+        _riseLight.path = [UIBezierPath bezierPathWithArcCenter:CGPointZero radius:12 startAngle:0 endAngle:2 * M_PI clockwise:YES].CGPath;
+        _riseLight.fillColor = charge.CGColor;
+        for (CAShapeLayer* l in @[ _riseRoom, _riseCharge, _riseMark, _riseLight ]) l.opacity = 0;
         _offer = [UIView new];
         _offer.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.8];
         _offer.layer.cornerRadius = 14;
@@ -465,19 +476,18 @@ static void put(UILabel* label, NSString* s) {
     _lock.path = corners.CGPath;
 }
 
-// An arrow for each thumb, pointing up, or a circle to hold on to.
-static CGPathRef risePath(bool arrow) {
-    static const CGPathRef both[2] = {
-        CGPathRetain([UIBezierPath bezierPathWithArcCenter:CGPointZero radius:48 startAngle:0 endAngle:2 * M_PI clockwise:YES].CGPath), [] {
-            UIBezierPath* p = [UIBezierPath bezierPath];
-            [p moveToPoint:CGPointMake(0, 52)];
-            [p addLineToPoint:CGPointMake(0, -48)];
-            [p moveToPoint:CGPointMake(-36, -14)];
-            [p addLineToPoint:CGPointMake(0, -52)];
-            [p addLineToPoint:CGPointMake(36, -14)];
-            return CGPathRetain(p.CGPath);
-        }()};
-    return both[arrow];
+// An arrow for a thumb, pointing up.
+static CGPathRef riseArrow() {
+    static const CGPathRef arrow = [] {
+        UIBezierPath* p = [UIBezierPath bezierPath];
+        [p moveToPoint:CGPointMake(0, 52)];
+        [p addLineToPoint:CGPointMake(0, -48)];
+        [p moveToPoint:CGPointMake(-36, -14)];
+        [p addLineToPoint:CGPointMake(0, -52)];
+        [p addLineToPoint:CGPointMake(36, -14)];
+        return CGPathRetain(p.CGPath);
+    }();
+    return arrow;
 }
 
 - (void)showRise:(const HudState&)hud {
@@ -485,25 +495,35 @@ static CGPathRef risePath(bool arrow) {
     const CGFloat w = self.bounds.size.width, y = self.bounds.size.height * 0.6;
     UIColor* const good = [UIColor colorWithRed:0.4 green:0.8 blue:1 alpha:1];
     for (int i = 0; i < 2; ++i) {
-        const bool done = i ? r.rightDone : r.leftDone;
+        const bool done = i ? r.rightDone : r.leftDone, wrong = i ? r.rightWrong : r.leftWrong;
         const int way = i ? r.right : r.left;
-        _rise[i].opacity = !r.on || !(r.arrows || r.holding) ? 0 : r.arrows && done ? 0.35 : 1;
-        _held[i].opacity = r.on && r.holding ? 1 : 0;
+        _rise[i].opacity = r.on && r.arrows ? 1 : 0;
         if (!r.on) continue;
-        _rise[i].lineWidth = r.arrows ? r.wrong && !done ? 18 : 11 : 5;
-        _rise[i].path = risePath(r.arrows);
-        _rise[i].position = _held[i].position = CGPointMake(w * (i ? 0.8 : 0.2), y);
-        _rise[i].affineTransform = CGAffineTransformMakeRotation(r.arrows ? M_PI_2 * (way - 1) : 0);
-        _rise[i].strokeColor = (r.wrong && !done ? UIColor.systemRedColor : done || r.holding ? good : UIColor.whiteColor).CGColor;
-        _held[i].strokeEnd = r.hold;
+        _rise[i].lineWidth = wrong ? 18 : 11;
+        _rise[i].position = CGPointMake(w * (i ? 0.8 : 0.2), y);
+        _rise[i].affineTransform = CGAffineTransformMakeRotation(M_PI_2 * (way - 1));
+        _rise[i].strokeColor = (wrong ? UIColor.systemRedColor : done ? good : UIColor.whiteColor).CGColor;
     }
-    _riseTime.opacity = r.on && (r.arrows || r.holding) ? 0.9 : 0;
+    const bool both = r.on && (r.arrows || r.aiming);
+    _riseTime.opacity = both ? 0.9 : 0;
+    _riseRoom.opacity = _riseCharge.opacity = both ? 1 : 0;
+    _riseMark.opacity = _riseLight.opacity = r.on && r.aiming ? 1 : 0;
     if (!r.on) return;
-    UIBezierPath* line = [UIBezierPath bezierPath];
-    [line moveToPoint:CGPointMake(w / 2 - 90, y)];
-    [line addLineToPoint:CGPointMake(w / 2 - 90 + std::max(1.0, 180.0 * r.time), y)];
-    _riseTime.path = line.CGPath;
-    _riseTime.strokeColor = (r.time < 0.3f ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
+    // What is left of the time, or the way of the light; the charge below it.
+    const CGFloat half = r.aiming ? std::min(260.0, w * 0.35) : 90, x = w / 2 - half;
+    const auto line = [](CGFloat from, CGFloat to, CGFloat at) {
+        UIBezierPath* p = [UIBezierPath bezierPath];
+        [p moveToPoint:CGPointMake(from, at)];
+        [p addLineToPoint:CGPointMake(to, at)];
+        return p.CGPath;
+    };
+    _riseTime.path = line(x, x + std::max(1.0, 2 * half * (r.aiming ? 1 : r.time)), y);
+    _riseTime.strokeColor = (r.arrows && r.time < 0.3f ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
+    _riseRoom.path = line(w / 2 - 90, w / 2 + 90, y + 42);
+    _riseCharge.path = line(w / 2 - 90, w / 2 - 90 + 180 * r.charge, y + 42);
+    if (r.charge <= 0) _riseCharge.opacity = 0;
+    _riseMark.position = CGPointMake(x + 2 * half * r.mark, y);
+    _riseLight.position = CGPointMake(x + 2 * half * r.light, y);
 }
 
 - (void)show:(const HudState&)hud fovY:(float)fovY {
