@@ -55,6 +55,7 @@
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/cli/gun_table.h"
 #include "engine/game/play/cli/race_life.h"
+#include "engine/game/play/cli/car_stranger.h"
 #include "engine/game/play/cli/stranger.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
@@ -312,6 +313,8 @@ const char* kUsage =
     "  event                       at a board of races: chooses what the mission needs, or buys what that needs, and goes back\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
+    "  carstranger PLACE short|mixed|things   the same at the wheel of every vehicle that the level has for him, about where his own stands.\n"
+    "                              things: whether all that lies about can be taken, and what becomes of the vehicles of others when they are wrecked\n"
     "  stranger PLACE full|empty|mixed   tries everything there is in the hands and every button on the glass, here and as he stands now: what comes\n"
     "                              of each, and ODD where it is nothing. PLACE is only what the lines call it; hands out all of it.\n"
     "                              mixed: each button in the middle of each other one, and what he has must stay the same\n"
@@ -5204,6 +5207,13 @@ int main(int argc, char** argv) {
             std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "guntable") {
             printGunTable(*s.game);
+        } else if (c == "carstranger") {
+            CarStranger who;
+            who.game = [&]() -> Game& { return *s.game; };
+            who.place = word();
+            const std::string how = word();
+            who.mixed = how == "mixed", who.things = how == "things";
+            who.tryAll();
         } else if (c == "stranger") {
             Stranger who;
             who.game = [&]() -> Game& { return *s.game; };
