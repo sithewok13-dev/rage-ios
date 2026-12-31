@@ -140,7 +140,7 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestHappens call,memory` | what can come between while a level is played, one each time that a thumb was on the stick for a second: `call`, `alarm`, `unplugged`, `plugged`, `memory` (a warning), `plenty` (of memory, a minute later and later still), `scarce` (hardly any left), `controller`; see `watchForThumb` |
 | `-RageTestRings YES` | somebody is calling as the first level starts: the system refuses the sound once, and the game waits in its menu |
 | `-RageTestLoadTakes 6` | every level of a game takes so many seconds longer to load, before it is copied to the GPU |
-| `-RageTestInLoad again,memory` | what comes in the middle of the first load of a level of a game: `again` (the same game once more), `slot`, `new`, `try`, `stuck`, `menu`, `memory` (a warning); see `meddle` |
+| `-RageTestInLoad again,memory` | what comes in the middle of the first load of a level of a game: `again` (the same game once more), `slot`, `new`, `try`, `stuck`, `menu`, `controller` (it is unplugged), `memory` (a warning); see `meddle` |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |
 | `-RagePadKeys down,accept` | press its keys, one after the other; see `playScript` |
 | `-RageHudScene drive`, `hint`, `walk`, `long`, `gun`, `talk`, `offer`, `round` or `rise` | with it, what that shows in a vehicle, with a hint on foot, with one while somebody speaks, with a long message, at a mounted gun, in a conversation, for a job, after a round of a show, or to get up again |

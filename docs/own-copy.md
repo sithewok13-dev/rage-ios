@@ -105,8 +105,8 @@ from a computer or a drive.
 1. In the app, "Choose the game's folder" on the panel "Add your game files" (`GameImport.mm`): the system's folder picker, which reaches
    drives at the USB-C socket and shared folders, then the sizes, a question, and the copy with what is done and how long it
    still takes. It can be stopped, and goes on later from the file it was at, also after the app ended. The check in
-   the simulator opens the picker and copies a made-up game of a few bytes. No test of ours covers a real drive, a shared folder,
-   gigabytes, or leaving the app in the middle of it. The time that is told beforehand comes from reading the folder for a
+   the simulator opens the picker and copies a made-up game of a few bytes. No test of ours covers a real drive, a shared folder
+   or gigabytes; leaving the app in the middle of it was tried only in the simulator, for a moment. The time that is told beforehand comes from reading the folder for a
    second; the check knows a full device, a wrong folder, and a copy that broke off and goes on (`first_start.h` has the texts).
 2. On the same panel, only the first part of the world to begin with (9.7 GB, 9.3 GB without the sewers), the rest later: "Copy more of the game" in the
    menu, or where the story leads to a place that is not there yet. The first part includes the race that the story asks for,

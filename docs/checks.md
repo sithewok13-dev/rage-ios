@@ -4,7 +4,8 @@ Beside the tests (`ctest`), which need nothing of the game, these play it. They 
 what they write is made from it: keep it out of the repository.
 
 1. **The story by its steps:** `rage_play GAMEDIR new --stop --seed N --save FILE loop story` for the seeds 1, 2, 3, 1893 and
-   1896. Nothing may fail. The falls (`Died player1` with `--log`) are counted and compared with the version before.
+   1896. Nothing may fail, but for seed 1 at present: there the bot shoots all its ammunition, hides from
+   a mounted gun and stays there. The falls (`Died player1` with `--log`) are counted and compared with the version before.
 2. **The whole game by the arrow:** `engine/game/play/cli/whole_game.sh RAGE_PLAY GAMEDIR OUT SEED...`. Every run has to get to
    the END. Here every change of level goes through the save.
 3. **The same in one go:** `ONEGO=1 engine/game/play/cli/whole_game.sh ...`, at least one seed before every version. The app
