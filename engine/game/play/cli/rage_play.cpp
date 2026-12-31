@@ -144,6 +144,7 @@ const char* kUsage =
     "                 of them, a line each, for heard.py; not together with --asks\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --phone        the sound as for the loudspeaker of a phone, not for headphones\n"
+    "  --late N       what is seen blurred since its pages are not there yet, with N of them taken for each of 30 pictures a second (the app: 48)\n"
     "  --jumps        what jumps on the way where a shape for another distance is taken: drawn twice at every 12th step, and saved\n"
     "                 as jump_*a.png and b.png if it is much\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
@@ -645,7 +646,7 @@ public:
 
     bool load(std::string& error) {
         // What depended on the last level goes before it does.
-        bot.reset(), sound.reset(), game.reset(), pages.reset();
+        bot.reset(), sound.reset(), game.reset(), pages.reset(), late.reset(), whole.reset();
         frame = DynamicFrame(), scene = Scene(), decoded.clear(), meter.clear();
         auto now = [] { return std::chrono::steady_clock::now(); };
 #ifdef __GLIBC__
@@ -1534,6 +1535,7 @@ public:
             }
         }
         if (jumps > 0 && steps % jumps == 0) measureJumps();
+        if (latePages > 0 && steps % 2 == 0) measureLate();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
             std::snprintf(name, sizeof name, "film_%04d", filmed++);
@@ -1680,6 +1682,48 @@ public:
         return renderSoftware(scene, p, nullptr, pages.get());
     }
 
+    // What is seen blurred because its pages have not come yet. As in the app 30 times a second a few pages are taken and a small
+    // picture tells what is seen, only that here the readers have as much time as they want: `latePages` is all that holds them up.
+    void measureLate() {
+        constexpr float kHigh = 1080;  // of the picture that the small one stands for
+        const GameView v = game->picture();
+        if (game->hud().fade >= 1) return;
+        game->draw(frame), frame.viewModel.clear(), frame.sprites.clear();
+        RenderParams p;
+        p.width = 160, p.height = 76, p.threads = 2, p.supersample = 1;
+        p.eye = v.eye, p.view = viewMatrix(v), p.fovY = v.fovY, p.nearPlane = 0.05f * assets.unitsPerMeter, p.time = time(), p.dynamic = &frame, p.quality = quality;
+        PageStreamer::View view = streamingView(p);
+        view.pixelsPerRadian *= kHigh / float(p.height);
+        DynamicDraws draws;
+        draws.build(scene);
+        draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(p.width) / float(p.height), p.nearPlane) * p.view, p.eye);
+        const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
+        if (!late) {
+            late = std::make_unique<SoftwarePages>(scene, 2), whole = std::make_unique<SoftwarePages>(scene, 2);
+            late->compareWith(whole.get(), kHigh / float(p.height));
+            late->streamer().setView(view, moving);
+            while (late->streamer().stats().loaded < 1536 && late->streamer().wait()) late->update(view, moving, 64);  // kFirstPages of the app
+        }
+        late->update(view, moving, size_t(latePages)), whole->update(view, moving);
+        renderSoftware(scene, p, nullptr, late.get());
+        const SoftwarePages::Late l = late->late();
+        std::vector<PageStreamer::Seen> seenNow;
+        if (steps % 12 == 0) late->addFeedback(&seenNow), whole->streamer().addFeedback(seenNow);  // kFeedbackEvery of the app
+        if (log) { const auto st = late->streamer().stats(); std::printf("%8.2f  LATE seen %zu waiting %zu missing %zu loaded %zu wanted %zu cap %zu read %zu plan %.0f some %.2f much %.2f sharp %.2f\n", time(), seenNow.size(), st.waiting, st.missing, st.loaded, st.wanted, st.capacity, st.read, double(st.planMs), double(l.some) / double(l.pixels), double(l.much) / double(l.pixels), double(st.sharpness)); }
+        if (!l.pixels) return;
+        const double some = double(l.some) / double(l.pixels), much = double(l.much) / double(l.pixels);
+        const auto say = [&](const char* what, const auto& s) { std::printf("%8.2f  %s %.2f s, at worst %.0f %% of the picture, %.1f %% on average and %.1f %% by two levels or more\n", time(), what, double(s.count) / 30, s.worst * 100, s.some * 100 / double(s.count), s.much * 100 / double(s.count)); };
+        for (auto* s : {&lateNow, &lateAll}) {
+            if (s == &lateNow && some < 0.02) {
+                if (s->count > 5) say("late pages for", *s), std::printf("          until %.0f,%.0f,%.0f yaw %.0f, %zu waiting\n", double(v.eye.x), double(v.eye.y), double(v.eye.z), double(v.yaw * 180 / kPi), late->streamer().stats().waiting);
+                *s = {};
+                continue;
+            }
+            s->worst = std::max(s->worst, some), s->some += some, s->much += much, ++s->count;
+        }
+        if (steps % 600 == 0) say("late pages in all of", lateAll);
+    }
+
     // The same moment drawn twice: with the shapes for the distance chosen from here, and from where the eye was the last
     // time. What differs is what jumps on the way, and nothing else.
     void measureJumps() {
@@ -1714,12 +1758,15 @@ public:
         const float share = float(all) / (640 * 360) * 100;
         std::printf("%8.2f  jump %.3f %% of the picture, most at %u,%u %.0f %%, on %.0f units of way, from %.0f,%.0f,%.0f yaw %.1f, before %.0f,%.0f,%.0f\n", time(), double(share), x, y, double(most) / (kCell * kCell) * 100, double(way),
                     double(v.eye.x), double(v.eye.y), double(v.eye.z), double(v.yaw * 180 / kPi), double(was.x), double(was.y), double(was.z));
-        if (most < kCell * kCell / 4 && share < 0.3f) return;
+        if (most < kCell * kCell / 4 && share < 0.2f) return;
         char name[48];
         std::snprintf(name, sizeof name, "jump_%06.0f_", time() * 100);
         writePng(out + "/" + name + "a.png", before), writePng(out + "/" + name + "b.png", now);
     }
     int jumps = 0;
+    int latePages = 0;  // taken with each picture, 30 a second
+    std::unique_ptr<SoftwarePages> late, whole;  // of measureLate(): as the app has them, and with all that there is room for
+    struct { double since = -1, worst = 0, some = 0, much = 0; size_t count = 0; } lateNow, lateAll;
     Vec3 lastChosen;
     const Vec3* chosenFrom = nullptr;
 
@@ -2265,6 +2312,7 @@ int main(int argc, char** argv) {
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--jumps") s.jumps = 12;
+        else if (o == "--late") s.latePages = std::max(1, std::atoi(next()));
         else if (o == "--calm") s.calm = true;
         else if (o == "--brightness") s.brightness = float(std::atof(next()));
         else if (o == "--warm") s.warm = std::clamp(std::atoi(next()), 0, 6);
@@ -2303,7 +2351,7 @@ int main(int argc, char** argv) {
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
-    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || s.jumps || loads;
+    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || s.jumps || s.latePages || loads;
 #ifdef __linux__
     for (int k = 3; k < i; ++k) {
         const std::string o = argv[k];

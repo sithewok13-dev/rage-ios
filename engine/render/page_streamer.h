@@ -148,6 +148,7 @@ public:
     // everything around the viewer, these come first, so nothing is wasted on what is behind a wall.
     struct Seen {
         uint32_t texture, level, x, y;
+        uint32_t pixels = 1;  // of the small picture that wanted it
         // As the GPU writes it: place and level in one number (as in PageKey), texture + 1 in the other, 0 for no page.
         static Seen unpack(uint32_t page, uint32_t textureAndOne) {
             return {textureAndOne - 1, page >> 28, page & 0x3fff, page >> 14 & 0x3fff};
@@ -242,8 +243,11 @@ private:
     std::unordered_map<uint64_t, uint32_t> slotOf_;  // of the pages that are loaded
     PageSet wanted_, onScreen_, failed_;             // by the last plan, but for the third
     std::unordered_set<uint64_t> busy_;              // being read, or read and not taken yet
-    std::vector<std::vector<uint64_t>> reports_;     // from addFeedback(), for the next plan
-    std::unordered_map<uint64_t, uint32_t> seen_;    // number of the last report that had it; only for plan()
+    struct Sighting {
+        uint32_t report, pixels;
+    };
+    std::vector<std::vector<std::pair<uint64_t, uint32_t>>> reports_;  // from addFeedback(), for the next plan: pages and their pixels
+    std::unordered_map<uint64_t, Sighting> seen_;    // the last report that had it; only for plan()
     uint32_t report_ = 0;                            // likewise
     std::vector<uint64_t> evicted_;                  // by take() while a plan is made
     bool crowded_ = false;                           // there was no room for all that was on screen
