@@ -312,6 +312,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     if (car_ && car_->driven) car_->driven = false, enterCar();
     ticks_ += uint64_t(options.clock) * kTicksPerSecond;
+    openers_.know(*world_);  // takes too long for the first step
     return true;
 }
 
@@ -1940,8 +1941,8 @@ void Game::unlockSafePlace() {
     const float r = assets_.nav.agentRadius() + 1;
     // Fire and laser gates are nothing solid.
     std::vector<Aabb> live;
-    for (const Entity& e : world_->entities())
-        if (burns(e)) live.push_back(e.clipBounds);
+    for (const EntityId id : world_->ofClass("idTrigger_Hurt"))
+        if (const Entity& e = *world_->get(id); burns(e)) live.push_back(e.clipBounds);
     const auto inFire = [&](Vec3 at) {
         const Aabb who{at - Vec3{r, r, 0}, at + Vec3{r, r, kStandHeight}};  // a search lets him out on any side, too
         return std::any_of(live.begin(), live.end(), [&](const Aabb& b) { return b.overlaps(who); });

@@ -266,6 +266,9 @@ public:
     Entity* find(std::string_view name);
     Entity* get(EntityId id) { return id >= 0 && size_t(id) < entities_.size() ? &entities_[size_t(id)] : nullptr; }
     const std::deque<Entity>& entities() const { return entities_; }
+    // Those of one class, and those that may be doors, by their ids; also those that are not there now.
+    const std::vector<EntityId>& ofClass(const std::string& className) const;
+    const std::vector<EntityId>& doors() const;
     // Targets that name nothing in the level, "entity -> target". Shipped levels have many.
     const std::vector<std::string>& danglingTargets() const { return dangling_; }
 
@@ -425,6 +428,10 @@ private:
     std::string map_;
     std::deque<Entity> entities_;  // a deque: references survive additions
     std::unordered_map<std::string, EntityId> byName_;  // lower case
+    void sort() const;  // new ones into these
+    mutable std::unordered_map<std::string, std::vector<EntityId>> classes_;
+    mutable std::vector<EntityId> doors_;
+    mutable size_t sorted_ = 0, doorsAmong_ = 0;
     std::vector<Made> made_;
     std::vector<EntityId> thinkers_;
     std::set<EntityId> touchable_, actors_, scripted_, strikeable_;  // may hold entities that are gone

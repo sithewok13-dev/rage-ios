@@ -13,6 +13,13 @@ namespace rage::game {
 // Entity, decl and layer names are compared ignoring ASCII case.
 bool sameName(std::string_view a, std::string_view b);
 std::string lowerName(std::string_view s);
+// For tables by name, whatever the case: std::unordered_set<std::string_view, NameHash, SameName>.
+struct NameHash {
+    size_t operator()(std::string_view s) const;
+};
+struct SameName {
+    bool operator()(std::string_view a, std::string_view b) const { return sameName(a, b); }
+};
 
 struct Field {
     std::string key;

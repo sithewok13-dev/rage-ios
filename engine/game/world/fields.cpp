@@ -51,8 +51,14 @@ void convert(const DeclNode& node, Field& out) {
 }  // namespace
 
 bool sameName(std::string_view a, std::string_view b) {
-    return a.size() == b.size() &&
+    return a.size() == b.size() && (a.empty() || lower(a[0]) == lower(b[0])) &&
            std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return lower(x) == lower(y); });
+}
+
+size_t NameHash::operator()(std::string_view s) const {
+    uint64_t h = 1469598103934665603u;
+    for (const char c : s) h = (h ^ uint8_t(lower(c))) * 1099511628211u;
+    return size_t(h ^ (h >> 32));
 }
 
 std::string lowerName(std::string_view s) {

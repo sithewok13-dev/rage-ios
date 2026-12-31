@@ -659,8 +659,11 @@ void Game::findWay() {
     };
     if (assets_.roads.empty()) {
         std::vector<Vec3> doors;
-        for (const Entity& e : world_->entities())
-            if (const DoorLogic* door = e.present() ? doorOf(world_->get(e.id)) : nullptr; door && !door->locked() && (door->usable() || door->state() != DoorLogic::State::Closed)) doors.push_back(e.clipBounds.valid() ? e.clipBounds.center() : e.origin), doors.back().z = e.origin.z;
+        for (const EntityId id : world_->doors()) {
+            const Entity& e = *world_->get(id);
+            const DoorLogic* const door = e.present() ? doorOf(world_->get(id)) : nullptr;
+            if (door && !door->locked() && (door->usable() || door->state() != DoorLogic::State::Closed)) doors.push_back(e.clipBounds.valid() ? e.clipBounds.center() : e.origin), doors.back().z = e.origin.z;
+        }
         guide_.doors(std::move(doors));
     }
     guide_.legs([this](Vec3 from, Vec3& to) {
@@ -1007,8 +1010,8 @@ void Game::findWay() {
                 for (const Aabb& b : carShut_)
                     if (solids_->ownerOf(b) != kNoEntity) all.push_back({b, !opens(b), solids_->askew(solids_->ownerOf(b))});
             // Nobody goes through steam and fire who can go round it. Some of it comes and goes, but the way need not.
-            for (const Entity& e : world_->entities())
-                if (mayBurn(e)) all.push_back({e.clipBounds, false});
+            for (const EntityId id : world_->ofClass("idTrigger_Hurt"))
+                if (const Entity& e = *world_->get(id); mayBurn(e)) all.push_back({e.clipBounds, false});
             all.insert(all.end(), lifts.begin(), lifts.end());
             // What a shorter way was found to lead through, and nobody gets through.
             if (lengthSq(shortShutTo_ - wayTo_) > 1) shortShut_.clear(), shortShutTo_ = wayTo_;
@@ -1455,8 +1458,8 @@ std::optional<Vec3> Game::viewOf(const Entity& core) {
     // Nobody aims at it from inside the beams that it feeds, or goes there through them.
     std::vector<Aabb> closed = solids_->obstacles(Mover::Player);
     const size_t solid = closed.size();
-    for (const Entity& e : world_->entities())
-        if (burns(e)) closed.push_back(e.clipBounds);
+    for (const EntityId id : world_->ofClass("idTrigger_Hurt"))
+        if (const Entity& e = *world_->get(id); burns(e)) closed.push_back(e.clipBounds);
     if (same && viewFrom_ && !inFire(*viewFrom_) && coreInView(core, *viewFrom_ + Vec3{0, 0, eye})) return viewFrom_;  // no going to and fro
     viewFrom_.reset();
     std::vector<Vec3> from;
@@ -2117,8 +2120,8 @@ Game::Shot Game::shotFor(const Entity& target) const {
                 if (does(w.name, l.ammo)) return {w.name, l.ammo, kNoEntity};
                 continue;
             }
-            for (const Entity& e : world_->entities())
-                if (sameName(e.fields.text("scriptObject.s_InventoryItem"), l.ammo) && e.present() && !outOfReach(e.id) && world_->promptOf(e) && does(w.name, l.ammo)) {
+            for (const EntityId id : openers_.boxesWith(*world_, l.ammo))
+                if (const Entity& e = *world_->get(id); e.present() && !outOfReach(e.id) && world_->promptOf(e) && does(w.name, l.ammo)) {
                     found.lying = e.id;
                     break;
                 }
@@ -2137,13 +2140,14 @@ bool Game::burns(const Entity& e) {
 
 bool Game::inFire(Vec3 feet) const {
     const Aabb who{feet - Vec3{kBody, kBody, 0}, feet + Vec3{kBody, kBody, kStandHeight}};
-    return std::any_of(world_->entities().begin(), world_->entities().end(), [&](const Entity& e) { return burns(e) && e.clipBounds.overlaps(who); });
+    const std::vector<EntityId>& hurt = world_->ofClass("idTrigger_Hurt");
+    return std::any_of(hurt.begin(), hurt.end(), [&](EntityId id) { const Entity& e = *world_->get(id); return burns(e) && e.clipBounds.overlaps(who); });
 }
 
 // What somebody has turned off is no longer in the way. But where it comes and goes by itself, the way does not.
 void Game::watchFires() {
-    for (const Entity& e : world_->entities()) {
-        if (e.className != "idTrigger_Hurt") continue;
+    for (const EntityId id : world_->ofClass("idTrigger_Hurt")) {
+        const Entity& e = *world_->get(id);
         const bool now = burns(e);
         Fire& f = fires_[e.id];
         if (now && !std::exchange(f.on, now)) ++f.lit;
@@ -2168,19 +2172,24 @@ Game::Locks Game::locksOnTheWay() {
     Locks out;
     const std::deque<Entity>& all = world_->entities();
     const auto lying = [&](const std::string& item) {
-        for (const Entity& e : all)
-            if (!item.empty() && e.present() && sameName(e.fields.text("inventoryDecl"), item)) return e.id;
+        for (const EntityId id : openers_.things(*world_, item))
+            if (world_->get(id)->present()) return id;
         return kNoEntity;
     };
     // One that says it is locked, and that nobody here has to do with, stays like that.
+    std::unordered_set<std::string_view, NameHash, SameName> aimedAt;
     const auto forGood = [&](const Entity& door, const DoorLogic& d) {
-        return d.usable() && std::none_of(all.begin(), all.end(), [&](const Entity& e) {
-            return e.active && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, door.name); });
-        });
+        if (!d.usable()) return false;
+        if (aimedAt.empty())
+            for (const Entity& e : all)
+                if (e.active)
+                    aimedAt.insert(e.targets.begin(), e.targets.end());
+        return aimedAt.count(door.name) == 0;
     };
     // A blast door is made of several pieces, and past one of them stands the next.
     std::vector<Aabb> pieces;
-    for (const Entity& e : all) {
+    for (const EntityId id : world_->doors()) {
+        const Entity& e = *world_->get(id);
         const DoorLogic* const d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr;
         if (!d) continue;
         pieces.clear(), solids_->boxesOf(e.id, pieces);
@@ -2200,8 +2209,8 @@ Game::Locks Game::locksOnTheWay() {
     // A force field may have nothing solid about it. Which of them something opens is found out one by one, and again
     // from time to time; as long as there is such a one, the others stay.
     std::vector<EntityId> fields;
-    for (const Entity& e : all)
-        if (burns(e) && lowerName(e.fields.text("damageDecl")).find("regimefield") != std::string::npos) fields.push_back(e.id);
+    for (const EntityId id : world_->ofClass("idTrigger_Hurt"))
+        if (const Entity& e = *world_->get(id); burns(e) && lowerName(e.fields.text("damageDecl")).find("regimefield") != std::string::npos) fields.push_back(e.id);
         else if (burns(e) && sameName(e.fields.text("damageDecl"), "damage/crossbow/electric_shock")) fields.push_back(e.id);  // a fence of the same kind
     for (auto it = fields_.begin(); it != fields_.end();) it = std::find(fields.begin(), fields.end(), it->first) == fields.end() ? fields_.erase(it) : std::next(it);
     if (!fields.empty()) {
@@ -2251,8 +2260,8 @@ bool Game::hasRoom(Vec3 feet) const {
 // Where he may be led: there is room, and nothing that would kill him.
 Fits Game::wayFits() const {
     std::vector<Aabb> hurts;
-    for (const Entity& e : world_->entities())
-        if (mayBurn(e)) hurts.push_back(e.clipBounds);
+    for (const EntityId id : world_->ofClass("idTrigger_Hurt"))
+        if (const Entity& e = *world_->get(id); mayBurn(e)) hurts.push_back(e.clipBounds);
     return [this, hurts = std::move(hurts)](Vec3 p) { return hasRoom(p) && std::none_of(hurts.begin(), hurts.end(), [&](const Aabb& b) { return b.overlaps({p + Vec3{-16, -16, 0}, p + Vec3{16, 16, kStandHeight}}); }); };
 }
 

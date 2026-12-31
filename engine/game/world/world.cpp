@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "engine/formats/level.h"
 #include "engine/game/world/contest.h"
@@ -483,6 +484,7 @@ bool World::postedAnew(const std::set<std::string>& before) const {
 bool World::begin(std::string_view text, const SavedState* saved, std::string& error) {
     entities_.clear();
     byName_.clear();
+    classes_.clear(), doors_.clear(), sorted_ = doorsAmong_ = 0;
     made_.clear();
     passages_.clear();
     scripted_.clear();
@@ -522,6 +524,7 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     if (!ok) {
         entities_.clear();
         byName_.clear();
+        classes_.clear(), doors_.clear(), sorted_ = doorsAmong_ = 0;
         error = message;
         return false;
     }
@@ -1069,6 +1072,28 @@ void World::use(EntityId id, EntityId user) {
     if (!e || !e->present()) return;
     if (e->logic) e->logic->use(*this, *e, user);
     if (e->script) e->script->use(*this, *e, user);
+}
+
+// What has a class once keeps it, and none is ever taken out of the list.
+void World::sort() const {
+    for (; sorted_ < entities_.size(); ++sorted_) classes_[entities_[sorted_].className].push_back(EntityId(sorted_));
+}
+
+const std::vector<EntityId>& World::ofClass(const std::string& className) const {
+    static const std::vector<EntityId> none;
+    sort();
+    const auto it = classes_.find(className);
+    return it == classes_.end() ? none : it->second;
+}
+
+const std::vector<EntityId>& World::doors() const {
+    if (std::exchange(doorsAmong_, entities_.size()) == entities_.size()) return doors_;
+    sort(), doors_.clear();
+    // By the name, as all of them have it: to make one of each class just to look at it would do things in the game.
+    for (const auto& [name, ids] : classes_)
+        if (name.compare(0, 6, "idDoor") == 0) doors_.insert(doors_.end(), ids.begin(), ids.end());
+    std::sort(doors_.begin(), doors_.end());
+    return doors_;
 }
 
 const char* World::promptOf(const Entity& e) {

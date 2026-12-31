@@ -764,6 +764,7 @@ EntityId LevelSolids::ownerOf(const Aabb& box) const {
     EntityId best = kNoEntity;
     float least = FLT_MAX;
     for (const Item& i : items_) {
+        if (box.min.x - i.box.min.x < -1 || i.box.max.x - box.max.x < -1) continue;  // nearly all of them
         if (!i.present || !i.solid || i.entity == kNoEntity || !i.box.valid() || !holds(i.box, box)) continue;
         const Vec3 lo = box.min - i.box.min, hi = i.box.max - box.max;
         if (const float spare = length(lo) + length(hi); spare < least) least = spare, best = i.entity;

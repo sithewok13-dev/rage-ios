@@ -21,6 +21,8 @@ class Openers {
 public:
     // Which functions of a level's script open, activate or trigger what.
     void read(std::string_view script);
+    // Lists who has to do with whom. Asked anything, it does so by itself when there is more in the level than before.
+    void know(const World& world) const;
     // Of those equally far from the door, the one nearest to `from`; kNoEntity if there is none.
     EntityId find(World& world, const Entity& door, Vec3 from, const std::set<EntityId>& except = {}) const;
     bool scripted(const std::string& name) const { return functions_.count(lowerName(name)) != 0; }  // that the script opens it at all
@@ -43,6 +45,9 @@ public:
     bool scripted(World& world, const Entity& e) const;
     // A part of the level that neither the script nor anything else in there knows by name: it stays as it is.
     bool untouched(const World& world, const Entity& e) const;
+    // What is such an item, and the boxes with one in them, by their ids; also those that are not there now.
+    const std::vector<EntityId>& things(const World& world, const std::string& item) const { return of(world, things_, item); }
+    const std::vector<EntityId>& boxesWith(const World& world, const std::string& item) const { return of(world, boxes_, item); }
     // The objects of the script, in lower case, that go up when they are set off and down the next time, and how far.
     const std::map<std::string, float>& lifts() const { return lifts_; }
 
@@ -52,7 +57,8 @@ public:
     static EntityId lockOn(World& world, const Entity& door, const std::function<bool(const std::string& item)>& has);
 
 private:
-    void know(const World& world) const;
+    using ByName = std::unordered_map<std::string, std::vector<EntityId>>;
+    const std::vector<EntityId>& of(const World& world, const ByName& all, const std::string& item) const;
 
     std::map<std::string, std::vector<std::string>> functions_;  // all lower case
     std::map<std::string, std::set<std::string>> shows_;         // what is shown, by which functions
@@ -71,6 +77,7 @@ private:
     mutable std::vector<Losses> losses_;
     mutable std::vector<EntityId> spawns_;  // what makes the members of groups
     mutable std::unordered_map<std::string, std::vector<EntityId>> by_, calls_;  // who has it for a target, and who calls it
+    mutable ByName things_, boxes_;  // in lower case
 };
 
 }  // namespace rage::game
