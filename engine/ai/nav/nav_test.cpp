@@ -339,6 +339,48 @@ TEST(nav_obstacles) {
     CHECK(!m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
 }
 
+// Whoever remembers how far others got without finding a way finds just what one finds who remembers nothing, with less work.
+TEST(nav_floods_change_no_answer) {
+    NavMesh m = makeMesh();
+    m.joinDoors({{700, 700, 0}}, 1000);
+    NavScratch old;
+    old.isLong = 0;
+    uint32_t seed = 11;
+    const auto next = [&](float range) { return seed = seed * 1664525 + 1013904223, float(seed >> 12) / 1048576.0f * range; };
+    std::vector<Aabb> boxes;
+    size_t none = 0, some = 0;
+    uint64_t before = 0;
+    for (int round = 0; round < 6000; ++round) {
+        // Now and then something opens or shuts.
+        if (round % 40 == 0) {
+            boxes.clear();
+            for (int i = int(next(5)); i > 0; --i) {
+                const Vec3 at{next(420), next(420), next(1) < 0.3f ? -200.0f : 0.0f};
+                const bool wide = next(1) < 0.5f;
+                boxes.push_back({at - Vec3{wide ? 200.0f : 8.0f, wide ? 8.0f : 200.0f, 0}, at + Vec3{wide ? 200.0f : 8.0f, wide ? 8.0f : 200.0f, 90}});
+            }
+        }
+        const std::vector<int> mine(8, -1);
+        NavOptions o;
+        o.obstacles = boxes.data(), o.obstacleCount = size_t(next(float(boxes.size()) + 0.99f));
+        o.moves = next(1) < 0.3f ? kNavAllMoves : next(1) < 0.5f ? kNavDefaultMoves | navMoveBit(NavMove::Door) : kNavWalkOnly;
+        if (next(1) < 0.3f) o.maxDrop = 100;
+        if (next(1) < 0.5f) o.traversals = &mine;
+        if (next(1) < 0.2f) o.throughObstacle = 20;
+        const auto place = [&] { return m.corner(1 + uint32_t(next(float(m.areaCount()) - 1.01f)), 0) + Vec3{next(40) - 20, next(40) - 20, 0}; };
+        const Vec3 from = place(), to = place();
+        NavScratch fresh;
+        NavPath a, b;
+        const uint64_t work = old.work;
+        CHECK(m.findPath(from, to, o, old, a) == m.findPath(from, to, o, fresh, b));
+        CHECK(a.complete == b.complete && a.seconds == b.seconds && a.points.size() == b.points.size());
+        for (size_t i = 0; i < a.points.size() && i < b.points.size(); ++i) CHECK(lengthSq(a.points[i].position - b.points[i].position) == 0 && a.points[i].move == b.points[i].move && a.points[i].area == b.points[i].area);
+        CHECK(old.work - work <= fresh.work && old.floods.size() <= NavScratch::kFloods);
+        ++(b.complete ? some : none), before += fresh.work;
+    }
+    CHECK(none > 500 && some > 500 && old.work < before);
+}
+
 TEST(nav_grid_finds_what_a_plain_search_finds) {
     std::vector<Aabb> boxes;
     uint32_t seed = 7;

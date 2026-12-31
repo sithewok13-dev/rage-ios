@@ -13,6 +13,7 @@
 // All queries are const and may run on several threads, each with its own NavScratch.
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -119,6 +120,25 @@ struct NavScratch {
     uint32_t stamp = 0;
     NavGrid grid;
     uint64_t work = 0;  // links looked at so far by all searches: what they cost, whatever the machine is busy with
+
+    // Where searches without a way got to before they knew it. Nothing leads out of there as long as no less is in the
+    // way, so the next one that begins in there knows when it has come as close to its goal as it can. It finds what it
+    // would have found, only sooner. Shared, as a copy of this is made now and then.
+    struct Flood {
+        uint64_t mesh = 0;
+        uint32_t moves = 0;
+        float maxDrop = 0;
+        bool anyTraversal = true;
+        std::vector<int> traversals;
+        std::vector<Aabb> obstacles;
+        std::vector<uint64_t> links;  // a bit for each
+        size_t count = 0;
+        bool has(uint32_t link) const { return links[link / 64] >> (link % 64) & 1; }
+    };
+    static constexpr size_t kFloods = 12;
+    std::vector<std::shared_ptr<const Flood>> floods;  // the last one used comes last
+    uint64_t isLong = 2000;                            // links; a shorter search is not worth it
+    std::vector<uint32_t> begins, reached;             // links, of the search that is being made
 };
 
 class NavMesh {
@@ -169,6 +189,10 @@ public:
 
 private:
     void findIslands();
+    void changed();  // whenever the links are others
+    // The flood that tells most about a search from links `begins`, and how near to `to` it can come: below 0 if none tells anything.
+    float nearestLeft(const NavScratch& scratch, const NavOptions& options, uint32_t area, Vec3 to, size_t& flood) const;
+    void remember(NavScratch& scratch, const NavOptions& options) const;
     struct Area {
         uint32_t first = 0, count = 0;            // corners_
         uint32_t firstHull = 0, hullCount = 0;    // hull_
@@ -200,6 +224,12 @@ private:
     std::vector<Vec3> corners_;  // as in the file: carries the heights, and may be concave by a hair
     std::vector<Vec2> hull_;     // convex outline without superfluous corners, for tests from above
     std::vector<Link> links_;
+    struct End {
+        Vec3 at;
+        uint32_t to;
+    };
+    std::vector<End> ends_;  // of the links once more, close together: all of them are looked at in a row
+    uint64_t id_ = 0;        // no two that differ have the same
     std::vector<uint32_t> islands_;  // by area
     std::vector<uint32_t> stairs_;   // links
     std::vector<AasCover> cover_;
