@@ -553,7 +553,10 @@ TEST(streamer_reads_first_what_helps_the_most_pixels) {
     c.settle();
     CHECK(c.levelAt(1, 1) > 1 && c.levelAt(60, 60) > 1);
     std::mutex gate;
-    source->fault = [&](uint32_t, uint32_t, uint32_t) { return std::lock_guard<std::mutex>(gate), FakePages::Fine; };
+    source->fault = [&](uint32_t, uint32_t, uint32_t) {
+        std::lock_guard<std::mutex> open(gate);
+        return FakePages::Fine;
+    };
     std::vector<PageStreamer::Seen> seen;
     for (uint32_t i = 0; i < 100; ++i) seen.push_back({0, 1, 20 + i % 10, 20 + i / 10, 1});
     for (uint32_t i = 0; i < 9; ++i) seen.push_back({0, 0, i % 3, i / 3, 200});
