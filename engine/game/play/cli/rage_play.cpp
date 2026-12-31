@@ -5861,8 +5861,8 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 if (!h.way) break;
-                if (Vec3 lies; !s.game->driving() && !s.bot->armed() && !s.bot->nearest(true) && s.bot->rounds(noRounds, lies)) {
-                    // Without a round left one looks about for some first.
+                if (Vec3 lies; !s.game->driving() && !s.bot->armed() && (!s.bot->nearest(true) || s.game->wayMan()) && s.bot->rounds(noRounds, lies)) {
+                    // Without a round left one looks about for some first, seen or not if the way ends at somebody who has to be shot.
                     for (const double until = std::min(end, s.time() + 25); before(until) && s.game->playerAlive() && !s.bot->armed() && length(lies - s.game->playerFeet()) > 1;) {
                         const Vec3 d = lies - s.game->playerFeet();
                         s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->toward(lies, false) : s.bot->reach(lies));
