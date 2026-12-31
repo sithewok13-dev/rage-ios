@@ -9,6 +9,7 @@ const std::vector<News>& news() {
          {
              "Put the app away while the captain blows up the lift door in the prison: the story goes on now.",
              "Teague in Subway Town plays cards with you, and shows you the rules before the first game.",
+             "Getting the game files in: a damaged or half loaded zip is named now, and why it does not work.",
              "The arrow at Mutant Bash TV does not get lost when you put the app away between the rounds.",
          }},
         {2102,
