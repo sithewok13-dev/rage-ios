@@ -24,13 +24,14 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 68: Everything in this folder that belongs to the game is on this device.
 - 75: Copy your game?
 - 75: Not enough free space
-- 76: The game is in a zip file, and the app can unpack it.  Unpacked:
+- 76: The game is in a zip file, and the app can unpack it. Unpacked:
 - 77: Everything:
 - 77: . Only the first part:
 - 78: The rest of the game:
 - 78: The game:
 - 79: Free on this device:
 - 85: If the zip is on this iPhone, you can also move it to a drive, and choose the folder there. Then it takes up no space here.
+- 90: Keep the app open, and do not lock the screen. When it is done, you can delete the zip.
 - 93: When it is done, the app does not need the zip anymore, and you can delete it.
 - 81: Please free up
 - 81: for the first part
@@ -54,7 +55,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 104: Put the folder “RAGE” on a USB drive and plug it into this
 - 104: . Then choose it here. If you do not see the drive, tap “Browse”. Open the folder and tap “Open” at the top.
 - 105: The app copies 10 to 15 GB, and first says how long that takes.
-- 106: A zip works too: choose the folder it is in. No drive? “How do I get the files?” has every way.
+- 106: A zip works too: choose the folder it is in. No drive? See “How do I get the files?”.
 - 115: The game is
 - 115: on this device
 - 115: in this folder
@@ -80,6 +81,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 141: Copy the whole folder “RAGE” again. Or make a new folder “base” in the Files app, and move all these files into it.
 - 141: Choose the folder around it. If there is none, copy the whole folder “RAGE” from the computer again.
 - 142: is not finished. It is still downloading, or the download stopped too early.  Wait until it is done, then
+- 140: The zip file is not complete
+- 141: The game is not in the zip file
+- 141: The zip file cannot be used
+- 142: The download is not finished
 - 144: is a zip file, but RAGE is not in it.  Make a zip of the whole folder “RAGE”, or copy that folder as it is. The folders “base” and “virtualtextures” must be inside. Then
 - 145: is a zip file, but the app cannot use it:
 - 145: .  Then
@@ -398,7 +403,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 154: Next question
 - 155: Done
 - 161: Paused: a call, an alarm or Siri
-- 162: Paused: headphones disconnected
+- 162: Paused: headphones or speaker disconnected
 - 163: Paused: controller disconnected
 - 170: Copy a report
 - 172: App version, device, your place in the game, what you did last and the log, but not who you are
@@ -472,6 +477,12 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 306: Graphics
 - 307: Difficulty
 - 310: Controls
+- 220: Next: (what comes next)
+- 356: Reset all settings
+- 356: Back to how they were at first. The difficulty and the game language stay
+- 358: Reset all settings?
+- 358: Controls, sound and graphics go back to how they were at first. Your saved games stay as they are.
+- 358: Reset
 - 314: Look speed
 - 314: By touch
 - 315: Controller look speed
@@ -504,6 +515,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 332: Sound effects
 - 333: Voices
 - 334: Echo
+- 334: In rooms and tunnels
 - 335: Subtitles
 - 343: Game language
 - 344: Voices and text. It changes when the next place is loaded. This menu stays in English
@@ -567,6 +579,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 397: Four minutes. When off, you start at the first settlement.
 - 397: For the story. Enemies do little damage.
 - 397: Right for a first game. You can change it at any time.
+- 397: Right for a first game.
 - 397: Hits hurt much more, and enemies shoot more often.
 - 397: For experts. Every mistake costs you dearly.
 - 398: Help after many deaths
@@ -635,6 +648,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 537: Help
 - 538: Copied
 - 538: Copy it
+- 539: Buttons on the screen
+- 539: Buttons on a controller
 - 539: Something is wrong?
 - 543: Tell us in your own words
 - 546: Send a report
@@ -652,9 +667,11 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 559: Check the files again
 - 561: Credits
 - 562: Files
+- 564: Hot, or the battery runs down fast?
+- 564: In the settings, under Graphics: choose 30 frames per second, and Low for “Visual effects”.
 - 564: Playing with one hand
 - 564: One hand is enough. Easy is the best choice for that.
-- 565: By touch, on foot
+- 565: On foot
 - 566: Left thumb, right thumb
 - 566: Pause button, bag
 - 566: At the top: this menu, your inventory
@@ -677,7 +694,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 573: Next ammo, look closer while aiming, use the last gadget again
 - 633: A mounted gun
 - 633: Look around as on foot. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. The hand lets you leave it.
-- 574: By touch, in a vehicle
+- 574: In a vehicle
 - 575: The stick
 - 575: Forward: drive. Back: brake and reverse. Left and right: steer.
 - 576: Crosshair, two arrows
@@ -688,7 +705,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 578: Use the chosen item, such as a mine or a shield; choose another one
 - 579: First-aid kit, round arrow in a circle
 - 579: Repair, back on the wheels
-- 580: Controller, on foot
+- 580: On foot
 - 581: Left stick, right stick
 - 581: Move, look. Press the left one to run, the right one for a melee attack.
 - 582: [RT], [LT]
@@ -700,7 +717,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 585: Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.
 - 647: A mounted gun
 - 647: [RT] fires, the right stick looks around. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. [Y] lets you leave it.
-- 586: Controller, in a vehicle
+- 586: In a vehicle
 - 587: [RT], [LT]
 - 587: Drive; brake and reverse
 - 588: [A], [B] or [X], [Y]
@@ -711,7 +728,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 590: Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.
 - 590: A bomb car
 - 590: Drive with the left stick. [A] is its boost, [B] or [X] the handbrake. [RT] sets it off.
-- 591: Controller, anywhere
+- 591: Anywhere
 - 592: [Menu], [Options]
 - 592: This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.
 - 592: When someone offers you a job: accept, decline

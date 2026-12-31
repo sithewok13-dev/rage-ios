@@ -87,6 +87,20 @@ Settings Settings::parse(std::string_view text) {
     return s;
 }
 
+std::string forHand(std::string text, bool leftHanded) {
+    if (!leftHanded) return text;
+    static constexpr const char* kPairs[][2] = {{"left thumb", "right thumb"}, {"Left thumb", "Right thumb"}, {"lower left", "lower right"}, {"buttons on the left", "buttons on the right"}};
+    std::string out;
+    for (size_t i = 0; i < text.size();) {
+        const size_t before = i;
+        for (const auto& p : kPairs)
+            for (int k = 0; k < 2 && i == before; ++k)
+                if (const std::string_view from = p[k]; text.compare(i, from.size(), from) == 0) out += p[1 - k], i += from.size();
+        if (i == before) out += text[i++];
+    }
+    return out;
+}
+
 bool operator==(const Settings& a, const Settings& b) { return a.text() == b.text(); }
 
 float Settings::assistAngle() const {

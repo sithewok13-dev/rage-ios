@@ -894,7 +894,7 @@ TEST(other_ways_to_bring_the_game_are_told_in_words) {
     CHECK(o.everything && !o.whole && o.title == "The main part of the game is missing" && o.body.find("several zips") < o.body.find("Unpacked:") && o.body.find("Steam") == std::string::npos);
     f.missing.clear(), f.useless = {{"b.zip", "it is not complete"}};
     o = copyOffer(f);
-    CHECK(o.everything && !o.whole && o.title == "Unpack your game?" && o.body.find("“b.zip” cannot be used: it is not complete.\n\nIf the game is in it, put a good one there first") == 0);
+    CHECK(o.everything && !o.whole && o.title == "Unpack your game?" && o.body.find("“b.zip” cannot be used: it is not complete. If the game is in it, put a good one there first, then check again.\n\nUnpacked: 15.0 GB") == 0 && o.body.size() < 330 && o.body.find("do not lock") != std::string::npos);
     CHECK(uselessZipsText({{"a.zip", "x"}, {"b.zip", "x"}, {"c.zip", "x"}, {"d.zip", "x"}, {"e.zip", "x"}}).find("And 2 more.") != std::string::npos);
     // Only the half of the folders, or the files in the wrong one.
     f = CopyFacts();
@@ -917,6 +917,7 @@ TEST(every_wrong_folder_gets_a_sentence_that_helps) {
             const std::string s = wrongFolderText({K(k), "a file"}, ours);
             CHECK(s.size() > 80 && s.size() < 520 && s.back() == '.' && nameOf(K(k))[0] != 0);
         }
+    CHECK(notHereTitle({K::HalfZip, "a.zip"}) == "The zip file is not complete" && notHereTitle({K::Zip, "a.zip"}) != notHereTitle({K::Zip, "a.zip", "x"}) && notHereTitle({K::Disc, "a.iso"}) == "The game is not here yet");
     CHECK(wrongFolderText({K::Zip, "a.zip", "it is locked with a password"}, true).find("it is locked with a password.") != std::string::npos);
     CHECK(wrongFolderText({K::Installer, "Setup.exe"}, false).find("“Setup.exe” is a program") == 0);
 }
@@ -949,7 +950,7 @@ TEST(menu_says_what_paused_the_game) {
     MenuFacts f = playing();
     Menu m;
     m.open(f, {});
-    CHECK(m.rows()[0].title == "Resume" && m.rows()[0].detail.empty());
+    CHECK(m.rows()[0].title == "Resume" && m.rows()[0].detail == "Next: " + f.journal.next && !f.journal.next.empty());
     f.paused = Pause::Controller;  // told of only after the menu came
     m.update(f);
     CHECK(m.rows()[0].title == "Resume" && m.rows()[0].detail == "Paused: controller disconnected");
@@ -1374,7 +1375,7 @@ TEST(something_can_be_tried_beside_the_game) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Works, MenuPage::Notices, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Touch, MenuPage::Pad, MenuPage::Guide, MenuPage::Works, MenuPage::Notices, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
         f.tryOuts = {{"A race", "Three laps", ""}, {"A show", "Rounds", "virtualtextures/show.pages"}};
@@ -2088,6 +2089,37 @@ TEST(a_controller_reaches_all_of_the_menu) {
     CHECK(changed >= 25 && commands >= 15);
 }
 
+TEST(left_handed_texts_name_the_other_side) {
+    CHECK(forHand("Your left thumb walks: put it down at the lower left. Your right thumb looks around.", true) == "Your right thumb walks: put it down at the lower right. Your left thumb looks around.");
+    CHECK(forHand("Left and right: steer. Right-click it.", true) == "Left and right: steer. Right-click it." && forHand("left thumb", false) == "left thumb" && forHand("", true).empty());
+    Settings s;
+    Menu m;
+    m.open(playing(), s, MenuPage::Touch);
+    CHECK(find(m, "Left thumb, right thumb") > 0);
+    s.leftHanded = true;
+    m.open(playing(), s, MenuPage::Touch);
+    CHECK(find(m, "Right thumb, left thumb") > 0);
+}
+
+TEST(all_settings_can_be_put_back) {
+    Menu m;
+    Settings s;
+    m.open(playing(), s, MenuPage::Settings);
+    CHECK(!m.rows()[size_t(find(m, "Reset all settings"))].enabled);
+    s.difficulty = 0, s.help = false, s.opening = false, s.language = 2;  // these belong to the game
+    m.open(playing(), s, MenuPage::Settings);
+    CHECK(!m.rows()[size_t(find(m, "Reset all settings"))].enabled);
+    const Settings kept = s;
+    s.brightness = 0.7f, s.touchSpeed = 0.3f, s.leftHanded = true, s.hints = false, s.effects = 0;
+    m.open(playing(), s, MenuPage::Settings);
+    CHECK(press(m, "Reset all settings").kind == Do::None && m.page() == MenuPage::Confirm && m.settings() == s);
+    press(m, "Cancel");
+    CHECK(m.page() == MenuPage::Settings && m.settings() == s);
+    press(m, "Reset all settings");
+    CHECK(press(m, "Reset").kind == Do::Settings && m.page() == MenuPage::Settings && m.settings() == kept);
+    CHECK(!m.rows()[size_t(find(m, "Reset all settings"))].enabled);
+}
+
 TEST(buttons_are_called_as_on_the_controller) {
     CHECK(padKind("DualSense") == PadKind::PlayStation5 && padKind("DualShock 4") == PadKind::PlayStation4 && padKind("Xbox One") == PadKind::Xbox && padKind("MFi") == PadKind::Other);
     CHECK(padWords("Press [A] to jump. [RB] is next.", PadKind::Xbox) == "Press A to jump. RB is next.");
@@ -2099,6 +2131,8 @@ TEST(buttons_are_called_as_on_the_controller) {
     f.pad = PadKind::PlayStation5;
     Menu m;
     m.open(f, {}, MenuPage::Help);
+    press(m, "Buttons on a controller");
+    CHECK(m.page() == MenuPage::Pad);
     CHECK(m.rows()[size_t(find(m, "Cross, Circle, Square, Triangle"))].detail == "Jump, crouch, reload, use");
     for (const MenuRow& r : m.rows()) CHECK(r.title.find('[') == std::string::npos && r.detail.find('[') == std::string::npos);
 }

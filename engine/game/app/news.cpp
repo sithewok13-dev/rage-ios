@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 31, 2026",
          {
+             "After a pause, Resume says what you were about to do next.",
+             "Settings: \"Reset all settings\" puts everything back, and each difficulty says what it is like.",
+             "Help begins with what every button does, and knows if you play left-handed.",
+             "Sparks are short and fall, and whoever you walk into no longer fills the picture from within.",
+             "A job offer is only as high as its text, and what the app says of a bad zip is shorter.",
+         }},
+        {2151,
+         "December 31, 2026",
+         {
              "Levels load faster: a fifth to a third less waiting in the large ones.",
              "Put the app away while the captain blows up the lift door in the prison: the story goes on now.",
              "Getting the game files in: a damaged or half loaded zip is named now, and why it does not work.",

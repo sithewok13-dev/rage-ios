@@ -1365,6 +1365,16 @@ TEST(people_hold_their_tools) {
         for (const DynamicInstance& i : frame.world)
             if (i.mesh == 2) return where = {i.transform.m[12], i.transform.m[13], i.transform.m[14]}, true;
         CHECK(!frame.world.empty());
+        // Not from within: neither he nor what he holds, until the eye is well outside again.
+        const Vec3 feet = r.people->all().front().feet();
+        const auto seen = [&](Vec3 from) {
+            DynamicFrame f;
+            const Vec3 eye = feet + from;
+            r.people->draw(f, [](const std::string& name) { return name == "guys/ann.md6" ? 1u : kNone; }, &eye);
+            return !f.world.empty();
+        };
+        CHECK(seen({20, 0, 60}) && !seen({17, 0, 60}) && !seen({20, 0, 60}) && seen({23, 0, 60}) && seen({20, 0, 60}));
+        CHECK(seen({0, 0, 90}) && seen({0, 0, -5}));
         return false;
     };
     Vec3 at;

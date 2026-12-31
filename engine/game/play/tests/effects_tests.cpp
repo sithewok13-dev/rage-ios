@@ -363,6 +363,9 @@ TEST(a_trail_is_no_longer_than_the_way_it_has_come) {
     for (double age : {0.1, 0.5, 1.4}) CHECK(length(begin(at(age)) - from) < 0.2f && length(at(age).stretch) > float(age) * 40);
     // An older one begins where it was one and a half seconds ago.
     CHECK(length(begin(at(1.9)) - end(at(0.4))) < 0.2f);
+    // An aspect makes it shorter.
+    d.stages[0].aspect.a = 0.1f;
+    CHECK(length(begin(at(1.9)) - end(at(1.75))) < 0.2f && length(at(1.9).stretch) < length(at(1.9).position - from) * 0.2f);
 }
 
 // What burns from the start of a level still goes evenly after a week.

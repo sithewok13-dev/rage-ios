@@ -141,6 +141,7 @@ constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
     UIView* _offer;
     UILabel* _offerTitle;
     UILabel* _offerText;
+    CGFloat _offerMost;  // how high it may be
     CGFloat _shownGap;
 }
 
@@ -316,6 +317,18 @@ constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
     _gear.frame = f;
 }
 
+// As high as its text needs, as far as there is room.
+- (void)fitOffer {
+    const CGFloat width = _offer.bounds.size.width - 36;
+    if (width <= 0) return;
+    const CGFloat text = std::min(_offerMost - 56, std::ceil([_offerText sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height));
+    const CGRect inside = CGRectMake(18, 42, width, text);
+    CGRect around = _offer.frame;
+    around.size.height = 42 + text + 14;
+    if (!CGRectEqualToRect(inside, _offerText.frame)) _offerText.frame = inside;
+    if (!CGRectEqualToRect(around, _offer.frame)) _offer.frame = around;
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
@@ -338,9 +351,10 @@ constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
     _distance.frame = CGRectMake(middle - 120, CGRectGetMinY(b) + 71, 240, 15);
     // The buttons for the answer are below it, to the right.
     const CGFloat width = std::min<CGFloat>(480, b.size.width - 40), top = CGRectGetMinY(b) + 58;
-    _offer.frame = CGRectMake(middle - width / 2, top, width, std::max<CGFloat>(120, bottom - 112 - top));
+    _offerMost = std::max<CGFloat>(120, bottom - 112 - top);
+    _offer.frame = CGRectMake(middle - width / 2, top, width, _offer.bounds.size.height);
     _offerTitle.frame = CGRectMake(18, 10, width - 36, 28);
-    _offerText.frame = CGRectMake(18, 42, width - 36, _offer.bounds.size.height - 52);
+    [self fitOffer];
     for (CAShapeLayer* l in @[ _cross, _hit, _hurt, _tube, _lines, _gauge ]) l.position = CGPointMake(middle, CGRectGetMidY(self.bounds));
     _shownGap = -1;
     CGMutablePathRef x = CGPathCreateMutable();
@@ -584,13 +598,7 @@ static CGPathRef risePath(bool arrow) {
     NSString* offer = hud.offerGiver.empty() ? text(hud.offerText) : [NSString stringWithFormat:@"%@: %@", text(hud.offerGiver), text(hud.offerText)];
     put(_offerText, _usingPad ? [offer stringByAppendingString:text(rage::app::padWords("\n\n[A]: accept     [B]: decline", _padKind))] : offer);
     _offer.hidden = !hud.offer;
-    if (hud.offer) {
-        // From the top down, as far as it needs and there is room.
-        CGRect f = _offerText.frame;
-        const CGFloat room = _offer.bounds.size.height - 52;
-        f.size.height = std::min(room, std::ceil([_offerText sizeThatFits:CGSizeMake(f.size.width, CGFLOAT_MAX)].height));
-        if (!CGRectEqualToRect(f, _offerText.frame)) _offerText.frame = f;
-    }
+    if (hud.offer) [self fitOffer];
     put(_objective, hud.film ? @"" : text(hud.objective));
     // On the glass there is a button for it; a controller's has to be named.
     put(_prompt, hud.offer ? @"" : _usingPad && !hud.prompt.empty() ? text(rage::app::padWords("[Y]: ", _padKind) + hud.prompt) : text(hud.prompt));
