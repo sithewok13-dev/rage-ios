@@ -1865,6 +1865,24 @@ void Game::useThings(const GameInput& in) {
     if (pressed && useTarget_ != kNoEntity) world_->use(useTarget_, world_->player());
 }
 
+std::string Game::keepsFrom(Vec3 feet, const Entity& e) const {
+    const Vec3 eye = feet + Vec3{0, 0, eyeHeight_}, middle = feet + Vec3{0, 0, 40};
+    if (!e.fields.text("inventoryDecl").empty()) {
+        constexpr float kArm = 120, kClutter = 50, kCounter = 100;  // as in useStory
+        const Vec3 d = e.origin - middle, f = e.origin - eye;
+        if (d.x * d.x + d.y * d.y < kTakeRadius * kTakeRadius && std::fabs(d.z) < 75) return {};
+        if (f.x * f.x + f.y * f.y > kArm * kArm || std::fabs(f.z) > 100) return "far";
+        return canReach(eye, e.origin + Vec3{0, 0, 4}, e.id, kClutter, kCounter) ? "" : "behind something";
+    }
+    const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
+    const bool box = std::count(containers_.begin(), containers_.end(), e.id) > 0;
+    const Vec3 there = box && e.clipBounds.valid() ? e.clipBounds.center() : gripOf(e), d = there - eye;
+    const float reach = door ? kReach : box ? 100 : kTalkReach;
+    if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) return "far";
+    if (!box && !door && !line && e.className != "idMover" && lengthSq(e.origin - middle) > kNear * kNear) return "far from its own origin";
+    return canReach(eye, there, e.id, door || line || box ? 30 : kInSurface) ? "" : "behind something";
+}
+
 // Not through walls, nor through what the mission has yet to take away.
 bool Game::canReach(Vec3 eye, Vec3 thing, EntityId id, float slack, float barrier) const {
     const auto free = [&](uint32_t what, float room) {

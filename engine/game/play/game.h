@@ -392,6 +392,9 @@ public:
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
     void placePlayer(Vec3 feet, float yaw);
+    // For looking through a level by program: what keeps somebody who stands there and looks at this thing from using or
+    // taking it, whether it offers itself now or not. Empty: nothing does.
+    std::string keepsFrom(Vec3 feet, const Entity& e) const;
     Vec3 gripOf(const Entity& e) const;  // where one takes hold of it, or looks to use it
     // What takes the player from the floor below `from` to that below `to` once he uses the lever, for finding the way.
     void addRide(EntityId lever, Vec3 from, Vec3 to);

@@ -5504,6 +5504,43 @@ int main(int argc, char** argv) {
                 std::printf("%8.2f  %s in %s: from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", s.time(), stays ? "STAYS" : "gets out", e ? e->name.c_str() : "?", double(at.x), double(at.y), double(at.z), double(p.x), double(p.y), double(p.z));
             }
             std::printf("rests: %zu things that move, inside of %d, stays in %d\n", all.size(), in, held);
+        } else if (c == "reaches") {
+            // From where, if from anywhere, each of the things named in a file can be used or taken: by its place alone.
+            std::ifstream file(word());
+            const Capsule person;
+            for (std::string name; std::getline(file, name);) {
+                // Also those whose layer is not there yet, which find() passes over.
+                const auto& all = s.game->world().entities();
+                const auto it = std::find_if(all.begin(), all.end(), [&](const Entity& o) { return o.name == name; });
+                const Entity* const e = it == all.end() ? nullptr : &*it;
+                if (!e) {
+                    std::printf("REACH %s: not in the level\n", name.c_str());
+                    continue;
+                }
+                Vec3 at = !e->fields.text("inventoryDecl").empty() ? e->origin : s.game->gripOf(*e);
+                if (e->clipBounds.valid() && length(e->clipBounds.center() - at) > 300) at = e->clipBounds.center();
+                std::map<std::string, int> why;
+                bool found = false;
+                Vec3 stands;
+                const LevelSolids::Query query(s.game->solids(), Mover::Player, s.game->world().player());
+                const auto keeps = [&](Vec3 from) -> std::string {
+                    TraceHit ground;
+                    if (!s.game->solids().trace(from, from - Vec3{0, 0, 260}, kContentsSolid | kContentsPlayerClip, ground)) return "no floor";
+                    if (ground.normal.z < 0.7f) return "too steep";
+                    stands = ground.position + Vec3{0, 0, 1};
+                    Contact wall;
+                    return query.deepest(person, stands + Vec3{0, 0, 2}, 2, wall) ? "no room" : s.game->keepsFrom(stands, *e);
+                };
+                for (const float far : {40.f, 20.f, 60.f, 80.f, 100.f, 120.f, 150.f})
+                    for (int k = 0; k < 72 && !found; ++k) {
+                        const float turn = float(k / 3) * kPi / 12, up[] = {60, 20, 120};
+                        const std::string what = keeps(at + Vec3{std::cos(turn) * far, std::sin(turn) * far, up[k % 3]});
+                        if (found = what.empty(); !found) ++why[what];
+                    }
+                std::string reasons;
+                for (const auto& [what, n] : why) reasons += " " + what + " " + std::to_string(n) + ";";
+                std::printf("REACH %s %s %s%s%s at (%.0f %.0f %.0f):%s\n", found ? "ok" : "NOWHERE", name.c_str(), e->className.c_str(), e->active ? "" : " not there yet", e->hidden ? " hidden" : "", double(at.x), double(at.y), double(at.z), found ? "" : reasons.c_str());
+            }
         } else if (c == "blocks") {
             // What stands in the player's way here, apart from the level itself.
             const Vec3 at = s.game->playerFeet();
