@@ -222,6 +222,14 @@ TEST(explosives_go_off_on_arrival_and_make_room) {
     CHECK(won.result() == Result::Won && won.at(kMe, 0)->health == 3);
 }
 
+// The data has no words, or those of another card, for some who help their side.
+TEST(who_helps_his_side_says_so) {
+    const auto note = [](const char* what, int value, const char* said) { return make(card(7, 15, 2, std::string(kGun) + "specialDesc = \"" + said + "\"; " + special(what, value))).note; };
+    CHECK(note("BOOST_DAMAGE_MUTANT", 2, "#str_swf_cardgame_stun_chance") == "#str_swf_cardgame_stiles_boost");
+    CHECK(note("BOOST_DAMAGE_SETTLER", 1, "") == "#str_swf_cardgame_settler_boost" && note("BOOST_HEALTH_SETTLER", 1, "") == "#str_swf_cardgame_mayor_boost");
+    CHECK(note("BOOST_DAMAGE_SETTLER", 3, "#str_a") == "#str_a" && note("STUN", 0, "#str_a") == "#str_a");  // those words name a number
+}
+
 TEST(boosts_last_as_long_as_the_booster) {
     const CardDef boss = make(card(3, 5, 1, std::string(kGun) + "faction = \"CARD_FACTION_X\"; " + special("BOOST_HEALTH_DAMAGE_X", 2)), "boss");
     CardDef man = make(card(4, 5, 3, std::string(kGun) + "faction = \"CARD_FACTION_X\";")), other = make(card(4, 5, 3, kGun)), idle = make(card(4, 5, 0, "faction = \"CARD_FACTION_X\";"));

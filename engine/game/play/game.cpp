@@ -1198,8 +1198,16 @@ bool Game::cutsOff(const Entity& mover) const {
     return false;
 }
 
+void Game::riseClock(double seconds, const GameInput& in) {
+    riseTime_ += seconds;
+    const int down = in.riseHold ? 2 : in.riseHalf ? 1 : 0;
+    if (rising_ && down > riseDown_ && riseTap_ < 0) riseTap_ = riseTime_;
+    riseDown_ = down;
+}
+
 void Game::update(float dt, const GameInput& input) {
     if (!world_) return;
+    riseClock(std::clamp(dt, 0.0f, 0.1f), input);
     float pace = pace_ * slowed_;
     if (dt > 0) rest_ += std::min(dt, 0.1f) * pace;
     // A display at the same rate as the game must not alternate between no step and two because of small errors. In slow
@@ -1227,7 +1235,7 @@ void Game::update(float dt, const GameInput& input) {
     }
     while (rest_ >= kFull) {
         rest_ -= kStep;
-        step(in);
+        updating_ = true, step(in), updating_ = false;
         in.yaw = in.pitch = 0;
         // Slow motion that begins in the middle of a long picture.
         if (const float now = pace_ * slowed_; now != pace) rest_ *= now / pace, pace = now;
@@ -1237,6 +1245,7 @@ void Game::update(float dt, const GameInput& input) {
 
 void Game::step(const GameInput& input) {
     if (!world_) return;
+    if (!updating_) riseClock(kStep / slowed_, input);
     GameInput in = input;
     if (bound_) in = {}, in.yaw = input.yaw, in.pitch = input.pitch;
     ahead_ = 1;

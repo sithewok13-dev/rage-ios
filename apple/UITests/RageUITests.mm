@@ -680,7 +680,7 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-pad-help"];
     // What each button on the glass is for. On a tablet the menu ends above the lower fifth.
     [self pressAway:[self upTo:@"Buttons on the screen"]];
-    XCUIElement* const top = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Pause button, bag'"]].firstMatch;
+    XCUIElement* const top = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Left thumb, right thumb'"]].firstMatch;
     for (int i = 0; i < 14 && !top.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(top.isHittable);
     [self screenshot:@"look-help-top"];
@@ -1187,7 +1187,8 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([resume waitForExistenceWithTimeout:kPatience], @"nobody is ready the moment the app comes back");
     s = [self status];
     [self note:[NSString stringWithFormat:@"loading: the app was put away, and the level came %@", [s[@"loadedAway"] boolValue] ? @"while it was away" : @"before that or after"]];
-    XCTAssertFalse([s[@"sounding"] boolValue] || [s[@"playing"] boolValue], @"%@", s);
+    XCTAssertFalse([s[@"sounding"] boolValue], @"%@", s);  // "playing" only says that there is a game, also behind the menu
+    XCTAssertNotEqualObjects(s[@"menu"], @"");
     [self pressAway:resume];
     [self waitFor:@"tried" toBe:@"show"];
     [self checkStanding:@"after a load that ended while the app was away"];
@@ -1210,7 +1211,7 @@ static const NSTimeInterval kPatience = 90;
     [files removeItemAtPath:own error:nil];
 }
 
-// Getting up again: an arrow for each thumb, and then both hold on.
+// Getting up again: an arrow for each thumb, and then a light to tap at.
 - (void)testDefibrillator {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"rise" ]];
     XCUIElement* message = _app.staticTexts[@"message"];
@@ -1226,8 +1227,8 @@ static const NSTimeInterval kPatience = 90;
     swipe(0.8, 90, 0);
     XCTAssertTrue([message.label hasPrefix:@"Swipe"]);
     swipe(0.2, 0, -90);
-    XCTAssertTrue([message.label hasPrefix:@"Hold"]);
-    [self screenshot:@"defibrillator-hold"];
+    XCTAssertTrue([message.label hasPrefix:@"Tap"]);
+    [self screenshot:@"defibrillator-light"];
 }
 
 // Whether the name fits below the symbol can only be seen: the label that a test reads is never cut off.
@@ -1347,12 +1348,17 @@ static const NSTimeInterval kPatience = 90;
     [self waitFor:@"playing" toBe:@YES];
     [NSThread sleepForTimeInterval:2];
     [self openMenu];
+    // With what comes next, a long one: it is to be read whole.
+    [self rowOf:@"Resume"];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-pause-next"];
     [self pressAway:[self rowOf:@"Help"]];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-report-3-help"];
     text = copied();
     XCTAssertTrue([text containsString:@"story)"] && [text containsString:@" s ago: at 4"], @"%@", [text substringToIndex:MIN(text.length, 2500u)]);
     XCTAssertFalse([text containsString:@"Place: no level"]);
+    XCTAssertTrue([text containsString:@"Objective: Walk to the far edge of the made-up ground, and come back before the sun goes down"]);
     [self screenshot:@"look-report-4-help-copied"];
     [files removeItemAtPath:own error:nil];
 }

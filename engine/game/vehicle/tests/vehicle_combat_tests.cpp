@@ -195,6 +195,17 @@ TEST(a_pair_of_guns_takes_turns_and_rockets_reload) {
         for (int i = 0; i < 60 * 30; ++i) all += t.step(1 / 60.0f, true, -1).weapon >= 0;
         CHECK_NEAR(double(all), 30 / double(interval), 1.01);
     }
+    // Put away, it loads as fast as in use, and not faster.
+    t.reset({&tube});
+    while (t.reloadLeft() <= 0) t.step(1 / 60.0f, true, -1);
+    const float left = t.reloadLeft();
+    t.rest(0);
+    CHECK(t.reloadLeft() == left && !t.firing());
+    t.rest(left / 2);
+    CHECK_NEAR(double(t.reloadLeft()), double(left) / 2, 1e-4);
+    t.rest(left);
+    CHECK(t.reloadLeft() == 0 && t.step(1 / 60.0f, true, -1).weapon == 0);
+
     t.reset({&tube});
     int fired = 0, reloads = 0;
     for (int i = 0; i < 190; ++i) {

@@ -55,6 +55,7 @@
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/cli/gun_table.h"
 #include "engine/game/play/cli/race_life.h"
+#include "engine/game/play/cli/car_stranger.h"
 #include "engine/game/play/cli/stranger.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
@@ -142,6 +143,8 @@ const char* kUsage =
     "                 of them, a line each, for heard.py; not together with --asks\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --phone        the sound as for the loudspeaker of a phone, not for headphones\n"
+    "  --jumps        what jumps on the way where a shape for another distance is taken: drawn twice at every 12th step, and saved\n"
+    "                 as jump_*a.png and b.png if it is much\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
     "  --brightness B as in the settings: 0.7 to 1.5, usually 1\n"
@@ -312,6 +315,8 @@ const char* kUsage =
     "  event                       at a board of races: chooses what the mission needs, or buys what that needs, and goes back\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
+    "  carstranger PLACE short|mixed|things   the same at the wheel of every vehicle that the level has for him, about where his own stands.\n"
+    "                              things: whether all that lies about can be taken, and what becomes of the vehicles of others when they are wrecked\n"
     "  stranger PLACE full|empty|mixed   tries everything there is in the hands and every button on the glass, here and as he stands now: what comes\n"
     "                              of each, and ODD where it is nothing. PLACE is only what the lines call it; hands out all of it.\n"
     "                              mixed: each button in the middle of each other one, and what he has must stay the same\n"
@@ -508,7 +513,7 @@ public:
     std::set<std::string> shut;  // levels entered that no player can go to yet, see Campaign::openMaps
     bool files = false;  // --files: what has no page files cannot be entered, as in the app
     std::string defib;  // see getUp
-    int thumbs = 0;     // steps since the last pair of arrows
+    int thumbs = 0;     // steps of getUp
     bool lies = false;
 
     // The other one, for an end without warning.
@@ -990,19 +995,24 @@ public:
         std::printf("%8.2f  fell at (%.0f %.0f %.0f), %d fighting near; left: %d bandages%s\n", time(), double(at.x), double(at.y), double(at.z), near, game->inventory().bandages(), left.c_str());
     }
 
-    // As fast as somebody with quick thumbs, or slowly and with the wrong way first.
+    // As fast as somebody with quick thumbs, or slowly, every fourth time the wrong way and without waiting for the light.
     void getUp(GameInput& in) {
         const HudState::Rise r = game->hud().rise;
         if (!r.on || defib == "not") return void(thumbs = 0);
-        in.riseHold = r.holding;
-        if (!r.arrows) return void(thumbs = 0);
-        ++thumbs;
         const bool bad = defib == "badly";
-        // Steps are longer for him while all is slow.
-        const int first = bad ? 14 : 8;
-        if (thumbs == first && bad) in.riseLeft = uint8_t(r.left % 4 + 1);
-        if (thumbs == first + (bad ? 10 : 0)) in.riseLeft = r.left;
-        if (thumbs == first + (bad ? 14 : 2)) in.riseRight = r.right, thumbs = 0;
+        // Steps are longer for him while all is slow: about 21 make a second.
+        const int each = bad ? 22 : 10;
+        if (r.arrows) {
+            thumbs = std::max(0, thumbs) + 1;
+            const bool wrong = bad && thumbs / each % 4 == 0;
+            if (thumbs % each == 0) in.riseLeft = wrong ? uint8_t(r.left % 4 + 1) : r.left;
+            if (thumbs % each == each / 2) in.riseRight = wrong ? uint8_t(r.right % 4 + 1) : r.right;
+        } else if (r.aiming) {
+            thumbs = std::min(0, thumbs) - 1;
+            in.riseHold = bad ? thumbs == -25 : thumbs % 2 == 0 && std::fabs(r.light - r.mark) < 0.08f;
+        } else {
+            thumbs = 0;
+        }
     }
 
     int still = 0;  // steps since its clock last went on
@@ -1519,6 +1529,7 @@ public:
                 inFilm = false;
             }
         }
+        if (jumps > 0 && steps % jumps == 0) measureJumps();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
             std::snprintf(name, sizeof name, "film_%04d", filmed++);
@@ -1604,7 +1615,7 @@ public:
         p.time = time;
         p.dynamic = &frame;
         p.quality = quality, p.quality.calm = calm, p.quality.brightness = brightness, p.quality.focus = focus;
-        p.decoded = &decoded;
+        p.decoded = &decoded, p.chosenFrom = chosenFrom;
         if (hideBehindWalls) p.walls = &walls, walls.wake();
         const PageStreamer::View view = streamingView(p);
         DynamicDraws draws;
@@ -1664,6 +1675,49 @@ public:
         }
         return renderSoftware(scene, p, nullptr, pages.get());
     }
+
+    // The same moment drawn twice: with the shapes for the distance chosen from here, and from where the eye was the last
+    // time. What differs is what jumps on the way, and nothing else.
+    void measureJumps() {
+        const GameView v = game->picture();
+        const Vec3 was = lastChosen;
+        lastChosen = v.eye;
+        const float way = length(v.eye - was);
+        if (way < 0.01f || way > 1500 || game->hud().fade > 0) return;
+        game->draw(frame), frame.viewModel.clear(), frame.sprites.clear();
+        RenderStats r;
+        const bool walls = hideBehindWalls;
+        hideBehindWalls = false;
+        const Image now = paint(v, frame, time(), 640, 360, r);
+        chosenFrom = &was;
+        const Image before = paint(v, frame, time(), 640, 360, r);
+        chosenFrom = nullptr, hideBehindWalls = walls;
+        constexpr uint32_t kCell = 16;
+        size_t all = 0, most = 0;
+        uint32_t x = 0, y = 0;
+        for (uint32_t cy = 0; cy + kCell <= 360; cy += kCell)
+            for (uint32_t cx = 0; cx < 640; cx += kCell) {
+                size_t n = 0;
+                for (uint32_t j = cy; j < cy + kCell; ++j)
+                    for (uint32_t i = cx; i < cx + kCell; ++i) {
+                        const uint8_t *a = now.pixel(i, j), *b = before.pixel(i, j);
+                        n += std::abs(a[0] * 54 + a[1] * 183 + a[2] * 19 - b[0] * 54 - b[1] * 183 - b[2] * 19) >= 24 * 256;
+                    }
+                all += n;
+                if (n > most) most = n, x = cx + kCell / 2, y = cy + kCell / 2;
+            }
+        if (!all) return;
+        const float share = float(all) / (640 * 360) * 100;
+        std::printf("%8.2f  jump %.3f %% of the picture, most at %u,%u %.0f %%, on %.0f units of way, from %.0f,%.0f,%.0f yaw %.1f, before %.0f,%.0f,%.0f\n", time(), double(share), x, y, double(most) / (kCell * kCell) * 100, double(way),
+                    double(v.eye.x), double(v.eye.y), double(v.eye.z), double(v.yaw * 180 / kPi), double(was.x), double(was.y), double(was.z));
+        if (most < kCell * kCell / 4 && share < 0.3f) return;
+        char name[48];
+        std::snprintf(name, sizeof name, "jump_%06.0f_", time() * 100);
+        writePng(out + "/" + name + "a.png", before), writePng(out + "/" + name + "b.png", now);
+    }
+    int jumps = 0;
+    Vec3 lastChosen;
+    const Vec3* chosenFrom = nullptr;
 
     void flicker(const std::string& name, double seconds) {
         GameView v = game->picture();
@@ -2205,6 +2259,7 @@ int main(int argc, char** argv) {
         else if (o == "--stages") s.stages = std::make_unique<Stages>();
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
+        else if (o == "--jumps") s.jumps = 12;
         else if (o == "--calm") s.calm = true;
         else if (o == "--brightness") s.brightness = float(std::atof(next()));
         else if (o == "--warm") s.warm = std::clamp(std::atoi(next()), 0, 6);
@@ -2243,7 +2298,7 @@ int main(int argc, char** argv) {
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
-    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || loads;
+    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || s.jumps || loads;
 #ifdef __linux__
     for (int k = 3; k < i; ++k) {
         const std::string o = argv[k];
@@ -5204,6 +5259,13 @@ int main(int argc, char** argv) {
             std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "guntable") {
             printGunTable(*s.game);
+        } else if (c == "carstranger") {
+            CarStranger who;
+            who.game = [&]() -> Game& { return *s.game; };
+            who.place = word();
+            const std::string how = word();
+            who.mixed = how == "mixed", who.things = how == "things";
+            who.tryAll();
         } else if (c == "stranger") {
             Stranger who;
             who.game = [&]() -> Game& { return *s.game; };

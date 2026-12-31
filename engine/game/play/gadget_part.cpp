@@ -30,7 +30,7 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr size_t kMostSentries = 16;
 constexpr float kPutAt = 75, kPickUpFrom = 90;  // units in front of the player
 constexpr float kGoneAfter = 12;                // seconds that a wreck lies there
-constexpr float kStray = 0.012f;                // radians, of one whose ammunition says nothing
+constexpr float kUnaware = 1500;                // it leaves alone who is further off and not in a fight yet, or it would wake all of a level. Guess
 constexpr float kLoud = 900;                    // how far off a sentry is heard
 constexpr float kNear = 170, kFar = 260, kGoAfter = 1100, kKeepOff = 330;  // a bot: from the player, and from whom it fights
 constexpr uint64_t kSoundBase = uint64_t(1) << 50;
@@ -86,6 +86,8 @@ public:
     EntityId victim = kNoEntity;
     float blowFor = 0, blowWait = 0, leapWait = 0;
     bool landed = false;
+    float lost = 0, reelWait = 0;   // of its health since it reeled last
+    std::string reels;              // the clip, until it is over
     Vec3 leapWay;                   // units a second
     uint64_t sound = 0;
 
@@ -102,11 +104,33 @@ public:
     const char* calledOut() const override { return bot() ? "squadEnemyTracking.spottedSentry" : "squadEnemyTracking.spottedTurret"; }
     bool ofPlayer() const override { return dead < 0; }
     bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override { return meets(a, b, motion.feet, half(), height(), fraction, normal); }
-    void struck(Game& g, const Harm& harm, Vec3 at, Vec3, EntityId by) override {
+    // The part of a bot that is hit; null: of something that has no parts, or by a blast.
+    const HitBox* part(Vec3 at, Vec3 way) const {
+        if (!bot() || !model || joints.empty() || lengthSq(way) < 1e-6f) return nullptr;
+        const float c = std::cos(sentry.yaw()), s = std::sin(sentry.yaw());
+        const auto local = [&](Vec3 v) { return v -= motion.feet, Vec3{v.x * c + v.y * s, -v.x * s + v.y * c, v.z}; };
+        BodyHit hit;
+        const Vec3 d = normalize(way) * 90;
+        return hitBody(model->hitBoxes, joints, local(at - d), local(at + d), hit) ? hit.box : nullptr;
+    }
+    // Enough at once makes it reel, as the hostile ones do.
+    void hurt(Game& g, float damage, const HitBox* where, Vec3 way) {
+        lost += damage / std::max(def.health, 1.0f);
+        if (!bot() || !model || !g.assets().anims || def.staggerShare <= 0 || lost < def.staggerShare || reelWait > 0 || !reels.empty() || shown < opens) return;
+        const bool behind = dot(way, forwardFromAngles(sentry.yaw(), 0)) > 0;
+        const std::string part = where && where->painGroup.find("left") != std::string::npos ? "leftleg" : where && where->painGroup.find("right") != std::string::npos ? "rightleg" : "head";
+        const std::string clip = std::string("pain/stagger/") + (behind ? "back/" : "front/") + part;
+        play(g, clip.c_str(), false);
+        if (playing == clip) reels = clip, blow = nullptr, lost = 0, reelWait = def.staggerWait, g.log("the bot reels");
+    }
+    void struck(Game& g, const Harm& harm, Vec3 at, Vec3 way, EntityId by) override {
         if (dead >= 0 || by == g.world().player() || !(harm.is(kHarmHealth) || harm.is(kHarmEmp))) return;
         g.glow(at, 14, {1, 0.8f, 0.4f, 1}, 0.15f);
-        health -= harm.damage;
-        if (health > 0) return;
+        const HitBox* const where = part(at, way);
+        const auto takes = where ? def.takes.find(where->damageGroup) : def.takes.end();
+        const float damage = harm.damage * (takes == def.takes.end() ? 1 : takes->second);
+        health -= damage;
+        if (health > 0) return hurt(g, damage, where, way);
         dead = 0;
         g.sound(def.deathSound, middle(), sound);
         for (int i = 0; i < 4; ++i) g.puff(middle(), {g.looks(-25, 25), g.looks(-25, 25), g.looks(20, 60)}, 50, {0.2f, 0.2f, 0.2f, 0.7f}, g.looks(0.8f, 1.6f));
@@ -504,7 +528,7 @@ private:
         const Sentry::Did did = p.sentry.step(kStep, p.eye(), p.bot() ? 0 : p.yaw, p.foes);
         if (did.woke) g.sound(p.def.readySound, p.eye(), p.sound);
         if (did.found) g.sound(p.def.foundSound, p.eye(), p.sound, "voice");
-        const bool strikes = p.bot() && strike(g, p);
+        const bool strikes = p.bot() && (reel(g, p) || strike(g, p));
         if (p.bot() && !strikes) walk(g, p);
         p.pose();
         for (int i = 0; i < did.shots && !strikes; ++i) fire(g, p);
@@ -515,11 +539,24 @@ private:
         const float range = p.sentry.tuning().range;
         for (const auto& b : g.bandits()) {
             const Entity* e = g.world().get(b->entity());
-            if (!e || !e->present() || b->dead() || !b->quarry() || length(b->chest() - p.eye()) > range) continue;
+            if (!e || !e->present() || b->dead() || !b->quarry() || length(b->chest() - p.eye()) > (b->fighting() ? range : std::min(range, kUnaware))) continue;
             p.foes.push_back({b->entity(), b->chest(), g.solids().sees(p.eye(), b->chest()) && g.solids().shootsPast(p.eye(), b->chest())});
         }
         for (const Target* t : g.targets())
-            if (t->hostile() && t->entity() != kNoEntity && length(t->middle() - p.eye()) < range) p.foes.push_back({t->entity(), t->middle(), g.solids().sees(p.eye(), t->middle())});
+            if (t->hostile() && t->entity() != kNoEntity && length(t->middle() - p.eye()) < std::min(range, kUnaware)) p.foes.push_back({t->entity(), t->middle(), g.solids().sees(p.eye(), t->middle())});
+    }
+
+    // Nor does it do anything while it reels.
+    static bool reel(Game& g, Placed& p) {
+        p.reelWait = std::max(0.0f, p.reelWait - kStep);
+        if (p.reels.empty()) return false;
+        if (p.playing == p.reels && !p.player.finished()) {
+            const LevelSolids::Query solid(g.solids(), Mover::Character, kNoEntity);
+            p.motion.step(kStep, {}, 0, p.tuning, solid);
+            return true;
+        }
+        p.reels.clear(), p.playing.clear();
+        return false;
     }
 
     // While it leaps or strikes it does nothing else.
@@ -542,7 +579,9 @@ private:
             for (const BotBlow& b : p.def.blows)
                 if (best >= b.least && best <= b.most && a >= b.from && a <= b.to && (!b.leaps || (p.leapWait <= 0 && open(g, p.motion.feet, who->feet())))) fit.push_back(&b);
             if (fit.empty()) return false;
-            p.blow = fit[size_t(g.random(0, 0.999f) * float(fit.size()))], p.victim = who->entity(), p.blowFor = 0, p.landed = false;
+            const BotBlow* const does = fit[size_t(g.random(0, 0.999f) * float(fit.size()))];
+            if (does->chance < 1 && g.random(0, 1) >= does->chance) return p.leapWait = g.random(2, 5), false;
+            p.blow = does, p.victim = who->entity(), p.blowFor = 0, p.landed = false;
             p.playing.clear();
             p.play(g, p.blow->clip.c_str(), false);
             p.leapWay = p.blow->leaps ? normalize(way(*who), {1, 0, 0}) * ((best - 45) / std::max(0.1f, contact(p).first)) : Vec3{};
@@ -564,7 +603,7 @@ private:
             g.log(p.blow->leaps ? "the bot leaps" : "the bot strikes");
         }
         if (p.blowFor < lasts(p)) return true;
-        p.leapWait = p.blow->leaps ? g.random(2, 5) : p.leapWait, p.blowWait = g.random(0.8f, 1.6f);
+        p.leapWait = p.blow->leaps ? g.random(2, 5) : p.leapWait, p.blowWait = g.random(p.def.blowWaitLeast, p.def.blowWaitMost);
         p.blow = nullptr, p.playing.clear();
         return true;
     }
@@ -645,7 +684,7 @@ private:
         // It aims from the middle of its head; the shots seem to come out of the barrel.
         const Vec3 aim = forwardFromAngles(p.heading(), p.sentry.pitch());
         for (int n = 0; n < std::max(1, w.pellets); ++n) {
-            const Vec3 way = spreadDirection(aim, w.spread > 0 ? w.spread : kStray, g.rng()), end = eye + way * w.range;
+            const Vec3 way = spreadDirection(aim, w.spread, g.rng()), end = eye + way * w.range;
             TraceHit wall;
             const bool stopped = g.solids().trace(eye, end, kShotContents, wall);
             const Vec3 stop = stopped ? wall.position : end;

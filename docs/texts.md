@@ -673,10 +673,6 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 564: One hand is enough. Easy is the best choice for that.
 - 565: On foot
 - 566: Left thumb, right thumb
-- 566: Pause button, bag
-- 566: At the top: this menu, your inventory
-- 566: Check mark, cross
-- 566: Accept a job that someone offers you, or decline it
 - 566: Walk, look around. Push the stick all the way forward to run.
 - 567: Crosshair, magnifying glass
 - 567: Fire, aim
@@ -694,6 +690,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 573: Next ammo, look closer while aiming, use the last gadget again
 - 633: A mounted gun
 - 633: Look around as on foot. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. The hand lets you leave it.
+- 566: Check mark, cross
+- 566: Accept a job that someone offers you, or decline it
+- 566: Pause button, bag
+- 566: At the top: this menu, your inventory
 - 574: In a vehicle
 - 575: The stick
 - 575: Forward: drive. Back: brake and reverse. Left and right: steer.
@@ -1301,6 +1301,8 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 441: And a collector card in the laboratory of the Resistance will be out of reach.
 - 441: A collector card in the laboratory of the Resistance will be out of reach
 - 453: EMP grenades stop turrets, and you can make them from ordinary grenades.
+- 484: The next fight is hard. Put out a sentry bot there: you have one.
+- 484: The next fight is hard. Bring sentry bots: you have the plan for them.
 - 475: You carry
 - 475: rounds for the Authority machine gun. A shop here sells one for
 - 475: dollars
@@ -1378,14 +1380,15 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 **engine/game/play/defib_part.cpp**
 
 - 128: Defibrillator
-- 129: Hold with both thumbs, or longer with one
-- 129: Hold both triggers, or one for longer
+- 129: Tap when the light is in the ring
+- 129: Pull a trigger when the light is in the ring
 - 130: Swipe with both thumbs the way the arrows point
 - 130: Push both sticks the way the arrows point
 - 132: Your suit can bring you back.
-- 132: , then hold both.
-- 132: , then hold both triggers.
-- 132: The faster you are, the more health you get.
+- 132: , again and again. That charges it. Then
+- 132: tap
+- 132: pull a trigger
+- 132: when the light is in the ring.
 
 **engine/game/play/gadget_part.cpp**
 
@@ -1777,13 +1780,14 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 415: Not enough money
 - 437: Tombstones
 - 444: pays title
-- 444: Your bet back, plus
+- 444: You get back
 - 445: after 1 roll
 - 445: after 2 rolls
 - 445: after 3 rolls
 - 462: Mutant
 - 469: Each crosshair kills one mutant. Get all four before they reach the sheriff.
 - 472: All four are down. You get
+- 472: All four are down. You get your … back.
 - 473: They got the sheriff. You lost your
 - 474: still coming. Roll
 - 474: of 3.
@@ -1798,7 +1802,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 543: Lost
 - 543: Now
 - 565: Stab above the marked space, and in time. Three strikes in a round and you lose.
-- 568: Round won. The next one is faster and raises it to
+- 568: Round won. The next one is longer and faster, and raises it to
 - 569: You take
 - 570: Three strikes. You lost your bet.
 - 575: Keep playing
@@ -1816,7 +1820,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 673: Listen...
 - 674: Hurry, your turn!
 - 674: Your turn
-- 675: Round won. The next tune is longer and raises it to
+- 675: Round won. The same tune with more notes raises it to
 - 676: You take
 - 677: Too slow. You lost your bet.
 - 677: That was number
@@ -1845,6 +1849,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 245: Hits the card opposite.
 - 246: Hits any card, but vehicles first.
 - 247: Hits all cards of the other side.
+- 247: Sometimes dodges.
 - 264: points for your deck
 - 265: Not enough money
 - 272: Nobody here has any cards.

@@ -60,10 +60,11 @@ struct GameInput {
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
     // While HudState::offer is set.
     bool accept = false, decline = false;
-    // While HudState::rise is on: which way each thumb or stick went, 1 up, 2 right, 3 down, 4 left, and that both hold on.
+    // While HudState::rise is on: which way each thumb or stick went, 1 up, 2 right, 3 down, 4 left, and
+    // that both are down, or one of them.
     uint8_t riseLeft = 0, riseRight = 0;
     bool riseHold = false;
-    bool riseHalf = false;         // only one of them: that takes twice as long
+    bool riseHalf = false;
     // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
     float throttle = 0;            // 1 ahead, -1 brakes and backwards
     bool boost = false, handbrake = false, recover = false;
@@ -129,11 +130,11 @@ struct HudState {
     float defib = -1;
     int defibs = 0;
     struct Rise {                // he has fallen and can get up again, see GameInput::riseLeft; `text` says how
-        bool on = false, arrows = false, holding = false;
+        bool on = false, arrows = false, aiming = false;
         uint8_t left = 0, right = 0;  // as in GameInput
-        bool leftDone = false, rightDone = false, wrong = false;
-        int pair = 0, pairs = 0;
-        float time = 0, hold = 0;     // 0..1: what is left of it, and how long both have held on
+        bool leftDone = false, rightDone = false, leftWrong = false, rightWrong = false;  // just now
+        float time = 0, charge = 0;   // 0..1: what is left of it, and how much health there is to be had
+        float light = 0, mark = 0;    // while aiming, 0..1: where the light is, and where it should be when he taps
     } rise;
     std::string hintTitle, hintTouch, hintPad;  // for new players, as said to who has the glass or a controller; hints.h
     float fade = 0;              // 1: black
@@ -281,7 +282,11 @@ public:
     EntityId felledBy() const { return felledBy_; }  // who or what he fell to last
     bool engineer();  // wears what makes better things of the same parts
     // The player has fallen and may get up again; all goes on that slowly. Then with so much of his health, and spared for a moment.
-    void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1; }
+    void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1, riseTap_ = -1; }
+    // Seconds as the player has them, for what goes by them while all else is slow; and when a thumb or a trigger last went
+    // down, once, or -1.
+    double riseTime() const { return riseTime_; }
+    double takeRiseTap() { return std::exchange(riseTap_, -1.0); }
     bool rising() const { return rising_; }
     void rise(float share, float peace);
     bool helpedUp() const { return helpedUp_; }  // the last time that he fell, instead of being put back
@@ -1097,6 +1102,10 @@ private:
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, music_;
     bool rising_ = false;
+    void riseClock(double seconds, const GameInput& in);
+    double riseTime_ = 0, riseTap_ = -1;
+    int riseDown_ = 0;  // thumbs
+    bool updating_ = false;
     bool carWedged_ = false;  // it stands in something
     int putBack_ = 0;  // times in a row about putBackAt_
     Vec3 putBackAt_;
