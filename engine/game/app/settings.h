@@ -80,6 +80,9 @@ struct Settings {
     int frameRate(int most) const;
 };
 
+// A text that says which thumb and which side of the glass, for whoever has them the other way round.
+std::string forHand(std::string text, bool leftHanded);
+
 bool operator==(const Settings& a, const Settings& b);
 inline bool operator!=(const Settings& a, const Settings& b) { return !(a == b); }
 
