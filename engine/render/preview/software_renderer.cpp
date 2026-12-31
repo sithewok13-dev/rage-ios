@@ -322,7 +322,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     DrawList list;
     list.build(s);
     VisibleSet visible;
-    list.cull(vp, p.eye, visible, p.minSize);
+    list.cull(vp, p.chosenFrom ? *p.chosenFrom : p.eye, visible, p.minSize);
     DynamicDraws moving;
     if (p.dynamic) {
         moving.build(s);

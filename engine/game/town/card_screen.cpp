@@ -245,6 +245,7 @@ private:
         else if (c.attack == CardDef::Attack::Across) s = "Hits the card opposite.";
         else if (c.attack == CardDef::Attack::Choose) s = "Hits any card, but vehicles first.";
         else if (c.attack == CardDef::Attack::All) s = "Hits all cards of the other side.";
+        if (c.special == CardDef::Special::Dodge) s += "\nSometimes dodges.";
         if (const std::string note = words(c.note); !note.empty()) s += (s.empty() ? "" : "\n") + note;
         return s;
     }

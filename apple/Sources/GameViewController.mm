@@ -437,7 +437,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
         } else if ([scene isEqualToString:@"rise"]) {
             _preview.dead = true, _preview.health = 0, _preview.prompt.clear(), _preview.way = false;
             _preview.title = "Defibrillator", _preview.text = "Swipe with both thumbs the way the arrows point", _preview.textPad = "Push both sticks the way the arrows point";
-            _preview.rise.on = _preview.rise.arrows = true, _preview.rise.left = 1, _preview.rise.right = 2, _preview.rise.pairs = 1, _preview.rise.time = 0.7f;
+            _preview.rise.on = _preview.rise.arrows = true, _preview.rise.left = 1, _preview.rise.right = 2, _preview.rise.charge = 0.4f, _preview.rise.time = 0.7f;
         } else if ([scene isEqualToString:@"talk"]) {
             _preview.title.clear(), _preview.text.clear();
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
@@ -2695,7 +2695,10 @@ static uint64_t ownState(uint64_t* bytes) {
     if (g.accept || g.decline) _preview.offer = false;
     if (game::HudState::Rise& r = _preview.rise; r.on) {
         r.leftDone |= g.riseLeft == r.left, r.rightDone |= g.riseRight == r.right;
-        if (r.arrows && r.leftDone && r.rightDone) r.arrows = false, r.holding = true, r.hold = 0.4f, _preview.text = "Hold with both thumbs, or longer with one", _preview.textPad = "Hold both triggers, or one for longer";
+        if (r.arrows && r.leftDone && r.rightDone) {
+            r.arrows = false, r.aiming = true, r.charge = 0.8f, r.light = 0.35f, r.mark = 0.7f;
+            _preview.text = "Tap when the light is in the ring", _preview.textPad = "Pull a trigger when the light is in the ring";
+        }
     }
     _previewBefore = g;
     MoveInput in;

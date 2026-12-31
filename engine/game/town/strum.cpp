@@ -7,16 +7,17 @@
 namespace rage::game {
 namespace {
 
-// All of it by feel.
+// By feel, but for one tune that grows by about three notes a round: that is what players of the original tell.
 constexpr float kPause = 0.9f;     // seconds before the first note
 constexpr float kSeen = 0.65f;     // of a beat; the same note twice needs a gap
 constexpr float kPatience = 10;    // seconds for a note
-constexpr int kFirstNotes = 4;     // one more every round
+constexpr int kFirstNotes = 4, kMoreNotes = 3;  // the tune grows by so many every round
 constexpr std::array<double, Strum::kRounds> kPots = {1.4, 2, 3, 4.5, 7};  // times the bet, as at the other tables with rounds
 
 }  // namespace
 
-float Strum::beat() const { return std::max(0.3f, 0.7f - 0.08f * float(std::max(0, round_ - 1))); }
+// Not under 0.6 s: sixteen notes have to be followed on a small screen.
+float Strum::beat() const { return 0.7f - 0.025f * float(std::clamp(round_, 1, kRounds) - 1); }
 float Strum::left() const { return phase_ == Phase::Playing ? std::clamp(1 - time_ / kPatience, 0.0f, 1.0f) : 1; }
 
 int64_t Strum::pot(int bet) const {
@@ -31,8 +32,10 @@ int64_t Strum::next(int bet) const {
 
 void Strum::begin(std::mt19937& rng) {
     ++round_;
-    tune_.assign(size_t(kFirstNotes + round_ - 1), 0);
-    for (size_t i = 0; i < tune_.size(); ++i) {
+    // One tune for all rounds: what has been learned stays.
+    size_t i = tune_.size();
+    tune_.resize(size_t(kFirstNotes + kMoreNotes * (round_ - 1)));
+    for (; i < tune_.size(); ++i) {
         std::uniform_int_distribution<int> any(0, kNotes - 1);
         tune_[i] = any(rng);
         // Three times the same is no tune.

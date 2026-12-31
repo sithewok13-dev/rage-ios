@@ -1,4 +1,6 @@
 // Getting up again with the defibrillator, see defib_part.cpp.
+#include <cmath>
+
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/story/story.h"
 
@@ -20,20 +22,27 @@ struct Defib : Rig {
         game->world().damage(game->world().player(), 1000, game->world().find(by)->id);
         run(0.1);
     }
-    // Until it is over; `wrong` swipes first. False: it was a death.
-    bool follow(int wrong = 0, bool hold = true, bool one = false) {
+    // Until it is over: `swipes` right ones at the most, after as many wrong ones; then a tap when the light is so far from
+    // its mark (0..1), or none.
+    bool follow(int swipes = 100, int wrong = 0, float off = 0, bool taps = true, bool one = false) {
+        bool pressed = false;
         for (int i = 0; i < 1500 && rise().on; ++i) {
             const HudState::Rise r = rise();
             GameInput in;
-            if (r.arrows && i % 2) {
-                in.riseLeft = wrong > 0 ? uint8_t(r.left % 4 + 1) : r.left;
-                if (wrong-- <= 0) in.riseRight = r.right;
+            if (r.arrows && i % 6 == 0) {
+                if (wrong > 0) in.riseLeft = uint8_t(r.left % 4 + 1), --wrong;
+                else if (swipes > 0) (swipes % 2 ? in.riseLeft : in.riseRight) = swipes % 2 ? r.left : r.right, --swipes;
             }
-            (one ? in.riseHalf : in.riseHold) = hold && r.holding;
-            run(1 / 60.0, in);
+            if (r.aiming) aimed += 1 / 60.0;
+            const bool now = taps && r.aiming && aimed > 0.5 && !pressed && std::fabs(std::fabs(r.light - r.mark) - off) < 0.03f;
+            (one ? in.riseHalf : in.riseHold) = now, pressed |= now;
+            most = std::max(most, r.charge);
+            game->update(1 / 60.0f, in);  // as pictures come: steps are rarer while all is slow
         }
         return game->playerAlive();
     }
+    double aimed = 0;  // seconds with the light
+    float most = 0;    // charge
     float health() const { return game->hud().health / game->hud().maxHealth; }
 };
 const std::string kFoe = entity("foe", "idAI2", at(100, 0, 10));
@@ -50,7 +59,7 @@ TEST(who_falls_can_get_up_again_where_he_lies) {
     // Whoever has a controller is not told of thumbs.
     const HudState told = r.game->hud();
     CHECK(told.text.find("thumbs") != std::string::npos && told.text.find("stick") == std::string::npos);
-    CHECK(told.textPad.find("sticks") != std::string::npos && told.textPad.find("triggers") != std::string::npos && told.textPad.find("thumb") == std::string::npos);
+    CHECK(told.textPad.find("sticks") != std::string::npos && told.textPad.find("trigger") != std::string::npos && told.textPad.find("thumb") == std::string::npos);
     CHECK(r.follow());
     CHECK(!r.game->rising() && !r.rise().on && r.game->phase() == Game::Phase::Playing);
     uint64_t beats = 0, begun = 0, stopped = 0;
@@ -68,19 +77,14 @@ TEST(who_falls_can_get_up_again_where_he_lies) {
     CHECK(r.game->playerAlive());
 }
 
-// With one hand the arrows go one after the other anyway.
+// One thumb after the other, and one for the tap.
 TEST(who_has_only_one_hand_gets_up_too) {
-    double took[2];
-    for (const bool one : {false, true}) {
-        Defib r;
-        CHECK(r.start(kFoe));
-        r.run(0.2);
-        r.fall();
-        const double begun = r.game->seconds();
-        CHECK(r.follow(0, true, one));
-        took[one] = r.game->seconds() - begun;
-    }
-    CHECK(took[1] > took[0]);
+    Defib r;
+    CHECK(r.start(kFoe));
+    r.run(0.2);
+    r.fall();
+    CHECK(r.follow(100, 0, 0, true, true));
+    CHECK_NEAR(r.health(), 1, 0.05);
 }
 
 TEST(the_shock_is_for_enemies_only) {
@@ -97,20 +101,49 @@ TEST(the_shock_is_for_enemies_only) {
     CHECK(dead(foe) && !dead(far) && !dead(pal));
 }
 
-TEST(errors_cost_health_and_time_runs_out) {
+TEST(charge_and_aim_are_what_comes_back) {
+    const auto share = [](int swipes, int wrong, float off, bool taps) {
+        Defib r;
+        CHECK(r.start(kFoe));
+        r.run(0.2);
+        r.fall();
+        CHECK(r.follow(swipes, wrong, off, taps));  // in any case
+        CHECK(r.game->hud().defibs == 0);
+        CHECK(taps || (r.aimed > 1.9 && r.aimed < 4));
+        return std::pair<float, float>(r.health(), r.most);
+    };
+    const auto full = share(100, 0, 0, true);
+    CHECK_NEAR(full.first, 1, 0.03);
+    // 0.2 is ten of the fifty places.
+    const auto near = share(100, 0, 0.2f, true), errors = share(100, 5, 0, true), few = share(7, 0, 0, true), none = share(0, 0, 0, true), never = share(100, 0, 0, false);
+    CHECK_NEAR(near.first, 0.75f, 0.03);
+    CHECK(errors.second > 0.7f);                                      // he had the time to make up for them
+    CHECK(few.second > 0.5f && few.second < 0.57f && few.first < 0.5f);  // and then he did nothing for long
+    CHECK_NEAR(none.first, 0.1f, 0.02);
+    CHECK_NEAR(never.first, 0.1f, 0.02);
+}
+
+TEST(a_wrong_way_costs_half_of_a_right_one) {
     Defib r;
     CHECK(r.start(kFoe));
     r.run(0.2);
     r.fall();
-    CHECK(r.follow(3));
-    CHECK(r.health() < 0.8f && r.health() > 0.2f);
-    Defib late;
-    CHECK(late.start(kFoe));
-    late.run(0.2);
-    late.fall();
-    CHECK(!late.follow(0, false));  // never holds on
-    late.run(5);
-    CHECK(late.game->playerAlive() && late.game->hud().defibs == 1);  // back at the start, and nothing was used
+    for (int i = 0; i < 600 && !r.rise().arrows; ++i) r.run(1 / 60.0);
+    const auto swipe = [&](bool right) {
+        GameInput in;
+        const int before = r.rise().left;
+        in.riseLeft = right ? r.rise().left : uint8_t(r.rise().left % 4 + 1);
+        r.run(1 / 60.0, in), r.run(0.05);  // steps are longer for him
+        CHECK((r.rise().left != before) == right);  // another way only after the right one
+    };
+    swipe(true), swipe(true);
+    CHECK_NEAR(r.rise().charge, 0.16f, 0.001);
+    CHECK(!r.rise().leftWrong);
+    swipe(false);
+    CHECK_NEAR(r.rise().charge, 0.12f, 0.001);
+    CHECK(r.rise().leftWrong && !r.rise().rightWrong);
+    r.run(0.9);
+    CHECK_NEAR(r.rise().charge, 0.08f, 0.001);  // two seconds without any
 }
 
 TEST(no_defibrillator_without_one_nor_against_what_forbids_it) {

@@ -5,7 +5,7 @@
 namespace rage::game {
 
 namespace {
-// One of three. The house then keeps about a seventh of what is bet.
+// One of three. Somebody who keeps playing gets back almost half as much again as he bets.
 constexpr uint32_t kSides = 6, kCrosshairs = 2;
 }  // namespace
 
@@ -14,17 +14,13 @@ void Tombstones::start() {
     phase_ = Phase::Playing;
 }
 
-int Tombstones::standing() const { return int(std::count(down_.begin(), down_.end(), false)); }
+int Tombstones::hits() const { return int(std::count(face_.begin(), face_.end(), Face::Hit)); }
 
 void Tombstones::roll(std::mt19937& rng) {
     if (phase_ != Phase::Playing) return;
     ++rolls_;
-    for (size_t i = 0; i < down_.size(); ++i) {
-        face_[i] = Face::None;
-        if (down_[i]) continue;
-        const bool hit = std::uniform_int_distribution<uint32_t>(1, kSides)(rng) <= kCrosshairs;
-        face_[i] = hit ? Face::Hit : Face::Miss, down_[i] = hit;
-    }
+    for (Face& f : face_) f = std::uniform_int_distribution<uint32_t>(1, kSides)(rng) <= kCrosshairs ? Face::Hit : Face::Miss;
+    down_ = std::min(kMutants, down_ + hits());
     if (standing() == 0) phase_ = Phase::Won;
     else if (rolls_ >= kRolls) phase_ = Phase::Lost;
 }
