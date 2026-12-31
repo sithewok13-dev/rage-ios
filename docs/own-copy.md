@@ -19,9 +19,11 @@ Of the 15.0 GB, 2.4 GB are the archives and sounds in `base/`, 1.8 GB are `_vmtr
 in this repository, and it can be made for a few levels only: the first wasteland with its town takes 6.9 GB.
 
 So a drive or a zip needs only three folders of the installation: `base/`, `virtualtextures/` and `dlc/` (the sewers; not everybody
-has it). With what is in them and not needed that is 15.3 GB. All that the levels of the story name is in there, and the whole
-story was played with only these files, watched for every file that it opened. Of the 15.0 GB nothing more can go: every page file
-belongs to a level that the story or a side job leads to. The app itself leaves out the rest too, whatever it is given.
+has it). With what is in them and not needed that is 15.3 GB. The whole
+story was played to its end with only these files, on Linux and without drawing it, and it never asked for another one. The
+files with pictures were checked by the lists that the levels have of them: none names one in `mp/`. Of the 15.0 GB nothing more
+can go: every page file belongs to a level that the story, a side job or a race leads to, or to people, things and menus.
+The app itself leaves out the rest too, whatever it is given.
 
 ## On a Mac: the Windows version with SteamCMD
 
