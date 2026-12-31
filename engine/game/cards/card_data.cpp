@@ -62,6 +62,24 @@ void readSpecial(const std::string& text, CardDef& c) {
 
 }  // namespace
 
+// Some who make their side stronger do not say so in the data, and one says something else. The game has the words for it.
+static std::string noteOf(const CardDef& c, const std::string& said) {
+    using S = CardDef::Special;
+    static constexpr struct {
+        S special;
+        const char* boosted;
+        int value;
+        const char* words;
+    } kWords[] = {
+        {S::BoostDamage, "CARD_FACTION_SETTLER", 1, "#str_swf_cardgame_settler_boost"},
+        {S::BoostHealth, "CARD_FACTION_SETTLER", 1, "#str_swf_cardgame_mayor_boost"},
+        {S::BoostDamage, "CARD_FACTION_MUTANT", 2, "#str_swf_cardgame_stiles_boost"},
+    };
+    for (const auto& w : kWords)
+        if (c.special == w.special && c.boosted == w.boosted && c.value == w.value) return w.words;
+    return said;
+}
+
 bool isCard(const std::string& item) { return startsWith(lowerName(item), "inventory/collectorcard/"); }
 
 bool readCard(DeclLibrary& decls, const std::string& name, CardDef& out) {
@@ -81,6 +99,7 @@ bool readCard(DeclLibrary& decls, const std::string& name, CardDef& out) {
     c.attack = c.damage > 0 ? attackOf(c.kind) : CardDef::Attack::None;
     c.value = whole(*e, "specialValue", 0, 0, 999);
     readSpecial(e->text("special"), c);
+    c.note = noteOf(c, c.note);
     if (e->boolean("helpful")) c.heal = whole(*e, "helpValue", 0, 0, 999);
     c.machine = e->boolean("mechanical");
     c.careless = e->boolean("targetRandom");
