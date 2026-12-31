@@ -276,6 +276,7 @@ const char* kUsage =
     "  garage KEY|-                drives out of a town's garage with that one from here on\n"
     "  vault TARGET X,Y,Z BY|- [SPEED [TRIES]]   drives there, turns round, and jumps at the target from there, past BY; without help\n"
     "  footcars [SECONDS]          on foot, at the vehicles that come: how many shots each takes\n"
+    "  carthings [SECONDS]         at the wheel: what the chosen thing, used again and again, does to those who come\n"
     "  foes [DISTANCE]             the other vehicles, and how the own one is\n"
     "  send VEHICLE                it comes now\n"
     "  wreck VEHICLE               blows it up, as he would\n"
@@ -4682,7 +4683,7 @@ int main(int argc, char** argv) {
             if (s.game->inventory().count(item) != had - 1) fail(c + " " + item);
         } else if (c == "gunnext" || c == "repair") {
             press(c == "repair" ? &GameInput::heal : &GameInput::nextWeapon);
-        } else if (c == "foes" || c == "gang" || c == "footcars" || c == "send" || c == "chase" || c == "ram" || c == "shotcar" || c == "wreck") {
+        } else if (c == "foes" || c == "gang" || c == "footcars" || c == "carthings" || c == "send" || c == "chase" || c == "ram" || c == "shotcar" || c == "wreck") {
             CarCombat* cars = CarCombat::of(*s.game);
             if (!cars) {
                 fail(c);
@@ -4712,6 +4713,40 @@ int main(int argc, char** argv) {
                 bang.name = "wreck", bang.blast = 1e6f, bang.blastRadius = 300;
                 if (const std::string name = word(); !foe(name, f) || f.state != CarCombat::Foe::State::Driving) fail("wreck " + name);
                 else s.game->explode(bang, f.at + Vec3{0, 0, 60}, s.game->world().player());
+            } else if (c == "carthings") {
+                // What mines and the hover turret do to whoever is after him, and what it takes to ask for the picture then.
+                const double end = s.time() + double(number(120));
+                std::map<std::string, float> had;
+                std::map<size_t, std::pair<double, int>> asked;
+                Thumb thumb(clumsy, s.options.seed);
+                DriveInput d;
+                for (int i = 0; before(end) && s.game->driving(); ++i) {
+                    float near = 4500;
+                    for (const CarCombat::Foe& o : cars->foes()) {
+                        const auto [at, first] = had.emplace(o.name, o.health);
+                        const float away = length(o.at - s.game->car()->vehicle.position());
+                        if (o.state == CarCombat::Foe::State::Driving) {
+                            if (away < near) near = away, f = o;
+                            if (o.health < at->second) std::printf("%8.2f  %s: %.0f, %.0f left, %.0f away\n", s.time(), o.name.c_str(), double(at->second - o.health), double(o.health), double(away));
+                        } else if (o.state == CarCombat::Foe::State::Wreck && at->second > 0 && !first) std::printf("%8.2f  %s: %.0f, a wreck\n", s.time(), o.name.c_str(), double(at->second));
+                        at->second = o.state == CarCombat::Foe::State::Wreck ? 0 : o.health;
+                    }
+                    GameInput in;
+                    in.throwItem = near < 4500 && i % 90 == 0;
+                    if (near < 4500) {
+                        std::vector<RoadPoint> way(1);
+                        way[0].position = f.at;
+                        thumb.drive(s.game->car()->vehicle, way, false, d);
+                        in.right = thumb.stick().x, in.forward = thumb.stick().y;
+                    }
+                    s.step(in);
+                    const auto from = std::chrono::steady_clock::now();
+                    size_t shown = 0;
+                    for (int k = 0; k < 20; ++k) shown = s.game->hud().rivals.size();
+                    std::pair<double, int>& sum = asked[shown];
+                    sum.first += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from).count() / 20, ++sum.second;
+                }
+                for (const auto& [n, sum] : asked) std::printf("%8.2f  with %zu numbers: %.2f us each time, %d steps\n", s.time(), n, sum.first / sum.second, sum.second);
             } else if (c == "footcars") {
                 // On foot, with what is in the hands: at the nearest that is under way, beside it if the missile finds it by itself.
                 const double end = s.time() + double(number(60));
