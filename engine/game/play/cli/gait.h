@@ -65,6 +65,7 @@ private:
     std::map<std::string, Sum> sums_;
     std::map<std::string, std::pair<int, std::string>> jumps_;  // by kind and pair of clips
     std::map<std::string, double> none_, floats_, sinks_, away_;  // seconds
+    std::map<std::string, double[3]> feet_;  // seconds: seen, a foot in the ground, both off it
     std::FILE* file_ = nullptr;
     int now_ = 0;
 };

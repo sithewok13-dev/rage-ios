@@ -1414,7 +1414,7 @@ void Bandit::step(Game& game, float dt) {
     if (plunge_ > kFallsForGood) return plunge_ = 0, game.world().damage(entity_, 1e6f, kNoEntity);
     actual_ = flat(motion_.feet - before_) / dt;
     animate(game, dt);
-    holdFeet(game.world().get(entity_), dt);
+    holdFeet(game, game.world().get(entity_), dt);
     game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
 }
 

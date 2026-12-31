@@ -1,7 +1,8 @@
 // Feet that stay where they were set down. A clip was made for one way at one speed on the flat; whoever goes otherwise, turns,
 // slows down or changes to another clip would slide over the ground with it. While a foot carries, its leg is bent so that it
 // stays; as soon as the clip lifts it, it is where the clip has it again. Who only stands takes a small step when his feet are
-// too far from where they belong. It moves legs and nothing else.
+// too far from where they belong. Where the ground is higher or lower under a foot than under the middle of him, on stairs and on slopes,
+// the foot goes there and the hips as low as the lower one needs. It moves legs, and all of him up and down a little; nothing else.
 #pragma once
 #include <functional>
 #include <map>
@@ -47,12 +48,16 @@ public:
     };
     // `now` is where he has come to. `carried` is what moved him without any step of his own, as a lift does. `pose` makes the pose without
     // this and is asked for only when a foot comes down or goes up. `stands`: he is not going anywhere.
-    void step(const Legs& legs, const Skeleton& skeleton, FootSteps::Down down, bool stands, Place now, Vec3 carried, float dt, const std::function<void(Pose&)>& pose);
+    // `ground`: the height of the ground at a point near one, asked for when a foot comes down; may be empty.
+    using Ground = std::function<bool(Vec3 at, float& height)>;
+    void step(const Legs& legs, const Skeleton& skeleton, FootSteps::Down down, bool stands, Place now, Vec3 carried, float dt, const std::function<void(Pose&)>& pose, const Ground& ground = {});
     // Lets go, gently.
     void letGo(float dt);
     void reset() { *this = {}; }
     void apply(const Legs& legs, const Skeleton& skeleton, Pose& pose, Place now) const;
-    bool any() const { return foot_[0].what != What::Free || foot_[1].what != What::Free; }
+    bool any() const { return foot_[0].what != What::Free || foot_[1].what != What::Free || uneven(); }
+    // How far the ground has all of him up or down.
+    float raised() const { return raised_; }
     uint32_t changes() const { return changes_; }
 
 private:
@@ -65,6 +70,9 @@ private:
         float turn = 0;
         float age = 0;
         bool steps = false;  // by itself
+        bool knows = false;  // how high the ground is
+        float ground = 0, late = 0;  // that, and by how much he is not there yet
+        float rise = 0;      // of the foot, above where he stands
     };
     struct Own {
         Vec3 toe;
@@ -72,10 +80,12 @@ private:
     };
     static Own own(const Legs::Leg& leg, const std::vector<JointMatrix>& joints, Place now);
     void leave(Foot& f, const Own& o, bool steps) const;
+    void follow(float feet, float dt);
+    bool uneven() const { return raised_ != 0 || foot_[0].rise != 0 || foot_[1].rise != 0; }
 
     Foot foot_[2];
     Vec3 last_;
-    float lastYaw_ = 0, still_ = 0;
+    float lastYaw_ = 0, still_ = 0, raised_ = 0;
     int wait_ = 0;
     uint32_t changes_ = 0;
     bool begun_ = false;

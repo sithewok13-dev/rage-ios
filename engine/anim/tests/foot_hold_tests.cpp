@@ -45,8 +45,9 @@ struct Held {
     FootHold hold;
     FootHold::Place at;
     int asked = 0;
+    FootHold::Ground ground;
     void step(FootSteps::Down down, bool stands, Vec3 carried = {}) {
-        hold.step(legs, s, down, stands, at, carried, 1.0f / 60, [&](Pose& p) { p = s.bind, ++asked; });
+        hold.step(legs, s, down, stands, at, carried, 1.0f / 60, [&](Pose& p) { p = s.bind, ++asked; }, ground);
     }
     Vec3 toe(int foot) const {
         Pose p = s.bind;
@@ -116,9 +117,40 @@ TEST(foot_goes_along_with_what_carries_him) {
     CHECK(length(h.toe(0) - before - Vec3{150, 0, 0}) < 0.05f);
 }
 
+TEST(feet_on_stairs) {
+    Held h;
+    h.ground = [](Vec3 at, float& z) { return z = at.y > 0 ? 8.0f : 0.0f, true; };  // a step under the left one
+    h.at.feet.z = 4;
+    for (int i = 0; i < 5; ++i) h.step({{true, true}}, true);
+    const float sole = toeOf(h.s, h.s.bind, 0, {}).z;
+    CHECK_NEAR(h.toe(0).z, 8 + sole, 0.05f);
+    CHECK_NEAR(h.toe(1).z, 0 + sole, 0.05f);
+    CHECK_NEAR(h.hold.raised(), -4, 0.05f);  // the hips go down for the lower one
+    // All of him on something that he does not walk on by himself.
+    Held up;
+    up.ground = [](Vec3, float& z) { return z = 6, true; };
+    up.step({{true, true}}, true);
+    CHECK_NEAR(up.hold.raised(), 6, 0.05f);
+    CHECK_NEAR(up.toe(0).z, 6 + sole, 0.05f);
+    // Off it, he comes down without a jump.
+    float last = up.toe(0).z;
+    for (int i = 0; i < 90; ++i) {
+        up.hold.letGo(1.0f / 60);
+        CHECK(last - up.toe(0).z < 1.2f);
+        last = up.toe(0).z;
+    }
+    CHECK_NEAR(last, sole, 0.01f);
+    CHECK(!up.hold.any());
+    // A hole is none of his business.
+    Held hole;
+    hole.ground = [](Vec3, float& z) { return z = -60, true; };
+    hole.step({{true, true}}, true);
+    CHECK(hole.hold.raised() == 0);
+}
+
 TEST(foot_hold_without_legs) {
     Skeleton s;
-    s.names = {"origin"}, s.parents = {-1}, s.bind.resize(1), s.inverseBind.resize(1);
+    s.names = {"origin"}, s.parents.assign(1, -1), s.bind.resize(1), s.inverseBind.resize(1);
     const Legs legs = findLegs(s);
     CHECK(!legs.whole);
     FootHold hold;

@@ -613,7 +613,7 @@ private:
     void walkUnder(Game& game, float dt);
     void bringFeet();
     void legPose(Pose& pose);  // before the feet are held
-    void holdFeet(const Entity* self, float dt);
+    void holdFeet(Game& game, const Entity* self, float dt);
     Footwork feet_;
     FootHold stance_;
     ClipPlayer stride_;        // of the legs alone

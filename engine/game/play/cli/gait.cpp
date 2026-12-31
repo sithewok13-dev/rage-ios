@@ -144,15 +144,21 @@ void Gait::look(Game& game, EntityId id, const Frame& f) {
         }
         if (toes.size() == 2) {
             TraceHit hit;
-            float gap[2] = {0, 0};
+            float gap[2] = {0, 0}, ground = f.feet.z;
             for (size_t i = 0; i < 2; ++i) {
                 const Vec3 p{toes[i].x, toes[i].y, f.feet.z + 30};
-                gap[i] = game.solids().trace(p, p - Vec3{0, 0, 90}, kShotContents, hit) ? toes[i].z - r.toeHeight - hit.position.z : 0;
+                gap[i] = game.solids().trace(p, p - Vec3{0, 0, 90}, kContentsSolid | kContentsIkClip, hit) ? toes[i].z - r.toeHeight - hit.position.z : 0;
             }
+            if (game.solids().trace(f.feet + Vec3{0, 0, 30}, f.feet - Vec3{0, 0, 60}, kContentsSolid | kContentsIkClip, hit)) ground = hit.position.z;
+            double* const feet = feet_[f.kind];
+            feet[0] += double(kStep);
+            for (const float g : gap)
+                if (g < -3) feet[1] += double(kStep);
+            if (std::min(gap[0], gap[1]) > 3) feet[2] += double(kStep);
             const float up = std::min(gap[0], gap[1]), down = std::min(gap[0], gap[1]);
             o.high = up > kHand ? o.high + kStep : 0, o.low = down < -kHand ? o.low + kStep : 0;
             if (o.high > 0.5f) {
-                if (floats_[key] == 0 && file_) std::fprintf(file_, "FLOATS %.1f | %s | %s | %s\n", double(up), f.state, key.c_str(), where().c_str());
+                if (floats_[key] == 0 && file_) std::fprintf(file_, "FLOATS %.1f, his place %.1f | %s | %s | %s\n", double(up), double(f.feet.z - ground), f.state, key.c_str(), where().c_str());
                 floats_[key] += double(kStep);
             }
             if (o.low > 0.5f) {
@@ -211,6 +217,7 @@ void Gait::step(Game& game) {
 
 void Gait::report() const {
     const auto out = file_ ? file_ : stdout;
+    for (const auto& [kind, f] : feet_) std::fprintf(out, "FEET %s | %.2f s | a foot in the ground %.2f | both off it %.2f\n", kind.c_str(), f[0], f[1], f[2]);
     for (const auto& [key, s] : sums_)
         std::fprintf(out, "SUM %s | %.1f s, went %.0f, turned %.0f, planted %.1f s, slid %.0f, straight %.0f, own %.0f, clip %.0f, worst %.2f %s\n", key.c_str(), s.seconds, s.gone, s.turned * 180 / double(kPi), s.planted, s.slid, s.straight, s.own, s.clip, s.worst, s.where.c_str());
     for (const auto& [pair, j] : jumps_) std::fprintf(out, "JUMPS %d | %s | %s\n", j.first, pair.c_str(), j.second.c_str());

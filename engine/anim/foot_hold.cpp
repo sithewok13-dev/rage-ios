@@ -10,6 +10,7 @@ namespace {
 constexpr float kFar = 13, kFarTurn = 0.9f;        // units and radians: no leg is bent further than that
 constexpr float kStepsAt = 6, kStepsTurn = 0.45f;  // who stands sets his foot anew from here on
 constexpr float kLeaves = 0.16f, kStepTime = 0.26f, kLift = 3;
+constexpr float kUneven = 14, kHips = 8;  // how far a foot goes up or down for the ground, and all of him down for it
 constexpr float kLow = 3, kSlow = 48;              // units over the ground, and per second: a foot that carries
 constexpr float kJump = 14;                        // units in one step: he was put there
 
@@ -103,11 +104,31 @@ void FootHold::leave(Foot& f, const Own& o, bool steps) const {
     f.what = What::Leaves, f.age = 0, f.steps = steps;
 }
 
-void FootHold::step(const Legs& legs, const Skeleton& skeleton, FootSteps::Down down, bool stands, Place now, Vec3 carried, float dt, const std::function<void(Pose&)>& pose) {
+// The feet go to the ground where it is known, and back to the flat where it is not.
+void FootHold::follow(float feet, float dt) {
+    const auto ease = [&](float& x, float rate) {
+        x *= std::exp(-rate * dt);
+        if (std::fabs(x) < 0.02f) x = 0;
+    };
+    for (Foot& f : foot_) {
+        if (f.what == What::Down && f.knows && std::fabs(f.ground - feet) <= kUneven) {
+            ease(f.late, 18);
+            f.rise = clampf(f.ground - feet + f.late, -kUneven, kUneven);
+        } else {
+            ease(f.rise, 6);
+        }
+    }
+    float off = raised_ - std::max(std::min(foot_[0].rise, foot_[1].rise), -kHips);
+    ease(off, 10);
+    raised_ = off + std::max(std::min(foot_[0].rise, foot_[1].rise), -kHips);
+}
+
+void FootHold::step(const Legs& legs, const Skeleton& skeleton, FootSteps::Down down, bool stands, Place now, Vec3 carried, float dt, const std::function<void(Pose&)>& pose, const Ground& ground) {
     if (!legs.whole) return;
     const Vec3 moved = flat(now.feet - last_);
     const float turn = std::fabs(near(now.yaw - lastYaw_));
-    if (!begun_ || length(moved) > kJump) foot_[0] = foot_[1] = {}, still_ = 0;
+    if (!begun_ || length(moved) > kJump) foot_[0] = foot_[1] = {}, still_ = raised_ = 0;
+    const bool fresh = !begun_ || length(moved) > kJump;
     begun_ = true, last_ = now.feet, lastYaw_ = now.yaw;
     still_ = turn > 0.05f * dt || length(moved - flat(carried)) > 1 * dt ? 0 : still_ + dt;
     bool asked = false;
@@ -124,14 +145,19 @@ void FootHold::step(const Legs& legs, const Skeleton& skeleton, FootSteps::Down 
     if (any()) ++changes_;
     for (int i = 0; i < 2; ++i) {
         Foot& f = foot_[i];
-        f.at += flat(carried);
+        f.at += flat(carried), f.ground += carried.z;
         if (f.what == What::Leaves && (f.age += dt) >= (f.steps ? kStepTime : kLeaves)) f.what = What::Free;
         if (f.what == What::Down && !down.foot[i]) leave(f, ownOf(i), false);
         else if (f.what == What::Free && down.foot[i]) {
             const Own o = ownOf(i);
-            f = {}, f.what = What::Down, f.at = o.toe, f.yaw = o.yaw;
+            const float rise = f.rise;
+            f = {}, f.what = What::Down, f.at = o.toe, f.yaw = o.yaw, f.rise = rise;
+            float z = 0;
+            if (ground && ground({o.toe.x, o.toe.y, now.feet.z}, z) && std::fabs(z - now.feet.z) <= kUneven) f.knows = true, f.ground = z, f.late = rise - (z - now.feet.z);
         }
     }
+    if (fresh) foot_[0].late = foot_[1].late = 0;
+    follow(now.feet.z, fresh ? 100 : dt);
     // One foot after the other, the one that is further off first. Looked at now and then, and no more once all is quiet.
     if (!stands || --wait_ > 0 || foot_[0].what != What::Down || foot_[1].what != What::Down || still_ > 1.5f) return;
     wait_ = 5;
@@ -152,27 +178,29 @@ void FootHold::letGo(float dt) {
     for (Foot& f : foot_)
         if (f.what == What::Leaves && (f.age += dt) >= (f.steps ? kStepTime : kLeaves)) f.what = What::Free;
         else if (f.what == What::Down) f.what = What::Free;
+    follow(0, dt);
 }
 
 void FootHold::apply(const Legs& legs, const Skeleton& skeleton, Pose& pose, Place now) const {
     if (!legs.whole || !any() || pose.size() != skeleton.size()) return;
+    pose[0].translation.z += raised_;
     std::vector<JointMatrix> joints;
     modelMatrices(skeleton, pose, joints);
     for (int i = 0; i < 2; ++i) {
         const Foot& f = foot_[i];
-        if (f.what == What::Free) continue;
+        if (f.what == What::Free && f.rise == raised_) continue;
         const Legs::Leg& l = legs.leg[i];
         const Own o = own(l, joints, now);
         Vec3 off;
-        float turn, lift = 0;
+        float turn = 0, lift = f.rise - raised_;
         if (f.what == What::Down) {
             off = limited(flat(f.at - o.toe), kFar), turn = clampf(near(f.yaw - o.yaw), -kFarTurn, kFarTurn);
-        } else {
+        } else if (f.what == What::Leaves) {
             const float t = clampf(f.age / (f.steps ? kStepTime : kLeaves), 0, 1), left = 1 - t * t * (3 - 2 * t);
             off = f.off * left, turn = f.turn * left;
-            if (f.steps) lift = kLift * std::sin(kPi * t);
+            if (f.steps) lift += kLift * std::sin(kPi * t);
         }
-        if (length(off) < 0.02f && std::fabs(turn) < 0.002f && lift < 0.02f) continue;
+        if (length(off) < 0.02f && std::fabs(turn) < 0.002f && std::fabs(lift) < 0.02f) continue;
         off = turned(off, -now.yaw), off.z = lift;
         const Vec3 hip = at(joints[size_t(l.hip)]), knee = at(joints[size_t(l.knee)]), ankle = at(joints[size_t(l.ankle)]), toe = at(joints[size_t(l.toe)]);
         const Vec3 to = toe + off - turned(toe - ankle, turn);

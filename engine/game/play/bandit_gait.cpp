@@ -115,14 +115,15 @@ void Bandit::legPose(Pose& pose) {
     if (state_ != State::Dead && std::fabs(feet_.twist()) > 0.01f) twistLegs(skeleton, pose, feet_.twist());
 }
 
-void Bandit::holdFeet(const Entity* self, float dt) {
+void Bandit::holdFeet(Game& game, const Entity* self, float dt) {
     if (!model_) return;
     if (!player_.clip() || !stands() || turret_ || dead() || doll_.active()) return stance_.letGo(dt);
     const Skeleton& skeleton = model_->model.skeleton;
     const ClipPlayer& legs = under_ > 0.5f && stride_.clip() ? stride_ : player_;
     const bool stands = !feet_.goes() && legs.looping();
     const Vec3 carried = self && self->bindParent != kNoEntity ? motion_.feet - before_ : Vec3{};
-    stance_.step(model_->steps.legs(skeleton), skeleton, model_->steps.at(*legs.clip(), skeleton, legs.frame()), stands, {motion_.feet, yaw_}, carried, dt, [this](Pose& p) { legPose(p); });
+    stance_.step(model_->steps.legs(skeleton), skeleton, model_->steps.at(*legs.clip(), skeleton, legs.frame()), stands, {motion_.feet, yaw_}, carried, dt, [this](Pose& p) { legPose(p); },
+                 [&game](Vec3 at, float& height) { return game.groundUnder(at, height); });
 }
 
 }  // namespace rage::game
