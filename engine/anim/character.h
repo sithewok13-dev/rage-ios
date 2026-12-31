@@ -13,6 +13,7 @@
 #pragma once
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -56,6 +57,7 @@ RigidTransform tagTransform(const JointTag& tag, const Skeleton& skeleton, const
 std::vector<JointShare> jointShares(const JointGroup& group, const Skeleton& skeleton);
 
 // Loads clips on first use and keeps them. Not for use from several threads at once.
+// Several threads may use it at once.
 class ClipLibrary {
 public:
     explicit ClipLibrary(const GameData& game) : game_(game) {}
@@ -63,10 +65,11 @@ public:
     std::shared_ptr<const AnimClip> load(std::string_view name);
     // By alias or full name. Variations are numbered from 0; the number wraps.
     std::shared_ptr<const AnimClip> find(const Md6Def& def, std::string_view name, size_t variation = 0);
-    size_t size() const { return clips_.size(); }
+    size_t size() const;
 
 private:
     const GameData& game_;
+    mutable std::mutex lock_;  // of clips_
     std::map<std::string, std::shared_ptr<const AnimClip>> clips_;
 };
 

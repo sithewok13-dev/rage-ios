@@ -291,6 +291,12 @@ TEST(sun_stops_at_what_is_in_its_way) {
     CHECK(m.visible({66, 66, 10}, 1) == 0);
     const float edge = m.visible({20, 0, 10}, 4);
     CHECK(edge > 0 && edge < 1);
+    // Made in two parts, it is the same.
+    SunMap whole(Vec3{0, 0, 1}, area, 256), part(Vec3{0, 0, 1}, area, 256);
+    part.add({-20, -20, 40}, {20, 20, 40}, {-20, 20, 40}), part.add({60, 60, 5000}, {90, 60, 5000}, {60, 90, 5000});
+    whole.add({-20, -20, 40}, {20, -20, 40}, {20, 20, 40}), whole.add(part), whole.add(SunMap(Vec3{0, 0, 1}, area, 64));
+    for (float x = -90; x < 95; x += 5)
+        for (float y = -90; y < 95; y += 5) CHECK(whole.visible({x, y, 10}, 3) == m.visible({x, y, 10}, 3));
     m.add({NAN, 0, 0}, {1, 0, 0}, {0, 1, 0});
     m.add({1e30f, 0, 0}, {-1e30f, 1e30f, 0}, {0, 1, 0});
     CHECK(SunMap(Vec3{}, area, 64).empty());

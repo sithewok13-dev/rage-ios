@@ -1,10 +1,12 @@
 #include "engine/formats/environment.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <map>
 
 #include "engine/formats/bimage.h"
+#include "engine/formats/page_atlas.h"
 
 namespace rage {
 namespace {
@@ -194,6 +196,45 @@ bool loadSurroundings(const GameData& game, const std::string& name, Surrounding
     return out.mips > 0;
 }
 
+namespace {
+
+// Of all that stands still. Each thread has a map of its own, and the highest of them counts.
+SunMap sunMap(const Scene& s, Vec3 toSun, const Aabb& area, uint32_t size) {
+    constexpr uint32_t kEach = 3 * 4096;
+    struct Part {
+        const Instance* instance;
+        const Submesh* submesh;
+        uint32_t from;
+    };
+    std::vector<Part> parts;
+    for (const Instance& i : s.instances)
+        for (const Submesh& u : s.meshes[i.mesh].submeshes) {
+            const Material& mat = s.materials[u.material];
+            if (u.nearDistance > 0 || mat.sky || mat.alphaMode != AlphaMode::Opaque) continue;
+            for (uint32_t from = 0; from < u.indexCount; from += kEach) parts.push_back({&i, &u, from});
+        }
+    SunMap sun(toSun, area, size);
+    if (sun.empty()) return sun;
+    std::array<SunMap, kMaxWorkers> more;
+    parallelFor(parts.size(), [&](size_t n, unsigned worker) {
+        SunMap& to = worker ? more[worker] : sun;
+        if (to.empty()) to = SunMap(toSun, area, size);
+        const auto& [i, u, from] = parts[n];
+        const Mesh& m = s.meshes[i->mesh];
+        for (uint32_t k = from; k + 2 < u->indexCount && k < from + kEach; k += 3) {
+            const uint32_t* t = &m.indices[u->firstIndex + k];
+            to.add(transformPoint(i->transform, m.vertices[t[0]].position), transformPoint(i->transform, m.vertices[t[1]].position),
+                   transformPoint(i->transform, m.vertices[t[2]].position));
+        }
+        return true;
+    });
+    for (const SunMap& other : more)
+        if (!other.empty()) sun.add(other);
+    return sun;
+}
+
+}  // namespace
+
 void applyMood(const GameData& game, const std::string& map, const LevelMood& mood, const EntityFile& entities, const Aabb& playable, Scene& s) {
     Environment& env = s.environment;
     env.around.clear();
@@ -267,19 +308,7 @@ void applyMood(const GameData& game, const std::string& map, const LevelMood& mo
         env.sunColor = vmin(mood.sunColor, {1, 1, 1});
         field->sunColor = env.sunColor;
         const Vec3 size = playable.valid() ? playable.extent() * 2 : Vec3{};
-        field->sun = SunMap(mood.toSun, playable, std::max(size.x, size.y) > 20000 ? 2048 : 1024);
-        for (const Instance& i : s.instances) {
-            const Mesh& m = s.meshes[i.mesh];
-            for (const Submesh& u : m.submeshes) {
-                const Material& mat = s.materials[u.material];
-                if (u.nearDistance > 0 || mat.sky || mat.alphaMode != AlphaMode::Opaque) continue;
-                for (uint32_t k = 0; k + 2 < u.indexCount; k += 3) {
-                    const uint32_t* t = &m.indices[u.firstIndex + k];
-                    field->sun.add(transformPoint(i.transform, m.vertices[t[0]].position), transformPoint(i.transform, m.vertices[t[1]].position),
-                                   transformPoint(i.transform, m.vertices[t[2]].position));
-                }
-            }
-        }
+        field->sun = sunMap(s, mood.toSun, playable, std::max(size.x, size.y) > 20000 ? 2048 : 1024);
     }
     bakePlaceLight(s, *field);
     s.light = std::move(field);

@@ -138,14 +138,15 @@ bool parseEntities(std::string_view data, EntityFile& out, std::string& error,
         if (t.kind == DeclToken::Kind::End) return true;
         if (t.text != "entity") return failText(error, "entities: expected 'entity'", lex, t);
         const DeclToken start = t;
-        int depth = 0;
-        do {
+        size_t end = lex.skipBlock();
+        for (int depth = end ? 0 : 1, first = 1; depth > 0; first = 0) {
             if (!lex.next(t, error)) return false;
             if (t.kind == DeclToken::Kind::End) return failText(error, "entities: missing '}' for entity", lex, start);
-            depth += isSymbol(t, '{') ? 1 : isSymbol(t, '}') ? -1 : 0;
-        } while (depth > 0);
+            depth += (isSymbol(t, '{') ? 1 : isSymbol(t, '}') ? -1 : 0) - first;
+            end = t.offset + t.text.size();
+        }
         Decl decl;
-        if (!decl.parse(std::string(data.substr(start.offset, t.offset + t.text.size() - start.offset)), error)) {
+        if (!decl.parse(std::string(data.substr(start.offset, end - start.offset)), error)) {
             error = "entities: entity at line " + std::to_string(lex.lineAt(start.offset)) + ": " + error;
             return false;
         }

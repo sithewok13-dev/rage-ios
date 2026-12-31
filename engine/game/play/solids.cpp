@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <future>
 #include <map>
 
 #include "engine/formats/level.h"
@@ -42,6 +43,14 @@ void build(const BcmModel& model, uint32_t wanted, uint32_t unwanted, TriangleBv
         }
     }
     out.build(std::move(vertices), std::move(indices));
+}
+
+// Whether both choose the same of the polygons, or of the brushes.
+template <class Part> bool chooseSame(const BcmModel& model, std::vector<Part> BcmChunk::*parts, uint32_t a, uint32_t b) {
+    for (const BcmChunk& c : model.chunks)
+        for (const Part& p : c.*parts)
+            if (p.material < c.materials.size() && !(c.materials[p.material].contents & a) != !(c.materials[p.material].contents & b)) return false;
+    return true;
 }
 
 // Boxes that cover what a mesh really takes up: one round a balcony would fill the hall below it as well.
@@ -255,26 +264,37 @@ bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& ou
 std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
     auto shape = std::make_shared<SolidShape>();
     shape->model = std::move(model);
-    build(shape->model, kStopsPlayer | kStopsCharacter | kContentsShotClip, 0, shape->mesh);
+    constexpr uint32_t kAny = kStopsPlayer | kStopsCharacter | kContentsShotClip;
+    build(shape->model, kAny, 0, shape->mesh);
     for (const BcmChunk& c : shape->model.chunks)
         for (const BcmBrush& b : c.brushes)
             if (b.material < c.materials.size() && c.materials[b.material].contents & kContentsPathObstacle)
                 shape->avoid.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
     if (shape->mesh.empty()) return shape->avoid.empty() ? nullptr : shape;
     shape->ladders = ladderBoxes(shape->model);
-    for (const Mover m : {Mover::Player, Mover::Character}) {
+    const auto fill = [&shape = *shape](Mover m) {
         const uint32_t stops = m == Mover::Player ? kStopsPlayer : kStopsCharacter;
-        auto own = std::make_unique<TriangleBvh>();
-        build(shape->model, stops, 0, *own);
-        std::vector<Aabb>& parts = shape->parts[size_t(m)];
-        for (const BcmChunk& c : shape->model.chunks)
+        std::unique_ptr<TriangleBvh> own;  // most have none: the same stops everything
+        if (!chooseSame(shape.model, &BcmChunk::polygons, stops, kAny)) own = std::make_unique<TriangleBvh>(), build(shape.model, stops, 0, *own);
+        const TriangleBvh& mesh = own ? *own : shape.mesh;
+        std::vector<Aabb>& parts = shape.parts[size_t(m)];
+        for (const BcmChunk& c : shape.model.chunks)
             for (const BcmBrush& b : c.brushes)
                 if (b.material < c.materials.size() && c.materials[b.material].contents & stops)
                     parts.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
-        if (own->empty()) parts.clear();
-        else if (parts.empty() || parts.size() > 256) parts = cover(*own);
-        if (own->triangleCount() != shape->mesh.triangleCount()) shape->only[size_t(m)] = std::move(own);
-    }
+        if (mesh.empty()) parts.clear();
+        else if (parts.empty() || parts.size() > 256) parts = cover(mesh);
+        if (own && own->triangleCount() != shape.mesh.triangleCount()) shape.only[size_t(m)] = std::move(own);
+    };
+    const bool same = chooseSame(shape->model, &BcmChunk::polygons, kStopsPlayer, kAny) && chooseSame(shape->model, &BcmChunk::polygons, kStopsCharacter, kAny) &&
+                      chooseSame(shape->model, &BcmChunk::brushes, kStopsPlayer, kStopsCharacter);
+    // The inside of a whole hospital takes a tenth of a second for each.
+    std::future<void> other;
+    if (!same && shape->mesh.triangleCount() > 20000) other = std::async(std::launch::async, fill, Mover::Character);
+    fill(Mover::Player);
+    if (other.valid()) other.get();
+    else if (same) shape->parts[size_t(Mover::Character)] = shape->parts[size_t(Mover::Player)];
+    else fill(Mover::Character);
     return shape;
 }
 

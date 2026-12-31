@@ -164,6 +164,17 @@ void inheritMd6Def(Md6Def& child, const Md6Def& parent) {
         if (!own.group(g->kind, g->name)) child.groups.push_back(g.shared());
 }
 
+std::shared_ptr<const Md6Def> KnownMd6Defs::find(const std::string& key) const {
+    std::lock_guard<std::mutex> l(lock_);
+    const auto it = defs_.find(key);
+    return it == defs_.end() ? nullptr : it->second;
+}
+
+void KnownMd6Defs::add(std::string key, std::shared_ptr<const Md6Def> def) {
+    std::lock_guard<std::mutex> l(lock_);
+    defs_.emplace(std::move(key), std::move(def));
+}
+
 bool loadMd6Def(const GameData& game, std::string_view name, Md6Def& out, std::string& error, KnownMd6Defs* known) {
     out = Md6Def();
     std::string next(name);
@@ -171,9 +182,8 @@ bool loadMd6Def(const GameData& game, std::string_view name, Md6Def& out, std::s
         if (depth == 16) return error = "md6Def: inheritance does not end in " + std::string(name), false;
         std::string key = next;
         std::transform(key.begin(), key.end(), key.begin(), lower);
-        std::shared_ptr<const Md6Def> def;
-        if (const auto it = known ? known->find(key) : KnownMd6Defs::iterator(); known && it != known->end()) def = it->second;
-        else {
+        std::shared_ptr<const Md6Def> def = known ? known->find(key) : nullptr;
+        if (!def) {
             const GameData::Hit hit = game.find("md6Def", next);
             if (!hit) return error = "md6Def not found: " + next, false;
             std::vector<uint8_t> bytes;
@@ -183,7 +193,7 @@ bool loadMd6Def(const GameData& game, std::string_view name, Md6Def& out, std::s
                 return false;
             }
             def = read;
-            if (known) known->emplace(std::move(key), def);
+            if (known) known->add(std::move(key), def);
         }
         next = def->inherit;
         if (depth == 0) {

@@ -4,6 +4,7 @@
 #pragma once
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -75,7 +76,16 @@ bool parseMd6Def(std::string text, Md6Def& out, std::string& error);
 void inheritMd6Def(Md6Def& child, const Md6Def& parent);
 // `name` as other files write it: "bandits/ghost/ghost1/pistol.md6".
 // Whoever loads several gives them the same `known`: most characters inherit from the same few, which are then read once.
-using KnownMd6Defs = std::map<std::string, std::shared_ptr<const Md6Def>, std::less<>>;
+// Several threads may use it at once.
+class KnownMd6Defs {
+public:
+    std::shared_ptr<const Md6Def> find(const std::string& key) const;  // or null
+    void add(std::string key, std::shared_ptr<const Md6Def> def);
+
+private:
+    mutable std::mutex lock_;
+    std::map<std::string, std::shared_ptr<const Md6Def>> defs_;
+};
 bool loadMd6Def(const GameData& game, std::string_view name, Md6Def& out, std::string& error, KnownMd6Defs* known = nullptr);
 
 // Events with from <= frame < to; when to < from, the clip has wrapped round after lastFrame.

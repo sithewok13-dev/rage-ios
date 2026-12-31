@@ -107,12 +107,14 @@ bool parseBImage(std::vector<uint8_t> file, BImage& out, std::string* error) {
     return true;
 }
 
+bool canDecodeBImage(const BImage& img, const BImageLevel& l) {
+    const size_t rows = img.blockCompressed() ? (size_t(l.height) + 3) / 4 : l.height;
+    return l.width && l.height && l.width <= kMaxDimension && l.height <= kMaxDimension && l.offset <= img.data.size() &&
+           l.size <= img.data.size() - l.offset && l.size >= rows * img.bytesPerRow(l.width);
+}
+
 bool decodeBImage(const BImage& img, const BImageLevel& l, std::vector<uint8_t>& rgba) {
-    size_t rows = img.blockCompressed() ? (size_t(l.height) + 3) / 4 : l.height;
-    if (!l.width || !l.height || l.width > kMaxDimension || l.height > kMaxDimension ||
-        l.offset > img.data.size() || l.size > img.data.size() - l.offset ||
-        l.size < rows * img.bytesPerRow(l.width))
-        return false;
+    if (!canDecodeBImage(img, l)) return false;
     const uint8_t* src = img.pixels(l);
     size_t count = size_t(l.width) * l.height;
     rgba.assign(count * 4, 255);

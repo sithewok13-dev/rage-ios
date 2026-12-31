@@ -1,6 +1,7 @@
 #include "decl.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -9,10 +10,18 @@ namespace {
 
 constexpr int kMaxDepth = 200;
 
-bool isSymbol(char c) {
-    return c == '{' || c == '}' || c == '(' || c == ')' || c == '=' || c == ';' || c == ',' || c == ':';
+// What a character is, looked up: a level has millions of them.
+constexpr uint8_t kSpace = 1, kSymbol = 2, kQuote = 4;
+constexpr std::array<uint8_t, 256> kinds() {
+    std::array<uint8_t, 256> k{};
+    for (size_t c = 0; c <= ' '; ++c) k[c] = kSpace;
+    for (const char c : {'{', '}', '(', ')', '=', ';', ',', ':'}) k[uint8_t(c)] = kSymbol;
+    k[uint8_t('"')] = kQuote;
+    return k;
 }
-bool isSpace(char c) { return uint8_t(c) <= ' '; }
+constexpr std::array<uint8_t, 256> kKinds = kinds();
+bool isSymbol(char c) { return kKinds[uint8_t(c)] == kSymbol; }
+bool isSpace(char c) { return kKinds[uint8_t(c)] == kSpace; }
 char lower(char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; }
 
 bool sameKey(std::string_view a, std::string_view b) {
@@ -66,6 +75,7 @@ private:
             if (token_.startsLine && !node.tokens.empty() && !isSymbol(node.tokens.back(), '=') &&
                 !isSymbol(token_, '='))
                 return true;
+            if (node.tokens.empty()) node.tokens.reserve(3);  // most are a name, a sign and a value
             node.tokens.push_back(token_);
             if (!advance()) return false;
         }
@@ -121,10 +131,33 @@ bool DeclLexer::next(DeclToken& token, std::string& error) {
         return true;
     }
     const size_t start = pos_;
-    while (pos_ < size && !isSpace(text_[pos_]) && !isSymbol(text_[pos_]) && text_[pos_] != '"') ++pos_;
+    while (pos_ < size && !kKinds[uint8_t(text_[pos_])]) ++pos_;
     token.kind = DeclToken::Kind::Word;
     token.text = text_.substr(start, pos_ - start);
     return true;
+}
+
+size_t DeclLexer::skipBlock() {
+    const size_t size = text_.size();
+    size_t at = pos_;
+    while (at < size && isSpace(text_[at])) ++at;
+    if (at >= size || text_[at] != '{') return 0;
+    int depth = 0;
+    for (; at < size; ++at) {
+        const char c = text_[at];
+        const uint8_t kind = kKinds[uint8_t(c)];
+        if (kind == kSymbol) {
+            depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+            if (!depth) return pos_ = at + 1;
+        } else if (kind == kQuote) {
+            for (++at; at < size && text_[at] != '"';) at += text_[at] == '\\' ? 2 : 1;
+        } else if (!kind) {
+            // Only what begins with it is a comment: "a/b//c" is a word.
+            if (c == '/' && at + 1 < size && (text_[at + 1] == '/' || text_[at + 1] == '*')) return 0;
+            while (at + 1 < size && !kKinds[uint8_t(text_[at + 1])]) ++at;
+        }
+    }
+    return 0;
 }
 
 int DeclLexer::lineAt(size_t offset) const {

@@ -19,7 +19,9 @@ std::vector<Vec4> cutout(const std::vector<uint8_t>& rgba, uint32_t w, uint32_t 
 class PictureUse {
 public:
     // `adds`: it only adds light, so black is nothing as well.
-    PictureUse(const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h, bool adds);
+    PictureUse(const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h, bool adds) { read(rgba, w, h, adds); }
+    PictureUse() = default;  // all of any picture, until it is read. Not once somebody else may ask
+    void read(const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h, bool adds);
     // The pieces of the part between these two corners, as x, y, width, height in the whole picture. Worked out the first
     // time, then known. Null: all of it, as it lies outside or repeats. Good as long as this exists, from any thread.
     const std::vector<Vec4>* pieces(Vec2 a, Vec2 b) const;

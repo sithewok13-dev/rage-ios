@@ -72,6 +72,11 @@ void SunMap::add(Vec3 a, Vec3 b, Vec3 c) {
         }
 }
 
+void SunMap::add(const SunMap& other) {
+    if (other.size_ != size_) return;
+    for (size_t i = 0; i < depth_.size(); ++i) depth_[i] = std::max(depth_[i], other.depth_[i]);
+}
+
 float SunMap::visible(Vec3 p, float softness) const {
     if (empty() || !isFinite(p)) return 1;
     const Vec3 q = local(p);
