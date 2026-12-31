@@ -9,6 +9,9 @@ const std::vector<News>& news() {
          {
              "Hints stay until they can be read, come again if they were cut short, and wait for the end of a fight.",
              "Controllers: a vehicle no longer drives off by the stick alone, and buttons held in a menu do nothing after it.",
+             "People say lines that were silent before, and friends move their lips in a fight.",
+             "Whoever stands close to a door goes around, no longer straight into it.",
+             "Three folders of the game are enough to copy: 16 GB instead of 23.",
          }},
         {2255,
          "December 31, 2026",
