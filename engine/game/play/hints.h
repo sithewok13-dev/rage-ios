@@ -3,7 +3,8 @@
 // buttons: these are put into words here, once for the glass and once for a controller, and HudState has both. Some
 // texts of the original do not fit what this version does and are replaced; a few are left out.
 //
-// Each comes once in a campaign. Hints are only shown: the game goes on, and takes no notice of whether they are.
+// Each comes once in a campaign. One that was gone before anybody could read it comes again, three times at most, if need be in
+// the next level. Hints are only shown: the game goes on, and takes no notice of whether they are.
 #pragma once
 #include <string>
 
