@@ -275,6 +275,7 @@ const char* kUsage =
     "                              RUNS only on roads, and what is printed then can be given to vault\n"
     "  garage KEY|-                drives out of a town's garage with that one from here on\n"
     "  vault TARGET X,Y,Z BY|- [SPEED [TRIES]]   drives there, turns round, and jumps at the target from there, past BY; without help\n"
+    "  footcars [SECONDS]          on foot, at the vehicles that come: how many shots each takes\n"
     "  foes [DISTANCE]             the other vehicles, and how the own one is\n"
     "  send VEHICLE                it comes now\n"
     "  wreck VEHICLE               blows it up, as he would\n"
@@ -4681,7 +4682,7 @@ int main(int argc, char** argv) {
             if (s.game->inventory().count(item) != had - 1) fail(c + " " + item);
         } else if (c == "gunnext" || c == "repair") {
             press(c == "repair" ? &GameInput::heal : &GameInput::nextWeapon);
-        } else if (c == "foes" || c == "gang" || c == "send" || c == "chase" || c == "ram" || c == "shotcar" || c == "wreck") {
+        } else if (c == "foes" || c == "gang" || c == "footcars" || c == "send" || c == "chase" || c == "ram" || c == "shotcar" || c == "wreck") {
             CarCombat* cars = CarCombat::of(*s.game);
             if (!cars) {
                 fail(c);
@@ -4711,6 +4712,32 @@ int main(int argc, char** argv) {
                 bang.name = "wreck", bang.blast = 1e6f, bang.blastRadius = 300;
                 if (const std::string name = word(); !foe(name, f) || f.state != CarCombat::Foe::State::Driving) fail("wreck " + name);
                 else s.game->explode(bang, f.at + Vec3{0, 0, 60}, s.game->world().player());
+            } else if (c == "footcars") {
+                // On foot, with what is in the hands: at the nearest that is under way, beside it if the missile finds it by itself.
+                const double end = s.time() + double(number(60));
+                int fired = 0;
+                std::string whom;
+                float left = 0;
+                const auto told = [&] { if (fired > 0) std::printf("%8.2f  %s: %d shots, %.0f left of %.0f\n", s.time(), whom.c_str(), fired, double(foe(whom, f) && f.state == CarCombat::Foe::State::Driving ? f.health : 0), double(left)); };
+                for (int clip = s.game->hud().clip; before(end) && !s.game->driving();) {
+                    float nearest = 6000;
+                    CarCombat::Foe to;
+                    for (const CarCombat::Foe& o : cars->foes())
+                        if (const float d = length(o.at - s.game->playerFeet()); o.state == CarCombat::Foe::State::Driving && d < nearest && s.game->solids().sees(s.game->playerEye(), o.at + Vec3{0, 0, 60} + normalize(s.game->playerEye() - o.at) * 200)) nearest = d, to = o;
+                    if (!to.name.empty() && to.name != whom) told(), whom = to.name, left = to.health, fired = 0;
+                    GameInput in;
+                    if (!to.name.empty()) {
+                        const HudState h = s.game->hud();
+                        const bool seeks = s.game->gun().def().locks;
+                        const Vec3 d = to.at + Vec3{0, 0, 30} - s.game->playerEye();
+                        in.yaw = std::remainder(std::atan2(d.y, d.x) + (seeks ? 0.2f : 0) - s.game->yaw(), 2 * kPi), in.pitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - s.game->pitch();
+                        in.fire = seeks ? h.lock >= 1 : int(s.time() * 4) % 8 == 0;
+                        if (h.clip < clip) ++fired;
+                        clip = h.clip;
+                    }
+                    s.step(in);
+                }
+                told();
             } else if (c == "gang") {
                 // Whoever comes, one after the other, the nearest first; waits for them in between.
                 const double begun = s.time(), end = begun + double(number(120));

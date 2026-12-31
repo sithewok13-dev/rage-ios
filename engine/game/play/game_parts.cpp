@@ -72,6 +72,15 @@ std::vector<Game::Mark> Game::marks() {
     return out;
 }
 
+std::vector<Game::Mark> Game::prey(bool all) {
+    std::vector<Mark> out;
+    for (const Target* t : targets_)
+        if (all || t->hostile()) out.push_back({t->entity(), t->middle(), {}, false, t->radius()});
+    for (const Mark& m : marks())
+        if (m.vehicle) out.push_back(m);
+    return out;
+}
+
 void Game::markHit(bool killed) { hitMark_ = 1, killMark_ = killed; }
 
 void Game::beginParts() {

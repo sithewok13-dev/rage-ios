@@ -235,6 +235,7 @@ public:
             if (float along; segmentHits(racers_[i].car->vehicle, a, b, along) && along < first) first = along, struck_ = nullptr, struckRacer_ = int(i);
         return first;
     }
+    bool hasVehicles() const override { return true; }
     void struck(Game& g, Vec3 at, Vec3 direction, float damage, EntityId by) override {
         if (struckRacer_ >= 0) spark(g, at, direction), hurtRacer(g, size_t(struckRacer_), at, damage, by);
         if (!struck_) return;
@@ -261,9 +262,9 @@ public:
     }
     void marks(Game&, std::vector<Game::Mark>& out) override {
         for (const std::unique_ptr<Rider>& r : riders_)
-            if (r->state == Foe::State::Driving) out.push_back({r->entity, r->car.vehicle.middle(), r->car.vehicle.velocity()});
+            if (r->state == Foe::State::Driving) out.push_back({r->entity, r->car.vehicle.middle(), r->car.vehicle.velocity(), true});
         for (const Driver& d : racers_)
-            if (!d.out) out.push_back({d.entity, d.car->vehicle.middle(), d.car->vehicle.velocity()});
+            if (!d.out) out.push_back({d.entity, d.car->vehicle.middle(), d.car->vehicle.velocity(), true});
     }
     void fire(Game& g, const VehicleWeaponDef& gun, Vec3 from, Vec3 way) override { bullet(g, gun, from, way, g.world().player(), 1, true); }
     void fling(Game& g, Vec3 at, float radius, float speed, float damage, EntityId by) override {

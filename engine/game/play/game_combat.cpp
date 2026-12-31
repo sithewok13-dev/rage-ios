@@ -662,28 +662,28 @@ Vec2 Game::sway() const {
 void Game::seekLock() {
     const WeaponDef& w = gun_.def();
     const auto drop = [&] { lockOn_ = kNoEntity, lock_ = 0; };
-    if (!w.locks || gun_.reloading() || targets_.empty()) return drop();
+    if (!w.locks || gun_.reloading() || driving()) return drop();
+    const std::vector<Mark> all = prey();
     const Vec3 eye = playerEye(), look = forwardFromAngles(yaw_, pitch_);
-    const auto angleTo = [&](const Target& t) {
-        const Vec3 d = t.middle() - eye;
+    const auto angleTo = [&](const Mark& m) {
+        const Vec3 d = m.at - eye;
         const float l = length(d);
-        return !t.hostile() || l > w.lockRange || l <= 0 ? 10.0f : std::acos(clampf(dot(d, look) / l, -1, 1));
+        return l > w.lockRange || l <= 0 ? 10.0f : std::acos(clampf(dot(d, look) / l, -1, 1));
     };
-    const auto sees = [&](const Target& t) { return solids_->sees(eye, t.middle() + normalize(eye - t.middle()) * t.radius()); };
-    const Target* now = nullptr;
-    for (const Target* t : targets_)
-        if (t->entity() == lockOn_) now = t;
-    if (now && angleTo(*now) < w.unlockAngle && (ticks_ % 10 != 0 || sees(*now))) {
+    const auto sees = [&](const Mark& m) { return solids_->sees(eye, m.at + normalize(eye - m.at) * m.size); };
+    const auto now = std::find_if(all.begin(), all.end(), [&](const Mark& m) { return m.entity == lockOn_; });
+    if (now != all.end() && lockOn_ != kNoEntity && angleTo(*now) < w.unlockAngle && (ticks_ % 10 != 0 || sees(*now))) {
         const bool was = lock_ >= 1;
         lock_ += kStep / std::max(kStep, w.lockSeconds);
+        lockAt_ = now->at;
         if (!was && lock_ >= 1) sound("weapon/misc/lockon_01", eye, uint64_t(world_->player()));
         return;
     }
     drop();
     if (ticks_ % 6 != 0) return;
     float best = w.lockAngle;
-    for (const Target* t : targets_)
-        if (const float a = angleTo(*t); a < best && sees(*t)) best = a, lockOn_ = t->entity();
+    for (const Mark& m : all)
+        if (const float a = angleTo(m); a < best && sees(m)) best = a, lockOn_ = m.entity;
 }
 
 void Game::turnBarrel() {

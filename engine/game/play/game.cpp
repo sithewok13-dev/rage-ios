@@ -2843,15 +2843,13 @@ HudState Game::hud() const {
     h.scope = throughScope() && !seat_ && !driving() && !director_ && !film_.running && playerAlive();
     h.scopeLevel = int(gun_.scope()), h.scopeLevels = int(gun_.def().scopes.size());
     h.charge = gun_.charge();
-    if (lockOn_ != kNoEntity && lock_ > 0)
-        for (const Target* t : targets_)
-            if (t->entity() == lockOn_) {
-                const GameView v = view();
-                const Vec3 d = t->middle() - v.eye;
-                h.lock = std::min(1.0f, lock_);
-                h.lockYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
-                h.lockPitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - v.pitch;
-            }
+    if (lockOn_ != kNoEntity && lock_ > 0) {
+        const GameView v = view();
+        const Vec3 d = lockAt_ - v.eye;
+        h.lock = std::min(1.0f, lock_);
+        h.lockYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
+        h.lockPitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - v.pitch;
+    }
     h.reloading = gun_.reloading(), h.crouching = crouching_;
     h.hitMark = hitMark_, h.killMark = killMark_;
     h.hurt = hurt_, h.hurtYaw = hurtYaw_, h.hurtShown = senses_.showsHits() && !driving();

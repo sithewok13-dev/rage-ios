@@ -315,8 +315,12 @@ public:
     struct Mark {
         EntityId entity = kNoEntity;
         Vec3 at, velocity;
+        bool vehicle = false;
+        float size = 80;  // from its middle, about
     };
     std::vector<Mark> marks();  // of the parts
+    // What a missile of somebody on foot can follow: the machines, and the vehicles of others. `all`: friends too.
+    std::vector<Mark> prey(bool all = false);
     // The part with this name; null if there is none.
     GamePart* part(const std::string& name);
     // The part that has something between a and b; see GamePart::onWay.
@@ -899,6 +903,7 @@ private:
     Upgraded upgraded_;  // the gun in the hand
     std::string switchTo_, throwing_;
     EntityId lockOn_ = kNoEntity;
+    Vec3 lockAt_;
     std::vector<SpentCase> spent_;
     struct Ejector {
         Vec3 at{16, -5, -5}, way{0, -0.9f, 0.4f};  // as the eye sees it: ahead, left, up
