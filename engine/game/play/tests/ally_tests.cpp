@@ -197,6 +197,31 @@ TEST(a_round_of_a_contest_pays_for_hitting) {
     CHECK(c.pay() == 33);
 }
 
+// With every line that it can have, also on a small phone lying down.
+TEST(the_card_after_a_round_has_room_for_all_of_it) {
+    Contest c;
+    for (const char* name : {"one", "two"}) {
+        c.start(name, 105, 3, 5, "");
+        for (int i = 0; i < 14; ++i) c.scored();
+        c.aimed(40, 31), c.prize(200), c.tick(62), c.stop();
+    }
+    CHECK(c.rounds()[1].total() == 42 + 43 + 77 + 200);
+    const ContestCard card = roundCard(c, [](const std::string& k) { return k; });
+    CHECK(card.facts.size() == 7);
+    for (const ScreenSize size : {ScreenSize{667, 375}, ScreenSize{844, 390, 47, 0, 47, 21}, ScreenSize{1180, 820, 0, 24, 0, 20}}) {
+        ContestScreen s(card);
+        const Page p = s.page(size);
+        float above = 0;
+        for (size_t i = 0; i < card.facts.size(); ++i) {
+            const Widget* w = p.find("fact " + std::to_string(i) + " value");
+            CHECK(w && w->at.y >= above && w->at.h >= w->size * 1.2f);
+            if (w) above = w->at.bottom();
+        }
+        const Widget* go = p.find("go");
+        CHECK(go && go->at.y >= above && go->at.bottom() <= size.height - size.bottom);
+    }
+}
+
 TEST(the_way_through_a_contest_goes_on_after_each_round) {
     ContestWay w;
     CHECK(!w.next({}, 9) && w.done());
