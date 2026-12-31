@@ -29,7 +29,7 @@ DeclLibrary library() {
         {"entitydef/ai/bot", "{ class = \"idAI2\"; edit = { health = 300; startingInventory = { num = 2; item[0] = { inventoryDecl = \"ammo/x\"; } item[1] = { inventoryDecl = \"weapon/gun\"; } } } }"},
         {"inventoryitem/deployable/striker", edit("entityDef = \"ai/striker\";")},
         {"entitydef/ai/striker", "{ class = \"idAI2\"; edit = { aiEditable = { behaviors = { decl = \"behavior/bot\"; } } startingInventory = { num = 1; item[0] = { inventoryDecl = \"weapon/gun\"; } } } }"},
-        {"aibehavior/behavior/bot", edit("closeMeleeDist = 100; closeMeleePunchDamage = \"damage/strike\"; maxLeapAttackDistance = 400;")},
+        {"aibehavior/behavior/bot", edit("closeMeleeDist = 100; closeMeleePunchDamage = \"damage/strike\"; maxLeapAttackDistance = 400; leapAttackChance = 75; minCloseMeleeInterval = 400; maxCloseMeleeInterval = 600;")},
         {"damage/damage/strike", edit("maxDamage = 40;")},
         {"entitydef/vehicle/car", "{ class = \"idVehicle_Car\"; edit = { rcBombDropItem = \"prop/scraps\"; remoteRange = 1700; remoteStaticRange = 500; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/bomb\"; } } }"},
         {"vehicleweapon/weapon/vehicle/bomb", edit("initialAmmoDecl = \"ammo/vehicle/bomb\";")},
@@ -190,4 +190,6 @@ TEST(what_a_bot_hits_with_is_read) {
     // One whose behavior is not there still shoots.
     CHECK(readGadget(lib, "deployable/bot", g) && g.blows.empty());
     CHECK(readGadget(lib, "vehicle/rcbombcontroller", g) && g.scraps == "prop/scraps");
+    CHECK(readGadget(lib, "deployable/striker", g) && g.blowWaitLeast == 0.4f && g.blowWaitMost == 0.6f && g.blows.back().leaps && g.blows.back().chance == 0.75f);
+    CHECK(sentryTuning(lib, g).range == g.weapon.range);
 }

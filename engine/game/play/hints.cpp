@@ -26,6 +26,9 @@ constexpr const char* kSaveHint = "wl1/ghost/save";  // the data's says to save 
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
 // One of ours: nearly all the rounds in the Authority's prison are for a gun that nobody has to have by then.
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
+// Before the fight in the vault, which is as hard: a sentry bot, for who has one or can make one and has not used any for so many minutes of play.
+constexpr const char *kBotHint = "own/plaza_bots", *kBotJob = "jobs/wasteland2/subwaytown/raidthegearheadvault", *kBot = "deployable/sentrybot", *kBotWasOut = "hint/bot_was_out";
+constexpr int kBotsLately = 60;  // guess
 // And who comes back to a town with many of them and still without it: early, so that he can save up for it: once, and once more when he has the money.
 constexpr const char *kIdleHint = "own/idle_rounds", *kIdleCanBuy = "own/idle_rounds_money";
 constexpr int kIdleRounds = 100;  // guess
@@ -462,6 +465,26 @@ private:
         want(g, std::move(h));
     }
 
+    void tellOfBots(Game& g) {
+        Story* const s = g.story();
+        if (!s || !g.assets().decls) return;
+        const int minute = int(clampf(float(s->playSeconds() / 60), 0, 1e6f)) + 1;
+        for (const Target* t : g.targets())
+            if (t->ofPlayer() && t->calledOut() && std::string_view(t->calledOut()) == "squadEnemyTracking.spottedSentry") s->setGameState(kBotWasOut, minute);
+        if (g.world().jobs().state(kBotJob) != JobState::Accepted || known(g, kBotHint, "")) return;
+        if (const int was = s->gameState(kBotWasOut); was > 0 && minute - was < kBotsLately) return;
+        const auto& items = g.inventory().state().items;
+        const bool has = std::any_of(items.begin(), items.end(), [](const auto& i) { return i.second > 0 && i.first.rfind(kBot, 0) == 0; });
+        if (!has) {
+            const std::vector<Recipe> all = Workbench(*g.assets().decls, purseOf(g)).recipes();
+            if (std::none_of(all.begin(), all.end(), [](const Recipe& r) { return lowerName(r.makes).rfind(kBot, 0) == 0; })) return;
+        }
+        Hint h;
+        h.name = kBotHint, h.walking = true, h.seconds = 12;
+        h.touch = h.pad = has ? "The next fight is hard. Put out a sentry bot there: you have one." : "The next fight is hard. Bring sentry bots: you have the plan for them.";
+        want(g, std::move(h));
+    }
+
     // No job after the first one asks for that vehicle, and before it is done there is no other. Races lend one.
     void tellOfBare(Game& g) {
         const std::vector<std::shared_ptr<GameAssets::Car>>& later = g.assets().laterCars;
@@ -528,6 +551,7 @@ private:
             h.pad = h.touch;
             if (!h.touch.empty()) want(g, std::move(h));
         }
+        tellOfBots(g);
         tellOfIdleRounds(g);
         for (const auto& l : kLongFights)
             if (sameName(g.assets().map, l.town) && g.world().jobs().state(l.job) == JobState::Accepted) want(g, supplies(g, l.job, true));
