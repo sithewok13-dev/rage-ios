@@ -433,10 +433,10 @@ TEST(who_is_coming_in_as_the_game_is_saved_gets_in_after_loading) {
         CHECK(r.bandit("m").state() == on);
         BanditMemory kept = r.bandit("m").memory();
         StateIo out;
-        kept.io(out, true);
+        kept.io(out, 3);
         StateIo in(out.bytes());
         BanditMemory read;
-        read.io(in, true);
+        read.io(in, 3);
         CHECK(!in.failed() && !in.left());
         s.game->world().setHidden(s.bandit("m").entity(), false);
         s.bandit("m").recall(*s.game, read, true);
@@ -450,10 +450,36 @@ TEST(who_is_coming_in_as_the_game_is_saved_gets_in_after_loading) {
         CHECK(s.bandit("m").feet().x > -560);
         // From before the ways were kept.
         StateIo old;
-        kept.io(old, false);
+        kept.io(old, 1);
         StateIo older(old.bytes());
-        read.io(older, false);
+        read.io(older, 1);
         CHECK(!older.failed() && !older.left() && !read.told);
+        StateIo second;
+        kept.io(second, 2);
+        StateIo again(second.bytes());
+        read.io(again, 2);
+        CHECK(!again.failed() && !again.left() && read.told && read.on == kept.on && read.clips == kept.clips);
+    }
+}
+
+// A gate that he has yet to walk to: he is shut in but for that.
+TEST(who_is_told_how_to_come_in_still_knows_after_loading) {
+    for (const bool old : {false, true}) {
+        MutantRig r({{{-600, -900, 0}, {-560, 900, 400}}}), s({{{-600, -900, 0}, {-560, 900, 400}}});
+        for (MutantRig* m : {&r, &s}) {
+            m->clip("over/up", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+            CHECK(m->start(entity("way", "idInfoTraversal", at(-700, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classB = true;\n") +
+                           m->mutant("m", {-1000, 0, 0}, "movement = { useTraversalClassB = true; } spawnSettings = { initialState = \"AIOVERRIDE_FORCE_MOVE_TO_TRAVERSAL\"; }", 1)));
+        }
+        r.send("m");
+        r.run(0.2);
+        BanditMemory kept = r.bandit("m").memory();
+        CHECK(kept.on == BanditMemory::On::ToGate);
+        if (old) kept.on = BanditMemory::On::Floor, kept.told = false;
+        s.game->world().setHidden(s.bandit("m").entity(), false);
+        s.bandit("m").recall(*s.game, kept, true);
+        s.run(8);
+        CHECK(old || s.bandit("m").feet().x > -560);
     }
 }
 
