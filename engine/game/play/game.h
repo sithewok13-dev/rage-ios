@@ -67,6 +67,7 @@ struct GameInput {
     bool riseHalf = false;
     // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
     float throttle = 0;            // 1 ahead, -1 brakes and backwards
+    bool triggers = false;         // he has them: without the gas the stick only steers
     bool boost = false, handbrake = false, recover = false;
 };
 

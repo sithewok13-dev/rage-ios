@@ -23,9 +23,9 @@ const struct {
 
 }  // namespace
 
-PadKind padKind(const std::string& category) {
+PadKind padKind(const std::string& category, const std::string& mark) {
     const auto has = [&](const char* part) { return category.find(part) != std::string::npos; };
-    return has("DualSense") ? PadKind::PlayStation5 : has("DualShock") ? PadKind::PlayStation4 : has("Xbox") ? PadKind::Xbox : has("Switch") || has("Joy-Con") || has("Nintendo") ? PadKind::Nintendo : PadKind::Other;
+    return has("DualSense") ? PadKind::PlayStation5 : has("DualShock") ? PadKind::PlayStation4 : has("Xbox") ? PadKind::Xbox : has("Switch") || has("Joy-Con") || has("Nintendo") ? PadKind::Nintendo : mark.rfind("xmark", 0) == 0 ? PadKind::PlayStation5 : PadKind::Other;
 }
 
 std::string padWords(const std::string& text, PadKind kind) {
