@@ -21,8 +21,9 @@ constexpr float kMostNeed = 3;            // at level 0; where even that is coar
 constexpr float kHiddenDensity = 0.5f;    // texels per metre. Levels give surfaces nobody should see 1 or 2 texels
 constexpr float kHiddenNeed = 1.01f;
 constexpr float kSeenNeed = 64;           // for a page reported by addFeedback
-constexpr uint32_t kFresh = kFeedbackTurns;  // reports for which a page that was seen comes before others
+constexpr uint32_t kFresh = kFeedbackRows;   // reports for which a page that was seen comes before others
 constexpr uint32_t kRemember = kFresh + 2;   // and for which it is important at all
+constexpr uint32_t kSettled = kFeedbackTurns + 4;  // reports of a view that stands still until all of it was looked at; a few are late
 constexpr int64_t kMaxCells = 1 << 16;    // pages one triangle may touch
 
 uint32_t spread(uint32_t v) {
@@ -415,8 +416,20 @@ PageStreamer::~PageStreamer() {
     for (std::thread& t : threads_) t.join();
 }
 
+// Whether nothing on the screen moves by more than a small part of a pixel.
+static bool sameView(const PageStreamer::View& a, const PageStreamer::View& b) {
+    for (int c = 0; c < 4; ++c)
+        for (int r = 0; r < 4; ++r)
+            if (const float x = a.viewProjection.at(r, c), y = b.viewProjection.at(r, c); std::fabs(x - y) > 2e-5f * std::max(1.0f, std::max(std::fabs(x), std::fabs(y)))) return false;
+    return a.pixelsPerRadian == b.pixelsPerRadian;
+}
+
 void PageStreamer::setView(const View& v, const std::vector<PagePlan::Dynamic>& dynamic) {
     if (threads_.empty()) return;
+    if (!haveView_ || !sameView(v, exact_)) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        still_ = 0, settled_ = false, exact_ = v;
+    }
     bool changed = !haveView_ || lengthSq(v.eye - planned_.eye) > moveStep_ * moveStep_ ||
                    std::fabs(v.pixelsPerRadian - planned_.pixelsPerRadian) > 0.1f * planned_.pixelsPerRadian ||
                    dynamic.size() != plannedDynamic_.size();
@@ -458,9 +471,11 @@ void PageStreamer::addFeedback(const std::vector<Seen>& pages) {
         for (size_t i = 0; i < keys.size() && !missing; ++i) missing = !slotOf_.count(keys[i].first) && !failed_.has(keys[i].first) && !onScreen_.has(keys[i].first);
         reports_.push_back(std::move(keys));
         // Without a plan nobody would clear them away.
-        if (reports_.size() > kRemember) reports_.erase(reports_.begin());
+        if (reports_.size() > kRemember + still_) reports_.erase(reports_.begin());
         // Views of a moment ago took the room of this one. They are forgotten by now.
         if (crowded_ && ++sinceCrowded_ >= kRemember) missing = true;
+        // Everything was looked at: once more, and from now on without regard to how it came to be like this.
+        if (still_ < kSettled && ++still_ == kSettled) missing = true;
         planWanted_ |= missing;
     }
     if (missing) planner_.notify_one();
@@ -471,7 +486,9 @@ void PageStreamer::addFeedback(const std::vector<Seen>& pages) {
 void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     const auto start = std::chrono::steady_clock::now();
     planWanted_ = false, planning_ = true;
-    const View view = view_;
+    const bool settles = still_ >= kSettled;
+    const View view = settles ? exact_ : view_;
+    settled_ = settles;
     const std::vector<PagePlan::Dynamic> dynamic = dynamic_;
     std::vector<std::vector<std::pair<uint64_t, uint32_t>>> reports;
     std::vector<std::vector<uint64_t>> slots;
@@ -497,11 +514,12 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     // Pages on screen, and through them their parents, come before all others.
     PageSet onScreen(seen_.size() * 2);
     std::vector<PagePlan::Page> first;
-    for (auto it = seen_.begin(); it != seen_.end();) it = report_ - it->second.report >= kRemember ? seen_.erase(it) : std::next(it);
+    for (auto it = seen_.begin(); it != seen_.end();) it = report_ - it->second.report >= kFeedbackTurns ? seen_.erase(it) : std::next(it);
     // The latest first, so that a parent gets the value of the most important page under it.
     for (const bool fresh : {true, false})
         for (const auto& [page, last] : seen_) {
-            if ((report_ - last.report < kFresh) != fresh) continue;
+            const uint32_t ago = report_ - last.report;
+            if ((settles || ago < kFresh) != fresh || (!settles && ago >= kRemember)) continue;
             for (uint64_t key = page;; key = PageKey::parent(key)) {
                 if (!onScreen.insert(key)) break;
                 const float n = (fresh ? kSeenNeed : kSeenNeed / 2) * float(1u << PageKey::level(key));
@@ -515,6 +533,7 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     std::unordered_map<uint64_t, float> gain;
     gain.reserve(onScreen.size());
     for (const auto& [page, last] : seen_) {
+        if (!settles && report_ - last.report >= kRemember) continue;
         float n = float(last.pixels) / float(1 + report_ - last.report);
         for (uint64_t key = page;; key = PageKey::parent(key), n *= 2) {
             gain[key] += n;
@@ -528,7 +547,7 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     constexpr float most = 0.99f * kMostNeed;
     for (PagePlan::Page& p : all) {
         if ((onScreen.size() && onScreen.has(p.key)) || (failed.size() && failed.has(p.key))) continue;
-        if (p.load < most && loaded.has(p.key)) p.load = std::min(most, p.load * kLoadedLoad);
+        if (!settles && p.load < most && loaded.has(p.key)) p.load = std::min(most, p.load * kLoadedLoad);
         chosen[textures_[PageKey::texture(p.key)].pool].push_back(p);
     }
     all.clear();
@@ -906,6 +925,7 @@ PageStreamer::Stats PageStreamer::stats() const {
     std::lock_guard<std::mutex> lock(mutex_);
     Stats s = stats_;
     s.waiting = queue_.size() + busy_.size();
+    s.atRest = settled_ && idle();
     return s;
 }
 

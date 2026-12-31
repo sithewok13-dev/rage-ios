@@ -42,7 +42,8 @@ private:
         std::vector<Vec3> toes;              // in the world
         Vec3 feet;
         float yaw = 0, high = 0, low = 0, away = 0;
-        std::string clip, before;
+        std::string clip, before, stuck;
+        float stuckFor = 0;
         int since = 0;                       // steps with this clip
         int step = -9;                       // when last seen
         EntityId carrier = kNoEntity;
@@ -64,7 +65,7 @@ private:
     std::map<EntityId, One> all_;
     std::map<std::string, Sum> sums_;
     std::map<std::string, std::pair<int, std::string>> jumps_;  // by kind and pair of clips
-    std::map<std::string, double> none_, floats_, sinks_, away_;  // seconds
+    std::map<std::string, double> none_, floats_, sinks_, away_, stuck_;  // seconds
     std::map<std::string, double[3]> feet_;  // seconds: seen, a foot in the ground, both off it
     std::FILE* file_ = nullptr;
     int now_ = 0;

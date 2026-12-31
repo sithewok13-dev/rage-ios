@@ -1389,7 +1389,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
         u.viewProjection = toSimd(perspectiveReversedInfinite(dynamic->viewModelFovY, aspect, near) * cam.view);
     }
     memcpy(uniforms + UniformsViewModel * kUniformStride, &u, sizeof(u));
-    const Vec2 shift = feedbackOffset(g.frame / kFeedbackEvery);
+    const Vec2 shift = feedbackOffset(g.turn);
     Mat4 vp = viewProjection_;
     for (int c = 0; c < 4; ++c) {
         vp.at(0, c) += vp.at(3, c) * shift.x * 2 * float(kFeedbackScale) / float(std::max<NSUInteger>(1, width));
@@ -1451,7 +1451,7 @@ void MetalRenderer::encodeFeedback(id<MTLCommandBuffer> cmd, GpuScene& g, NSUInt
           destinationBytesPerRow:alignUp(w * 8, 256)
         destinationBytesPerImage:alignUp(w * 8, 256) * h];
     [blit endEncoding];
-    f.state = 1;
+    f.state = 1, ++g.turn;
     std::shared_ptr<PageFeedback> keep = g.feedback;
     [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
         keep->state = c.status == MTLCommandBufferStatusCompleted ? 2 : 0;
@@ -1472,7 +1472,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
         for (id<MTLTexture> t : *pools) stats_.poolBytes += t.allocatedSize;
     if (g.streamer) {
         const PageStreamer::Stats s = g.streamer->stats();
-        stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting, stats_.pagesMissing = s.missing, stats_.sharpness = s.sharpness;
+        stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting, stats_.pagesMissing = s.missing, stats_.pagesAtRest = s.atRest, stats_.sharpness = s.sharpness;
     }
     if (!slot.instances || !slot.joints) return [[cmd renderCommandEncoderWithDescriptor:target] endEncoding];
 

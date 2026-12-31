@@ -122,7 +122,7 @@ void Bandit::holdFeet(Game& game, const Entity* self, float dt) {
     const ClipPlayer& legs = under_ > 0.5f && stride_.clip() ? stride_ : player_;
     const bool stands = !feet_.goes() && legs.looping();
     const Vec3 carried = self && self->bindParent != kNoEntity ? motion_.feet - before_ : Vec3{};
-    stance_.step(model_->steps.legs(skeleton), skeleton, model_->steps.at(*legs.clip(), skeleton, legs.frame()), stands, {motion_.feet, yaw_}, carried, dt, [this](Pose& p) { legPose(p); },
+    stance_.step(model_->steps.legs(skeleton), skeleton, model_->steps.at(*legs.clip(), skeleton, legs.frame()), stands, {motion_.feet + Vec3{0, 0, motion_.stepOffset}, yaw_}, carried, dt, [this](Pose& p) { legPose(p); },
                  [&game](Vec3 at, float& height) { return game.groundUnder(at, height); });
 }
 

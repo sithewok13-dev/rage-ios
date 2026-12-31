@@ -167,6 +167,29 @@ void Gait::look(Game& game, EntityId id, const Frame& f) {
             }
         }
     }
+    // What of him is behind a wall for long, and hands inside himself.
+    const int hips = f.model->skeleton.find("hips"), chest = f.model->skeleton.find("spine2");
+    if (f.stands && hips >= 0 && chest >= 0) {
+        std::string what;
+        const Vec3 low = world(hips), top = world(chest);
+        TraceHit hit;
+        for (const int j : r.watched) {
+            const std::string& n = f.model->skeleton.names[size_t(j)];
+            if (j == hips || j == chest) continue;
+            const Vec3 from = n.find("leg") != std::string::npos || n.find("foot") != std::string::npos ? low : top, to = now[size_t(std::find(r.watched.begin(), r.watched.end(), j) - r.watched.begin())];
+            if (game.solids().trace(from, to, kSightContents, hit) && length(to - hit.position) > 3) what = n + " behind a wall";
+            if (what.empty() && n.size() > 4 && n.compare(n.size() - 4, 4, "hand") == 0) {
+                const Vec3 up = top - low;
+                const float t = clampf(dot(to - low, up) / std::max(1.0f, dot(up, up)), 0, 1);
+                if (length(to - low - up * t) < 3.5f) what = n + " in his body";
+            }
+        }
+        if (what != o.stuck) o.stuck = what, o.stuckFor = 0;
+        o.stuckFor += what.empty() ? 0 : kStep;
+        if (o.stuckFor > 2) {
+            if (double& s = stuck_[what + " | " + key]; (s += double(kStep)) < double(kStep) * 1.5 && file_) std::fprintf(file_, "STUCK %s | %s | %s | %s\n", what.c_str(), f.state, key.c_str(), where().c_str());
+        }
+    }
     if (f.talks && r.head >= 0) {
         const Vec3 look = transformVector(place, transformVector((*f.joints)[size_t(r.head)], r.ahead)), to = game.playerEye() - world(r.head);
         const float off = std::acos(clampf(dot(normalize(look), normalize(to)), -1, 1));
@@ -176,7 +199,7 @@ void Gait::look(Game& game, EntityId id, const Frame& f) {
             away_[key] += double(kStep);
         }
     }
-    o.at[1] = std::move(o.at[0]), o.at[0] = std::move(now), o.toes = std::move(toes);
+    o.at[1] = std::move(o.at[0]), o.at[0] = now, o.toes = std::move(toes);
     o.feet = f.feet, o.yaw = f.yaw, o.step = now_;
 }
 
@@ -221,7 +244,7 @@ void Gait::report() const {
     for (const auto& [key, s] : sums_)
         std::fprintf(out, "SUM %s | %.1f s, went %.0f, turned %.0f, planted %.1f s, slid %.0f, straight %.0f, own %.0f, clip %.0f, worst %.2f %s\n", key.c_str(), s.seconds, s.gone, s.turned * 180 / double(kPi), s.planted, s.slid, s.straight, s.own, s.clip, s.worst, s.where.c_str());
     for (const auto& [pair, j] : jumps_) std::fprintf(out, "JUMPS %d | %s | %s\n", j.first, pair.c_str(), j.second.c_str());
-    for (const auto& [name, list] : {std::pair<const char*, const std::map<std::string, double>*>{"NONE", &none_}, {"FLOAT", &floats_}, {"SINK", &sinks_}, {"LOOKS AWAY", &away_}})
+    for (const auto& [name, list] : {std::pair<const char*, const std::map<std::string, double>*>{"NONE", &none_}, {"FLOAT", &floats_}, {"SINK", &sinks_}, {"LOOKS AWAY", &away_}, {"STUCKS", &stuck_}})
         for (const auto& [key, seconds] : *list) std::fprintf(out, "%s %.1f s | %s\n", name, seconds, key.c_str());
     std::fflush(out);
 }
