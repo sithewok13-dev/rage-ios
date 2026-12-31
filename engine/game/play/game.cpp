@@ -1993,13 +1993,18 @@ void Game::unlockSafePlace() {
     // The quiet place, too, may be one that they do not reach, such as a dip. Then the one before it tells, or else where he was right after it.
     bool any = known(safePlace_);
     for (size_t n = earlier_.size(); n > 0 && !any; --n) any = known(earlier_[n - 1].at);
-    if (!any && (lately_.size() >= kLately || !known(lately_.front().feet))) return;
+    // Where they know nothing of the quiet place itself, as inside the first Ark, it is another that they are asked about, or none.
+    // That says nothing with a door beside it that has shut for good.
+    const Locks locks = locksAndArk();
+    constexpr float kDoorNear = 600;
+    const bool unknown = !assets_.nav.findPath(safePlace_, safePlace_, open, scratch, path) || !path.complete;
+    const bool shutBeside = unknown && std::any_of(locks.shut.begin(), locks.shut.end(), [&](const FloorWay::Shut& door) { return door.forGood && lengthSq(door.box.center() - safePlace_) < kDoorNear * kDoorNear; });
+    if (!any && (lately_.size() >= kLately || !known(lately_.front().feet)) && !shutBeside) return;
     const Vec3 last = lately_[end].feet;
     NavOptions now = open;
     // Not what he leaned against as he fell: a search does not end inside of anything.
     std::vector<Aabb> boxes, solid = solids_->obstacles(Mover::Player);
     // Doors are not among them, as most open for whoever comes; these do not.
-    const Locks locks = locksAndArk();
     for (const FloorWay::Shut& door : locks.shut) solid.push_back(door.box);
     for (const auto& door : locks.keys) solid.push_back(door.first);
     std::vector<Aabb> leaned;
@@ -2067,11 +2072,7 @@ void Game::unlockSafePlace() {
             if (in < out && in > 0 && out < 1 && solids_->trace(a + (b - a) * in, a + (b - a) * out, kContentsSolid | kContentsPlayerClip, hit, &what) && what != kNoEntity) past = i;
         }
     }
-    // Where the paths know nothing of the quiet place itself, as inside the first Ark, another one was asked about above. That says
-    // nothing with a door beside it that has shut for good.
-    constexpr float kDoorNear = 600;
-    const bool behind = lengthSq(from - safePlace_) > 1 && std::any_of(locks.shut.begin(), locks.shut.end(), [&](const FloorWay::Shut& door) { return door.forGood && lengthSq(door.box.center() - safePlace_) < kDoorNear * kDoorNear; });
-    if (past == 0 && !behind && leads(from)) return;
+    if (past == 0 && !(shutBeside && lengthSq(from - safePlace_) > 1) && leads(from)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0;
     if (past > 0) shut = end = past;
