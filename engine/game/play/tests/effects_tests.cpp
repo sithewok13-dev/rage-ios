@@ -288,6 +288,35 @@ TEST(nothing_narrow_is_longer_than_it_may_be) {
     CHECK_NEAR(double(shown(4)), 10.0, 0.1);
 }
 
+// The lamps of a charge at a door: their material switches the colour on and off, not the particle.
+TEST(a_lamp_blinks_as_its_material_says) {
+    ParticleDef d;
+    std::string error;
+    CHECK(parseParticle("{\n \"stage\" {\n count 1\n material m\n time constant \"20.0\"\n sizeX constant \"5.0\"\n }\n}", {}, d, error) && d.stages.size() == 1);
+    d.stages[0].sceneMaterial = 0;
+    ParticlePlay p;
+    const auto red = [&](double age) {
+        DynamicFrame frame;
+        p.age = age;
+        CHECK(drawParticles(d, p, frame) == 1);
+        return frame.sprites.at(0).color.x;
+    };
+    const float steady = red(1);
+    auto table = std::make_shared<MotionTable>();
+    table->points = {{0, 1}, {0.5f, 0}}, table->snap = true;
+    Motion::Step often, look;
+    often.kind = Motion::Step::Kind::Multiply, often.a.kind = Motion::Term::Kind::Time, often.b.number = 2;
+    look.kind = Motion::Step::Kind::Table, look.a.kind = Motion::Term::Kind::Step, look.a.step = 0, look.table = table, look.into = -1;
+    auto m = std::make_shared<MaterialMotion>();
+    m->color = Motion(Vec4{1, 1, 1, 1});
+    CHECK(m->color.add(often) && m->color.add(look) && m->color.moves());
+    m->colored = true, d.stages[0].blinks = m;
+    for (const double turn : {0.0, 0.5, 7.0}) {
+        CHECK_NEAR(double(red(turn + 0.1)), double(steady), 1e-4);
+        CHECK(red(turn + 0.4) == 0);
+    }
+}
+
 TEST(shots_in_quick_succession_flash_less) {
     CHECK_NEAR(double(ownFlashSize(false, 100)), 1.6, 1e-5);
     CHECK_NEAR(double(ownFlashSize(false, 0.33f)), 1.0, 1e-5);
