@@ -47,10 +47,19 @@ public:
     ~SoftwarePages();
     // Moves to a view and copies pages in: at most `most`, or everything that the view asks for.
     void update(const PageStreamer::View& view, const std::vector<PagePlan::Dynamic>& dynamic = {}, size_t most = SIZE_MAX);
-    void addFeedback();  // reports the pages that sample() wanted since the last call
+    void addFeedback(std::vector<PageStreamer::Seen>* copy = nullptr);  // reports the pages that sample() wanted since the last call
     // Derivatives per pixel. `shine`: of the second picture, if there is one.
     Vec4 sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy, Vec4* shine = nullptr) const;
     PageStreamer& streamer() { return streamer_; }
+
+    // How much coarser the pages are than in `whole`, where all have come: of the pixels that sample() was asked for since the
+    // last call, how many looked at one, how many by one level or more, and by two or more. A small picture can stand for one
+    // `scale` times as fine. For one drawing at a time.
+    struct Late {
+        size_t pixels = 0, some = 0, much = 0;
+    };
+    void compareWith(const SoftwarePages* whole, float scale) { whole_ = whole, scale_ = scale; }
+    Late late();
 
 private:
     struct Tile;
@@ -58,6 +67,8 @@ private:
     PageStreamer streamer_;
     std::vector<std::vector<std::unique_ptr<Tile>>> tiles_;  // by pool and slot
     std::unique_ptr<Wishes> wishes_;
+    const SoftwarePages* whole_ = nullptr;
+    float scale_ = 1;
 };
 PageStreamer::View streamingView(const RenderParams& params);
 

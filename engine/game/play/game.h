@@ -397,7 +397,13 @@ public:
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
+    // Lays what is large and flat on the ground as it is there, with its ups and downs. `level`: where a step, a wall
+    // or a stone rises from a level floor, it goes on inside of that, instead of up it or ending before it.
+    void layOnGround(Sprite& s, bool level = false) const;
     void placePlayer(Vec3 feet, float yaw);
+    // For looking through a level by program: what keeps somebody who stands there and looks at this thing from using or
+    // taking it, whether it offers itself now or not. Empty: nothing does.
+    std::string keepsFrom(Vec3 feet, const Entity& e) const;
     Vec3 gripOf(const Entity& e) const;  // where one takes hold of it, or looks to use it
     // What takes the player from the floor below `from` to that below `to` once he uses the lever, for finding the way.
     void addRide(EntityId lever, Vec3 from, Vec3 to);
@@ -469,7 +475,15 @@ public:
     };
     std::vector<Dummy> dummies;
     const Dummy* dummyOf(EntityId id) const;
-    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity, bool atHead = false);
+    // `counts`: as a shot of the player's own, see aim().
+    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity, bool atHead = false, bool counts = false);
+    // How often the player shot a gun or threw a wingstick here, and how many of those met somebody or something that minds.
+    struct Aim {
+        int shots = 0, hits = 0;
+    };
+    Aim aim() const { return aim_; }
+    uint32_t struck() const { return struck_; }  // goes up with all that the player strikes
+    void countHit() { ++aim_.hits; }
     uint64_t nextSoundOwner() { return ++soundOwner_; }  // no entity has it, nor does anything add to it what others have
     Bandit* banditAt(EntityId id);
     // Things of the level that mind being shot, on the way of something from a to b, where it was stopped.
@@ -610,9 +624,6 @@ private:
     // game_effects.cpp
     void throwOwnCase();
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
-    // Lays what is large and flat on the ground as it is there, with its ups and downs. `level`: where a step, a wall
-    // or a stone rises from a level floor, it goes on inside of that, instead of up it or ending before it.
-    void layOnGround(Sprite& s, bool level = false) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
     void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware);  // deeds.cpp
@@ -896,6 +907,8 @@ private:
     std::set<EntityId> containers_;                       // that have not been opened
     std::vector<Projectile> flying_, launched_;
     FlightTrail trails_;
+    Aim aim_;
+    uint32_t struck_ = 0;
     bool fliesNow_ = false;  // each has its turn: what it launches joins them only afterwards
     std::vector<std::pair<EntityId, ClipVolume>> waters_;  // that a current can go through; read when it first does
     bool watersKnown_ = false;

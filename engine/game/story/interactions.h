@@ -20,6 +20,7 @@ struct Interaction {
     std::string messageVo;
     bool messageOnce = true;  // the message is over once it has been heard
     std::string job;          // offered, followed and paid here
+    bool late = false;        // still paid when the time in which it is offered is over, see markElsewhere
     bool elsewhere = false;   // but paid by somebody else, see markElsewhere
     std::string offerVo, endVo, byeVo, progressVo, completeVo;
     std::string trigger;      // entity to activate after the message

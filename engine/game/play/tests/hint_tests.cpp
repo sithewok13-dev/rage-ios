@@ -486,7 +486,7 @@ TEST(who_faces_a_lock_hears_how_to_make_what_it_takes) {
 TEST(who_carries_the_letter_hears_once_what_it_ends) {
     const std::string radio = "jobs/wasteland1/outrigger/repair_radio_tower", signal = "jobs/wasteland1/outrigger/signaling_the_guard_tower";
     const std::string gun = "There is still a shotgun to earn: repair the radio tower for A man in the Outrigger settlement. That job is gone once the Mayor has the message.";
-    const std::string fetch = "Get your shotgun from A man in the Outrigger settlement before the Mayor has the message. After that it is lost.";
+    const std::string fetch = "Get your shotgun from A man in the Outrigger settlement.";
     const std::string plan = "There is still a recipe to earn: signal the guard tower for the Outrigger settlement. That job is gone once the Mayor has the message.";
     for (const int kind : {0, 1, 2, 3, 4, 5}) {  // not begun; not handed in; the second; both done; he has the gun; no letter
         Outfitter r("game/wasteland1/wasteland1", "jobs/wasteland1/hagar/dans_message");

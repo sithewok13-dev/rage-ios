@@ -475,8 +475,8 @@ private:
             std::string who = d ? g.assets().strings.get(d->text("completeNPCName"), "") : "";
             if (const size_t at = who.rfind(" Outrigger"); at != std::string::npos) who.erase(at);  // called after the settlement, which is named anyway
             const std::string from = (who.empty() ? std::string() : who + " in ") + "the Outrigger settlement";
-            h.touch = is == JobState::ReadyToTurnIn ? "Get your " + std::string(e.pays) + " from " + from + " before the Mayor has the message. After that it is lost."
-                                            : "There is still a " + std::string(e.pays) + " to earn: " + e.what + " for " + from + ". That job is gone once the Mayor has the message.";
+            h.touch = is == JobState::ReadyToTurnIn ? "Get your " + std::string(e.pays) + " from " + from + "."
+                                            : "There is still a " + std::string(e.pays) + " to earn: " + e.what + " for " + from + "." + (is == JobState::Accepted ? "" : " That job is gone once the Mayor has the message.");
             h.pad = h.touch;
             if (is != JobState::Failed && g.inventory().count(e.pay) == 0) want(g, std::move(h));
             return;  // the next one is there only after this one
@@ -494,7 +494,7 @@ private:
         if ((data == JobState::ReadyToTurnIn || data == JobState::Completed) && jobs.state(kFlight) == JobState::None && (level == kFirstCountry || level == kFirstTown) &&
             jobs.state(kRivalAfter) == JobState::Completed && race != JobState::Completed) {
             h.name = kLastCall + std::string("starky");
-            h.touch = race == JobState::ReadyToTurnIn ? "Get your prize from Starky in Wellspring before you leave for Subway Town. After that it is lost."
+            h.touch = race == JobState::ReadyToTurnIn ? "Get your prize from Starky in Wellspring."
                                                       : "Starky in Wellspring still wants to race you, for a ram for your Cuprino. That race is gone once you leave for Subway Town, where the story goes on next.";
         } else if (jobs.state(kBridge) == JobState::Accepted) {
             Deeds* const d = g.deeds();

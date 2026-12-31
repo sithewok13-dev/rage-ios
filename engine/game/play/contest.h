@@ -23,10 +23,14 @@ public:
         int prizes = 0;         // dollars won besides
         bool over = false, paid = false;
         int handed = 0;         // of its dollars, once it is paid
+        int shots = 0, hits = 0;  // from the hand: with guns and wingsticks. Blows and turrets do not count
         int forScore() const { return score * perScore; }
         // How many dollars there are for being faster than par is a guess: one for each second.
         int forTime() const { return over && par > 0 && seconds < par ? int(par - seconds) : 0; }
-        int total() const { return forScore() + forTime() + prizes; }
+        int accuracy() const { return shots > 0 ? int(int64_t(std::min(hits, shots)) * 100 / shots) : 0; }  // percent
+        // All of them hits: a hundred dollars. That fewer bring a dollar for each percent is a guess.
+        int forAccuracy() const { return over ? accuracy() : 0; }
+        int total() const { return forScore() + forTime() + forAccuracy() + prizes; }
     };
 
     // A round begins. One of the same name as the last goes on with a clock from zero: first only prizes, then enemies.
@@ -34,6 +38,7 @@ public:
     void stop();                 // the clock and the round
     void scored() { if (Round* r = now()) ++r->score; }
     void prize(int dollars) { if (Round* r = now()) r->prizes += dollars; }
+    void aimed(int shots, int hits) { if (Round* r = now(); r && !r->over) r->shots += shots, r->hits += hits; }
     void tick(float seconds) { if (!rounds_.empty() && !rounds_.back().over) rounds_.back().seconds += seconds; }
     // The dollars to hand out for the last round; the second time only what was won since.
     int pay();
@@ -43,7 +48,7 @@ public:
     const std::vector<Round>& rounds() const { return rounds_; }
     int planned() const { return planned_; }  // rounds in all; 0: unknown
     int total() const;
-    void io(StateIo& io);  // for saving
+    void io(StateIo& io, bool aims = true);  // for saving; `aims`: with how often he hit
     // One line for the display while it is running, empty when not.
     std::string line(const std::function<std::string(const std::string&)>& text) const;
 

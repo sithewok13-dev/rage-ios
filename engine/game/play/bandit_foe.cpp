@@ -84,8 +84,8 @@ void Bandit::watchFoe(Game& game, float dt) {
             }
         // The player is who everybody else waits for.
         if (pick == kNoEntity && !machine && !friendly_) pick = world.player();
-        // From afar it has to look for him again while it fires at the place he may be at.
-        const Entity* other = game.stand() && pick != kNoEntity && pick != world.player() ? world.get(pick) : nullptr;
+        // Its orders may have it fire at a mere spot, where he may be: it has to look for him again meanwhile.
+        const Entity* other = (game.stand() || foe_.spot) && pick != kNoEntity && pick != world.player() ? world.get(pick) : nullptr;
         foeShows_ = other && length(other->origin - motion_.feet) < reach && game.solids().sees(from, other->origin + Vec3{0, 0, 60});
         if (pick != foe_.id || machine != foe_.machine) {
             foe_.id = pick, foe_.machine = machine, sees_ = false;
@@ -148,6 +148,18 @@ void Bandit::turnOn(Game& game, EntityId who) {
     foe_.id = who, foe_.machine = nullptr, foeWait_ = kLookAgain;
     lastKnown_ = other->origin, sinceSeen_ = 0;
     enter(game, State::Notice);
+}
+
+// Somebody at peace with whoever hurts him: some bear it, others have an enemy from then on. Only he himself, and any
+// drop at all is enough, since nothing lies between being at peace and not.
+void Bandit::resent(Game& game, EntityId who) {
+    const Entity* other = game.world().get(who);
+    if (traits_.resents <= 0 || dead() || who == entity_ || !other || !other->actor || game.sides().attitude(game.world(), entity_, who) != Attitude::Neutral) return;
+    Side now = game.sides().side(game.world(), entity_);
+    now.own.insert(now.own.begin(), {game.sides().side(game.world(), who).faction, Attitude::Despise});
+    game.sides().swap(entity_, now);
+    game.log("resents " + game.world().get(entity_)->name);
+    foeWait_ = 0;
 }
 
 // Whether something along this way meets the one it fights.

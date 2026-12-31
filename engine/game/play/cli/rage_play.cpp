@@ -37,6 +37,7 @@
 #include "engine/game/play/deeds.h"
 #include "engine/game/play/hints.h"
 #include "engine/game/race/race_part.h"
+#include "engine/game/play/cli/company.h"
 #include "engine/game/play/cli/fall_report.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/cli/courier.h"
@@ -144,6 +145,7 @@ const char* kUsage =
     "                 of them, a line each, for heard.py; not together with --asks\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --phone        the sound as for the loudspeaker of a phone, not for headphones\n"
+    "  --late N       what is seen blurred since its pages are not there yet, with N of them taken for each of 30 pictures a second (the app: 48)\n"
     "  --jumps        what jumps on the way where a shape for another distance is taken: drawn twice at every 12th step, and saved\n"
     "                 as jump_*a.png and b.png if it is much\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
@@ -179,6 +181,7 @@ const char* kUsage =
     "  --shuts-after SECONDS  with --falls-behind: how soon he falls, 3 if not given; where he wakes up may hang on it\n"
     "  --keep-shuts FOLDER  with --falls-behind: a save each from before that fall and from after it, to go on from\n"
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
+    "  --company      for each level: how those on the player's side fare in a fight, and whom of the others he has to look for\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
     "  --faults       tells of enemies who slide, stand in a wall, shoot through closed things and the like\n"
@@ -590,7 +593,8 @@ public:
     };
     std::map<std::string, Flow> flows;
     std::string flowsOf;
-    bool ledger = false;
+    bool ledger = false, companyToo = false;
+    Company company;
     std::optional<Shown> shown;
     Deeds deeds;            // over all runs with the same file, or of this run
     std::string deedsFile;
@@ -622,6 +626,7 @@ public:
 
     bool begin(std::string& error, bool again) {
         if (ledger && game && !again) printLedger();
+        if (companyToo && game && !again) company.end();
         unsaved = 0;
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());
@@ -645,7 +650,7 @@ public:
 
     bool load(std::string& error) {
         // What depended on the last level goes before it does.
-        bot.reset(), sound.reset(), game.reset(), pages.reset();
+        bot.reset(), sound.reset(), game.reset(), pages.reset(), late.reset(), whole.reset();
         frame = DynamicFrame(), scene = Scene(), decoded.clear(), meter.clear();
         auto now = [] { return std::chrono::steady_clock::now(); };
 #ifdef __GLIBC__
@@ -1464,6 +1469,7 @@ public:
         still = time() > before ? 0 : still + 1;
         credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
         if (still > 60000 && ledger) printLedger();
+        if (still > 60000 && companyToo) company.end();
         if (still > 60000 && credits && watcher) watcher->report();
         if (still > 60000 && credits && losses) printLosses();
         if (still > 60000 && credits) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
@@ -1479,6 +1485,7 @@ public:
         if (asks && steps % 7 == 0) askAll();
         if (collects > 0 && log && steps % 150 == 0) cardWays();
         if (ledger && steps % 6 == 0) account();
+        if (companyToo) company.step(*game, in, campaign ? campaign->map() : level);
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (fallsBehind && steps % 30 == 0) fallBehind();
         if (robbed > 0 && steps % size_t(robbed * kTicksPerSecond) == 0 && game->playerAlive() && !game->driving() && !game->screen()) game->emptyBag();
@@ -1534,6 +1541,7 @@ public:
             }
         }
         if (jumps > 0 && steps % jumps == 0) measureJumps();
+        if (latePages > 0 && steps % 2 == 0) measureLate();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
             std::snprintf(name, sizeof name, "film_%04d", filmed++);
@@ -1680,6 +1688,48 @@ public:
         return renderSoftware(scene, p, nullptr, pages.get());
     }
 
+    // What is seen blurred because its pages have not come yet. As in the app 30 times a second a few pages are taken and a small
+    // picture tells what is seen, only that here the readers have as much time as they want: `latePages` is all that holds them up.
+    void measureLate() {
+        constexpr float kHigh = 1080;  // of the picture that the small one stands for
+        const GameView v = game->picture();
+        if (game->hud().fade >= 1) return;
+        game->draw(frame), frame.viewModel.clear(), frame.sprites.clear();
+        RenderParams p;
+        p.width = 160, p.height = 76, p.threads = 2, p.supersample = 1;
+        p.eye = v.eye, p.view = viewMatrix(v), p.fovY = v.fovY, p.nearPlane = 0.05f * assets.unitsPerMeter, p.time = time(), p.dynamic = &frame, p.quality = quality;
+        PageStreamer::View view = streamingView(p);
+        view.pixelsPerRadian *= kHigh / float(p.height);
+        DynamicDraws draws;
+        draws.build(scene);
+        draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(p.width) / float(p.height), p.nearPlane) * p.view, p.eye);
+        const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
+        if (!late) {
+            late = std::make_unique<SoftwarePages>(scene, 2), whole = std::make_unique<SoftwarePages>(scene, 2);
+            late->compareWith(whole.get(), kHigh / float(p.height));
+            late->streamer().setView(view, moving);
+            while (late->streamer().stats().loaded < 1536 && late->streamer().wait()) late->update(view, moving, 64);  // kFirstPages of the app
+        }
+        late->update(view, moving, size_t(latePages)), whole->update(view, moving);
+        renderSoftware(scene, p, nullptr, late.get());
+        const SoftwarePages::Late l = late->late();
+        std::vector<PageStreamer::Seen> seenNow;
+        if (steps % 12 == 0) late->addFeedback(&seenNow), whole->streamer().addFeedback(seenNow);  // kFeedbackEvery of the app
+        if (log) { const auto st = late->streamer().stats(); std::printf("%8.2f  LATE seen %zu waiting %zu missing %zu loaded %zu wanted %zu cap %zu read %zu plan %.0f some %.2f much %.2f sharp %.2f\n", time(), seenNow.size(), st.waiting, st.missing, st.loaded, st.wanted, st.capacity, st.read, double(st.planMs), double(l.some) / double(l.pixels), double(l.much) / double(l.pixels), double(st.sharpness)); }
+        if (!l.pixels) return;
+        const double some = double(l.some) / double(l.pixels), much = double(l.much) / double(l.pixels);
+        const auto say = [&](const char* what, const auto& s) { std::printf("%8.2f  %s %.2f s, at worst %.0f %% of the picture, %.1f %% on average and %.1f %% by two levels or more\n", time(), what, double(s.count) / 30, s.worst * 100, s.some * 100 / double(s.count), s.much * 100 / double(s.count)); };
+        for (auto* s : {&lateNow, &lateAll}) {
+            if (s == &lateNow && some < 0.02) {
+                if (s->count > 5) say("late pages for", *s), std::printf("          until %.0f,%.0f,%.0f yaw %.0f, %zu waiting\n", double(v.eye.x), double(v.eye.y), double(v.eye.z), double(v.yaw * 180 / kPi), late->streamer().stats().waiting);
+                *s = {};
+                continue;
+            }
+            s->worst = std::max(s->worst, some), s->some += some, s->much += much, ++s->count;
+        }
+        if (steps % 600 == 0) say("late pages in all of", lateAll);
+    }
+
     // The same moment drawn twice: with the shapes for the distance chosen from here, and from where the eye was the last
     // time. What differs is what jumps on the way, and nothing else.
     void measureJumps() {
@@ -1714,12 +1764,15 @@ public:
         const float share = float(all) / (640 * 360) * 100;
         std::printf("%8.2f  jump %.3f %% of the picture, most at %u,%u %.0f %%, on %.0f units of way, from %.0f,%.0f,%.0f yaw %.1f, before %.0f,%.0f,%.0f\n", time(), double(share), x, y, double(most) / (kCell * kCell) * 100, double(way),
                     double(v.eye.x), double(v.eye.y), double(v.eye.z), double(v.yaw * 180 / kPi), double(was.x), double(was.y), double(was.z));
-        if (most < kCell * kCell / 4 && share < 0.3f) return;
+        if (most < kCell * kCell / 4 && share < 0.2f) return;
         char name[48];
         std::snprintf(name, sizeof name, "jump_%06.0f_", time() * 100);
         writePng(out + "/" + name + "a.png", before), writePng(out + "/" + name + "b.png", now);
     }
     int jumps = 0;
+    int latePages = 0;  // taken with each picture, 30 a second
+    std::unique_ptr<SoftwarePages> late, whole;  // of measureLate(): as the app has them, and with all that there is room for
+    struct { double since = -1, worst = 0, some = 0, much = 0; size_t count = 0; } lateNow, lateAll;
     Vec3 lastChosen;
     const Vec3* chosenFrom = nullptr;
 
@@ -2238,6 +2291,7 @@ int main(int argc, char** argv) {
         else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
         else if (o == "--knows-shields") s.knowsShields = true;
         else if (o == "--ledger") s.ledger = true;
+        else if (o == "--company") s.companyToo = true;
         else if (o == "--falls-behind") s.fallsBehind = true;
         else if (o == "--shuts-within" && i + 1 < argc) s.shutsWithin = float(std::atof(argv[++i]));
         else if (o == "--shuts-of") s.shutsOnly.insert(next());
@@ -2265,6 +2319,7 @@ int main(int argc, char** argv) {
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
         else if (o == "--jumps") s.jumps = 12;
+        else if (o == "--late") s.latePages = std::max(1, std::atoi(next()));
         else if (o == "--calm") s.calm = true;
         else if (o == "--brightness") s.brightness = float(std::atof(next()));
         else if (o == "--warm") s.warm = std::clamp(std::atoi(next()), 0, 6);
@@ -2303,7 +2358,7 @@ int main(int argc, char** argv) {
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
-    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || s.jumps || loads;
+    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || s.jumps || s.latePages || loads;
 #ifdef __linux__
     for (int k = 3; k < i; ++k) {
         const std::string o = argv[k];
@@ -5571,6 +5626,43 @@ int main(int argc, char** argv) {
                 std::printf("%8.2f  %s in %s: from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", s.time(), stays ? "STAYS" : "gets out", e ? e->name.c_str() : "?", double(at.x), double(at.y), double(at.z), double(p.x), double(p.y), double(p.z));
             }
             std::printf("rests: %zu things that move, inside of %d, stays in %d\n", all.size(), in, held);
+        } else if (c == "reaches") {
+            // From where, if from anywhere, each of the things named in a file can be used or taken: by its place alone.
+            std::ifstream file(word());
+            const Capsule person;
+            for (std::string name; std::getline(file, name);) {
+                // Also those whose layer is not there yet, which find() passes over.
+                const auto& all = s.game->world().entities();
+                const auto it = std::find_if(all.begin(), all.end(), [&](const Entity& o) { return o.name == name; });
+                const Entity* const e = it == all.end() ? nullptr : &*it;
+                if (!e) {
+                    std::printf("REACH %s: not in the level\n", name.c_str());
+                    continue;
+                }
+                Vec3 at = !e->fields.text("inventoryDecl").empty() ? e->origin : s.game->gripOf(*e);
+                if (e->clipBounds.valid() && length(e->clipBounds.center() - at) > 300) at = e->clipBounds.center();
+                std::map<std::string, int> why;
+                bool found = false;
+                Vec3 stands;
+                const LevelSolids::Query query(s.game->solids(), Mover::Player, s.game->world().player());
+                const auto keeps = [&](Vec3 from) -> std::string {
+                    TraceHit ground;
+                    if (!s.game->solids().trace(from, from - Vec3{0, 0, 260}, kContentsSolid | kContentsPlayerClip, ground)) return "no floor";
+                    if (ground.normal.z < 0.7f) return "too steep";
+                    stands = ground.position + Vec3{0, 0, 1};
+                    Contact wall;
+                    return query.deepest(person, stands + Vec3{0, 0, 2}, 2, wall) ? "no room" : s.game->keepsFrom(stands, *e);
+                };
+                for (const float far : {40.f, 20.f, 60.f, 80.f, 100.f, 120.f, 150.f})
+                    for (int k = 0; k < 72 && !found; ++k) {
+                        const float turn = float(k / 3) * kPi / 12, up[] = {60, 20, 120};
+                        const std::string what = keeps(at + Vec3{std::cos(turn) * far, std::sin(turn) * far, up[k % 3]});
+                        if (found = what.empty(); !found) ++why[what];
+                    }
+                std::string reasons;
+                for (const auto& [what, n] : why) reasons += " " + what + " " + std::to_string(n) + ";";
+                std::printf("REACH %s %s %s%s%s at (%.0f %.0f %.0f):%s\n", found ? "ok" : "NOWHERE", name.c_str(), e->className.c_str(), e->active ? "" : " not there yet", e->hidden ? " hidden" : "", double(at.x), double(at.y), double(at.z), found ? "" : reasons.c_str());
+            }
         } else if (c == "blocks") {
             // What stands in the player's way here, apart from the level itself.
             const Vec3 at = s.game->playerFeet();
@@ -6155,6 +6247,7 @@ int main(int argc, char** argv) {
     if (s.log && s.game)
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
     if (s.ledger) s.printLedger();
+    if (s.companyToo) s.company.end();
     if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
     if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; of light alone, without what moves by itself, %.1f and %d; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.lightMost), s.lightSeconds, double(s.faintMost), s.faintSeconds);
     if (s.watcher) s.watcher->report();
