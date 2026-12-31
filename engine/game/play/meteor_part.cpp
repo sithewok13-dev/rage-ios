@@ -46,17 +46,19 @@ public:
         for (const char* c : {"idVehicleMeteorRunEncounter", "idVehicleMeteorShowerEncounter"}) w.registerClass(c, [] { return std::make_unique<MeteorLogic>(); });
     }
 
-    // Whoever left in the middle of it, or saved before there were any to collect, may try again.
+    // It goes on with the time that was left. Whoever has the job without that left in the middle of it, or an earlier version saved it.
     void begin(Game& g) override {
+        const Was was = std::exchange(was_, {});
+        if (const Entity* self = g.world().get(was.self); self && isOne(*self) && g.world().jobs().state(jobOf(g, *self)) == JobState::Accepted) start(g, *self), goOn(g, was);
         for (const Entity& e : g.world().entities())
-            if (isOne(e) && g.world().jobs().state(jobOf(g, e)) == JobState::Accepted) g.world().applyJob(jobOf(g, e), JobState::Failed);
+            if (isOne(e) && e.id != self_ && g.world().jobs().state(jobOf(g, e)) == JobState::Accepted) g.world().applyJob(jobOf(g, e), JobState::Failed);
     }
 
     void event(Game& g, const Event& e) override {
         if (e.type == Event::Type::LevelTransition && self_ != kNoEntity) return end(g, false);
         if (e.type != Event::Type::Signal || e.text != "meteors") return;
         // More triggers with the same target lie round the place, and wait until the first was driven through.
-        if (self_ != kNoEntity) return e.entity == self_ && passed_ > 1 ? end(g, shower_ && mine() > 0) : void();
+        if (self_ != kNoEntity) return e.entity == self_ && since_ > 1 ? end(g, shower_ && mine() > 0) : void();
         const Entity* self = g.world().get(e.entity);
         // Its trigger may be driven through again when all is over.
         if (self && isOne(*self) && g.world().jobs().state(jobOf(g, *self)) == JobState::Accepted) start(g, *self);
@@ -65,7 +67,7 @@ public:
     void step(Game& g, const GameInput&) override {
         note_.clear();
         if (self_ == kNoEntity) return;
-        passed_ += kStep;
+        passed_ += kStep, since_ += kStep;
         down_ = g.playerAlive() ? 0 : down_ + kStep;
         for (Meteor& m : all_) fall(g, m);
         if (g.playerAlive()) collect(g, g.driving() ? g.car()->vehicle.middle() : g.playerFeet() + Vec3{0, 0, 40}, Meteor::State::Mine);
@@ -89,7 +91,20 @@ public:
     std::string note() override { return note_; }
     bool hurries() const override { return !shower_; }
     bool busy() override { return self_ != kNoEntity; }
-    bool mayLeave() override { return true; }  // it starts over, see begin
+    bool mayLeave() override { return true; }  // it is lost then, see event
+
+    void state(StateIo& io) override {
+        if (!io.reading() && self_ == kNoEntity) return;
+        Was w;
+        if (!io.reading()) w = {self_, passed_, clock_, all_};
+        uint8_t layout = 1;
+        io.io(layout);
+        if (layout != 1) return io.fail();
+        io.io(w.self), io.io(w.passed), w.clock.state(io);
+        w.all.resize(io.count(w.all.size(), 17));
+        for (Meteor& m : w.all) io.enumeration(m.state, Meteor::State::Theirs), io.io(m.at), io.io(m.height), io.io(m.looks);
+        if (io.reading() && !io.failed()) was_ = std::move(w);
+    }
 
     // In a row the next one, wherever it is by now; of a shower the nearest that has come down.
     bool goal(Game& g, Vec3& to) override {
@@ -118,6 +133,28 @@ public:
     }
 
 private:
+    struct Was {
+        EntityId self = kNoEntity;
+        float passed = 0;
+        RunClock clock;
+        std::vector<Meteor> all;  // only what start() does not know
+    };
+    // What start() has set up, as it was when it was saved. What does not fit begins anew.
+    void goOn(Game& g, const Was& was) {
+        if (self_ == kNoEntity || was.all.size() != all_.size() || !std::isfinite(was.passed)) return;
+        std::vector<Meteor> now;
+        for (const Meteor& w : was.all) {
+            const auto m = std::find_if(all_.begin(), all_.end(), [&](const Meteor& a) { return a.looks == w.looks; });
+            if (m == all_.end() || !std::isfinite(w.at) || !std::isfinite(w.height)) return;
+            now.push_back(*m);
+            now.back().state = w.state, now.back().at = clampf(w.at, 0, 600), now.back().height = clampf(w.height, 0, 20000);
+        }
+        all_ = std::move(now), clock_ = was.clock, passed_ = clampf(was.passed, 0, 7200);
+        for (const Meteor& m : all_)
+            if (m.state == Meteor::State::Falling) g.sound(falling_, m.ground, kSound + m.looks);
+        g.log("meteors: they go on");
+    }
+
     size_t mine() const { return size_t(std::count_if(all_.begin(), all_.end(), [](const Meteor& m) { return m.state == Meteor::State::Mine; })); }
     static bool isOne(const Entity& e) { return e.className == "idVehicleMeteorRunEncounter" || e.className == "idVehicleMeteorShowerEncounter"; }
     static bool closer(const Meteor& a, const Meteor& b, Vec3 to) {
@@ -132,7 +169,7 @@ private:
     void start(Game& g, const Entity& e) {
         shower_ = e.className == "idVehicleMeteorShowerEncounter";
         all_.clear(), rocks_.clear(), rivals_ = e.fields.names("ai"), away_ = e.fields.text("runawayPoint");
-        passed_ = down_ = 0, sent_ = SIZE_MAX;
+        passed_ = since_ = down_ = 0, sent_ = SIZE_MAX;
         for (const Field* f : e.fields.list(shower_ ? "meteorInfo" : "checkpoints")) {
             const Entity* spot = g.world().find(f->text("info"));
             if (!spot || all_.size() >= 64) continue;
@@ -235,6 +272,8 @@ private:
     std::vector<std::string> rocks_, rivals_;
     std::string lying_, item_, falling_, landed_, taken_, away_, what_, note_;
     RunClock clock_;
+    Was was_;  // until begin()
+    float since_ = 0;  // seconds since it began, or was loaded
     float passed_ = 0, down_ = 0, scale_ = 1, reach_ = 280;
     size_t sent_ = SIZE_MAX;  // where the bandit was sent last
 };
