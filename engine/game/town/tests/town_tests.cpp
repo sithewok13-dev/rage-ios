@@ -1,5 +1,6 @@
 // Shops, workbench, upgrades and the games of the towns, with made-up goods.
 #include <algorithm>
+#include <array>
 
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
@@ -238,21 +239,26 @@ TEST(town_clothes_and_plates) {
 TEST(town_dice_odds) {
     std::mt19937 rng(7);
     int64_t in = 0, out = 0;
-    int won = 0;
+    std::array<int, 4> ended{};  // won after so many rolls; at last: lost
     for (int i = 0; i < 40000; ++i) {
         Tombstones t;
         t.start();
         int before = 4;
         while (t.phase() == Tombstones::Phase::Playing) {
             t.roll(rng);
-            CHECK(t.standing() <= before && t.rolls() <= 3);
+            // All four are thrown every time, also for those who are down already.
+            int hits = 0;
+            for (int d = 0; d < Tombstones::kDice; ++d) CHECK(t.face(d) != Tombstones::Face::None), hits += t.face(d) == Tombstones::Face::Hit;
+            CHECK(hits == t.hits() && t.standing() == std::max(0, before - hits) && t.rolls() <= 3);
+            for (int m = 0; m < Tombstones::kMutants; ++m) CHECK(t.down(m) == (m < 4 - t.standing()));
             before = t.standing();
         }
-        in += 5, out += t.payout(5), won += t.payout(5) > 0;
-        CHECK((t.payout(5) > 0) == (t.standing() == 0));
+        in += 5, out += t.payout(5), ++ended[size_t(t.payout(5) ? t.rolls() - 1 : 3)];
+        CHECK(t.payout(5) == (t.standing() > 0 ? 0 : t.rolls() == 1 ? 50 : t.rolls() == 2 ? 20 : 5));
     }
-    CHECK_NEAR(double(won) / 40000, 0.245, 0.02);
-    CHECK_NEAR(double(out) / double(in), 0.85, 0.06);  // the house wins
+    static constexpr double kOdds[] = {0.0123, 0.2463, 0.3483, 0.3931};
+    for (size_t i = 0; i < 4; ++i) CHECK_NEAR(double(ended[i]) / 40000, kOdds[i], 0.01);
+    CHECK_NEAR(double(out) / double(in), 1.457, 0.06);
     Tombstones idle;
     idle.roll(rng);
     CHECK(idle.rolls() == 0 && idle.payout(5) == 0);
@@ -273,6 +279,40 @@ TEST(town_fillet_by_a_perfect_player) {
     CHECK(f.phase() == Fillet::Phase::Won && f.round() == Fillet::kRounds && f.pot(10) == 70);
 }
 
+TEST(town_fillet_rounds_can_be_learned) {
+    // What is marked, in the order in which it is stabbed, for two games with other dice.
+    const auto play = [](uint32_t seed, float& longest) {
+        std::mt19937 rng(seed);
+        Fillet f;
+        f.start(rng);
+        std::vector<std::vector<int>> out(1);
+        float time = 0;
+        for (int i = 0; i < 60 * 600 && f.phase() != Fillet::Phase::Won; ++i, time += 1 / 60.0f) {
+            f.step(1 / 60.0f, rng);
+            const int m = f.marked();
+            if (f.phase() == Fillet::Phase::Playing && std::fabs(f.knife() - float(m)) < 0.2f) f.stab(rng), out.back().push_back(m), CHECK(m >= 0 && m < Fillet::kSpaces);
+            if (f.phase() == Fillet::Phase::Choice) f.ride(rng), out.emplace_back(), longest = std::max(longest, time), time = 0;
+        }
+        longest = std::max(longest, time);
+        return out;
+    };
+    float longest = 0;
+    const auto a = play(3, longest), b = play(4, longest);
+    CHECK(a.size() == size_t(Fillet::kRounds) && b.size() == a.size());
+    for (size_t r = 0; r < std::min(a.size(), b.size()); ++r) {
+        CHECK(int(a[r].size()) == Fillet::kStabs[r] && b[r].size() == a[r].size());
+        CHECK((a[r] == b[r]) == (r + 1 < a.size()));  // only the last is by chance
+        for (size_t i = 1; i < a[r].size(); ++i) CHECK(std::abs(a[r][i] - a[r][i - 1]) >= 2);
+    }
+    CHECK(longest < 45);
+    // A strike does not move the mark on.
+    std::mt19937 rng(3);
+    Fillet f;
+    f.start(rng);
+    while (f.phase() == Fillet::Phase::Warmup) f.step(1 / 60.0f, rng);
+    const int m = f.marked();
+    CHECK(f.stab(rng) == Fillet::Hit::Finger && f.marked() == m && f.toGo() == Fillet::kStabs[0]);
+}
 TEST(town_fillet_strikes_and_waiting) {
     std::mt19937 rng(3);
     Fillet f;
@@ -290,13 +330,16 @@ TEST(town_strum_by_somebody_who_listens) {
     g.start(rng);
     CHECK(g.pot(10) == 10 && g.next(10) == 14);
     int64_t before = 10;
+    std::vector<int> tune;  // of the round before
     for (int round = 1; round <= Strum::kRounds; ++round) {
         std::vector<int> heard;
         for (int i = 0; i < 60 * 30 && g.phase() == Strum::Phase::Listening; ++i) {
             CHECK(g.play(0) == Strum::Hit::None);  // it is not our turn
             if (const int n = g.step(1 / 60.0f); n >= 0) heard.push_back(n), CHECK(g.sounding() == n);
         }
-        CHECK(g.phase() == Strum::Phase::Playing && int(heard.size()) == g.length() && g.length() == 3 + round);
+        CHECK(g.phase() == Strum::Phase::Playing && int(heard.size()) == g.length() && g.length() == 1 + 3 * round);
+        CHECK(heard.size() > tune.size() && std::equal(tune.begin(), tune.end(), heard.begin()));  // the same, and more
+        tune = heard;
         for (size_t i = 0; i < heard.size(); ++i) CHECK(g.next() == heard[i] && g.play(heard[i]) == (i + 1 < heard.size() ? Strum::Hit::Right : Strum::Hit::RoundOver));
         CHECK(g.pot(10) > before), before = g.pot(10);
         g.ride(rng);
@@ -567,7 +610,11 @@ TEST(town_dice_screen) {
         for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
     }
     CHECK(rolls >= 1 && rolls <= 3 && s->closable());
-    CHECK(bag.things[kDollars] == 2 || bag.things[kDollars] == 22 || bag.things[kDollars] == 52 || bag.things[kDollars] == 112);
+    CHECK(bag.things[kDollars] == 2 || bag.things[kDollars] == 12 || bag.things[kDollars] == 42 || bag.things[kDollars] == 102);
+    // Nobody bets more than $25.
+    bag.things[kDollars] = 1000;
+    for (int i = 0; i < 12; ++i) s->page(kPhone), s->press("more");
+    CHECK(s->page(kPhone).find("bet")->text == "$25" && !s->page(kPhone).find("more")->enabled);
     // Whoever is broke cannot play.
     bag.things[kDollars] = 3;
     p = s->page(kPhone);

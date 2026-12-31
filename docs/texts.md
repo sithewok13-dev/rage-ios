@@ -1779,13 +1779,14 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 415: Not enough money
 - 437: Tombstones
 - 444: pays title
-- 444: Your bet back, plus
+- 444: You get back
 - 445: after 1 roll
 - 445: after 2 rolls
 - 445: after 3 rolls
 - 462: Mutant
 - 469: Each crosshair kills one mutant. Get all four before they reach the sheriff.
 - 472: All four are down. You get
+- 472: All four are down. You get your … back.
 - 473: They got the sheriff. You lost your
 - 474: still coming. Roll
 - 474: of 3.
@@ -1800,7 +1801,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 543: Lost
 - 543: Now
 - 565: Stab above the marked space, and in time. Three strikes in a round and you lose.
-- 568: Round won. The next one is faster and raises it to
+- 568: Round won. The next one is longer and faster, and raises it to
 - 569: You take
 - 570: Three strikes. You lost your bet.
 - 575: Keep playing
@@ -1818,7 +1819,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 673: Listen...
 - 674: Hurry, your turn!
 - 674: Your turn
-- 675: Round won. The next tune is longer and raises it to
+- 675: Round won. The same tune with more notes raises it to
 - 676: You take
 - 677: Too slow. You lost your bet.
 - 677: That was number
