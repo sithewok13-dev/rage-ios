@@ -559,3 +559,102 @@ TEST(who_leaves_the_things_on_the_table_hears_of_them) {
         CHECK(r.shown().empty() && r.told() == 0);  // and nothing of shops
     }
 }
+
+TEST(a_hint_that_nobody_could_read_comes_again) {
+    School r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    const std::string level = School::lesson("item") + School::lesson("jump");
+    r.files["tutorialevent/lesson/item"] = "{ edit = { bodyText = \"#str_short\"; requiredInventoryItem = \"inventory/thing\"; } }";
+    const auto begin = [&] {
+        CHECK(r.start(level, o));
+        r.walk();
+        r.run(1);
+    };
+    begin();
+    r.tell("jump");
+    r.run(1);
+    CHECK(r.shown().find("jump button") != std::string::npos);
+    // He is in the next level before he has read it: there it comes by itself. A save knows of it as well.
+    for (int level2 = 2; level2 <= 3; ++level2) {
+        std::string error;
+        CHECK(story.load(story.save(), error));
+        begin();
+        CHECK(r.shown().find("jump button") != std::string::npos);
+    }
+    // Three times are enough.
+    begin();
+    CHECK(r.shown().empty() && r.logged("hint lesson/jump") == 3);
+}
+
+TEST(a_hint_that_was_read_or_followed_does_not_come_again) {
+    for (const bool follows : {false, true}) {
+        School r;
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start(School::lesson("jump"), o));
+        r.walk();
+        r.run(1);
+        r.tell("jump");
+        r.run(0.5);
+        GameInput in;
+        in.jump = follows;
+        r.run(follows ? 0.1 : 3.2, in);
+        CHECK(story.gameState("hint/lesson/jump") == 1);
+        CHECK(r.start(School::lesson("jump"), o));
+        r.walk();
+        r.run(2);
+        CHECK(r.shown().empty() && r.logged("hint lesson/jump") == 1);
+    }
+}
+
+TEST(who_tries_the_lock_is_told_by_it_and_not_twice) {
+    School r;
+    r.files["tutorialevent/lock_grinder"] = "{ edit = { bodyText = \"#str_short\"; } }";
+    CHECK(r.start(entity("lock", "idTarget_TutorialGui", at(0, 0, 0) + "declTutorial = \"lock_grinder\";\n")));
+    r.walk();
+    r.run(3);
+    r.tell("lock");
+    r.run(0.2);
+    CHECK(r.shown().find("lock grinder") != std::string::npos);
+    r.game->world().emit(Event::Type::Signal, r.game->world().find("lock")->id, r.game->world().player(), "grind");
+    r.run(1);
+    CHECK(r.shown().empty());
+    r.tell("lock");
+    r.run(10);
+    CHECK(r.shown().empty());
+}
+
+// That the game saves by itself is nothing for the middle of a fight. It waits, for however long that takes.
+TEST(what_does_not_help_in_a_fight_waits_for_its_end) {
+    School r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    CHECK(r.start(entity("guy", "idAI2", at(900, 0, 0) + facing(1, 0) + carries("weapon/pistol") + "health = 60;") + School::lesson("jump") +
+                      entity("save", "idTarget_TutorialGui", at(0, 0, 0) + "declTutorial = \"wl1/ghost/save\";\n"), o));
+    r.walk();
+    r.run(1);
+    r.game->placePlayer(r.bandit("guy").feet() + Vec3{300, 0, 0}, kPi);
+    for (int i = 0; i < 600 && !r.bandit("guy").threatens(); ++i) r.run(1 / 60.0);
+    CHECK(r.bandit("guy").threatens());
+    r.tell("save"), r.tell("jump");
+    r.run(0.3);
+    CHECK(r.shown().find("jump button") != std::string::npos);  // that one may
+    for (int i = 0; i < 50; ++i) {
+        Actor& me = *r.game->world().get(r.game->world().player())->actor;
+        me.health = me.maxHealth;
+        r.run(1);
+        if (r.bandit("guy").threatens()) CHECK(r.shown().find("saves by itself") == std::string::npos);
+    }
+    r.game->world().damage(r.game->world().find("guy")->id, 10000, r.game->world().player());
+    r.run(1);
+    CHECK(r.bandit("guy").dead() && r.shown().empty());
+    r.run(3);
+    CHECK(r.shown().find("saves by itself") != std::string::npos);
+}
