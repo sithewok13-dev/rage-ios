@@ -7,6 +7,12 @@ This file is also the page "Notices" under "Help" in the app: the app is built f
 This is not a product of id Software, Bethesda Softworks, ZeniMax Media or Microsoft, and none of them endorses it. RAGE is a
 trademark of its owner. To play, you need your own copy of the game; nothing of it is included here.
 
+## The license of this app
+
+The app's own code is free software under the GNU General Public License, version 3. You may use it, change it and pass it on; who
+passes on a changed app passes on its code as well. It comes without any warranty. The code and the whole license are at
+github.com/sithewok13-dev/serenity-now, the license in the file LICENSE. It covers only this code, not the game.
+
 ## In the app and in the tools: jxrlib
 
 The code that unpacks the game's textures is written for this project. Its code tables and constants were checked against jxrlib,

@@ -1,4 +1,4 @@
-# rage-ios
+# Serenity Now
 
 Serenity Now is an app for iPhone and iPad that plays RAGE, the game from 2011, from your own copy of it. The engine is written
 new, in C++17 and Metal. This repository has no files of the game, and the app comes without it: you need the version for
@@ -12,18 +12,20 @@ Windows, for example from Steam. Not RAGE 2.
 - **What you need:** an iPhone or iPad with iOS 15 or later (tried from 16.4 on), about 15 GB of free space on it, or 10 GB for
   the first part of the story, and a computer with Windows to install the game with Steam. Other ways are in the app.
   On an old device with little memory the largest places may not run; the app warns before it copies anything.
-- **Getting the app:** there is nothing here yet that installs with a tap, and it is not in the App Store. With a Mac you can
-  build it. Otherwise you need the app's file, an `.ipa`, and have to sign it with an Apple account or a certificate of your
-  own. Both ways are in [apple/README.md](apple/README.md).
+- **Getting the app:** the file, an `.ipa`, is under "Releases" on this page. It is not in the App Store and not signed, so you sign
+  it yourself, with a signing app such as Feather and an Apple account or a certificate of your own. With a Mac you can also build
+  it. Both ways are in [apple/README.md](apple/README.md).
 - **Getting the game onto the device:** as a folder or as zips, from a USB drive, a shared folder, over a cable, or from
   the Files app. The app copies or unpacks what it needs and tells you every step, under "Getting started". What it takes, and what
   it makes of incomplete files, is in [docs/own-copy.md](docs/own-copy.md).
-- **When something is wrong:** choose "Copy a report" under "Help" in the app. It has the version, the device, your place in the
-  game and what happened last, but not who you are.
+- **When something is wrong, or feels off:** choose "Copy a report" under "Help" in the app and paste it into a new issue on this
+  page, with a few words from you. It has the version, the device, your place in the game and what happened last, but not who you are.
 - **The code:** [docs/architecture.md](docs/architecture.md) tells how it is built, where to begin reading, and how to build and test
   it on Linux. [docs/checks.md](docs/checks.md) has the checks that play the game before a new version.
 - **The two movies at the start and the end:** [docs/films.md](docs/films.md).
 - **Your data:** the app has no network code. It sends nothing; you can make a report and send it yourself.
+
+The code is free software under the [GNU General Public License, version 3](LICENSE). That covers this code, not the game.
 
 This is not a product of id Software, Bethesda Softworks, ZeniMax Media or Microsoft, and none of them endorses it. RAGE is a
 trademark of its owner. To play, you need your own copy of the game. The notices for the work of others are in

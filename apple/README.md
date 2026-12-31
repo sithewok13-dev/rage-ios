@@ -11,9 +11,10 @@ SDK its window can be resized, which is not tried.
 
 ## Without a Mac
 
-CI (`.github/workflows/ios.yml`) makes an `.ipa` that is not signed: `Rage-unsigned-ipa` among the artifacts of a run. GitHub gives
-these only to people who are signed in, and deletes them after some time. iOS starts nothing that is not signed, so it has to be signed
-with an Apple account or a certificate of your own, by a signing app on the device or a program on a computer:
+The `.ipa` is under "Releases" on the page of this repository. It is not signed. iOS starts nothing that is not signed, so it has to
+be signed with an Apple account or a certificate of your own, by a signing app on the device, such as Feather, or a program on a
+computer. (Every run of CI, `.github/workflows/ios.yml`, makes one too: `Rage-unsigned-ipa` among its artifacts, for people who are
+signed in to GitHub.)
 
 - With a free Apple account a signature lasts for seven days. After that the app does not open until it is signed again; the
   game and the saves stay.

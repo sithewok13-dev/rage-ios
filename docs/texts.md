@@ -928,7 +928,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 102: December 29, 2026
 - 104: The light is closer to the original: more detail in sand and rock, and dark places are really dark.
 - 105: Too dark? Settings > Graphics has a new Brightness slider, and the menu steps aside while you move it.
-- 106: Something wrong? In Help, "Copy a report" copies all we need to know. You paste it where you write to us.
+- 106: Something wrong? In Help, "Copy a report" copies all we need to know. You paste it into an issue on GitHub.
 - 107: Whoever gives you a job is easier to hear over noise. EMP grenades now hurt Enforcers and sentry bots.
 - 108: The arrow leads right to Sally and Captain Marshall, and rivals make it over the gap in the race tracks.
 - 111: December 29, 2026
@@ -1152,7 +1152,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 **engine/game/app/app_name.h**
 
 - 8: Serenity Now
-- 11: where you write to us
+- 11: into a new issue at github.com/sithewok13-dev/serenity-now/issues
 - 14: On My
 
 ## Saving, and what is missing
