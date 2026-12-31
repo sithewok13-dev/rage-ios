@@ -465,6 +465,11 @@ TEST(level_has_plants_and_water) {
     float top = 0;
     for (const Vertex& v : s.meshes[plants].vertices) top = std::max(top, v.position.z);
     CHECK(top > 29.9f && top < 46);  // of 60: above there is nothing to be seen on it
+    // Each of them is gone before its square stops being drawn.
+    const Submesh &close = s.meshes[plants].submeshes.front(), &all = s.meshes[plants].submeshes.back();
+    float furthest = 0;
+    for (const Vertex& v : s.meshes[plants].vertices) furthest = std::max(furthest, m.reaches * float(v.color[3]) / 255);
+    CHECK(m.reaches > 0 && close.drawDistance > 0 && furthest <= all.drawDistance);
     size_t water = 0;
     for (const Material& w : s.materials)
         if (w.water > 0) {

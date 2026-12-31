@@ -12,7 +12,7 @@ namespace {
 constexpr const char* kSignal = "wingstick game";
 constexpr float kDt = 1.0f / kTicksPerSecond;
 constexpr float kReady = 2.5f;      // before the first target
-constexpr float kNext = 0.35f;      // from one target to the next
+constexpr float kNext = 0.35f;      // from one target to the next; longer than timeToIgnoreHit, so no hit counts twice
 constexpr float kWarnFor = 5;       // the last seconds are counted
 constexpr float kBetweenRemarks = 5;
 

@@ -470,6 +470,30 @@ TEST(wingsticks_find_their_way_and_come_back) {
     CHECK(r.game->flying().empty() && r.game->inventory().count("throwable/wingstick") == before - 1);
 }
 
+TEST(shots_and_hits_are_counted) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(guy("guy", 400, 0, carries("weapon/club") + "health = 60;", 1)));
+    r.game->give("throwable/wingstick", 3);
+    r.run(kTick, press(&GameInput::throwItem));
+    r.run(2);
+    CHECK(r.bandit("guy").dead() && r.game->aim().shots == 1 && r.game->aim().hits == 1);
+    // One into the open, and a blow at nothing.
+    r.game->placePlayer({0, 0, 0}, kPi);
+    r.run(3);
+    r.run(kTick, press(&GameInput::throwItem));
+    r.run(5);
+    CHECK(r.game->aim().shots == 2 && r.game->aim().hits == 1);
+    r.run(kTick, press(&GameInput::melee));
+    r.run(1);
+    CHECK(r.game->aim().shots == 2 && r.game->aim().hits == 1);
+    // A gun: past everybody, and at somebody.
+    CHECK(r.game->give("weapon/pistol") == 1 && r.game->selectWeapon("weapon/pistol"));
+    r.run(1.5);
+    r.run(kTick, press(&GameInput::fire));
+    CHECK(r.game->aim().shots == 3 && r.game->aim().hits == 1);
+}
+
 TEST(a_wingstick_goes_as_far_as_its_range_after_somebody) {
     Rig r;
     stock(r);

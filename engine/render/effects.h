@@ -130,6 +130,9 @@ inline float pictureTime(double seconds) { return float(std::fmod(seconds, kPict
 // Shaders.metal does the same.
 Vec2 swayNow(Vec3 at, float time);
 
+// How much is left of a plant that is seen `reach` units far, from `distance`: it goes softly, on the last fifth of the way.
+inline float reachLeft(float reach, float distance) { return reach > 0 ? clampf((reach - distance) / (reach * 0.2f), 0, 1) : 0; }
+
 // The colour of a water surface seen from `eye`, alpha in w. The same steps as waterFragment() in Shaders.metal.
 struct WaterPlace {
     float churns = 0, foam = 0, covers = 1;  // the masks there

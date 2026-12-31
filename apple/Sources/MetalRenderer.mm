@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <thread>
-#include <unordered_set>
+#include <unordered_map>
 
 #include "engine/render/etc2.h"
 #include "engine/render/run_log.h"
@@ -1038,16 +1038,16 @@ void MetalRenderer::streamPages(id<MTLCommandBuffer> cmd, GpuScene& g, const Dyn
     if (!g.streamer) return;
     PageFeedback& f = *g.feedback;
     if (f.state == 2) {
-        std::unordered_set<uint64_t> unique;
-        uint64_t before = 0;
+        std::unordered_map<uint64_t, uint32_t> pixels;
         for (NSUInteger y = 0; y < f.height; ++y) {
             const auto* row = reinterpret_cast<const uint64_t*>(static_cast<const uint8_t*>(f.result.contents) + y * alignUp(f.width * 8, 256));
-            for (NSUInteger x = 0; x < f.width; ++x)
-                if (row[x] != before) unique.insert(before = row[x]);
+            for (NSUInteger x = 0, from = 0; x < f.width; from = x) {  // neighbours mostly look at the same one
+                while (x < f.width && row[x] == row[from]) ++x;
+                if (row[from] >> 32) pixels[row[from]] += uint32_t(x - from);
+            }
         }
         std::vector<PageStreamer::Seen> seen;
-        for (uint64_t v : unique)
-            if (v >> 32) seen.push_back(PageStreamer::Seen::unpack(uint32_t(v), uint32_t(v >> 32)));
+        for (const auto& [v, n] : pixels) seen.push_back(PageStreamer::Seen::unpack(uint32_t(v), uint32_t(v >> 32))), seen.back().pixels = n;
         f.wanted = seen.size();
         g.streamer->addFeedback(seen);
         f.state = 0;
@@ -1109,7 +1109,7 @@ struct MetalRenderer::Pass {
             u.reflection = v4(screenColor(m.reflection), m.water), u.mirror = v4(screenColor(m.mirror)), u.grazing = v4(m.grazing), u.grazingShine = v4(m.grazingShine);
             u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.litByVertex = m.litByVertex ? 1 : 0, u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
-            u.softDepth = m.softDepth, u.sways = m.sways, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
+            u.softDepth = m.softDepth, u.sways = m.sways, u.reaches = m.reaches, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
             u.shines = r.shares_[size_t(m.glare)], u.softEdge = softEdge ? 1 : 0;
             if (isVirtual) {
                 const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);

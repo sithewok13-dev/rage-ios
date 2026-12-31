@@ -110,6 +110,8 @@ public:
 
     void step(Game& g, const GameInput&) override {
         contest_.tick(kDt);
+        const Game::Aim aim = g.aim();
+        contest_.aimed(aim.shots - aim_.shots, aim.hits - aim_.hits), aim_ = aim;
         quiet_ += kDt;
         // Some of them throw from a ledge that nobody gets up to, and the gates stay shut until they have fallen.
         if ((dry_ += kDt) > kDry) dry_ = 0, contest_.running() && g.playerAlive() && nearest(g) && g.lastMagazine();
@@ -167,10 +169,10 @@ public:
         if (!io.reading() && job_.empty() && !was_) return;
         Was w;
         if (!io.reading()) w = was_ ? *was_ : Was{job_, contest_, brought_, earned_, home_, uint32_t(way_.passed())};
-        uint8_t layout = 1;
+        uint8_t layout = 2;  // 1: without how often he hit
         io.io(layout);
-        if (layout != 1) return io.fail();
-        io.io(w.job), w.contest.io(io), io.map(w.brought, [&](int& n) { io.io(n); }), io.io(w.earned), io.io(w.home), io.io(w.passed);
+        if (layout < 1 || layout > 2) return io.fail();
+        io.io(w.job), w.contest.io(io, layout >= 2), io.map(w.brought, [&](int& n) { io.io(n); }), io.io(w.earned), io.io(w.home), io.io(w.passed);
         if (io.reading() && !io.failed()) w.earned = std::clamp(w.earned, 0, 10000000), was_ = std::move(w);
     }
 
@@ -274,6 +276,7 @@ private:
     std::map<std::string, int> brought_;
     ContestText text_;
     Contest contest_;
+    Game::Aim aim_;  // when it was last counted
     ContestWay way_;
     bool home_ = false;
     float quiet_ = 0;              // seconds since anybody was hurt

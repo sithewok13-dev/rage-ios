@@ -58,6 +58,15 @@ TEST(a_destroyed_core_opens_its_gate_through_the_net) {
     CHECK(r.world.find("t1")->hidden);
 }
 
+TEST(one_emp_is_enough_for_a_core) {
+    NetRig r;
+    CHECK(r.load(core("core", {"gate"}) + gate("gate")));
+    r.world.spawnPlayer();
+    CHECK(r.shoot("core", 120, "emp"));  // less than it holds
+    r.steps(60);
+    CHECK(!r.powered("core") && !r.gateOn("gate"));
+}
+
 TEST(circles_and_several_ways_switch_a_gate_once) {
     NetRig r;
     CHECK(r.load(core("core", {"a", "b"}) + tile("a", {"c", "b"}) + tile("b", {"c", "a"}) + tile("c", {"a", "gate"}) + gate("gate")));

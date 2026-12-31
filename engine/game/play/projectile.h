@@ -88,6 +88,7 @@ public:
     Vec3 position() const { return at_; }
     Vec3 velocity() const { return velocity_; }
     EntityId thrower() const { return thrower_; }
+    void counts() { counts_ = true; }  // as a shot that may hit, see Game::aim
     bool returning() const { return returning_; }
     bool stuck() const { return stuck_; }  // in a wall or in somebody
     bool harmless() const { return stuck_ && !def_.delayed && def_.kind != ProjectileDef::Kind::Grenade; }  // it only waits to be pulled out
@@ -95,6 +96,7 @@ public:
     uint64_t soundOwner() const { return sound_; }
 
 private:
+    bool fly(Game& game, float dt);
     bool stepWingstick(Game& game, float dt);
     void turnBack(Game& game, Vec3 home, Vec3& dir, bool off);
     bool stepGrenade(Game& game, float dt);
@@ -111,6 +113,7 @@ private:
     float flown_ = 0, age_ = 0, spin_ = 0;
     bool atHead_ = false;  // of the first one; whom it goes on to it just hits
     float side_ = 0;  // on which a wingstick turns back
+    bool counts_ = false;  // until it has hit
     bool returning_ = false, humming_ = false, resting_ = false, stuck_ = false;
     EntityId in_ = kNoEntity;  // what it sticks in; it moves along
     Vec3 inAt_, inWay_;        // in the space of that

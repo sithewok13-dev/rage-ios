@@ -67,15 +67,16 @@ std::string Contest::line(const ContestText& text) const {
     return out;
 }
 
-void Contest::io(StateIo& io) {
+void Contest::io(StateIo& io, bool aims) {
     io.io(planned_);
     const size_t n = io.count(rounds_.size(), 34);
     if (io.reading()) rounds_.assign(n, {});
     for (Round& r : rounds_) {
         io.io(r.name), io.io(r.onwards), io.io(r.seconds), io.io(r.par), io.io(r.score), io.io(r.perScore), io.io(r.prizes), io.io(r.over), io.io(r.paid), io.io(r.handed);
+        if (aims) io.io(r.shots), io.io(r.hits);
         // Of no use for what is counted with it.
         if (io.reading())
-            for (int* v : {&r.score, &r.perScore, &r.prizes, &r.handed}) *v = std::clamp(*v, 0, 100000);
+            for (int* v : {&r.score, &r.perScore, &r.prizes, &r.handed, &r.shots, &r.hits}) *v = std::clamp(*v, 0, 100000);
     }
     if (io.reading()) planned_ = std::clamp(planned_, 0, 99);
 }
@@ -105,6 +106,7 @@ ContestCard roundCard(const Contest& c, const ContestText& text) {
     out.subtitle = text(r.name);
     out.facts.push_back({"Kills", std::to_string(r.score) + (r.forScore() > 0 ? ", " + dollars(r.forScore()) : ""), Tone::Plain});
     timeFacts(r, out.facts);
+    if (r.shots > 0) out.facts.push_back({"Accuracy", std::to_string(r.accuracy()) + " %" + (r.forAccuracy() > 0 ? ", " + dollars(r.forAccuracy()) : ""), r.accuracy() >= 100 ? Tone::Good : Tone::Plain});
     if (r.prizes > 0) out.facts.push_back({"Prizes", dollars(r.prizes), Tone::Good});
     out.facts.push_back({"This round", dollars(r.total()), Tone::Accent});
     if (c.rounds().size() > 1) out.facts.push_back({"So far", dollars(c.total()), Tone::Plain});

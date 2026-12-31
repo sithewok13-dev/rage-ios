@@ -140,6 +140,7 @@ std::unique_ptr<GamePart> makeZiplinePart();     // zipline_part.cpp
 std::unique_ptr<GamePart> makeWaterPart();       // water_part.cpp
 std::unique_ptr<GamePart> makeGorePart();        // gore_part.cpp
 std::unique_ptr<GamePart> makeCasingPart();      // casing_part.cpp
+std::unique_ptr<GamePart> makeThrownPart();      // thrown_part.cpp
 std::unique_ptr<GamePart> makeFlarePart();       // flare_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeDrivenPart();      // driven_part.cpp

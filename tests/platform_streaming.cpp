@@ -544,6 +544,38 @@ TEST(streamer_puts_pages_on_screen_first) {
     CHECK(s.texture == 1 && s.level == 3 && s.y == 5 && s.x == 9);
 }
 
+TEST(streamer_reads_first_what_helps_the_most_pixels) {
+    // Far away everything is as blurred as here, and is seen by few.
+    std::shared_ptr<FakePages> source;
+    Client c(floorScene(64, 128, &source), size_t(64) << 20);
+    PageStreamer::View away = above(64, 64, 500);
+    c.s.setView(away);
+    c.settle();
+    CHECK(c.levelAt(1, 1) > 1 && c.levelAt(60, 60) > 1);
+    std::mutex gate;
+    source->fault = [&](uint32_t, uint32_t, uint32_t) {
+        std::lock_guard<std::mutex> open(gate);
+        return FakePages::Fine;
+    };
+    std::vector<PageStreamer::Seen> seen;
+    for (uint32_t i = 0; i < 100; ++i) seen.push_back({0, 1, 20 + i % 10, 20 + i / 10, 1});
+    for (uint32_t i = 0; i < 9; ++i) seen.push_back({0, 0, i % 3, i / 3, 200});
+    const size_t before = c.s.stats().loaded;
+    {
+        std::lock_guard<std::mutex> closed(gate);  // the readers stand still until the order is made
+        c.s.addFeedback(seen);
+        for (int i = 0; i < 500 && c.s.stats().missing < 100; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    while (c.s.stats().loaded < before + 30 && c.s.wait()) c.take(1);
+    size_t near = 0, far = 0;
+    for (uint32_t i = 0; i < 9; ++i) near += c.levelAt(i % 3, i / 3) == 0;
+    for (uint32_t i = 0; i < 100; ++i) far += c.levelAt(2 * (20 + i % 10), 2 * (20 + i / 10)) <= 1;
+    CHECK(near == 9 && far < 30);
+    c.settle();
+    c.checkTables();
+    for (const PageStreamer::Seen& s : seen) CHECK(c.levelAt(s.x << s.level, s.y << s.level) <= s.level);
+}
+
 TEST(streamer_forgets_no_page_that_made_room) {
     // Going to and fro in a small pool: what the plan before had no use for makes room while the next one, which wants it again,
     // is made. At rest all has to be there.

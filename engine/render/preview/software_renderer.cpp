@@ -219,8 +219,9 @@ struct SoftwarePages::Tile {
     Texture packed, packedShine;
     DecodedTexture decoded, shine;
 };
-struct SoftwarePages::Wishes {  // one flag per page table entry, by texture and level
-    std::vector<std::vector<std::vector<std::atomic<bool>>>> flags;
+struct SoftwarePages::Wishes {  // how many pixels wanted it, per page table entry, by texture and level
+    std::vector<std::vector<std::vector<std::atomic<uint32_t>>>> flags;
+    std::atomic<size_t> pixels{0}, some{0}, much{0};  // Late
 };
 
 SoftwarePages::SoftwarePages(const Scene& scene, unsigned threads) : streamer_(scene, scene.virtualPoolBytes, threads) {
@@ -235,6 +236,8 @@ SoftwarePages::SoftwarePages(const Scene& scene, unsigned threads) : streamer_(s
     }
 }
 SoftwarePages::~SoftwarePages() = default;
+
+SoftwarePages::Late SoftwarePages::late() { return {wishes_->pixels.exchange(0), wishes_->some.exchange(0), wishes_->much.exchange(0)}; }
 
 void SoftwarePages::update(const PageStreamer::View& view, const std::vector<PagePlan::Dynamic>& dynamic, size_t most) {
     // As large as the pools are now: shrink() and grow() change that.
@@ -258,15 +261,16 @@ void SoftwarePages::update(const PageStreamer::View& view, const std::vector<Pag
     }
 }
 
-void SoftwarePages::addFeedback() {
+void SoftwarePages::addFeedback(std::vector<PageStreamer::Seen>* copy) {
     std::vector<PageStreamer::Seen> seen;
     for (uint32_t t = 0; t < wishes_->flags.size(); ++t)
         for (uint32_t l = 0; l < wishes_->flags[t].size(); ++l) {
             const uint32_t wide = streamer_.info(t).widthPages >> l;
             for (uint32_t i = 0; i < wide * wide; ++i)
-                if (wishes_->flags[t][l][i].exchange(false)) seen.push_back({t, l, i % wide, i / wide});
+                if (const uint32_t n = wishes_->flags[t][l][i].exchange(0)) seen.push_back({t, l, i % wide, i / wide, n});
         }
     streamer_.addFeedback(seen);
+    if (copy) *copy = std::move(seen);
 }
 
 PageStreamer::View streamingView(const RenderParams& p) {
@@ -285,7 +289,7 @@ Vec4 SoftwarePages::sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy, Vec4* s
     auto scale = [&](Vec2 v) { return Vec2{v.x * m.virtualRect.z, v.y * m.virtualRect.w}; };
     uv = scale(uv) + Vec2{m.virtualRect.x, m.virtualRect.y};
     uv = {clampf(uv.x, 0, 1), clampf(uv.y, 0, 1)};
-    const float texels = payload * float(info.widthPages);
+    const float texels = payload * float(info.widthPages) / scale_;
     dx = scale(dx) * texels, dy = scale(dy) * texels;
     const Vec2 major = dot2(dx) > dot2(dy) ? dx : dy, minor = dot2(dx) > dot2(dy) ? dy : dx;
     const float width2 = std::max(dot2(minor), dot2(major) / 16);
@@ -293,8 +297,13 @@ Vec4 SoftwarePages::sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy, Vec4* s
     auto pageOf = [&](float v, uint32_t wide) { return std::min(uint32_t(v * float(wide)), wide - 1); };
     uint32_t wide = info.widthPages >> uint32_t(lod);
     const size_t wanted = size_t(pageOf(uv.y, wide)) * wide + pageOf(uv.x, wide);
-    wishes_->flags[m.virtualTexture][uint32_t(lod)][wanted].store(true, std::memory_order_relaxed);
+    wishes_->flags[m.virtualTexture][uint32_t(lod)][wanted].fetch_add(1, std::memory_order_relaxed);
     const uint32_t entry = streamer_.table(m.virtualTexture, uint32_t(lod))[wanted];
+    if (whole_) {
+        const uint32_t best = whole_->streamer_.table(m.virtualTexture, uint32_t(lod))[wanted];
+        const uint32_t last = info.levels, has = entry == kNoPage ? last : PageEntry::unpack(entry).level, could = best == kNoPage ? last : PageEntry::unpack(best).level;
+        ++wishes_->pixels, wishes_->some += has > could, wishes_->much += has > could + 1;
+    }
     if (entry == kNoPage) return {0.2f, 0.2f, 0.2f, 1};
     const PageEntry e = PageEntry::unpack(entry);
     wide = info.widthPages >> e.level;
@@ -572,13 +581,14 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             c.pos = mvp * Vec4{at.x, at.y, at.z, 1};
             Vec3 n = mat.water > 0 ? transformPoint(model, at) : normalize(nm * normal);
             Vec3 lit{v.color[0] / 255.0f, v.color[1] / 255.0f, v.color[2] / 255.0f};
+            const float alpha = mat.reaches > 0 ? reachLeft(mat.reaches * float(v.color[3]) / 255, length(transformPoint(model, at) - p.eye)) : float(v.color[3]) / 255;
             if (mat.litByVertex) lit = lit * kBakedScale;
             if (item.light && p.mode == ViewMode::Shaded && !(mat.reflects && somethingAround)) {
                 // Both sides of what is two-sided are lit as the one that is seen.
                 const bool away = mat.twoSided && dot(n, p.eye - transformPoint(model, at)) < 0;
                 lit = lit * item.light->on(away ? -n : n);
             }
-            const float a[kAttribs] = {v.uv.x + shift.x, v.uv.y + shift.y, lit.x, lit.y, lit.z, v.color[3] / 255.0f, n.x, n.y, n.z, v.position.x, v.position.y, v.position.z};
+            const float a[kAttribs] = {v.uv.x + shift.x, v.uv.y + shift.y, lit.x, lit.y, lit.z, alpha, n.x, n.y, n.z, v.position.x, v.position.y, v.position.z};
             std::copy(a, a + kAttribs, c.a);
             return c;
         };
