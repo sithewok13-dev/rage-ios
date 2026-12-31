@@ -1284,6 +1284,8 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 441: And a collector card in the laboratory of the Resistance will be out of reach.
 - 441: A collector card in the laboratory of the Resistance will be out of reach
 - 453: EMP grenades stop turrets, and you can make them from ordinary grenades.
+- 484: The next fight is hard. Put out a sentry bot there: you have one.
+- 484: The next fight is hard. Bring sentry bots: you have the plan for them.
 - 475: You carry
 - 475: rounds for the Authority machine gun. A shop here sells one for
 - 475: dollars
