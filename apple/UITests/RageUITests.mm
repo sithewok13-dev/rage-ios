@@ -481,8 +481,10 @@ static const NSTimeInterval kPatience = 90;
     [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"long", @"-RageSettings", @"button_size 140" ]]];
     XCTAssertTrue([_app.staticTexts[@"message"] waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-long-buttons"];
-    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Bandage", @"Next weapon", @"Throw", @"Choose what to throw", @"Next ammo", @"Melee attack", @"Use gadget" ]];
-    for (NSString* text in @[ @"message", @"speech", @"prompt" ]) [self checkClear:_app.staticTexts[text]];
+    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Bandage", @"Next weapon", @"Throw Grenades", @"Choose what to throw", @"Next ammo", @"Melee attack", @"Use Sentry Turret" ]];
+    for (NSString* text in @[ @"message", @"speech", @"prompt", @"gear", @"ammo" ]) [self checkClear:_app.staticTexts[text]];
+    XCTAssertGreaterThan(CGRectGetMinY(_app.staticTexts[@"prompt"].frame), CGRectGetMaxY(_app.staticTexts[@"speech"].frame));
+    XCTAssertGreaterThanOrEqual(CGRectGetMinY(_app.staticTexts[@"gear"].frame), CGRectGetMaxY(_app.staticTexts[@"prompt"].frame));
     // At a gun that stands there nobody jumps or crouches.
     [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"gun" ]]];
     XCTAssertTrue([_app.buttons[@"Use"] waitForExistenceWithTimeout:kPatience]);
@@ -665,7 +667,7 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue(glass.isHittable);
     [self screenshot:@"look-help-touch"];
     // To the end: the bomb car, and what a controller does anywhere.
-    XCUIElement* const end = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'offers you a job: accept'"]].firstMatch;
+    XCUIElement* const end = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"value CONTAINS 'offers you a job: accept'"]].firstMatch;
     for (int i = 0; i < 20 && !end.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(end.isHittable);
     [self screenshot:@"look-help-end"];

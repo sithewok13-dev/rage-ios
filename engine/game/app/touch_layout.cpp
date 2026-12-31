@@ -123,6 +123,20 @@ TextPlace besideButtons(const TouchLayout& l, const TouchShown& shown, TextPlace
     return {l.leftHanded ? width - x - w : x, w};
 }
 
+LowerPlaces lowerPlaces(float from, float to, float middle) {
+    constexpr float kBar = 120, kAmmo = 110, kLeft = 100, kGap = 6;  // the bar reaches a little under the number
+    const float all = kLeft + kAmmo;
+    float x = middle - kLeft;
+    if (to <= from) return {{x, kBar}, {middle, kAmmo}};
+    const float room = to - from;
+    if (room >= all) {
+        x = clampf(x, from, to - all);
+        return {{x, kBar}, {x + kLeft, kAmmo}};
+    }
+    const float ammo = std::min(kAmmo, room * 0.54f);
+    return {{from, room - ammo - kGap}, {to - ammo, ammo}};
+}
+
 int TouchHolds::slot(TouchButton b) { return b == TouchButton::Aim ? 0 : b == TouchButton::Crouch ? 1 : b == TouchButton::Boost ? 2 : -1; }
 
 void TouchHolds::down(TouchButton b, double now) {
