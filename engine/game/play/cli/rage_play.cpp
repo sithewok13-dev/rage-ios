@@ -160,6 +160,7 @@ const char* kUsage =
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --shuts-within FAR  with --falls-behind: how near that is, 1500 units if not given; a script may shut a door far behind him\n"
+    "  --shuts-of NAME  with --falls-behind: only for this one; may be given again for more\n"
     "  --shuts-after SECONDS  with --falls-behind: how soon he falls, 3 if not given; where he wakes up may hang on it\n"
     "  --keep-shuts FOLDER  with --falls-behind: a save each from before that fall and from after it, to go on from\n"
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
@@ -1027,6 +1028,7 @@ public:
     bool fallsBehind = false;
     float shutsWithin = 1500;   // see --shuts-within
     double shutsAfter = 3;      // see --shuts-after
+    std::set<std::string> shutsOnly;  // see --shuts-of
     std::string shutSaves;      // see --keep-shuts
     size_t shutSaved = 0;
     void keepShut(const char* when) {
@@ -1053,6 +1055,7 @@ public:
             now.insert(id);
             const Entity* const e = w.get(id);
             if (!e || shutIn != &w || shutNow.count(id) || shutOut.count(assets.map) || length(at - game->playerFeet()) > shutsWithin || shutOnce[assets.map].count(e->name)) return;
+            if (!shutsOnly.empty() && !shutsOnly.count(e->name)) return;
             // What shuts while he falls for another is told, not taken for tried.
             if (!shutBy.empty()) return void(std::printf("%8.2f  %s shut as well, he falls for %s\n", time(), e->name.c_str(), shutBy.c_str()));
             shutOnce[assets.map].insert(e->name);
@@ -2086,6 +2089,7 @@ int main(int argc, char** argv) {
         else if (o == "--ledger") s.ledger = true;
         else if (o == "--falls-behind") s.fallsBehind = true;
         else if (o == "--shuts-within" && i + 1 < argc) s.shutsWithin = float(std::atof(argv[++i]));
+        else if (o == "--shuts-of") s.shutsOnly.insert(next());
         else if (o == "--shuts-after" && i + 1 < argc) s.shutsAfter = std::max(0.0, std::atof(argv[++i]));
         else if (o == "--keep-shuts" && i + 1 < argc) s.shutSaves = argv[++i];
         else if (o == "--robbed") s.robbed = std::max(1.0, std::atof(next()));
