@@ -35,7 +35,12 @@ bool unpackGameZip(const std::string& zipPath, const std::string& outDir, std::s
 // the right checksum. False also if the zip itself cannot be read, or if `progress` says so.
 bool isUnpacked(const std::string& zipPath, const std::string& outDir, const std::function<bool(float)>& progress = {});
 
-// Those in a folder and the ones in it that hold files of the game, by name.
-std::vector<std::string> findGameZips(const std::string& folder);
+// One that cannot be used, such as a download that is not done: whether the game is in it, nobody knows then.
+struct UselessZip {
+    std::string name, why;  // the name of the file; why as in GameZip::error
+};
+
+// Those in a folder and the ones in it that hold files of the game, by name. `useless` gets the others that cannot be read.
+std::vector<std::string> findGameZips(const std::string& folder, std::vector<UselessZip>* useless = nullptr);
 
 }  // namespace rage

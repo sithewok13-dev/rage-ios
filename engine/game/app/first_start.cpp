@@ -50,6 +50,11 @@ CopyOffer copyOffer(const CopyFacts& f) {
     const auto named = [&] {
         if (lacks.empty()) return;
         o.whole = false;
+        if (f.zip) {
+            o.title = "The main part of the game is missing";
+            o.body = "The zip here has only some of the game's files. If your game is in several zips, put all of them into one folder, and choose that folder. If it is only one, make it again, of the whole folder “RAGE”.\n\n" + o.body;
+            return;
+        }
         o.title = "This copy of the game is not complete";
         if (f.noPictures) {
             o.body = picturesText(f.stray, false) + (f.all && (o.everything || o.first) ? "\n\nOr copy what is there now, and the rest later.\n\n" : "\n\n") + o.body;
@@ -79,6 +84,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
         o.body += "Free on this device: " + sizeText(f.room) + ".\n\n";
         if (!o.everything && !o.first) {
             o.body += "Please free up " + sizeText(least + kSpare - std::min(f.room, least)) + " more" + (parts ? " for the first part" : "") + ", then check again. Large apps and videos are listed in the Settings app under General, " + f.device + " Storage.";
+            if (f.zip) o.body += "\n\nIf the zip is on this " + f.device + ", you can also move it to a drive, and choose the folder there. Then it takes up no space here.";
             named();
             return o;
         }
@@ -87,6 +93,8 @@ CopyOffer copyOffer(const CopyFacts& f) {
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
         o.body += "Keep the app open, and do not lock the screen. If it stops, you can continue later. The app changes nothing in the folder you chose.";
+        if (f.zip) o.body += " When it is done, the app does not need the zip anymore, and you can delete it.";
+        if (!f.useless.empty()) o.whole = false, o.body = uselessZipsText(f.useless) + "\n\n" + o.body;
         if (f.memory && f.memory < kMemoryNeeded)
             o.body = "This " + f.device + " may be too small for the game: it gives an app " + sizeText(f.memory) + " of memory, and the largest places need about " + sizeText(kMemoryNeeded) + ". iOS may close the app there.\n\n" + o.body;
         if (f.zip && f.room >= f.all + kSpare) o.title = "Unpack your game?";
@@ -101,9 +109,9 @@ CopyOffer copyOffer(const CopyFacts& f) {
 
 std::string addFilesText(const std::string& device) {
     return "You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.\n\n"
-           "Put the folder “RAGE” on a USB drive and plug it into this " + device + ". Then choose it here: open the folder and tap “Open” at the top. "
+           "Put the folder “RAGE” on a USB drive and plug it into this " + device + ". Then choose it here. If you do not see the drive, tap “Browse”. Open the folder and tap “Open” at the top. "
            "The app copies 10 to 15 GB, and first says how long that takes.\n\n"
-           "No drive, or a zip? “How do I get the files?” has every way.";
+           "A zip works too: choose the folder it is in. No drive? “How do I get the files?” has every way.";
 }
 
 std::string unreadableText(const std::string& root, const std::string& error, bool ours) {
@@ -121,7 +129,7 @@ std::string unreadableText(const std::string& root, const std::string& error, bo
 
 std::string nothingInItText() {
     return "There is a folder for the game on this device, but the game is not in it. It must have the folder “base” inside, with the file “gameresources.resources”.\n\n"
-           "If you are copying it by hand, wait until that is done, then choose “Check again”. Or choose the game's folder on the drive or the computer, and the app copies it.";
+           "If you are copying it by hand, wait until that is done, then choose “Check again”. If it is in several zips, put all of them here. Or choose the game's folder on the drive or the computer, and the app copies it.";
 }
 
 std::string wrongFolderText(const WrongFolder& what, bool ours) {
@@ -183,11 +191,19 @@ std::string zipDoneText(size_t zips, const std::string& name, uint64_t bytes, si
            "The app does not need " + them + " anymore. If you do not need " + them + " either, the app can delete " + them + ". This cannot be undone.";
 }
 
+std::string uselessZipsText(const std::vector<UselessZip>& zips) {
+    std::string s;
+    constexpr size_t kMost = 3;
+    for (size_t i = 0; i < std::min(kMost, zips.size()); ++i) s += (i ? "\n\n“" : "“") + zips[i].name + "” cannot be used: " + zips[i].why + ".";
+    if (zips.size() > kMost) s += "\n\nAnd " + std::to_string(zips.size() - kMost) + " more.";
+    return s + "\n\nIf the game is in " + (zips.size() == 1 ? "it" : "them") + ", put " + (zips.size() == 1 ? "a good one" : "good ones") + " there first, then check again.";
+}
+
 std::string zipFailedText(const std::string& name, const std::string& error) {
     std::string s = "“" + name + "”: " + error + ".";
     if (error.find("damaged;") != std::string::npos) s += "\n\nPut the new one in the same place. Everything else in this one is unpacked, and the zip file was not changed.";
     if (error.find("free space") != std::string::npos || error.find("full") != std::string::npos)
-        s += "\n\nThe zip and the unpacked game must fit on this device at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.";
+        s += "\n\nThe zip and the unpacked game must fit on this device at the same time. Delete what you do not need, then try again. If that is not enough, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.";
     return s;
 }
 

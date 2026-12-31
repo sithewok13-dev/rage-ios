@@ -109,15 +109,16 @@ static NSString* told(const char* what, NSString* text) {
     [NSFileManager.defaultManager getRelationship:&relation ofDirectoryAtURL:[GameFolder documents] toItemAtURL:_folder error:nil];
     if (relation != NSURLRelationshipOther)
         return told("it is the app's own", @"This folder is already in the app's own folder, so nothing needs to be copied. To add what is missing, choose the game's folder on a drive or on your computer.");
-    if (const rage::NotLoaded away = rage::notLoaded(_folder.fileSystemRepresentation); away.files) {
+    if (const rage::NotLoaded away = rage::notLoaded(_folder.fileSystemRepresentation);
+        away.files > away.zips || (away.files && rage::findInstallation(_folder.fileSystemRepresentation).empty() && rage::findGameZips(_folder.fileSystemRepresentation).empty())) {  // others may have nothing to do with the game
         rage::runlog::line("In the folder that was chosen: %zu files are not on this device, %.0f MB", away.files, double(away.bytes) / 1e6);
         return text(rage::app::notLoadedText(away.files, away.bytes));
     }
-    _zips.clear();
+    _zips.clear(), _useless.clear();
     _root = rage::findInstallation(_folder.fileSystemRepresentation);
     if (rage::isMultiplayerHalf(_folder.fileSystemRepresentation) || (_root.empty() && rage::isInsideInstallation(_folder.fileSystemRepresentation)))
         return told("one inside the game", @"This is one of the folders inside the game. Please choose the one around it. Steam calls it “RAGE”.");
-    if (_root.empty()) _zips = rage::findGameZips(_folder.fileSystemRepresentation);
+    if (_root.empty()) _zips = rage::findGameZips(_folder.fileSystemRepresentation, &_useless);
     if (!_zips.empty() || !_root.empty()) _had = YES;
     if (!_zips.empty()) return [self lookIntoZips], nil;
     // The one for consoles may have files of the same names.
@@ -178,6 +179,7 @@ static NSString* told(const char* what, NSString* text) {
     _all = _files = 0, _languages.clear(), _noPictures = NO, _missing = _partly = @[];
     _everything = _beginning = rage::Installation();
     NSURL* const target = [GameImport target];
+    if (!_useless.empty()) rage::runlog::line("In the folder that was chosen: %zu other zips cannot be used", _useless.size());
     bool archive = !rage::findInstallation(target.fileSystemRepresentation).empty();
     rage::Installation packed;
     for (const std::string& path : _zips) {

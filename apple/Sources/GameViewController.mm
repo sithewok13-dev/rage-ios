@@ -230,6 +230,8 @@ struct SavingTo {
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
+    NSString* _uselessZips;  // those in the app's folder that cannot be used, while the game is not complete
+    uint64_t _uselessState;  // of the folder, when they were seen
     NSArray<NSURL*>* _spareZips;  // what was in them is unpacked, and they take room
     size_t _othersInZips;         // files in them that are not of the game
     GameImport* _lookedAt;       // the folder that the panel is about, as long as that asks for something
@@ -254,7 +256,7 @@ struct SavingTo {
     CFTimeInterval _checkedAt;   // when the last look at the whole folder began
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
     std::string _filesTold;      // to the log
-    BOOL _withoutZips;  // since the app was opened: one of them cannot be used
+    uint64_t _withoutZips;  // how the folder was when the player went on without one that cannot be used; a new one counts again
     __weak GCController* _padInUse;  // the one that was used last, as there may be several
     BOOL _awake;  // the screen is kept on, see updateSleep
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts, _air;
@@ -1071,12 +1073,14 @@ static uint64_t ownState(uint64_t* bytes) {
         _slot = latest;
     }
     const std::string saveFile = app::slotFile([self saveFolder], _slot);
-    const BOOL withoutZips = _withoutZips;
+    const uint64_t wentOnAt = _withoutZips;
     const std::string language = [self language];
     dispatch_async(_loader, ^{
         // What changes from here on may not be seen below, so it is looked at again.
         const uint64_t before = ownState(nullptr);
+        const BOOL withoutZips = wentOnAt && wentOnAt == before;
         if (NSString* problem = withoutZips ? nil : [self unpackPacks]) {
+            const uint64_t after = ownState(nullptr);  // the others are unpacked by now
             dispatch_async(dispatch_get_main_queue(), ^{
                 --self->_checks;
                 self->_watch = FolderWatch(before);
@@ -1087,7 +1091,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 [self->_panel addButton:@"Continue without it" primary:NO action:^{
                     GameViewController* me = weak;
                     if (!me) return;
-                    me->_withoutZips = YES;
+                    me->_withoutZips = after;
                     [me checkFolder];
                 }];
                 [self->_panel addButton:@"Explore the test level" primary:NO action:^{ [weak playTestLevel]; }];
@@ -1097,6 +1101,7 @@ static uint64_t ownState(uint64_t* bytes) {
         const uint64_t state = ownState(nullptr);
         NSURL* folder = [GameFolder find];
         NSArray<NSURL*>* const spare = [GameFolder spareZips];
+        NSString* const useless = withoutZips ? nil : [GameFolder uselessZips];
         size_t others = 0;
         for (NSURL* zip in spare) others += [GameFolder othersIn:zip];
         std::string note;
@@ -1152,6 +1157,7 @@ static uint64_t ownState(uint64_t* bytes) {
             self->_storyProblem = storyProblem;
             self->_notHere = notHere;
             self->_languages = here.languages;
+            self->_uselessZips = notHere.empty() ? nil : useless, self->_uselessState = state;  // with nothing missing it does not matter
             self->_spareZips = spare, self->_othersInZips = others;
             self->_difficultyNames = names;
             [self showFolderPanel:problem titled:problemTitle checks:self->_checks waits:0];
@@ -1166,7 +1172,7 @@ static uint64_t ownState(uint64_t* bytes) {
     NSArray<NSURL*>* packs = [GameFolder packs];
     for (NSUInteger i = 0; i < packs.count; ++i) {
         NSString* title = [NSString stringWithFormat:@"Unpacking %lu of %lu", (unsigned long)i + 1, (unsigned long)packs.count];
-        NSString* note = @"Keep the app open. This happens once.";
+        NSString* note = @"Keep the app open. If it stops, it continues when you open the app again.";
         dispatch_async(dispatch_get_main_queue(), ^{
             [self showLoading];
             [self->_loadingView showTitle:title note:note fraction:0];
@@ -1242,7 +1248,7 @@ static uint64_t ownState(uint64_t* bytes) {
             facts.all = copy.all, facts.first = copy.first, facts.room = copy.room, facts.bytesPerSecond = copy.speed, facts.languages = copy.languages;
             for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
             for (NSString* f in copy.partly) facts.partly.push_back(f.UTF8String);
-            facts.files = copy.files, facts.device = deviceWord(), facts.zip = copy.zip, facts.noPictures = copy.noPictures, facts.stray = copy.stray;
+            facts.files = copy.files, facts.device = deviceWord(), facts.zip = copy.zip, facts.noPictures = copy.noPictures, facts.stray = copy.stray, facts.useless = copy.useless;
             if (const size_t left = [Diagnostics bytesFree]) facts.memory = left + [Diagnostics bytesInUse];
             const app::CopyOffer offer = app::copyOffer(facts);
             [me showPanel:str(offer.title) body:str(offer.body)];
@@ -1380,6 +1386,18 @@ static uint64_t ownState(uint64_t* bytes) {
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"RageTestStuck"]) return [self offerWayOutTo:"Name of a Level" lost:2000];
     if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) return [self showNotHere:"game/wasteland2/pit" file:file.UTF8String];
     BOOL readable = !_levels.empty();
+    if (NSString* const useless = readable ? _uselessZips : nil) {
+        [self showPanel:@"The game is not complete" body:useless];
+        [_panel addButton:@"Check again" primary:YES action:^{ [weak checkFolder]; }];
+        [_panel addButton:@"Continue without it" primary:NO action:^{
+            GameViewController* me = weak;
+            if (!me) return;
+            me->_withoutZips = me->_uselessState;
+            [me checkFolder];
+        }];
+        [_panel lastButtonGoesBack];
+        return;
+    }
     if (NSArray<NSURL*>* const zips = readable && _spareZips.count ? _spareZips : nil) {
         unsigned long long bytes = 0;
         for (NSURL* zip in zips) {
@@ -1398,7 +1416,7 @@ static uint64_t ownState(uint64_t* bytes) {
     }
     if (!_copyLater)
         if (GameImport* copy = [GameImport unfinished]) {
-            [self showPanel:@"Continue copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.\n\nFirst connect the drive, or make sure that the computer is awake."];
+            [self showPanel:@"Continue copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.\n\nIf the game is on a drive, connect it first. If it is on a computer, make sure that it is awake."];
             [_panel addButton:@"Continue" primary:YES action:^{ [weak offerCopy:copy]; }];
             [_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
             [_panel lastButtonGoesBack];

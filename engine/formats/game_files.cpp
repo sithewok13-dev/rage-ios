@@ -51,16 +51,20 @@ void eachFile(const std::string& folder, const std::function<void(const fs::dire
 }
 
 // From iOS 17 on, one that is only in iCloud looks as if it were there, with its full size.
-bool isAway(const fs::directory_entry& e) {
-#ifdef SF_DATALESS
-    struct stat s;
-    return lstat(e.path().c_str(), &s) == 0 && (s.st_flags & SF_DATALESS);
-#else
-    return e.path().empty();
-#endif
-}
+bool isAway(const fs::directory_entry& e) { return isPromise(e.path().string()); }
 
 }  // namespace
+
+bool isPromise(const std::string& path) {
+    const std::string name = path.substr(path.rfind('/') + 1);
+    if (name[0] == '.' && endsWith(name, ".icloud")) return true;
+#ifdef SF_DATALESS
+    struct stat s;
+    return lstat(path.c_str(), &s) == 0 && (s.st_flags & SF_DATALESS);
+#else
+    return false;
+#endif
+}
 
 std::string realPath(const std::string& folder, const std::string& path) {
     std::error_code ec;
@@ -112,11 +116,12 @@ NotLoaded notLoaded(const std::string& folder) {
         const std::string name = e.path().filename().string();
         // Up to iOS 16 there is a small file in its place: ".well.pages.icloud".
         if (name[0] == '.' && endsWith(name, ".icloud")) {
-            if (const std::string real = name.substr(1, name.size() - 8); !placeInGame(real).empty() || endsWith(lowered(real), ".zip")) ++out.files;
+            const std::string real = name.substr(1, name.size() - 8);
+            if (const bool zip = endsWith(lowered(real), ".zip"); zip || !placeInGame(real).empty()) ++out.files, out.zips += zip;
             return;
         }
         std::error_code ec;
-        if ((!placeInGame(name).empty() || endsWith(lowered(name), ".zip")) && isAway(e)) ++out.files, out.bytes += e.file_size(ec);
+        if (const bool zip = endsWith(lowered(name), ".zip"); (zip || !placeInGame(name).empty()) && isAway(e)) ++out.files, out.zips += zip, out.bytes += e.file_size(ec);
     });
     return out;
 }

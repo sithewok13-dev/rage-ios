@@ -14,6 +14,8 @@
 // Zip files in Documents with files of the game in them that were not unpacked yet, by name. Those named "rage-..." first.
 // One stays when it is unpacked. Nothing is deleted without a question.
 + (NSArray<NSURL*>*)packs;
+// Those in Documents that cannot be used, and why, in words for the player; nil if there are none.
++ (NSString*)uselessZips;
 // Unpacks one of them into the game folder. Returns what went wrong, or nil.
 + (NSString*)unpack:(NSURL*)pack progress:(void (^)(float))progress;
 // Those in Documents that are unpacked, and that nobody was asked about yet: whether they can go.

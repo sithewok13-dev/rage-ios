@@ -22,9 +22,11 @@ std::string voicesIn(const std::string& path);
 // Files of the game that are only a promise: they are in iCloud or another storage of that kind, not on this device.
 struct NotLoaded {
     size_t files = 0;
+    size_t zips = 0;     // of them; whether the game is in those, nobody knows
     uint64_t bytes = 0;  // 0 if it is not known
 };
 NotLoaded notLoaded(const std::string& folder);
+bool isPromise(const std::string& path);  // of one file. To read from it would fetch it, or wait for that
 
 // The folder with the game's pictures, if it is not "virtualtextures" as it should be: its name. Empty if all is well.
 std::string strayPictures(const std::string& root);
