@@ -9,7 +9,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"In short", ""},
         {"From Steam on Windows, with a USB drive",
          "1. Install RAGE with Steam. Right-click it: Manage, Browse local files.\n"
-         "2. Copy the folder that opens, “RAGE”, to the drive. It needs about 23 GB of free space.\n"
+         "2. On the drive, make a folder “RAGE”. Copy three folders into it from the one that opens: “base”, “virtualtextures” and “dlc”. They need about 16 GB of free space.\n"
          "3. Plug it in here; a Lightning port needs an adapter with power. In this app, tap “Add your game files”, then “Choose the game's folder”.\n"
          "4. If you do not see the drive, tap “Browse”. Open “RAGE” on it and tap “Open” at the top.\n"
          "5. Keep the app open until the copy is done; it says how long that takes. Then tap “New game”."},
@@ -22,15 +22,32 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"What you need", ""},
         {"Nothing leaves this " + device, "The app never sends anything by itself, and it does not need the internet."},
         {"Your own copy of RAGE", "The game from 2011, for Windows, for example from Steam. Not RAGE 2. This app, " + std::string(kAppName) + ", comes without the game."},
-        {"Free space", "About 15 GB for everything, or 10 GB for only the first part of the story. The computer needs about 23 GB for the game."},
+        {"Free space", "About 15 GB for everything, or 10 GB for only the first part of the story. The computer needs about 23 GB for the game, and a drive about 16 GB."},
         {"On the computer", ""},
         {"Windows", "Install RAGE with Steam. Then, in Steam, right-click RAGE and choose Manage, then Browse local files. The folder that opens is the one you need. It has a folder “base” in it."},
-        {"Mac", "Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, Valve's free tool SteamCMD can download the Windows version with your own account. We have not tried this way ourselves."},
+        {"What to copy", "Only “base”, “virtualtextures” and “dlc”. The sewers are in “dlc”; if you do not have it, copy the other two. You can copy the whole folder “RAGE” too, but that is 23 GB instead of 16: the rest is mostly multiplayer, in “mp”, and the app never uses it. Do not delete anything in Steam's own folder."},
+        {"Mac", "Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, there is Valve's free tool SteamCMD."},
+        {"Mac, with SteamCMD",
+         "We have not tried this ourselves. It downloads the Windows version with your own Steam account, and needs about 23 GB.\n"
+         "1. Open the app Terminal. Type each of these lines, and press Return after it:\n"
+         "mkdir ~/Steam && cd ~/Steam\n"
+         "curl -sqL \"https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz\" | tar zxvf -\n"
+         "./steamcmd.sh\n"
+         "2. When it says “Steam>”, type these, with the name of your account in the third. It asks for your password, and perhaps for a code:\n"
+         "@sSteamCmdForcePlatformType windows\n"
+         "force_install_dir ./RAGE/\n"
+         "login NAME\n"
+         "app_update 9200 validate\n"
+         "quit\n"
+         "3. The game is then in your home folder, in “Steam”, then “RAGE”. If the download stops, type the lines from “./steamcmd.sh” on again."},
         {"Copy it to this " + device, ""},
-        {"With a drive", "Copy the folder “RAGE” to a USB drive with about 23 GB of free space, and plug it into this " + device + ". Most drives work as they are. If this " + device + " does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”. If you do not see the drive, tap “Browse”. Open the folder “RAGE” on it and tap “Open” at the top. The app takes only what it needs. If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it."},
-        {"From a shared folder", "Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. Type the address of the computer, then the name and the password that you use on it. After that, choose the folder here, the same way as on a drive. It takes longer than a drive, and is harder to set up."},
-        {"As a zip", "A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: choose the folder that the zip is in, on a drive or on this " + device + ", such as Downloads. If the game is in several zips, put all of them into one folder. Or put them into the app's folder: in the Files app, open " + appFolder(device) + ". A zip on this " + device + " and the game both need free space, up to about 40 GB. When the game is unpacked, you can delete the zip. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device."},
-        {"With a cable", "Connect this " + device + " to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this " + device + ", then Files, and drag the folder “RAGE” onto " + kAppName + ", which is this app. This copies everything, so you need about 23 GB of free space here. The app notices when it is done."},
+        {"With a drive", "Make a folder “RAGE” on a USB drive with about 16 GB of free space, copy the three folders into it, and plug it into this " + device + ". Most drives work as they are. If this " + device + " does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”. If you do not see the drive, tap “Browse”. Open the folder “RAGE” on it and tap “Open” at the top. The app takes only what it needs. If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it."},
+        {"From a shared folder", "This takes longer than a drive, and is harder to set up. We have not tried it ourselves. Both must be on the same network.\n"
+         "1. On Windows, right-click the folder “RAGE”: Show more options, Give access to, Specific people. Choose yourself, then Share.\n"
+         "2. Find the address: Settings, Network & internet, Wi-Fi or Ethernet, then the properties of your network. It is the number next to “IPv4 address”, such as 192.168.1.20.\n"
+         "3. Here, in the Files app: Browse, the button with three dots, Connect to Server. Type smb:// and that number. Choose Registered User, with the name and the password of your Windows account, not the PIN. After that, choose the folder in this app, the same way as on a drive."},
+        {"As a zip", "A zip of the three folders is fine too, or of the whole folder “RAGE”, made by Windows or a Mac, with any name. The app unpacks it: choose the folder that the zip is in, on a drive or on this " + device + ", such as Downloads. If the game is in several zips, put all of them into one folder. Or put them into the app's folder: in the Files app, open " + appFolder(device) + ". A zip on this " + device + " and the game both need free space: about 31 GB with only the three folders in the zip, up to 40 GB with everything. When the game is unpacked, you can delete the zip. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device."},
+        {"With a cable", "Connect this " + device + " to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this " + device + ", then Files, and drag a folder “RAGE” with only the three folders in it onto " + kAppName + ", which is this app. This copies all that is in it, so you need about 16 GB of free space here. The app notices when it is done."},
         {"With the Files app", "However the folder gets to this " + device + ": you can also put it into " + appFolder(device) + ", yourself. The folders “base” and “virtualtextures” must be inside it. The app notices when it is there."},
         {"While it copies", "Keep the app open and this " + device + " awake; it says how long it takes. We expect 5 to 10 minutes from a fast drive, and half an hour or more from a slow one or over a network. If it stops, start it again: it continues where it left off."},
         {"If something is missing", ""},
