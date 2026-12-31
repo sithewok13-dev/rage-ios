@@ -277,6 +277,7 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     if (std::fabs(wait_) < 1e-4f) wait_ = 0;
     heat_ = std::max(0.0f, heat_ - def_.spreadMax * 2 * dt);
     const float zoom = aim && (!reloading() || (def_.boltAction && def_.clipSize == 1 && zoom_ > 0)) && def_.zoomFov > 0 ? 1.0f : 0.0f;
+    raised_ = zoom > 0;
     if (!aim) scope_ = 0;
     if (!def_.scopes.empty()) {
         const WeaponDef::Scope& s = def_.scopes[scope_];

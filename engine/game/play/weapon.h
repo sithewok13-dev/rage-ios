@@ -165,6 +165,7 @@ public:
     void stopReload() { reload_ = 0, loaded_ = counted_ = false; }
     bool reloading() const { return reload_ > 0; }
     float zoom() const { return zoom_; }  // 0 from the hip to 1 aimed
+    bool raised() const { return raised_; }  // on its way there, or there; not while it comes down again
     float charge() const { return def_.chargeSeconds > 0 ? clampf(charge_ / def_.chargeSeconds, 0, 1) : 0; }
     // The scope. Another level, going round.
     void nextScope() { if (def_.scopes.size() > 1 && zoom_ > 0.5f) scope_ = (scope_ + 1) % def_.scopes.size(), steady_ = 0; }
@@ -185,7 +186,7 @@ private:
     int left_ = 0;  // of a burst
     size_t scope_ = 0;
     ReloadTimes times_;
-    bool held_ = false, queued_ = false, loaded_ = false, waits_ = false;  // loaded_: only closing the gun is left
+    bool held_ = false, queued_ = false, loaded_ = false, waits_ = false, raised_ = false;  // loaded_: only closing the gun is left
     bool asked_ = false;                   // for a reload, in the pause after a shot
     bool counted_ = false, first_ = true;  // what the reload puts in is in; the shot is the first of its pull
 };

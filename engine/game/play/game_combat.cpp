@@ -1155,7 +1155,8 @@ void Game::animateHands(float dt) {
         kick_ = std::max(0.0f, kick_ - gun_.def().kick.back * dt);
         kickYaw_ -= clampf(kickYaw_, -gun_.def().kick.sideBack * dt, gun_.def().kick.sideBack * dt);
     }
-    const bool aim = gun_.zoom() > 0;
+    // Down as soon as he lets go: after the zoom, the back of a scope would stand still in the middle of the picture.
+    const bool aim = gun_.raised();
     handsPlayer_.update(dt);
     heldPlayer_.update(dt);
     // The others throw it out when their animation has come to that; one of an automatic gun goes on for many shots.

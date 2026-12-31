@@ -158,6 +158,10 @@ TEST(scopes_come_closer_in_steps) {
     bool reloaded = false;
     for (int i = 0; i < 120; ++i) reloaded |= g.reloading(), g.step(kTick, false, false, true), CHECK(g.zoom() > 0.99f);
     CHECK(reloaded && g.clip() == 1 && g.reserve() == 4);
+    // Let go of, it comes down at once and not only when the picture is wide again.
+    CHECK(g.raised());
+    g.step(kTick, false, false, false);
+    CHECK(!g.raised() && g.zoom() > 0);
     for (int i = 0; i < 60; ++i) g.step(kTick, false, false, false);
     CHECK(g.zoom() == 0 && g.scope() == 0);
     // No scope that shows less than the sights do.
