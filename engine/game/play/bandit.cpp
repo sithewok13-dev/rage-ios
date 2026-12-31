@@ -1349,6 +1349,8 @@ void Bandit::events(Game& game) {
         } else if (told_.on && e->type == "ae_equipItem" && !e->parameters.empty()) {
             // Tools hang at the hip; what they fight with, at the shoulder.
             if (e->parameters[0].second == "holster_shoulder") unarmed_ = false;
+        } else if (e->type == "ae_voiceOver" && !e->parameters.empty()) {
+            saysByClip(game, e->parameters[0].second);
         } else if (e->type == "ae_soundItem" && !e->parameters.empty()) {
             hum(game, e->type);
             game.sound(e->parameters[0].second, chest(), uint64_t(entity_), "item");

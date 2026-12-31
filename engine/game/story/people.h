@@ -125,7 +125,7 @@ private:
 
     void step(People& all, World& world, const Listener& who, float dt);
     void begin(People& all, World& world);
-    void say(People& all, const std::string& voiceOver, Reason why);
+    void say(People& all, const std::string& voiceOver, Reason why, bool byClip = false);
     void silence(People& all);
     void lineOver(People& all, World& world);
     void heardOut(People& all, World& world);
@@ -210,6 +210,7 @@ private:
 
     // Talk.
     bool near_ = false, speaking_ = false, waiting_ = false;
+    bool byClip_ = false;  // the line belongs to the clip that he plays, which goes on
     Reason why_ = Reason::None;
     std::string item_;     // name of the interaction under way
     std::string greeted_;  // of the one that was announced

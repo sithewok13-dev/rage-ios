@@ -369,6 +369,7 @@ private:
     Vec3 muzzle();
     // "awareness.enemySighted"; silent if its kind has no such line.
     bool say(Game& game, const char* event, float chance = 1, bool where = false);  // where: it says where the player is
+    void saysByClip(Game& game, const std::string& voiceOver);
     const Entity* spot(Game& game) const;
     // See bandit_talk.cpp.
     void remark(Game& game, float dt);

@@ -270,9 +270,9 @@ void Person::advance(People& all) {
     }
 }
 
-void Person::say(People& all, const std::string& voiceOver, Reason why) {
+void Person::say(People& all, const std::string& voiceOver, Reason why, bool byClip) {
     silence(all);
-    why_ = why;
+    why_ = why, byClip_ = byClip;
     inLine_ = 0;
     nextGesture_ = 0;
     line_ = VoiceLine();
@@ -281,7 +281,7 @@ void Person::say(People& all, const std::string& voiceOver, Reason why) {
     speaking_ = true;
     if (!line_.sample.empty()) all.cue(*this, line_.sample);
     if (!line_.gesture.empty()) line_.gestures.insert(line_.gestures.begin(), {0, line_.gesture, 0, 0.25f, 0.25f});
-    if (talkNode_ >= 0 && at_ != talkNode_ && poseNode_ < 0 && !walking() && !line_.textKey.empty()) accent_ = -1, go(talkNode_);
+    if (!byClip && talkNode_ >= 0 && at_ != talkNode_ && poseNode_ < 0 && !walking() && !line_.textKey.empty()) accent_ = -1, go(talkNode_);
 }
 
 void Person::silence(People& all) {
@@ -505,7 +505,7 @@ void Person::shift(People& all, World& world) {
 }
 
 void Person::animate(People& all, float dt, const Listener& who) {
-    const bool busy = speaking_ || waiting_;
+    const bool busy = (speaking_ && !byClip_) || waiting_;
     // Turn on the spot when the head alone cannot reach.
     const Vec3 seen = gaze_ ? *gaze_ : who.eye;
     const float to = yawTo(feet_, seen), off = angleBetween(to, facing());
@@ -555,6 +555,13 @@ void Person::animate(People& all, float dt, const Listener& who) {
     }
     if (web_) advance(all);
     moved_ = player_.update(dt);  // counts only in scenes, see shift(); else they stay in place
+    // Some clips come with a line. The others are the gestures of one, and name it once more.
+    if (const AnimEvents* list = !speaking_ && !waiting_ && !who.skipping && player_.clip() && model_ ? model_->def.eventsOf(player_.clip()->name()) : nullptr)
+        for (const AnimEvent* e : eventsBetween(*list, player_.previousFrame(), player_.frame()))
+            if (e->type == "ae_voiceOver" && !e->parameters.empty()) {
+                say(all, e->parameters[0].second, Reason::Scene, true);
+                break;
+            }
     if (face_ && (faceFrame_ += dt * float(std::max(1, face_->framesPerSecond()))) > face_->lastFrame()) face_ = nullptr;
 
     float yaw = 0, pitch = 0;

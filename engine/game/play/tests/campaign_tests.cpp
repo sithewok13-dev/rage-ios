@@ -2406,6 +2406,33 @@ TEST(who_is_carried_by_a_clip_goes_on_in_the_middle_of_it) {
     }
 }
 
+// Some clips come with a line, which is said once each time.
+TEST(a_clip_can_have_somebody_speak) {
+    Trip t;
+    const auto m = std::make_shared<CharacterModel>();
+    m->def = "test/man.md6", m->meshName = m->def, m->mesh = 7;
+    m->model.skeleton.names = {"origin"}, m->model.skeleton.parents = {-1};
+    m->model.skeleton.bind.resize(1), m->model.skeleton.inverseBind.resize(1);
+    AnimEvent says;
+    says.type = "ae_voiceOver", says.frame = 6, says.parameters = {{"voiceover", "man/this_way"}};
+    m->model.def.events.push_back({"go", {says}});
+    t.rig.assets.models[m->def] = m;
+    const std::shared_ptr<const AnimClip> go = rig::makeClip("go", 60, {}, {});
+    t.rig.assets.anims = [&](const Md6Def&, const std::string& alias, size_t) { return alias == "body/go" ? go : nullptr; };
+    t.more = entity("guard", "idAI2", rig::at(3000, 600, 0) + "health = 100; renderModelInfo = { model = \"test/man.md6\"; }") +
+             entity("scene", "idTarget_ActionScript", target("guard") + "actionScript = { num = 1; item[0] = { eventName = \"action_WaitForAnim\"; parms = { num = 1; item[0] = { type = 3; strVal = \"web/body/go\"; } } } }");
+    CHECK(t.enter());
+    t.rig.run(1);
+    t.game().takeSounds();
+    t.game().world().activateByName("scene", t.game().world().player());
+    int said = 0;
+    for (int i = 0; i < 180; ++i) {
+        t.rig.run(1 / 60.0);
+        for (const SoundCue& c : t.game().takeSounds()) said += c.kind == SoundCue::Kind::Voice && c.sound == "man/this_way" && c.owner == uint64_t(t.game().world().find("guard")->id);
+    }
+    CHECK(said == 1);
+}
+
 // Between two rounds the app may be put away: each round is paid once, and the next one comes with what goes on after it.
 TEST(a_contest_goes_on_between_its_rounds) {
     Trip t;
