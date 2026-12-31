@@ -822,6 +822,32 @@ TEST(words_are_louder_from_a_phone) {
     }
 }
 
+// Headphones in and out in the middle of a sentence, as fast as the system may tell of it.
+TEST(words_change_without_a_click_when_the_speaker_does) {
+    World w;
+    w.source->clips["words.wav"] = sine(1500, 1600, 0.1);
+    w.source->decls["sound line"] = "{ edit = { parms = { groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
+    w.sounds.play("line");
+    w.run(0.3);
+    const auto steepest = [](const std::vector<float>& x) {
+        double most = 0;
+        for (size_t i = 1; i < x.size(); ++i) most = std::max(most, std::fabs(double(x[i]) - double(x[i - 1])));
+        return most;
+    };
+    const Stereo quiet = w.run(0.2);
+    std::vector<float> all;
+    for (const bool small : {true, false, true, false, true}) {
+        w.sounds.setSmallSpeaker(small);
+        const std::vector<float> now = w.run(0.1).l;
+        // Most of the way within a twentieth of a second, but not at once.
+        const double to = small ? 1.4125 : 1, first = peak({now.begin(), now.begin() + 480}) / peak(quiet.l), then = peak({now.begin() + 2880, now.end()}) / peak(quiet.l);
+        CHECK_NEAR(then, to, 0.02);
+        CHECK(small ? first < 1.33 : first > 1.08);
+        all.insert(all.end(), now.begin(), now.end());
+    }
+    CHECK(steepest(all) < steepest(quiet.l) * 1.45);
+}
+
 TEST(clicks_around_a_sound) {
     World w;
     w.source->decls["sound click"] = "{ edit = { soundFiles = { num = 1; item[0] = \"tone.wav\"; } } }";
