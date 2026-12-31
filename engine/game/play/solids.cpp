@@ -468,7 +468,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         const bool ground = still || (e.className == "idDynamicEntity" && isRamp(*i.shape, e.axis));
         i.blocksPaths = !door && !ground;  // characters open doors, and the ways go around what always stands there
         i.solid = !obstacle;
-        i.moves = mover, i.still = ground;
+        i.moves = mover, i.still = ground, i.door = door;
         i.pushes = mover && !e.fields.boolean("noPush", true);
         i.crushes = !e.fields.text("crushDamage").empty();
         place(i, e);
@@ -512,7 +512,7 @@ std::vector<EntityId> LevelSolids::leftStanding(const World& level) const {
 
 size_t LevelSolids::addPiece(EntityId entity, std::shared_ptr<const SolidShape> shape, bool blocksPaths) {
     Item i;
-    i.entity = entity, i.shape = std::move(shape), i.blocksPaths = blocksPaths, i.piece = true;
+    i.entity = entity, i.shape = std::move(shape), i.blocksPaths = blocksPaths, i.piece = i.door = true;
     items_.push_back(std::move(i));
     return items_.size() - 1;
 }
@@ -529,6 +529,7 @@ void LevelSolids::add(const World& level, EntityId entity, std::shared_ptr<const
     if (!shape || shape->mesh.empty() || entity < 0 || size_t(entity) >= level.entities().size()) return;
     Item i;
     i.entity = entity, i.shape = std::move(shape), i.offset = at, i.turn = turn;
+    i.door = level.entities()[size_t(entity)].className.compare(0, 6, "idDoor") == 0;
     place(i, level.entities()[size_t(entity)]);
     items_.push_back(std::move(i));
     follow(level);
@@ -735,14 +736,19 @@ bool LevelSolids::Query::deepest(const Capsule& c, Vec3 feet, float tolerance, C
     return found;
 }
 
-bool LevelSolids::Query::support(const Capsule& c, Vec3 feet, float reach, float minZ) const {
+bool LevelSolids::Query::support(const Capsule& c, Vec3 feet, float reach, float minZ) const { return supportBut(c, feet, reach, minZ, true); }
+
+bool LevelSolids::Query::jutsOut(const Capsule& c, Vec3 feet, float reach, float minZ) const { return !supportBut(c, feet, reach, minZ, false); }
+
+// Without `sides` a door that goes on far above his feet does not hold him. One that lies flat does.
+bool LevelSolids::Query::supportBut(const Capsule& c, Vec3 feet, float reach, float minZ, bool sides) const {
     if (hasWalkableSupport(s_.world_.solid(), c, feet, reach, minZ) ||
         (clips_ && hasWalkableSupport(s_.world_.clip(mover_), c, feet, reach, minZ)))
         return true;
     const Aabb box = capsuleBox(c, feet, reach);
     bool found = false;
     for (const Item& i : s_.items_)
-        if (!found && i.present && i.solid && i.box.overlaps(box))
+        if (!found && i.present && i.solid && (sides || !i.door || i.box.max.z < feet.z + 0.5f * c.height) && i.box.overlaps(box))
             nearPlaced(i.shape->stops(mover_), i.origin, i.axis, c, feet, reach,
                        [&](const Contact& k) { found |= k.faceNormal.z >= minZ && k.normal.z > 0.1f; });
     return found;
