@@ -640,103 +640,6 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     }
     if (const Field* pack = soldiers ? out.decls->find("inventoryitem", "inventory/ai/regime/jetpack") : nullptr)
         if (const std::string mesh = lowerName(pack->text("edit.thirdPersonStatic")); !mesh.empty()) out.props[mesh] = kNone;
-    const Clock::time_point waiting = Clock::now();
-    if (!solids.get()) return error = solidsError, false;
-    const double solidsWaited = secondsSince(waiting);
-    if (out.car && out.roads.load(out.entities, ignored)) {
-        const auto ground = [&](Vec3& p, float above) {
-            TraceHit hit;
-            if (!traceSegment(out.solids.model(), p + Vec3{0, 0, above}, p - Vec3{0, 0, 400}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z < 0.3f) return false;
-            return p = hit.position, true;
-        };
-        // Neither a wall nor a bank that one gets up only by flying, seen from either end.
-        const auto free = [&](Vec3 a, Vec3 b) {
-            constexpr float kStep = 25, kSteep = 20, kBank = 32;
-            const Vec3 d = b - a;
-            const int n = std::max(1, int(length(d) / kStep));
-            float up = 0, down = 0;
-            Vec3 last = a;
-            for (int i = 1; i <= n; ++i) {
-                Vec3 at = a + d * (float(i) / float(n));
-                at.z = last.z;
-                if (!ground(at, 110)) return false;
-                const float rise = at.z - last.z;
-                up = rise > kSteep ? up + rise : 0, down = rise < -kSteep ? down - rise : 0;
-                if (up > kBank || down > kBank) return false;
-                last = at;
-            }
-            TraceHit hit;
-            return !traceSegment(out.solids.model(), a + Vec3{0, 0, 60}, b + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z > 0.6f;
-        };
-        out.roads.lower(free, [&](Vec3& p) { return ground(p, 40); });
-        // From inside of a rock one sees it from behind: above, and to about all sides, for some rocks have gaps below the ground.
-        const auto buried = [&](Vec3 p) {
-            constexpr int kWays = 12;
-            constexpr float kLarge = 1500;
-            const Vec3 from = p + Vec3{0, 0, 60};
-            TraceHit hit;
-            if (!traceSegment(out.solids.model(), from, from + Vec3{0, 0, kLarge}, kContentsSolid, hit) || hit.normal.z <= 0) return false;
-            int behind = 0;
-            for (int i = 0; i < kWays; ++i) {
-                const float a = float(i) * 2 * kPi / kWays;
-                const Vec3 d{std::cos(a), std::sin(a), 0};
-                if (!traceSegment(out.solids.model(), from, from + d * kLarge, kContentsSolid, hit)) continue;
-                if (dot(hit.normal, d) <= 0) return false;
-                ++behind;
-            }
-            return behind >= kWays * 2 / 3;
-        };
-        out.roads.unbury(buried, free, [&](Vec3& p) { return ground(p, 120); });
-        out.roads.bend(free, [&](Vec3& p) { return ground(p, 300); });
-        const auto wall = [&](Vec3 from, Vec3 to, float height, Vec3* at = nullptr) {
-            TraceHit hit;
-            if (!traceSegment(out.solids.model(), from + Vec3{0, 0, height}, to + Vec3{0, 0, height}, kContentsVehicleClip, hit) || std::fabs(hit.normal.z) >= 0.3f) return false;
-            if (at) *at = hit.position - Vec3{0, 0, height};
-            return true;
-        };
-        out.roads.part([&](const RoadPoint& a, const RoadPoint& b, Vec3& at) {
-            const auto across = [&](Vec3 from, Vec3 to) { return wall(from, to, 45, &at) && wall(from, to, 90); };
-            if (!across(a.position, b.position) && !across(b.position, a.position)) return false;
-            const Vec3 middle = at, d = normalize(Vec3{b.position.x - a.position.x, b.position.y - a.position.y, 0}), left{-d.y, d.x, 0};
-            // The wall may be askew.
-            const float width = std::min(std::min(a.width, b.width), 350.0f);
-            for (float side = 80; side < width + 80; side += 80)
-                for (const float s : {-std::min(side, width), std::min(side, width)}) {
-                    const Vec3 from = middle + left * s - d * 300, to = middle + left * s + d * 300;
-                    if (!wall(from, to, 45) && !wall(to, from, 45)) return false;
-                }
-            return at = middle, true;
-        });
-        for (const Leap& l : kLeaps) {
-            if (lowerName(map) != l.map) continue;
-            RoadNetwork::Road road{"leap", {}, false, 0, true};
-            for (const Vec3& p : l.points) road.points.push_back({p});
-            out.roads.add(std::move(road));
-        }
-        out.roads.avoid([&](Vec3 a, Vec3 b) {
-            return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
-        });
-        out.roads.settle([&](Vec3& p) { return ground(p, 40); });  // not from further up, where there may be a roof
-    }
-    std::vector<NavMesh::Join> rides;
-    for (const auto& [low, high] : lifts)
-        if (places.count(low) && places.count(high)) {
-            const NavHit a = out.nav.nearest(places[low], kDeck), b = out.nav.nearest(places[high], kDeck);
-            if (a && b) rides.push_back({a.area, b.area, a.position, b.position});
-        }
-    {
-        // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
-        const bool stairs = out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty();
-        auto work = std::make_shared<GameAssets::PathWork>();
-        work->done = std::async(std::launch::async, [stairs, rides, doors, &nav = out.nav, &world = out.solids, &stop = work->stop] {
-            const Clock::time_point from = Clock::now();
-            if (stairs) nav.join(findStairs(nav, world, &stop));
-            nav.join(rides);
-            nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
-            return secondsSince(from);
-        });
-        out.paths_ = std::move(work);
-    }
     std::set<std::string> flights;
     for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons, &flights))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
@@ -834,6 +737,104 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             return m ? &m->model : nullptr;
         };
         if (level.load(out.entities, map, out.volumes, WorldOptions(), ignored)) readPeople(level, std::move(sources), *out.decls);
+    }
+    // Last of all, so that nothing else has to wait for the solids.
+    const Clock::time_point waiting = Clock::now();
+    if (!solids.get()) return error = solidsError, false;
+    const double solidsWaited = secondsSince(waiting);
+    if (out.car && out.roads.load(out.entities, ignored)) {
+        const auto ground = [&](Vec3& p, float above) {
+            TraceHit hit;
+            if (!traceSegment(out.solids.model(), p + Vec3{0, 0, above}, p - Vec3{0, 0, 400}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z < 0.3f) return false;
+            return p = hit.position, true;
+        };
+        // Neither a wall nor a bank that one gets up only by flying, seen from either end.
+        const auto free = [&](Vec3 a, Vec3 b) {
+            constexpr float kStep = 25, kSteep = 20, kBank = 32;
+            const Vec3 d = b - a;
+            const int n = std::max(1, int(length(d) / kStep));
+            float up = 0, down = 0;
+            Vec3 last = a;
+            for (int i = 1; i <= n; ++i) {
+                Vec3 at = a + d * (float(i) / float(n));
+                at.z = last.z;
+                if (!ground(at, 110)) return false;
+                const float rise = at.z - last.z;
+                up = rise > kSteep ? up + rise : 0, down = rise < -kSteep ? down - rise : 0;
+                if (up > kBank || down > kBank) return false;
+                last = at;
+            }
+            TraceHit hit;
+            return !traceSegment(out.solids.model(), a + Vec3{0, 0, 60}, b + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z > 0.6f;
+        };
+        out.roads.lower(free, [&](Vec3& p) { return ground(p, 40); });
+        // From inside of a rock one sees it from behind: above, and to about all sides, for some rocks have gaps below the ground.
+        const auto buried = [&](Vec3 p) {
+            constexpr int kWays = 12;
+            constexpr float kLarge = 1500;
+            const Vec3 from = p + Vec3{0, 0, 60};
+            TraceHit hit;
+            if (!traceSegment(out.solids.model(), from, from + Vec3{0, 0, kLarge}, kContentsSolid, hit) || hit.normal.z <= 0) return false;
+            int behind = 0;
+            for (int i = 0; i < kWays; ++i) {
+                const float a = float(i) * 2 * kPi / kWays;
+                const Vec3 d{std::cos(a), std::sin(a), 0};
+                if (!traceSegment(out.solids.model(), from, from + d * kLarge, kContentsSolid, hit)) continue;
+                if (dot(hit.normal, d) <= 0) return false;
+                ++behind;
+            }
+            return behind >= kWays * 2 / 3;
+        };
+        out.roads.unbury(buried, free, [&](Vec3& p) { return ground(p, 120); });
+        out.roads.bend(free, [&](Vec3& p) { return ground(p, 300); });
+        const auto wall = [&](Vec3 from, Vec3 to, float height, Vec3* at = nullptr) {
+            TraceHit hit;
+            if (!traceSegment(out.solids.model(), from + Vec3{0, 0, height}, to + Vec3{0, 0, height}, kContentsVehicleClip, hit) || std::fabs(hit.normal.z) >= 0.3f) return false;
+            if (at) *at = hit.position - Vec3{0, 0, height};
+            return true;
+        };
+        out.roads.part([&](const RoadPoint& a, const RoadPoint& b, Vec3& at) {
+            const auto across = [&](Vec3 from, Vec3 to) { return wall(from, to, 45, &at) && wall(from, to, 90); };
+            if (!across(a.position, b.position) && !across(b.position, a.position)) return false;
+            const Vec3 middle = at, d = normalize(Vec3{b.position.x - a.position.x, b.position.y - a.position.y, 0}), left{-d.y, d.x, 0};
+            // The wall may be askew.
+            const float width = std::min(std::min(a.width, b.width), 350.0f);
+            for (float side = 80; side < width + 80; side += 80)
+                for (const float s : {-std::min(side, width), std::min(side, width)}) {
+                    const Vec3 from = middle + left * s - d * 300, to = middle + left * s + d * 300;
+                    if (!wall(from, to, 45) && !wall(to, from, 45)) return false;
+                }
+            return at = middle, true;
+        });
+        for (const Leap& l : kLeaps) {
+            if (lowerName(map) != l.map) continue;
+            RoadNetwork::Road road{"leap", {}, false, 0, true};
+            for (const Vec3& p : l.points) road.points.push_back({p});
+            out.roads.add(std::move(road));
+        }
+        out.roads.avoid([&](Vec3 a, Vec3 b) {
+            return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
+        });
+        out.roads.settle([&](Vec3& p) { return ground(p, 40); });  // not from further up, where there may be a roof
+    }
+    std::vector<NavMesh::Join> rides;
+    for (const auto& [low, high] : lifts)
+        if (places.count(low) && places.count(high)) {
+            const NavHit a = out.nav.nearest(places[low], kDeck), b = out.nav.nearest(places[high], kDeck);
+            if (a && b) rides.push_back({a.area, b.area, a.position, b.position});
+        }
+    {
+        // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
+        const bool stairs = out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty();
+        auto work = std::make_shared<GameAssets::PathWork>();
+        work->done = std::async(std::launch::async, [stairs, rides, doors, &nav = out.nav, &world = out.solids, &stop = work->stop] {
+            const Clock::time_point from = Clock::now();
+            if (stairs) nav.join(findStairs(nav, world, &stop));
+            nav.join(rides);
+            nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
+            return secondsSince(from);
+        });
+        out.paths_ = std::move(work);
     }
     out.loadTimes = timeOf("things of the game", secondsSince(begun)) + ", " + timeOf("solids", solidsTook) + " beside them, " + timeOf("waited", solidsWaited) + " for those";
     if (!out.model(kHands)) return error = map + ": the player's hands could not be read", false;
