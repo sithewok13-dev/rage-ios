@@ -121,7 +121,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     env:
-      OLD: 2d170b64b2eba8de1f03be3f5cd925b8b12450fd  # version 1180, which testers had
+      OLD: d9d28803e08da1511714d76d0faf3ed8d0455d1b  # version 1180, which testers had
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
