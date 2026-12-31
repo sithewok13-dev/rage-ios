@@ -2128,6 +2128,7 @@ TEST(all_settings_can_be_put_back) {
 
 TEST(buttons_are_called_as_on_the_controller) {
     CHECK(padKind("DualSense") == PadKind::PlayStation5 && padKind("DualShock 4") == PadKind::PlayStation4 && padKind("Xbox One") == PadKind::Xbox && padKind("MFi") == PadKind::Other);
+    CHECK(padKind("MFi", "a.circle") == PadKind::Other && padKind("MFi", "xmark.circle") == PadKind::PlayStation5 && padKind("Xbox One", "a.circle") == PadKind::Xbox);
     CHECK(padWords("Press [A] to jump. [RB] is next.", PadKind::Xbox) == "Press A to jump. RB is next.");
     CHECK(padWords("Press [A] to jump. [RT] fires.", PadKind::PlayStation5) == "Press Cross to jump. R2 fires.");
     CHECK(padWords("Hold [LT]. [RT] fires.", PadKind::Other) == "Hold the left trigger. The right trigger fires.");
