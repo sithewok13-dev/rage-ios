@@ -31,6 +31,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 78: The game:
 - 79: Free on this device:
 - 85: If the zip is on this iPhone, you can also move it to a drive, and choose the folder there. Then it takes up no space here.
+- 90: Keep the app open, and do not lock the screen. When it is done, you can delete the zip.
 - 93: When it is done, the app does not need the zip anymore, and you can delete it.
 - 81: Please free up
 - 81: for the first part
@@ -80,6 +81,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 141: Copy the whole folder “RAGE” again. Or make a new folder “base” in the Files app, and move all these files into it.
 - 141: Choose the folder around it. If there is none, copy the whole folder “RAGE” from the computer again.
 - 142: is not finished. It is still downloading, or the download stopped too early.  Wait until it is done, then
+- 140: The zip file is not complete
+- 141: The game is not in the zip file
+- 141: The zip file cannot be used
+- 142: The download is not finished
 - 144: is a zip file, but RAGE is not in it.  Make a zip of the whole folder “RAGE”, or copy that folder as it is. The folders “base” and “virtualtextures” must be inside. Then
 - 145: is a zip file, but the app cannot use it:
 - 145: .  Then

@@ -9,8 +9,8 @@
 // The "Rage" folder (any letter case), or Documents itself if the game's "base" folder was put
 // there directly. Nil when there is neither.
 + (NSURL*)find;
-// What there is instead of the game, for the player; nil if nothing says so. Off the main thread.
-+ (NSString*)insteadOfTheGame;
+// What there is instead of the game, for the player: a title and a text; nil if nothing says so. Off the main thread.
++ (NSArray<NSString*>*)insteadOfTheGame;
 // Zip files in Documents with files of the game in them that were not unpacked yet, by name. Those named "rage-..." first.
 // One stays when it is unpacked. Nothing is deleted without a question.
 + (NSArray<NSURL*>*)packs;

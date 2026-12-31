@@ -894,7 +894,7 @@ TEST(other_ways_to_bring_the_game_are_told_in_words) {
     CHECK(o.everything && !o.whole && o.title == "The main part of the game is missing" && o.body.find("several zips") < o.body.find("Unpacked:") && o.body.find("Steam") == std::string::npos);
     f.missing.clear(), f.useless = {{"b.zip", "it is not complete"}};
     o = copyOffer(f);
-    CHECK(o.everything && !o.whole && o.title == "Unpack your game?" && o.body.find("“b.zip” cannot be used: it is not complete.\n\nIf the game is in it, put a good one there first") == 0);
+    CHECK(o.everything && !o.whole && o.title == "Unpack your game?" && o.body.find("“b.zip” cannot be used: it is not complete. If the game is in it, put a good one there first, then check again.\n\nUnpacked: 15.0 GB") == 0 && o.body.size() < 330 && o.body.find("do not lock") != std::string::npos);
     CHECK(uselessZipsText({{"a.zip", "x"}, {"b.zip", "x"}, {"c.zip", "x"}, {"d.zip", "x"}, {"e.zip", "x"}}).find("And 2 more.") != std::string::npos);
     // Only the half of the folders, or the files in the wrong one.
     f = CopyFacts();
@@ -917,6 +917,7 @@ TEST(every_wrong_folder_gets_a_sentence_that_helps) {
             const std::string s = wrongFolderText({K(k), "a file"}, ours);
             CHECK(s.size() > 80 && s.size() < 520 && s.back() == '.' && nameOf(K(k))[0] != 0);
         }
+    CHECK(notHereTitle({K::HalfZip, "a.zip"}) == "The zip file is not complete" && notHereTitle({K::Zip, "a.zip"}) != notHereTitle({K::Zip, "a.zip", "x"}) && notHereTitle({K::Disc, "a.iso"}) == "The game is not here yet");
     CHECK(wrongFolderText({K::Zip, "a.zip", "it is locked with a password"}, true).find("it is locked with a password.") != std::string::npos);
     CHECK(wrongFolderText({K::Installer, "Setup.exe"}, false).find("“Setup.exe” is a program") == 0);
 }

@@ -1647,7 +1647,7 @@ static const NSTimeInterval kPatience = 90;
     told(@"The game is not here yet", @"11-empty");
     [NSData.data writeToFile:[present stringByAppendingPathComponent:@"My game.zip"] atomically:YES];
     press(@"Check again", @"“My game.zip” is a zip file, but");
-    told(@"The game is not here yet", @"11-half-zip");
+    told(@"The zip file is not complete", @"11-half-zip");
     put(game, present);
     cut(present, @"base/gameresources.resources", 100);
     press(@"Check again", @"The game is not complete");
