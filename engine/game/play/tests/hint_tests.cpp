@@ -327,6 +327,30 @@ TEST(little_ammo_for_all_guns_counts_as_few_supplies) {
     }
 }
 
+TEST(who_can_have_sentry_bots_hears_of_them_before_the_fight_in_the_vault) {
+    for (const int kind : {0, 1, 2, 3}) {  // no plan; the plan; a bot; a bot, but one was out just now
+        Outfitter r("game/wasteland2/subway_town", "jobs/wasteland2/subwaytown/raidthegearheadvault");
+        r.files["inventoryitem/deployable/sentrybot"] = "{ edit = { displayName = \"#str_b\"; maxCount = 9; entityDef = \"ai/bot\"; } }";
+        r.files["entitydef/ai/bot"] = "{ class = \"idAI2\"; edit = { health = 300; startingInventory = { num = 1; item[0] = { inventoryDecl = \"weapon/w\"; } } } }";
+        r.files["inventoryitem/inventory/recipes/sentrybot"] = "{ edit = { displayName = \"#str_b\"; recipe = \"sentrybot\"; } }";
+        r.files["recipe/sentrybot"] = "{ edit = { produces = \"deployable/sentrybot\"; ingredients = { num = 1; item[0] = { inventoryDecl = \"inventory/ingredients/rag\"; } } } }";
+        r.files["weapon/weapon/w"] = "{ edit = { initialAmmoDecl = \"ammo/a\"; } }";
+        r.files["projectile/a"] = "{ edit = { hitscan = true; } }";
+        r.game->give("inventory/health/bandages", 5);
+        if (kind == 1) r.game->give("inventory/recipes/sentrybot", 1, true);
+        if (kind >= 2) CHECK(r.game->give("deployable/sentrybot", kind) == kind);
+        if (kind == 3) CHECK(r.game->useItem("deployable/sentrybot"));
+        r.run(2);
+        CHECK(r.shown().empty());
+        r.take();
+        r.run(1);
+        const char* const text[] = {"", "The next fight is hard. Bring sentry bots: you have the plan for them.", "The next fight is hard. Put out a sentry bot there: you have one.", ""};
+        CHECK(r.shown() == text[kind]);
+        r.run(20);
+        CHECK(r.shown().empty() && r.logged("hint own/plaza_bots") == (*text[kind] ? 1 : 0));  // once
+    }
+}
+
 TEST(who_carries_many_rounds_for_a_gun_he_has_not_hears_where_it_is_sold) {
     for (const int kind : {0, 1, 2, 3, 4}) {  // no money, and then he has it; too few; he owns it; not in a town; no money, but junk
         Outfitter r(kind == 3 ? "game/land/land" : "game/wasteland1/wellspring", "jobs/dig");

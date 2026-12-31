@@ -2304,9 +2304,11 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)loadLevel:(const LevelRegistry::Entry*)entry campaign:(std::shared_ptr<game::Campaign>)campaign then:(void (^)(void))done {
     if (_loading) return;
     _loading = YES;
-    ++_loadsBegun, _loadedAway = NO;
-    const double longer = _loadTakes;
-    dispatch_semaphore_t const meddled = _inLoad.empty() ? nil : _meddled;
+    _loadedAway = NO;
+    // The checks mean the levels of a game, not the room behind the menu, which comes first at every start.
+    if (campaign) ++_loadsBegun;
+    const double longer = campaign ? _loadTakes : 0;
+    dispatch_semaphore_t const meddled = campaign && !_inLoad.empty() ? _meddled : nil;
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self tellRun:_report.end()];
     runlog::forgetPeak();  // what is loaded now counts for the new level

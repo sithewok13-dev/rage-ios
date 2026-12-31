@@ -23,6 +23,7 @@ constexpr uint64_t kSound = 1ull << 47;
 // The data does not say any of these but how far a bomb sees; they are by feel.
 constexpr float kBetween = 0.7f;                                  // seconds between two uses
 constexpr float kShieldFor = 10, kShieldRound = 100;  // seconds; how far out its plates are
+constexpr float kOnceMore = 2;                        // so long before the end of a shield or of the gun one may have the next
 constexpr int kPlates = 4;
 constexpr float kMineSleeps = 0.7f, kMineFor = 90, kMineNear = 150;  // until it is live; until it is gone; how near one comes
 constexpr float kBombFor = 20, kBombNear = 120, kBombSpeed = 100 * kMilesPerHour;
@@ -269,6 +270,11 @@ private:
         const Vehicle& v = g.car()->vehicle;
         GameAssets::Car* toy = def.kind == Kind::Bomb ? toyOf(g) : nullptr;
         if (def.kind == Kind::Bomb && !toy) return;
+        // It would be gone for nothing: there is only one of these at a time.
+        if ((def.kind == Kind::Shield && shield_ > kOnceMore) || (def.kind == Kind::Gun && gun_ && gun_->age < kGunFor - kOnceMore)) {
+            wait_ = kBetween;
+            return g.message({}, def.kind == Kind::Shield ? "The shield is still up" : "The hover turret still flies along", 1.5f);
+        }
         VehicleWeaponDef weapon;
         if (def.kind == Kind::Gun && !readVehicleWeapon(*g.assets().decls, def.weapon, weapon)) return;
         if (racing_) {

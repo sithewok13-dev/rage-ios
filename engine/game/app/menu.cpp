@@ -640,17 +640,17 @@ void Menu::build() {
     case MenuPage::Touch:
         title_ = "Buttons on the screen";
         add(heading("On foot"));
-        add(text("Pause button, bag", "At the top: this menu, your inventory"));
-        add(text("Check mark, cross", "Accept a job that someone offers you, or decline it"));
         add(text(forHand("Left thumb, right thumb", settings_.leftHanded), "Walk, look around. Push the stick all the way forward to run."));
         add(text("Crosshair, magnifying glass", "Fire, aim"));
-        add(text("Arrow up, arrow down", "Jump, crouch"));
         add(text("Round arrow, hand", "Reload; use what is in front of you: doors, people, vehicles"));
+        add(text("Arrow up, arrow down", "Jump, crouch"));
         add(text("Two arrows", "Next weapon. Hold it to choose one."));
         add(text("Slanted arrow, two round arrows", "Throw, choose what to throw"));
         add(text("First-aid kit, pointing hand", "Bandage, melee attack"));
         add(text("Stack, plus and minus, tools", "Next ammo, look closer while aiming, use the last gadget again"));
         add(text("A mounted gun", "Look around as on foot. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. The hand lets you leave it."));
+        add(text("Check mark, cross", "Accept a job that someone offers you, or decline it"));
+        add(text("Pause button, bag", "At the top: this menu, your inventory"));
         add(heading("In a vehicle"));
         add(text("The stick", "Forward: drive. Back: brake and reverse. Left and right: steer."));
         add(text("Crosshair, two arrows", "Fire, next weapon, if your vehicle has weapons"));
