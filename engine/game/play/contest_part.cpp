@@ -203,8 +203,9 @@ private:
     void lead(Game& g, const Stop (&stops)[N]) {
         std::vector<ContestWay::Place> places;
         const bool boss = g.world().find("bossdeath_relay") != nullptr;  // the second episode ends without one, and so a round earlier
+        // Where they were put, not where they are: a gate that has gone down lies deep under the floor when he goes on from a save.
         for (const Stop& s : stops)
-            if (const Entity* e = job_.empty() ? nullptr : g.world().find(s.name)) places.push_back({e->origin, boss ? s.rounds : std::min(s.rounds, 4), e->className == "idTrigger" ? e->clipBounds : Aabb{}});
+            if (const Entity* e = job_.empty() ? nullptr : g.world().find(s.name)) places.push_back({e->fields.vector("spawnPosition", e->origin), boss ? s.rounds : std::min(s.rounds, 4), e->className == "idTrigger" ? e->clipBounds : Aabb{}});
         way_.set(std::move(places));
     }
     // Away from the middle of what hit him, or toward what it points at.
