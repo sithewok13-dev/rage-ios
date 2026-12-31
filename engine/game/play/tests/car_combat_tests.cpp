@@ -695,6 +695,9 @@ TEST(a_shield_keeps_everything_off_the_vehicle_for_a_while) {
     const float whole = r.cars().hull().health;
     r.use();
     CHECK(r.game->hud().throwables == 1 && r.logged("used vehicle/quickuse/shield") == 1);
+    r.run(1);
+    r.use();  // it is still up: another would be for nothing
+    CHECK(r.game->hud().throwables == 1 && r.logged("used vehicle/quickuse/shield") == 1 && !r.game->hud().text.empty());
     r.game->hurtPlayer(300, {500, 0, 50}, kNoEntity);
     CHECK(r.cars().hull().health == whole && r.game->hud().health == 100);
     r.run(11);
@@ -762,7 +765,13 @@ TEST(a_gun_flies_along_and_shoots) {
     r.use();
     r.run(4);
     CHECK(r.foeOf("near").health < before - 60);
-    CHECK(r.logged("used vehicle/quickuse/hoverturret") == 1);
+    r.story->give("vehicle/quickuse/hoverturret", 1);
+    r.run(0.1);
+    r.use();
+    CHECK(r.logged("used vehicle/quickuse/hoverturret") == 1);  // it would take the place of the one that is there
+    r.run(26);
+    r.use();
+    CHECK(r.logged("used vehicle/quickuse/hoverturret") == 2);
 }
 
 TEST(what_a_vehicle_carries_can_be_chosen) {
