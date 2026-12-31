@@ -403,7 +403,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 154: Next question
 - 155: Done
 - 161: Paused: a call, an alarm or Siri
-- 162: Paused: headphones disconnected
+- 162: Paused: headphones or speaker disconnected
 - 163: Paused: controller disconnected
 - 170: Copy a report
 - 172: App version, device, your place in the game, what you did last and the log, but not who you are
@@ -477,6 +477,12 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 306: Graphics
 - 307: Difficulty
 - 310: Controls
+- 220: Next: (what comes next)
+- 356: Reset all settings
+- 356: Back to how they were at first. The difficulty and the game language stay
+- 358: Reset all settings?
+- 358: Controls, sound and graphics go back to how they were at first. Your saved games stay as they are.
+- 358: Reset
 - 314: Look speed
 - 314: By touch
 - 315: Controller look speed
@@ -509,6 +515,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 332: Sound effects
 - 333: Voices
 - 334: Echo
+- 334: In rooms and tunnels
 - 335: Subtitles
 - 343: Game language
 - 344: Voices and text. It changes when the next place is loaded. This menu stays in English
@@ -572,6 +579,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 397: Four minutes. When off, you start at the first settlement.
 - 397: For the story. Enemies do little damage.
 - 397: Right for a first game. You can change it at any time.
+- 397: Right for a first game.
 - 397: Hits hurt much more, and enemies shoot more often.
 - 397: For experts. Every mistake costs you dearly.
 - 398: Help after many deaths
@@ -640,6 +648,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 537: Help
 - 538: Copied
 - 538: Copy it
+- 539: Buttons on the screen
+- 539: Buttons on a controller
 - 539: Something is wrong?
 - 543: Tell us in your own words
 - 546: Send a report
@@ -657,9 +667,11 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 559: Check the files again
 - 561: Credits
 - 562: Files
+- 564: Hot, or the battery runs down fast?
+- 564: In the settings, under Graphics: choose 30 frames per second, and Low for “Visual effects”.
 - 564: Playing with one hand
 - 564: One hand is enough. Easy is the best choice for that.
-- 565: By touch, on foot
+- 565: On foot
 - 566: Left thumb, right thumb
 - 566: Pause button, bag
 - 566: At the top: this menu, your inventory
@@ -682,7 +694,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 573: Next ammo, look closer while aiming, use the last gadget again
 - 633: A mounted gun
 - 633: Look around as on foot. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. The hand lets you leave it.
-- 574: By touch, in a vehicle
+- 574: In a vehicle
 - 575: The stick
 - 575: Forward: drive. Back: brake and reverse. Left and right: steer.
 - 576: Crosshair, two arrows
@@ -693,7 +705,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 578: Use the chosen item, such as a mine or a shield; choose another one
 - 579: First-aid kit, round arrow in a circle
 - 579: Repair, back on the wheels
-- 580: Controller, on foot
+- 580: On foot
 - 581: Left stick, right stick
 - 581: Move, look. Press the left one to run, the right one for a melee attack.
 - 582: [RT], [LT]
@@ -705,7 +717,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 585: Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.
 - 647: A mounted gun
 - 647: [RT] fires, the right stick looks around. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. [Y] lets you leave it.
-- 586: Controller, in a vehicle
+- 586: In a vehicle
 - 587: [RT], [LT]
 - 587: Drive; brake and reverse
 - 588: [A], [B] or [X], [Y]
@@ -716,7 +728,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 590: Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.
 - 590: A bomb car
 - 590: Drive with the left stick. [A] is its boost, [B] or [X] the handbrake. [RT] sets it off.
-- 591: Controller, anywhere
+- 591: Anywhere
 - 592: [Menu], [Options]
 - 592: This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.
 - 592: When someone offers you a job: accept, decline

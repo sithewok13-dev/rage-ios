@@ -2854,6 +2854,7 @@ static uint64_t ownState(uint64_t* bytes) {
             _haptics.reset();
         }
         if (!_settings.hints) hud.hintTitle.clear(), hud.hintTouch.clear(), hud.hintPad.clear();
+        else if (_settings.leftHanded) hud.hintTouch = app::forHand(std::move(hud.hintTouch), true);
         if (!_settings.subtitles) hud.subtitle.clear(), hud.speaker.clear();
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;

@@ -23,7 +23,7 @@ namespace rage::app {
 enum class MenuPage : uint8_t {
     Game, Jobs, Map, Things, Settings,           // these have a tab
     Controls, Sound, Picture, Difficulty,        // of the settings
-    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, Works, News, Credits, Achievements, NotHere, Notices,
+    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Touch, Pad, Guide, Works, News, Credits, Achievements, NotHere, Notices,
     Questions, Question, Answered,               // what we ask players: all of it, one, and what was answered to it
     Confirm,
 };
