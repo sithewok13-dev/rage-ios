@@ -43,6 +43,7 @@ struct GadgetDef {
     std::string head;             // the joint of a turret that turns
     float speed = 260;            // of a Bot at a run
     std::vector<BotBlow> blows;   // and what it hits with
+    float blowWaitLeast = 0.5f, blowWaitMost = 0.5f;  // seconds between two of them
     std::map<std::string, float> takes;     // what a hit on a part of it does, by the names of its model; the others: 1
     float staggerShare = 0, staggerWait = 2;  // it reels when it has lost so much of its health since the last time, but not again within these seconds; 0: never
     std::string scraps;           // of a BombCar: the entityDef of what is left when it has gone off

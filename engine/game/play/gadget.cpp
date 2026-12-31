@@ -113,6 +113,8 @@ bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out) {
             if (const Field* b = edit(decls, "aibehavior", f.text("aiEditable.behaviors.decl"))) {
                 // The better one says 1, which is never: by then it is broken.
                 g.staggerShare = within(*b, "damageBehaviors.staggerThresholdStanding", 0, 0, 1);
+                g.blowWaitMost = within(*b, "maxCloseMeleeInterval", 500, 0, 60000) / 1000;
+                g.blowWaitLeast = std::min(g.blowWaitMost, within(*b, "minCloseMeleeInterval", 500, 0, 60000) / 1000);
                 g.staggerWait = within(*b, "damageBehaviors.minStaggerPainInterval", 2000, 0, 60000) / 1000;
             }
             for (const Field* i : f.list("startingInventory"))
@@ -156,6 +158,7 @@ std::vector<LootItem> takeApart(DeclLibrary& decls, const GadgetDef& g, float he
 SentryTuning sentryTuning(DeclLibrary& decls, const GadgetDef& g) {
     SentryTuning t;
     t.interval = clampf(g.weapon.interval, 0.03f, 5);
+    if (g.weapon.range > 0) t.range = g.weapon.range;
     if (g.kind == GadgetDef::Kind::Bot) {
         // It turns its whole body, and has eyes all around.
         const Field f = entityFields(decls, g.entity);

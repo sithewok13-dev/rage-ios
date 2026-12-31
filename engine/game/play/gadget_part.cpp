@@ -30,7 +30,7 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr size_t kMostSentries = 16;
 constexpr float kPutAt = 75, kPickUpFrom = 90;  // units in front of the player
 constexpr float kGoneAfter = 12;                // seconds that a wreck lies there
-constexpr float kStray = 0.012f;                // radians, of one whose ammunition says nothing
+constexpr float kUnaware = 1500;                // it leaves alone who is further off and not in a fight yet, or it would wake all of a level. Guess
 constexpr float kLoud = 900;                    // how far off a sentry is heard
 constexpr float kNear = 170, kFar = 260, kGoAfter = 1100, kKeepOff = 330;  // a bot: from the player, and from whom it fights
 constexpr uint64_t kSoundBase = uint64_t(1) << 50;
@@ -539,11 +539,11 @@ private:
         const float range = p.sentry.tuning().range;
         for (const auto& b : g.bandits()) {
             const Entity* e = g.world().get(b->entity());
-            if (!e || !e->present() || b->dead() || !b->quarry() || length(b->chest() - p.eye()) > range) continue;
+            if (!e || !e->present() || b->dead() || !b->quarry() || length(b->chest() - p.eye()) > (b->fighting() ? range : std::min(range, kUnaware))) continue;
             p.foes.push_back({b->entity(), b->chest(), g.solids().sees(p.eye(), b->chest()) && g.solids().shootsPast(p.eye(), b->chest())});
         }
         for (const Target* t : g.targets())
-            if (t->hostile() && t->entity() != kNoEntity && length(t->middle() - p.eye()) < range) p.foes.push_back({t->entity(), t->middle(), g.solids().sees(p.eye(), t->middle())});
+            if (t->hostile() && t->entity() != kNoEntity && length(t->middle() - p.eye()) < std::min(range, kUnaware)) p.foes.push_back({t->entity(), t->middle(), g.solids().sees(p.eye(), t->middle())});
     }
 
     // Nor does it do anything while it reels.
@@ -603,7 +603,7 @@ private:
             g.log(p.blow->leaps ? "the bot leaps" : "the bot strikes");
         }
         if (p.blowFor < lasts(p)) return true;
-        p.leapWait = p.blow->leaps ? g.random(2, 5) : p.leapWait, p.blowWait = g.random(0.8f, 1.6f);
+        p.leapWait = p.blow->leaps ? g.random(2, 5) : p.leapWait, p.blowWait = g.random(p.def.blowWaitLeast, p.def.blowWaitMost);
         p.blow = nullptr, p.playing.clear();
         return true;
     }
@@ -684,7 +684,7 @@ private:
         // It aims from the middle of its head; the shots seem to come out of the barrel.
         const Vec3 aim = forwardFromAngles(p.heading(), p.sentry.pitch());
         for (int n = 0; n < std::max(1, w.pellets); ++n) {
-            const Vec3 way = spreadDirection(aim, w.spread > 0 ? w.spread : kStray, g.rng()), end = eye + way * w.range;
+            const Vec3 way = spreadDirection(aim, w.spread, g.rng()), end = eye + way * w.range;
             TraceHit wall;
             const bool stopped = g.solids().trace(eye, end, kShotContents, wall);
             const Vec3 stop = stopped ? wall.position : end;

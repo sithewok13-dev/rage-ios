@@ -137,6 +137,22 @@ TEST(a_bot_is_hurt_by_where_it_is_hit_and_reels) {
     }
 }
 
+// The gun of a sentry reaches far. Those who are in the fight learn that, the others are let be.
+TEST(a_turret_reaches_far_but_wakes_nobody_far_off) {
+    for (const bool fights : {false, true}) {
+        Yard r;
+        const std::string aware = fights ? "spawnSettings = { initialState = \"AIOVERRIDE_FORCE_AWARENESS_OF_PLAYER\"; }" : "";
+        CHECK(r.start(entity("guy", "idAI2", at(1950, 0, 0) + facing(1, 0) + "aiEditable = { " + aware + " }\n")));
+        r.game->give("deployable/turret", 1);
+        CHECK(r.game->useItem("deployable/turret"));
+        const EntityId id = r.game->world().find("guy")->id;
+        for (const bool hidden : {true, false}) r.game->world().setHidden(id, hidden), r.run(1 / 60.0);  // as if the mission sent him
+        const float before = r.game->world().find("guy")->actor->health;
+        r.run(3);
+        CHECK((r.game->world().find("guy")->actor->health < before) == fights);
+    }
+}
+
 // Nor does a barrel that he shoots, though it hurts everybody else; what a script blows up asks nobody.
 TEST(a_barrel_that_the_player_shoots_leaves_his_friends_alone) {
     Yard r;
