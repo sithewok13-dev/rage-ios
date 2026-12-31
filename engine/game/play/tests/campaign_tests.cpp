@@ -1984,6 +1984,29 @@ TEST(beside_the_mark_of_a_goal_the_arrow_leads_to_what_is_to_be_used_there) {
     CHECK(t.game().wayOpener() == kNoEntity);
 }
 
+// Some doors are drawn where they stand and hung up at the middle of the level.
+TEST(a_door_far_from_where_it_is_hung_up_can_be_opened) {
+    Rig r;
+    const auto volumes = r.assets.volumes;
+    r.assets.volumes = [volumes](const std::string& name, ClipVolume& v) {
+        if (name != "test/leaf") return volumes(name, v);
+        v.pieces.push_back({{{1000, -50, 30}, {1010, 50, 90}}, {}});
+        return true;
+    };
+    CHECK(r.start(entity("leaf", "idMover", at(-940, 0, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; } scriptObject = { type = \"wolf_door\"; }")));
+    r.run(0.2f);
+    CHECK(r.game->hud().prompt == "Open");
+    GameInput in;
+    in.use = true;
+    r.run(0.1f, in);
+    r.run(1.6f);
+    CHECK(r.game->world().find("leaf")->origin.y > 100);
+    // Not from where it is hung up.
+    CHECK(r.start(entity("leaf", "idMover", at(60, 0, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; } scriptObject = { type = \"wolf_door\"; }")));
+    r.run(0.2f);
+    CHECK(r.game->hud().prompt.empty());
+}
+
 TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     Trip t;
     t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
