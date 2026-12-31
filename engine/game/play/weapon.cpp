@@ -356,6 +356,8 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
             r.dry = true;
         }
     }
+    // Who asks for rounds when there are none is told as by the trigger, and gets what comes after that.
+    if (reload && clip_ == 0 && reserve_ <= 0 && wait_ <= 0) r.dry = true, asked_ = false, wait_ = std::max(def_.interval, 0.3f);
     if ((((reload || asked_) && clip_ < def_.clipSize) || clip_ == 0) && reserve_ > 0 && wait_ <= 0) {
         reload_ = times_.load;
         loaded_ = counted_ = asked_ = false;
