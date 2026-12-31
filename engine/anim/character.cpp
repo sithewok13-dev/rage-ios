@@ -132,15 +132,24 @@ std::vector<JointShare> jointShares(const JointGroup& group, const Skeleton& ske
 }
 
 std::shared_ptr<const AnimClip> ClipLibrary::load(std::string_view name) {
-    auto [it, fresh] = clips_.try_emplace(clipKey(name));
-    if (fresh) {
-        const GameData::Hit hit = game_.find("anim", name);
-        std::vector<uint8_t> bytes;
-        std::string error;
-        auto clip = std::make_shared<AnimClip>();
-        if (hit && game_.read(hit, bytes, error) && clip->parse(bytes, error)) it->second = std::move(clip);
+    std::string key = clipKey(name);
+    {
+        std::lock_guard<std::mutex> l(lock_);
+        if (const auto it = clips_.find(key); it != clips_.end()) return it->second;
     }
-    return it->second;
+    // Two may read the same one at once. The first is kept.
+    const GameData::Hit hit = game_.find("anim", name);
+    std::vector<uint8_t> bytes;
+    std::string error;
+    auto clip = std::make_shared<AnimClip>();
+    if (!hit || !game_.read(hit, bytes, error) || !clip->parse(bytes, error)) clip = nullptr;
+    std::lock_guard<std::mutex> l(lock_);
+    return clips_.try_emplace(std::move(key), std::move(clip)).first->second;
+}
+
+size_t ClipLibrary::size() const {
+    std::lock_guard<std::mutex> l(lock_);
+    return clips_.size();
 }
 
 std::shared_ptr<const AnimClip> ClipLibrary::find(const Md6Def& def, std::string_view name, size_t variation) {

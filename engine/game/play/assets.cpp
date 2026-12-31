@@ -687,14 +687,25 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     }
     // Several definitions share a mesh; its vertices are wanted once.
     std::set<std::string> hiddenOfMesh;
+    struct Reading {
+        const std::string* name;
+        std::shared_ptr<CharacterModel> model;
+        std::vector<std::string> hidden;
+    };
+    std::vector<Reading> people;
+    for (const std::string& name : wanted)
+        if (!name.empty()) people.push_back({&name, nullptr, {}});
     KnownMd6Defs known;
-    for (const std::string& name : wanted) {
+    std::atomic<size_t> next{0};
+    const auto readModel = [&](size_t i) {
+        const std::string& name = *people[i].name;
+        std::string why;
         auto m = std::make_shared<CharacterModel>();
-        if (name.empty() || !loadAnimatedModel(*game, name, "", m->model, ignored, &known)) continue;
+        if (!loadAnimatedModel(*game, name, "", m->model, why, &known)) return;
         m->def = name;
         m->meshName = m->model.def.mesh;
         for (const AnimatedModel::Part& p : m->model.parts)
-            if (hidden.count(lowerName(name + " " + p.surface))) hiddenOfMesh.insert(lowerName(m->meshName + " " + p.surface));
+            if (hidden.count(lowerName(name + " " + p.surface))) people[i].hidden.push_back(lowerName(m->meshName + " " + p.surface));
         m->hitBoxes = makeHitBoxes(m->model);
         if (const JointGroup* g = m->model.def.group("headTrackingGroup", "aim")) m->aim = jointShares(*g, m->model.skeleton);
         if (const auto it = changes.find(name); it != changes.end() && !it->second.empty()) {
@@ -703,7 +714,20 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             splitPieces(*m, it->second);
         }
         if (!m->aim.empty()) findDeathClips(*m, out.anims);
-        out.models[name] = std::move(m);
+        people[i].model = std::move(m);
+    };
+    // Each by itself, on three threads: the solids are made on a fourth.
+    {
+        const auto work = [&] {
+            for (size_t i; (i = next++) < people.size();) readModel(i);
+        };
+        std::future<void> second = std::async(std::launch::async, work), third = std::async(std::launch::async, work);
+        work();
+        second.get(), third.get();
+    }
+    for (Reading& r : people) {
+        hiddenOfMesh.insert(r.hidden.begin(), r.hidden.end());
+        if (r.model) out.models[*r.name] = std::move(r.model);
     }
     const std::map<std::string, Skin> skins = stained.empty() ? std::map<std::string, Skin>() : readSkins(*game, stained);
     std::map<std::string, bool> telling;
