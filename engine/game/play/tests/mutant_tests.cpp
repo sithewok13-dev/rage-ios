@@ -230,6 +230,26 @@ TEST(who_squats_in_a_scene_is_aimed_at_where_he_is) {
     CHECK(r.bandit("digs").hitBy(r.game->playerEye(), at + (at - r.game->playerEye()), hit));
 }
 
+// Without any list of his own: the place he is put to says what he does there, and only that one.
+TEST(who_is_put_to_a_place_does_what_is_done_there) {
+    MutantRig r;
+    HitBox trunk;
+    trunk.joint = int(std::find(r.body->model.skeleton.names.begin(), r.body->model.skeleton.names.end(), "hips") - r.body->model.skeleton.names.begin());
+    trunk.box = {{-8, -8, -8}, {8, 8, 8}}, trunk.damageGroup = "torso_low";
+    r.body->hitBoxes.push_back(trunk);
+    r.clip("set/squats", 30, [](float) { return Vec3{}; });
+    const auto place = [](const char* name, Vec3 where, const char* node) {
+        return entity(name, "idActionNode", at(where.x, where.y, where.z) + "anims = { num = 2; item[0] = { animWebNode = \"" + node + "\"; } item[1] = { animWebNode = \"web/body/set/other\"; } }");
+    };
+    const auto put = [](const char* to) { return "} " + target(to) + "rest = { "; };
+    CHECK(r.start(r.mutant("digs", {600, 0, 0}, put("here"), 1) + r.mutant("far", {600, 400, 0}, put("there"), 1) + r.mutant("lost", {600, 800, 0}, put("nowhere"), 1) +
+                  place("here", {600, 10, 0}, "web/body/set:squats") + place("there", {900, 400, 0}, "web/body/set/squats") + place("nowhere", {600, 800, 0}, "web/body/set/unknown")));
+    r.run(0.5);
+    const auto height = [&](const char* who) { return r.bandit(who).chest().z - r.bandit(who).feet().z; };
+    CHECK(std::fabs(height("digs") - 45) < 1 && !r.bandit("digs").ordered());
+    CHECK(height("far") > 50 && height("lost") > 50);
+}
+
 // A shot meets the same whether every step is drawn, as in the app, or none, or somebody asks in the middle of one.
 TEST(where_a_body_is_does_not_depend_on_who_looks) {
     std::vector<Vec3> places[3];

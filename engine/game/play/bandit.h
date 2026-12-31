@@ -361,6 +361,7 @@ private:
     const CharacterModel* second_ = nullptr;  // in the left hand
     const JointTag* left_ = nullptr;
     std::string tool_;                        // held until he draws his gun
+    bool beside_ = false;                     // in the left hand, with his gun in the other: until something disturbs him
     const JointTag* toolHand_ = nullptr;
     bool stowed_ = false;                     // the gun is not in the hand yet
     WeaponDef weapon_;

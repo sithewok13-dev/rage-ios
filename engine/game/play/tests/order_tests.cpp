@@ -85,6 +85,24 @@ TEST(orders_that_a_fight_may_end_last_until_there_is_one) {
     }
 }
 
+// A layer of the level brings him while nobody is to see him yet: what he does unseen he would not do again.
+TEST(who_comes_hidden_begins_his_list_when_he_is_shown) {
+    for (const bool hidden : {true, false}) {
+        Rig r;
+        std::string man = guard({kStubborn, {"Wait", {number(500)}}, kOpen, {"Wait", {number(-1)}}}, hidden ? "flags = { hide = true; }\n" : "");
+        man.insert(man.find('{') + 1, "\nlayers { \"later\" }");
+        CHECK(r.start(man + kGate));
+        r.game->world().changeLayers({}, {"later"});
+        r.run(2);
+        const Entity* const e = r.game->world().find("guard");
+        CHECK(e && e->present() != hidden && r.logged("gate_opens") == (hidden ? 0 : 1));
+        if (!hidden || !e) continue;
+        r.game->world().setHidden(e->id, false);
+        r.run(2);
+        CHECK(r.bandit("guard").ordered() && r.logged("gate_opens") == 1);
+    }
+}
+
 // Allowed to fight first and told whom afterwards, without seeing anybody: a robot let down behind the player's back.
 TEST(told_of_an_enemy_he_goes_for_him) {
     Rig r({{{180, -300, 0}, {200, 300, 300}}});
