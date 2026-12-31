@@ -2247,7 +2247,7 @@ TEST(a_contest_goes_on_between_its_rounds) {
     };
     t.more = entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + round("1", "go1") + round("2", "go2") + entity("hit", "idTarget_JobTimerIncrementScore", "") + entity("over", "idTarget_JobTimerStop", "") +
              entity("prize", "idTarget_JobTimerGiveMoney", "cashAmount = 7;") + entity("card", "idTarget_ShowGui", "specialCase = \"SHOWGUI_BASHTV_INPROGRESS\";") + entity("go1", "idTarget_Hide", target("lamp1")) + entity("go2", "idTarget_Hide", target("lamp2")) +
-             entity("lamp1", "idStaticEntity", "") + entity("lamp2", "idStaticEntity", "");
+             entity("lamp1", "idStaticEntity", "") + entity("lamp2", "idStaticEntity", "") + entity("a2doorgate", "idMover", at(300, 0, 0));
     CHECK(t.enter());
     t.rig.run(3);
     const auto set = [&](const char* name) { t.game().world().activateByName(name, t.game().world().player()), t.rig.run(0.2); };
@@ -2284,6 +2284,14 @@ TEST(a_contest_goes_on_between_its_rounds) {
     set("round2"), set("hit"), set("over"), set("card");
     closed();
     CHECK(dollars() == before + 37 && t.game().world().find("lamp2")->hidden);
+    // The gate that comes next has gone down into the floor meanwhile: the arrow leads to where it stood all the same.
+    t.rig.run(1.5);
+    CHECK(t.game().hud().way && t.game().hud().wayMeters < 8.5f);
+    t.game().world().find("a2doorgate")->origin.z -= 320;
+    CHECK(t.reload());
+    t.rig.run(1.5);
+    CHECK(t.game().world().find("a2doorgate")->origin.z < -300);
+    CHECK(t.game().hud().way && t.game().hud().wayMeters < 8.5f);
 }
 
 // In a fight that does not end nothing is saved for good, but there is something for when the app breaks off.
