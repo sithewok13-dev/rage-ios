@@ -31,7 +31,6 @@ std::string skyModelPath(const std::string& map);
 std::string worldCollisionPath(const std::string& map);
 std::string worldCollisionStreamPath(const std::string& map);
 std::string ambientPath(const std::string& map);
-std::string mapResourcesPath(const std::string& map);
 
 // ---- Entities.
 struct LevelEntity {

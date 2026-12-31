@@ -155,16 +155,6 @@ struct SurfaceState {
 SurfaceState surfaceState(const MaterialDecl& material, const RenderProgSet& progs);
 SurfaceBlend classifyBlend(const RenderState& state);
 
-// Virtual texture geometry. Pages are 128x128 with a 4 pixel border, so 120 new pixels each.
-constexpr int kPageSize = 128, kPageBorder = 4, kPagePayload = kPageSize - 2 * kPageBorder;
-struct PageAddress {
-    int level = 0;       // 0 is the finest
-    int x = 0, y = 0;    // page in that level
-    float px = 0, py = 0;  // pixel in the 128x128 page, border included
-};
-// pagesWide is the page file's width in pages at level 0: landDimensions * 8, or 512 for _vmtr.
-bool locatePage(float vs, float vt, int pagesWide, int level, PageAddress& out);
-
 // Material::waterWaves of water. What it does not say stays as it is.
 void readWaterWaves(const MaterialDecl& decl, Vec4 waves[3]);
 

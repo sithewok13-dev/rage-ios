@@ -23,7 +23,6 @@ constexpr double kHop = 0.35;      // seconds from one button to the next
 
 }  // namespace
 
-float touchSize(TouchButton b) { return kPlaces[int(b)].size; }
 
 bool shownTogether(TouchButton a, TouchButton b) {
     const auto group = [](TouchButton t) { return t == TouchButton::Use ? 3 : t < TouchButton::Boost ? 1 : t < TouchButton::Accept ? 2 : 4; };

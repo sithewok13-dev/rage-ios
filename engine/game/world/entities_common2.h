@@ -9,11 +9,6 @@ namespace rage::game {
 // says how much and how far, unless there is a radius here.
 void blast(World& world, Vec3 at, const std::string& damage, EntityId by, float radius = 0, EntityId except = kNoEntity, bool sparesFriends = false);
 
-// Those in the volume of an entity right now, dead ones too. Only for classes that have one.
-std::vector<EntityId> actorsIn(World& world, const Entity& volume);
-// Takes characters in it out of the level, as scripts do with those the player has left behind. The number of them.
-int removeAiIn(World& world, const Entity& volume);
-
 // What somebody triggers in the course of the orders that an idTarget_ActionScript holds; nothing for any other class.
 std::vector<std::string> orderedTriggers(const Entity& e);
 

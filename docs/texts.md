@@ -749,6 +749,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 110: Nobody is heard talking
 - 110: They have no pictures
 
+## Notices
+
+The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but for its first lines.
+
 ## Getting started, and What works so far
 
 **engine/game/app/guide.cpp**

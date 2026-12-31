@@ -1,0 +1,10 @@
+// Made by the build from THIRD_PARTY.md.
+#include "engine/game/app/notices.h"
+
+namespace rage::app {
+
+std::string_view noticesFile() {
+    return R"notices(@RAGE_NOTICES@)notices";
+}
+
+}  // namespace rage::app

@@ -19,7 +19,6 @@ public:
 
     bool empty() const { return nodes_.empty(); }
     size_t triangleCount() const { return indices_.size() / 3; }
-    size_t nodeCount() const { return nodes_.size(); }
     Aabb bounds() const { return empty() ? Aabb{} : nodes_[0].box; }
     void triangle(uint32_t i, Vec3 out[3]) const {
         for (int k = 0; k < 3; ++k) out[k] = vertices_[indices_[size_t(i) * 3 + k]];

@@ -107,6 +107,8 @@ jobs:
           test "$(lipo -archs $app/Rage)" = arm64
           vtool -show-build $app/Rage | grep -q 'platform IOS$'
           test -s $app/default.metallib && test -s $app/Assets.car
+          cmp THIRD_PARTY.md $app/THIRD_PARTY.md
+          grep -q 'Copyright (c) Microsoft Corp' $app/Rage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Rage-unsigned-ipa

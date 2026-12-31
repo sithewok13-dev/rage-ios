@@ -19,8 +19,9 @@ add_custom_command(
 
 file(GLOB APP_SOURCES CONFIGURE_DEPENDS ${SRC}/*.mm ${SRC}/*.h)
 set(APP_ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/Assets.xcassets)
-add_executable(RageApp MACOSX_BUNDLE ${APP_SOURCES} ${APP_ASSETS} ${METALLIB})
-set_source_files_properties(${APP_ASSETS} ${METALLIB} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+set(NOTICES ${CMAKE_SOURCE_DIR}/THIRD_PARTY.md)  # also the page "Notices": engine/game/app/notices.h
+add_executable(RageApp MACOSX_BUNDLE ${APP_SOURCES} ${APP_ASSETS} ${METALLIB} ${NOTICES})
+set_source_files_properties(${APP_ASSETS} ${METALLIB} ${NOTICES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
 target_link_libraries(RageApp PRIVATE rage_levels rage_formats rage_audio rage_game rage_app
   "-framework UIKit" "-framework Foundation" "-framework QuartzCore" "-framework CoreGraphics"

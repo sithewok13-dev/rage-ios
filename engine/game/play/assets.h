@@ -177,7 +177,6 @@ void wishDropShip(const std::string& className, const Field& fields, DeclLibrary
 void wishDrone(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
 void wishEnemyTurret(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
 void wishMountedGun(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
-void wishRcBase(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
 
 // Whether a level has a mission that can be played by itself. `level` is a LevelInfo::id.
 bool isPlayable(const std::string& level);

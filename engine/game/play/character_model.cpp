@@ -67,17 +67,17 @@ std::vector<HitBox> makeHitBoxes(const AnimatedModel& m) {
             if (const int p = m.skeleton.parents[j]; names[j].empty() && p >= 0) names[j] = names[size_t(p)];
         return names;
     };
-    const std::vector<std::string> damage = groups("damageGroup"), pain = groups("twitchGroup"), death = groups("deathGroup");
+    const std::vector<std::string> damage = groups("damageGroup"), pain = groups("twitchGroup");
     std::vector<HitBox> out;
     for (size_t j = 0; j < n; ++j) {
         if (count[j] < 4) continue;
         const int parent = m.skeleton.parents[j];
         if (Aabb plates; parent >= 0 && damage[j].find("armor") != std::string::npos && splitPlates(m, m.skeleton.names[j], boxes[j], plates)) {
-            out.push_back({int(j), plates, damage[j], pain[j], death[j]});
-            out.push_back({int(j), boxes[j], damage[size_t(parent)], pain[j], death[j]});
+            out.push_back({int(j), plates, damage[j], pain[j]});
+            out.push_back({int(j), boxes[j], damage[size_t(parent)], pain[j]});
             continue;
         }
-        out.push_back({int(j), boxes[j], damage[j], pain[j], death[j]});
+        out.push_back({int(j), boxes[j], damage[j], pain[j]});
     }
     return out;
 }

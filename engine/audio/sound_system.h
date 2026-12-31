@@ -187,7 +187,7 @@ private:
         bool stopping = false, ended = false, paused = false;
         float volumeDb = 0, speed = 1, userSpeed = 1;
         float fadeDb = 0, fadeTarget = 0, fadeRate = 0;
-        float fadeIn = 0, stopTime = 0;
+        float fadeIn = 0;
         float occlusion = 0, occlusionTarget = 0;
         bool occlusionKnown = false;
         float level = 0;         // before spatialisation, from the last update
