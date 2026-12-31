@@ -3,8 +3,9 @@
 // How its animations follow upon each other says what it does. From afar it tears a piece out of the wall and throws it,
 // and as it lifts that, its heart lies open. Hurt there it drops the rock and comes in: a heavy blow at one of six
 // places in the room, then a few quicker ones, and then it has to get its breath back, with its brain in the open. After
-// that it steps back again. How much it takes, how long it waits, and that a blow goes to where the player stands when
-// it begins, so that he can run from it, is ours.
+// that it steps back again. Before each blow a light of its own picks a target, and goes out just before the arm comes
+// down: so it shows where that will be. How much it takes, how long it waits, and that a blow goes to the place nearest
+// to where the player stands when the light comes on, so that he can run from it, is ours.
 #include "engine/game/play/huge_mutant.h"
 
 #include <algorithm>
@@ -74,6 +75,12 @@ public:
             for (char n = '1'; n <= '6'; ++n) slow.push_back(std::string("charge_p") + n), quick.push_back(std::string("melee_p") + n);
             blows_ = readBlows(*e, *body_->model(), *a.decls, a.anims, slow);
             jabs_ = readBlows(*e, *body_->model(), *a.decls, a.anims, quick);
+            // This clip goes round and round, and CastMember tells no events of such once it is blended in.
+            marksAfter_ = 1e9f;
+            if (const auto idle = a.anims(body_->model()->model.def, "combat/melee_idle", 0); idle && idle->framesPerSecond() > 0)
+                if (const AnimEvents* events = body_->model()->model.def.eventsOf(idle->name()))
+                    for (const AnimEvent& event : events->events)
+                        if (event.type == "ae_pickTarget") marksAfter_ = std::min(marksAfter_, float(event.frame) / float(idle->framesPerSecond()));
             for (const GiantBlow& b : blows_) g.log("the giant's " + b.node + " lands at " + std::to_string(int(b.at.x)) + " " + std::to_string(int(b.at.y)) + " " + std::to_string(int(b.at.z)) + " after " + std::to_string(b.seconds));
         }
         rockMesh_ = kNone;
@@ -136,9 +143,10 @@ public:
             if (over) jabsLeft_ = 2 + int(g.rng()() % 2), beat(g, blows_);
             break;
         case State::Blow:
-            if (over) go(g, State::Near, "melee_idle"), wait_ = g.random(0.3f, 0.9f);
+            if (over) go(g, State::Near, "melee_idle"), wait_ = g.random(0.4f, 0.9f);  // the light comes on after 0.37
             break;
         case State::Near:
+            if (jabsLeft_ > 0 && for_ >= marksAfter_) mark(g, *e, jabs_);
             if ((wait_ -= kStep) > 0 || !fair) break;
             if (--jabsLeft_ >= 0 && !jabs_.empty()) beat(g, jabs_);
             else go(g, State::Dazed, "rage_idle");
@@ -213,17 +221,21 @@ public:
             Mat4 t = Mat4::translation(from);
             for (int r = 0; r < 3; ++r) t.at(r, 0) = d[r], t.at(r, 1) = y[r] * 5, t.at(r, 2) = z[r] * 5;
             frame.add(m.streak, t).tint = {1, 0.1f, 0.08f, 0.6f};
-            const uint32_t mark = g.assets().particles.mark(e->fields.text("targetDecal.decalMat"));
-            if (mark == kNone) sprite(target_ + Vec3{0, 0, 6}, 60 + 14 * beat, {1, 0.12f, 0.08f, 0.8f});
+            const bool blow = state_ != State::Lift && state_ != State::Throw;
+            const uint32_t mark = g.assets().particles.mark(e->fields.text(blow ? "laserSightInfo.laserDotMtr" : "targetDecal.decalMat"));
+            const float wide = blow ? spot_.size : clampf(float(e->fields.number("targetDecal.size.x", 55)), 10, 300);
+            if (mark == kNone) sprite(target_ + Vec3{0, 0, 6}, wide + 5 + 14 * beat, {1, 0.12f, 0.08f, 0.8f});
             else {
                 // It only adds light, which is not to be seen on bright sand; so there is a dark spot under it.
                 Sprite under;
                 under.position = target_ + Vec3{0, 0, 1.5f}, under.normal = {0, 0, 1}, under.encoded = true;
-                under.size = 100, under.rect = effectRect(EffectPicture::Soft), under.color = {0.22f, 0.02f, 0, 0.9f};
+                under.size = wide + 45, under.rect = effectRect(EffectPicture::Soft), under.color = {0.22f, 0.02f, 0, 0.9f};
+                if (blow) under.over = under_.over, under.gaps = under_.gaps;
                 frame.sprites.push_back(under);
                 Sprite s;
                 s.position = target_ + Vec3{0, 0, 2}, s.normal = {0, 0, 1}, s.material = mark, s.encoded = true, s.glow = 1;
-                s.size = clampf(float(e->fields.number("targetDecal.size.x", 55)), 10, 300);
+                s.size = wide;
+                if (blow) s.over = spot_.over, s.gaps = spot_.gaps;
                 s.color.w = 0.75f + 0.25f * beat;
                 frame.sprites.push_back(s);
             }
@@ -305,7 +317,8 @@ private:
             if (body_) body_->follow(g.world(), *g.assets().decls, sources_);
             origin_ = e->origin, at_ = e->axis, shown_ = true;
         }
-        if (s != State::Lift && s != State::Throw) holds_ = laser_ = false;
+        if (s != State::Lift && s != State::Throw) holds_ = false;
+        if (s != State::Lift && s != State::Throw && s != State::Blow) laser_ = false;
         if (s != State::Lift && s != State::Throw && s != State::Entrance) heartOpen_ = false;
         if (s != State::Dazed) brainOpen_ = false;
         taken_ = s == State::Throw ? taken_ : 0;
@@ -313,15 +326,46 @@ private:
 
     void rest(Game& g, float seconds) { go(g, State::Wait, "idle"), wait_ = seconds; }
 
-    // A blow of these, at the place nearest to the player.
-    void beat(Game& g, const std::vector<GiantBlow>& list) {
+    // Which of these blows comes down nearest to the player.
+    static const GiantBlow* nearest(const Game& g, const std::vector<GiantBlow>& list) {
         const Vec3 feet = g.playerFeet();
         const GiantBlow* best = nullptr;
         float d = 1e9f;
         for (const GiantBlow& b : list)
             if (const float l = length(Vec3{b.at.x - feet.x, b.at.y - feet.y, 0}); l < d) d = l, best = &b;
-        if (!best) return rest(g, 1);
-        now_ = *best;
+        return best;
+    }
+
+    // The light on the place of the next blow.
+    void mark(Game& g, const Entity& self, const std::vector<GiantBlow>& list) {
+        const GiantBlow* const b = laser_ || !g.playerAlive() ? nullptr : nearest(g, list);
+        if (!b) return;
+        now_ = *b, laser_ = true, target_ = b->at;
+        TraceHit floor;
+        if (g.solids().trace(b->at + Vec3{0, 0, 60}, b->at - Vec3{0, 0, 300}, kContentsSolid, floor)) target_ = floor.position;
+        // It is so large that it has to lie on the ground as that is.
+        spot_ = under_ = Sprite();
+        spot_.position = under_.position = target_, spot_.normal = under_.normal = {0, 0, 1};
+        spot_.size = clampf(float(self.fields.number("laserSightInfo.laserDotSize", 333)), 20, 600), under_.size = spot_.size + 45;
+        g.layOnGround(spot_), g.layOnGround(under_);
+        g.sound(self.fields.text("laserOnSound"), brain_, uint64_t(self.id) | kLaserSound);
+        g.log("the giant marks " + now_.node);
+    }
+
+    void darken(Game& g, const Entity& self) {
+        if (!laser_) return;
+        laser_ = false;
+        g.silence(uint64_t(self.id) | kLaserSound);
+        g.sound(self.fields.text("laserOffSound"), brain_, uint64_t(self.id));
+    }
+
+    // A blow of these: the one that is marked, or else the one nearest to the player.
+    void beat(Game& g, const std::vector<GiantBlow>& list) {
+        if (!laser_) {
+            const GiantBlow* const b = nearest(g, list);
+            if (!b) return rest(g, 1);
+            now_ = *b;
+        }
         if (&list == &jabs_) now_.least *= kJab, now_.most *= kJab;
         go(g, State::Blow, now_.node.c_str());
     }
@@ -352,6 +396,9 @@ private:
             holds_ = state_ == State::Lift;
         } else if (e.type == "ae_pickTarget") {
             if (state_ == State::Lift) laser_ = true, target_ = g.playerFeet(), g.sound(self.fields.text("laserOnSound"), brain_, uint64_t(self.id) | kLaserSound);
+            else if (state_ == State::Hurt) mark(g, self, blows_);
+        } else if (e.type == "ae_hideLaser") {
+            if (state_ == State::Blow) darken(g, self);
         } else if (e.type == "ae_throwItem") {
             if (state_ == State::Throw && !done_) hurl(g, self);
         }
@@ -372,9 +419,8 @@ private:
     }
 
     void hurl(Game& g, const Entity& self) {
-        done_ = true, holds_ = laser_ = false;
-        g.silence(uint64_t(self.id) | kLaserSound);
-        g.sound(self.fields.text("laserOffSound"), brain_, uint64_t(self.id));
+        done_ = true, holds_ = false;
+        darken(g, self);
         Mat4 m;
         Vec3 from = body_->tag(self, "right_hand", m) ? transformPoint(m, {}) : brain_;
         // It must not break on the wall that the giant stands behind.
@@ -399,6 +445,7 @@ private:
             g.silence(uint64_t(self_) | kLaserSound);
             go(g, State::Hurt, kThrows[throw_][2]);
         } else {
+            g.silence(uint64_t(self_) | kLaserSound);
             go(g, State::Back, state_ == State::Dazed ? "stagger" : "entrance_stagger");
         }
     }
@@ -419,6 +466,7 @@ private:
     std::unique_ptr<CastMember> body_;
     std::vector<GiantBlow> blows_, jabs_;
     GiantBlow now_;
+    Sprite spot_, under_;            // of the light on the ground, where a blow comes down
     ProjectileDef rock_;
     uint32_t rockMesh_ = kNone;
     Vec3 origin_, heart_, brain_, target_;
@@ -428,6 +476,7 @@ private:
     State state_ = State::Asleep;
     float health_ = 0, whole_ = 0;
     float for_ = 0, wait_ = 0;       // seconds in this state; until the next attack
+    float marksAfter_ = 1e9f;        // seconds in front of the player until it picks its next target
     float taken_ = 0;                // on the weak spot that is open now
     int jabsLeft_ = 0, throw_ = 0;   // blows until it is out of breath; which of its throws it is
     bool done_ = false, holds_ = false, laser_ = false, heartOpen_ = false, brainOpen_ = false, weak_ = false;

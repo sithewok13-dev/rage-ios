@@ -103,6 +103,7 @@ void RegimeTileLogic::state(StateIo& io) { io.io(on_), io.io(cut_), io.io(health
 bool RegimeTileLogic::struck(World& world, Entity& self, const Strike& s) {
     if (!on_) return false;
     // An EMP is made for it: one is enough, however much it holds. The strongest of them does less harm than a power supply takes.
+    // That one is enough is what players remember, two of them; the data only tell it apart from other harm.
     const bool emp = isEmp(world, s.damage);
     const float scale = emp ? 1 : float(self.fields.number("nonEMPDamageScale", 1));
     if (!(scale > 0) || !(s.amount > 0)) return false;

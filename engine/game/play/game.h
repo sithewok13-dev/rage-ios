@@ -396,7 +396,13 @@ public:
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
+    // Lays what is large and flat on the ground as it is there, with its ups and downs. `level`: where a step, a wall
+    // or a stone rises from a level floor, it goes on inside of that, instead of up it or ending before it.
+    void layOnGround(Sprite& s, bool level = false) const;
     void placePlayer(Vec3 feet, float yaw);
+    // For looking through a level by program: what keeps somebody who stands there and looks at this thing from using or
+    // taking it, whether it offers itself now or not. Empty: nothing does.
+    std::string keepsFrom(Vec3 feet, const Entity& e) const;
     Vec3 gripOf(const Entity& e) const;  // where one takes hold of it, or looks to use it
     // What takes the player from the floor below `from` to that below `to` once he uses the lever, for finding the way.
     void addRide(EntityId lever, Vec3 from, Vec3 to);
@@ -617,9 +623,6 @@ private:
     // game_effects.cpp
     void throwOwnCase();
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
-    // Lays what is large and flat on the ground as it is there, with its ups and downs. `level`: where a step, a wall
-    // or a stone rises from a level floor, it goes on inside of that, instead of up it or ending before it.
-    void layOnGround(Sprite& s, bool level = false) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
     void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware);  // deeds.cpp

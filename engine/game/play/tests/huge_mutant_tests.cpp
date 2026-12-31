@@ -21,6 +21,7 @@ struct Arena : Rig {
     std::map<std::string, std::shared_ptr<const AnimClip>> clips;
 
     Arena() {
+        assets.effects.glow = 5, assets.effects.streak = 6;
         auto m = std::make_shared<CharacterModel>();
         m->def = "test/giant.md6", m->meshName = m->def, m->mesh = 7;
         Skeleton& s = m->model.skeleton;
@@ -36,13 +37,13 @@ struct Arena : Rig {
             clips["combat/" + node] = makeClip(node, frames, {}, {});
             m->model.def.events.push_back({node, std::move(events)});
         };
-        add("idle", 2), add("melee_idle", 2), add("entrance", 61), add("entrance_retreat", 11), add("entrance_stagger", 11), add("retreat", 11), add("stagger", 11), add("death", 31), add("death_pose", 2);
+        add("idle", 2), add("melee_idle", 31, {event("ae_pickTarget", 11)}), add("entrance", 61), add("entrance_retreat", 11), add("entrance_stagger", 11), add("retreat", 11), add("stagger", 11), add("death", 31), add("death_pose", 2);
         for (const char* n : {"throw_into_right", "throw_into_a2", "throw_into_b1"}) add(n, 61, {event("ae_showAttachment", 5), event("ae_pickTarget", 10), event("ae_heartExposed", 25)});
         for (const char* n : {"throw_out", "throw_out_a2", "throw_out_b1"}) add(n, 21, {event("ae_heartProtected", 2), event("ae_throwItem", 5)});
-        add("throw_pain", 11), add("throw_pain_b", 11), add("rage_idle", 61, {event("ae_brainExposed", 30)});
+        add("throw_pain", 31, {event("ae_hideLaser", 2), event("ae_pickTarget", 20)}), add("throw_pain_b", 31, {event("ae_hideLaser", 2), event("ae_pickTarget", 20)}), add("rage_idle", 61, {event("ae_brainExposed", 30)});
         for (char n = '1'; n <= '6'; ++n)
             for (const char* kind : {"charge_p", "melee_p"})
-                add(std::string(kind) + n, 31, {event("ae_radiusDamage", 15, {{"damage", "damage/fist"}, {"string", "arm"}}), event("ae_trigger", 15, {{"string", "dust"}})});
+                add(std::string(kind) + n, 31, {event("ae_hideLaser", 13), event("ae_radiusDamage", 15, {{"damage", "damage/fist"}, {"string", "arm"}}), event("ae_trigger", 15, {{"string", "dust"}})});
         assets.models[m->def] = m;
         assets.anims = [this](const Md6Def&, const std::string& alias, size_t) {
             const auto it = clips.find(alias);
@@ -75,6 +76,15 @@ struct Arena : Rig {
         return false;
     }
 };
+
+// How many lights of the giant's are to be seen.
+int marks(Arena& a) {
+    DynamicFrame frame;
+    a.game->draw(frame);
+    int n = 0;
+    for (const DynamicInstance& d : frame.world) n += d.mesh == a.assets.effects.streak;
+    return n;
+}
 
 }  // namespace
 
@@ -143,8 +153,19 @@ TEST(the_giant_is_hurt_at_its_heart_and_then_at_its_brain) {
     a.game->explode(rocket, a.game->hud().foeAt, a.game->world().player());
     a.run(1 / 60.0);
     CHECK(a.logged("giant: throw_pain") == 1);
+    // A light shows where the blow is going to be, and goes out just before it.
+    CHECK(marks(a) == 0);
+    CHECK(a.until("giant marks charge_p", 2));
+    a.run(1 / 60.0);
+    CHECK(marks(a) == 1);
+    CHECK(a.until("giant: charge_p", 2));
+    a.run(0.3);
+    CHECK(marks(a) == 1 && a.logged(" lands,") == 0);
+    a.run(0.16);
+    CHECK(marks(a) == 0 && a.logged(" lands,") == 0);
     CHECK(a.until("lands", 5));
     CHECK(a.logged("ScriptCall dust") == 1);
+    for (int i = 0; i < 2; ++i) CHECK(a.until("giant marks melee_p", 4) && a.until("giant: melee_p", 1));
     CHECK(a.until("giant: rage_idle", 20));
     CHECK(!a.game->hud().foeOpen);
     a.run(1.2);
