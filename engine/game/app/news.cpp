@@ -7,6 +7,7 @@ const std::vector<News>& news() {
         {0,
          "December 31, 2026",
          {
+             "Levels load faster: a fifth to a third less waiting in the large ones.",
              "Put the app away while the captain blows up the lift door in the prison: the story goes on now.",
              "Teague in Subway Town plays cards with you, and shows you the rules before the first game.",
              "Getting the game files in: a damaged or half loaded zip is named now, and why it does not work.",
