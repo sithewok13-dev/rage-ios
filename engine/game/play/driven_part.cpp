@@ -184,7 +184,8 @@ public:
         std::vector<Saved> all;
         if (!io.reading())
             for (const auto& d : cars_) {
-                Saved s{d->id_, d->car.vehicle.position(), d->car.vehicle.yaw(), d->health, d->wreck, {}};
+                // One that is about to blow up has nothing left, and does it after loading.
+                Saved s{d->id_, d->car.vehicle.position(), d->car.vehicle.yaw(), d->over ? 0 : d->health, d->wreck, {}};
                 StateIo ride;
                 if (d->ride) d->ride->state(ride), s.ride = ride.bytes();
                 all.push_back(std::move(s));

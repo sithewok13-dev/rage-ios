@@ -128,6 +128,7 @@ public:
 
     // ---- While playing.
     void handle(const std::vector<Event>& events);  // rewards, gifts, transitions
+    void settle(World& world);  // deals at once with what has happened since the last of these, for whoever leaves
     void step(World& world);  // jobs that are done once the player has the things they ask for
     // The player takes an item from the level: it goes to the store, and out of the world. False, and
     // nothing happens, if it is not for taking (yet): some wait for a job.

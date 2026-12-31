@@ -206,6 +206,7 @@ void Campaign::forgetEntered(const std::shared_ptr<const Entered>& which) const 
 std::vector<std::string> Campaign::entranceFiles() const { return keeps() && !saveFile_.empty() ? entranceSaves(saveFile_, story_->entrances()) : std::vector<std::string>(); }
 
 void Campaign::leave(Game& game) {
+    story_->settle(game.world());
     game.store();
     story_->leave(game.world());
 }

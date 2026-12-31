@@ -50,7 +50,9 @@ std::string ofCards(int n) { return std::to_string(n) + (n == 1 ? " card" : " ca
 class CardScreen : public Screen {
 public:
     CardScreen(DeclLibrary& decls, const Purse& purse, TextSource text, const std::vector<DeckDef>& decks, uint32_t seed, const CardTable::Decks& saved, CardTalk talk)
-        : purse_(purse), text_(std::move(text)), talk_(std::move(talk)), table_(cardsOf(decls, purse), decks, theirs(decls, decks), money(purse), seed, saved) {}
+        : purse_(purse), text_(std::move(text)), talk_(std::move(talk)), table_(cardsOf(decls, purse), decks, theirs(decls, decks), money(purse), seed, saved) {
+        rules_ = talk_.explain && !words("#str_swf_cardgame_tut_0").empty();
+    }
 
     Page page(const ScreenSize& size) override {
         Box body;

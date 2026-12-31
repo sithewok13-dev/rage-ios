@@ -238,6 +238,18 @@ TEST(a_driver_who_is_lost_is_put_back) {
     CHECK(lost.ride->letsOut());
 }
 
+// The first game of cards in Subway Town waits for the end of one without a kind.
+TEST(what_waits_for_a_screen_without_a_kind_goes_on) {
+    for (const bool kind : {false, true}) {
+        Opening r;
+        CHECK(r.load(entity("gui", "idTarget_ShowGui", (kind ? "specialCase = \"SHOWGUI_TEST\"; " : "") + targets({"next"})) + entity("next", "idTarget_ShowGui", "specialCase = \"NEXT\";")));
+        r.steps(2), r.take();
+        r.world.activateByName("gui", r.world.player());
+        r.steps(3), r.take();
+        CHECK(r.count(Type::Signal, "show gui") == (kind ? 1 : 2));
+    }
+}
+
 TEST(a_door_with_a_clip_opens_once) {
     Opening r;
     const std::string pane = "renderModelInfo = { model = \"models/sprites/portalPoly_white.lwo\"; }";
