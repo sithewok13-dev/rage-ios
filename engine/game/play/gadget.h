@@ -1,6 +1,7 @@
 // Things that the player builds and puts to use: a sentry turret, a sentry bot, a car with a bomb on it, a syringe that
 // makes him hit harder, and the monocular. Here is what the decls say about them, and how a sentry aims.
 #pragma once
+#include <map>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@ struct BotBlow {
     float from = -0.7f, to = 0.7f;   // where he is, radians, left positive
     float damage = 50;
     bool leaps = false;
+    float chance = 1;                // that it does so when it could
 };
 
 struct GadgetDef {
@@ -41,6 +43,8 @@ struct GadgetDef {
     std::string head;             // the joint of a turret that turns
     float speed = 260;            // of a Bot at a run
     std::vector<BotBlow> blows;   // and what it hits with
+    std::map<std::string, float> takes;     // what a hit on a part of it does, by the names of its model; the others: 1
+    float staggerShare = 0, staggerWait = 2;  // it reels when it has lost so much of its health since the last time, but not again within these seconds; 0: never
     std::string scraps;           // of a BombCar: the entityDef of what is left when it has gone off
 };
 bool isGadget(const std::string& item);  // by its name

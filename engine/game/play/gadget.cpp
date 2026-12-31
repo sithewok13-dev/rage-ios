@@ -51,7 +51,7 @@ static std::vector<BotBlow> readBlows(DeclLibrary& decls, const Field& f) {
                                 {"combat/meleeback", 0, close, 2.3f, kPi, strike},      {"combat/meleeback", 0, close, -kPi, -2.3f, strike}};
     // Its clip names the damage of the leap.
     if (const float far = within(*b, "maxLeapAttackDistance", 0, 0, 1000); far > 180)
-        out.push_back({"combat/leapattack", 180, far, -0.5f, 0.5f, harm("damage/ai/melee/sentrybot_heavy_strike", 150), true});
+        out.push_back({"combat/leapattack", 180, far, -0.5f, 0.5f, harm("damage/ai/melee/sentrybot_heavy_strike", 150), true, within(*b, "leapAttackChance", 100, 0, 100) / 100});
     return out;
 }
 
@@ -109,6 +109,12 @@ bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out) {
             g.speed = within(f, "aiConstants.movement.moveSpeed.maxRange", 260, 20, 2000);
             g.deathSound = f.text("aiEditable.sounds.sndDeath");
             g.blows = readBlows(decls, f);
+            for (const Field* part : f.list("actorEditable.damageGroups")) g.takes[lowerName(part->text("groupName"))] = within(*part, "damageScale", 1, 0, 100);
+            if (const Field* b = edit(decls, "aibehavior", f.text("aiEditable.behaviors.decl"))) {
+                // The better one says 1, which is never: by then it is broken.
+                g.staggerShare = within(*b, "damageBehaviors.staggerThresholdStanding", 0, 0, 1);
+                g.staggerWait = within(*b, "damageBehaviors.minStaggerPainInterval", 2000, 0, 60000) / 1000;
+            }
             for (const Field* i : f.list("startingInventory"))
                 if (weapon.empty() && isWeapon(i->text("inventoryDecl"))) weapon = i->text("inventoryDecl");
         } else if (type.rfind("idVehicle", 0) == 0) {
