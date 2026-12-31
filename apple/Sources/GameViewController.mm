@@ -45,6 +45,7 @@
 #include "engine/game/app/news.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/stuck.h"
+#include "engine/game/play/contest.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/story/save_history.h"
 #include "engine/render/effects.h"
@@ -225,6 +226,7 @@ struct SavingTo {
     FilmView* _film;
     double _completeFor;
     game::HudState _preview;  // see RageHudPreview
+    std::unique_ptr<game::Screen> _previewScreen;
     int _previewTaps[4];      // fire, reload, jump, use
     int _previewMore[7];      // next weapon, throw, strike, boost, handbrake, accept, decline
     game::GameInput _previewBefore;
@@ -434,6 +436,16 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
+        } else if ([scene isEqualToString:@"round"]) {
+            // After a round of a show, with every line that its card can have.
+            _preview.title.clear(), _preview.text.clear();
+            game::Contest show;
+            for (const char* name : {"Name of the first round", "Name of the second round"}) {
+                show.start(name, 105, 3, 5, "");
+                for (int i = 0; i < 14; ++i) show.scored();
+                show.aimed(40, 31), show.prize(200), show.tick(62), show.stop();
+            }
+            _previewScreen = std::make_unique<game::ContestScreen>(game::roundCard(show, [](const std::string& key) { return key; }));
         } else if ([scene isEqualToString:@"rise"]) {
             _preview.dead = true, _preview.health = 0, _preview.prompt.clear(), _preview.way = false;
             _preview.title = "Defibrillator", _preview.text = "Swipe with both thumbs the way the arrows point", _preview.textPad = "Push both sticks the way the arrows point";
@@ -2935,6 +2947,13 @@ static uint64_t ownState(uint64_t* bytes) {
             [_gameHud keepClearOf:_gameButtons.hidden ? nullptr : &[_gameButtons layout]];
             [_gameHud show:_preview fovY:cam.fovY];
             [_gameButtons show:_preview];
+            if (_previewScreen && _previewScreen->closed()) _previewScreen.reset();
+            game::Screen* screen = playing ? _previewScreen.get() : nullptr;
+            if ((screen != nullptr) != _inTown) {
+                _inTown = screen != nullptr;
+                [self updateControlsVisibility];
+            }
+            [_townView show:screen pad:[self gamepad] dt:dt];
         }
     }
     if (!moving) {
