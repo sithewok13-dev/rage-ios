@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "engine/anim/character.h"
+#include "engine/anim/foot_hold.h"
 #include "engine/game/story/action_script.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/story/interactions.h"
@@ -192,6 +193,11 @@ private:
     // Going somewhere.
     std::vector<Vec3> route_;
     float pace_ = 0, blocked_ = 0;
+    float gone_ = 0;              // units per second that he really gets on with
+    bool pauses_ = false;         // is on his way, and held up
+    Vec3 was_;
+    FootHold stance_;
+    const Legs* legs_ = nullptr;  // in People::steps_
     int walkNode_ = -1;
     float expected_ = 0;          // seconds that takes
     std::vector<Stop> stops_;
@@ -318,6 +324,7 @@ private:
     Story& story_;
     DeclLibrary& decls_;
     std::mt19937 rng_;
+    FootSteps steps_;
     std::vector<Person> people_;
     SceneStage* others_ = nullptr;
     std::map<EntityId, bool> told_;

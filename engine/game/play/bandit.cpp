@@ -1247,31 +1247,9 @@ void Bandit::think(Game& game, float dt) {
 void Bandit::animate(Game& game, float dt) {
     const bool busy = state_ == State::Dead || state_ == State::Enter || state_ == State::Traverse || (!errand_ && (state_ == State::Strike || state_ == State::Throw || state_ == State::React || (state_ == State::Cover && act_ != Act::Run)))
                       || (state_ == State::Own && order_.what == KindOrder::Do::Perform);
-    const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
-    const float speed = length(v);
-    if (!busy && reload_ <= 0) {
-        if (told_.on && orderedClip(game, speed > 25)) {
-        } else if (speed > 25) {  // off the ground too, as over an edge or down a slope
-            const float a = std::remainder(std::atan2(v.y, v.x) - yaw_, 2 * kPi);
-            const char* way = std::fabs(a) < 0.8f ? "forward" : std::fabs(a) > 2.35f ? "back" : a > 0 ? "left" : "right";
-            const bool relaxed = state_ == State::Idle && speed < 130 && !told_.ready;
-            const bool runs = mutant_ && !relaxed && !walks_ && speed >= 130 && way[0] == 'f';
-            if (state_ == State::Own && !order_.gait.empty()) play(game, order_.gait + (speed < 130 || order_.low ? "/walk" : "/run") + way, true);
-            else if (limps_ && !relaxed && speed >= 100 && way[0] == 'f') play(game, limping_, true);
-            else play(game, runs ? named(game, running_) : named(game, std::string(relaxed ? "relaxed/walk" : speed < 130 || walks_ ? "combat/walk" : "combat/run") + way), true);
-            // Keep the feet in step with the ground.
-            if (const AnimClip* c = player_.clip(); c && c->seconds() > 0) {
-                const float natural = flat(c->endRoot().translation) / c->seconds();
-                player_.speed = natural > 10 ? clampf(speed / natural, 0.5f, 2) : 1;
-            }
-        } else if (state_ == State::Idle) {
-            play(game, !routine_.empty() ? routine_ : stowed_ && clip(game, "hands/relaxed/idle") ? "hands/relaxed/idle" : named(game, "relaxed/idle"), true, 0.3f);
-        } else {
-            const bool spins = state_ == State::Own && order_.what == KindOrder::Do::Stand && order_.spin != 0 && !order_.spinClip.empty();
-            play(game, spins ? order_.spinClip : state_ == State::Own && !order_.gait.empty() ? order_.gait + "/idle" : named(game, "combat/idle"), true);
-        }
-    }
+    gait(game, busy, dt);
     const RigidTransform moved = player_.update(dt);
+    bringFeet();
     if (state_ == State::Enter || state_ == State::Traverse) {
         moveOn(game, moved);
     } else if (told_.on && state_ == State::Idle) {
@@ -1436,6 +1414,7 @@ void Bandit::step(Game& game, float dt) {
     if (plunge_ > kFallsForGood) return plunge_ = 0, game.world().damage(entity_, 1e6f, kNoEntity);
     actual_ = flat(motion_.feet - before_) / dt;
     animate(game, dt);
+    holdFeet(game.world().get(entity_), dt);
     game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
 }
 
@@ -1574,7 +1553,7 @@ void Bandit::pose() {
     Posed now;
     now.doll = doll_.active(), now.dead = state_ == State::Dead;
     if (now.doll) now.yaw = yaw_, now.feet = motion_.feet;
-    else now.moves = player_.changes(), now.pain = pain_.get(), now.painFrame = pain_ ? painFrame_ : 0, now.up = aimPitch_ + 0.12f * kick_;
+    else now.moves = player_.changes(), now.pain = pain_.get(), now.painFrame = pain_ ? painFrame_ : 0, now.up = aimPitch_ + 0.12f * kick_, now.twist = feet_.twist(), now.under = under_, now.stride = under_ > 0 ? stride_.changes() : 0, now.held = stance_.changes();
     if (posed_ && now == posedOf_) return;
     posed_ = true, posedOf_ = now;
     const Skeleton& skeleton = model_->model.skeleton;
@@ -1585,7 +1564,8 @@ void Bandit::pose() {
         skinningPalette(skeleton, joints_, palette_);
         return;
     }
-    player_.pose(skeleton, pose_);
+    legPose(pose_);
+    if (!now.dead) stance_.apply(model_->steps.legs(skeleton), skeleton, pose_, {motion_.feet, yaw_});
     if (pain_) {
         Pose twitch;
         sampleChange(*pain_, painFrame_, skeleton, twitch);

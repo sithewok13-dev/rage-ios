@@ -20,9 +20,11 @@
 #include <optional>
 
 #include "engine/anim/character.h"
+#include "engine/anim/foot_hold.h"
 #include "engine/core/character_motion.h"
 #include "engine/game/play/armour.h"
 #include "engine/game/play/fighter_kind.h"
+#include "engine/game/play/footwork.h"
 #include "engine/game/play/assets.h"
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/inventory.h"
@@ -605,6 +607,19 @@ private:
 
     // Looks.
     ClipPlayer player_;
+    // bandit_gait.cpp
+    void gait(Game& game, bool busy, float dt);
+    void walkClip(Game& game, const std::string& alias, float fade);
+    void walkUnder(Game& game, float dt);
+    void bringFeet();
+    void legPose(Pose& pose);  // before the feet are held
+    void holdFeet(const Entity* self, float dt);
+    Footwork feet_;
+    FootHold stance_;
+    ClipPlayer stride_;        // of the legs alone
+    float under_ = 0;          // how much of it is seen
+    const AnimClip* walking_ = nullptr;  // the last one he walked with
+    const AnimClip* turning_ = nullptr;  // the one that brings his feet after
     std::string alias_;
     std::shared_ptr<const AnimClip> pain_;
     float painFrame_ = 0, aimPitch_ = 0, voiceWait_ = 0;
@@ -613,11 +628,12 @@ private:
     struct Posed {
         uint32_t moves = 0;
         const AnimClip* pain = nullptr;
-        float painFrame = 0, up = 0, yaw = 0;
+        float painFrame = 0, up = 0, yaw = 0, twist = 0, under = 0;
+        uint32_t stride = 0, held = 0;
         Vec3 feet;
         bool dead = false, doll = false;
         bool operator==(const Posed& o) const {
-            return moves == o.moves && pain == o.pain && painFrame == o.painFrame && up == o.up && yaw == o.yaw && feet.x == o.feet.x && feet.y == o.feet.y && feet.z == o.feet.z && dead == o.dead && doll == o.doll;
+            return moves == o.moves && pain == o.pain && painFrame == o.painFrame && up == o.up && twist == o.twist && under == o.under && stride == o.stride && held == o.held && yaw == o.yaw && feet.x == o.feet.x && feet.y == o.feet.y && feet.z == o.feet.z && dead == o.dead && doll == o.doll;
         }
     };
     Posed posedOf_;

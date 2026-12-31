@@ -80,6 +80,8 @@ public:
     // what the one before has come to, whether or not anybody asked for that pose: what a shot hits must not depend on what is
     // drawn. One that has not lasted for a step was never seen, and is left out.
     void play(std::shared_ptr<const AnimClip> clip, bool loop, float fadeSeconds = 0.15f);
+    // Goes to that frame of a clip that has just begun, as to keep the feet in step.
+    void seek(float frame) { frame_ = previous_ = clip_ ? clampf(frame, 0, clip_->lastFrame()) : 0; }
     // Advances time and returns the root motion of this step, in the character's space before it.
     RigidTransform update(float seconds);
     // The current pose, without root motion.

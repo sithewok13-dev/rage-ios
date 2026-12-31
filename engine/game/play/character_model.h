@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "engine/anim/character.h"
+#include "engine/anim/foot_hold.h"
 
 namespace rage::game {
 
@@ -47,6 +48,7 @@ struct CharacterModel {
     std::vector<HitBox> hitBoxes;
     std::vector<JointShare> aim;  // joints that turn towards the target
     std::vector<DeathClip> deaths;
+    mutable FootSteps steps;      // of the clips that were played with it
 
     // Surfaces that come and go, such as the magazines of a gun, are meshes of their own on the same joints.
     struct Piece {
