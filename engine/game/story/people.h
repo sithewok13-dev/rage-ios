@@ -99,6 +99,8 @@ public:
     bool walking() const { return !route_.empty(); }
     bool acting() const { return acting_; }               // in a scene
     const std::string& clipName() const;  // full name of what the body is doing
+    const ClipPlayer& moves() const { return player_; }
+    const AnimatedModel* model() const { return model_; }  // null: there is none
     const std::string& pose() const { return node_; }  // node of the web, "hands_relaxed/idle3"
 
     // The skinning palette, up to date after step(). Null when there is no model.

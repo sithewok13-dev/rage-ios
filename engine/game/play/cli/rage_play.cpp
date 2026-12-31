@@ -43,6 +43,7 @@
 #include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/one_thumb.h"
 #include "engine/game/play/cli/watcher.h"
+#include "engine/game/play/cli/gait.h"
 #include "engine/game/play/cli/heard.h"
 #include "engine/game/play/cli/stages.h"
 #include "engine/game/play/cli/leaps.h"
@@ -175,6 +176,7 @@ const char* kUsage =
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
+    "  --gait FILE    writes whose feet slide, whose bones jump, who floats, and who looks away while talking\n"
     "  --faults       tells of enemies who slide, stand in a wall, shoot through closed things and the like\n"
     "  --collects     with --thrifty: it goes for every collector's card as soon as there is a way to it\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
@@ -1447,6 +1449,7 @@ public:
         credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
         if (still > 60000 && ledger) printLedger();
         if (still > 60000 && credits && watcher) watcher->report();
+        if (still > 60000 && credits && gait) gait->report();
         if (still > 60000 && credits && losses) printLosses();
         if (still > 60000 && credits) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
         if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
@@ -1457,6 +1460,7 @@ public:
         flush();
         if (log) falls.after(*game);
         if (watcher) watcher->step(*game);
+        if (gait) gait->step(*game);
         if (asks && steps % 7 == 0) askAll();
         if (collects > 0 && log && steps % 150 == 0) cardWays();
         if (ledger && steps % 6 == 0) account();
@@ -1899,6 +1903,7 @@ public:
     bool wary = false;  // and that person takes care, see waryPlayer()
     float collects = 0;
     std::unique_ptr<Watcher> watcher;
+    std::unique_ptr<Gait> gait;
     bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
     std::optional<size_t> wandered;  // the step it was over at, see "wander"
@@ -2250,6 +2255,7 @@ int main(int argc, char** argv) {
         else if (o == "--emp") s.emps = true;
         else if (o == "--collects") s.collects = 4000;
         else if (o == "--faults") s.watcher = std::make_unique<Watcher>();
+        else if (o == "--gait") s.gait = std::make_unique<Gait>(next());
         else if (o == "--one-thumb") s.oneThumb = true;
         else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
         else if (o == "--knows-shields") s.knowsShields = true;
@@ -6159,6 +6165,7 @@ int main(int argc, char** argv) {
     if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
     if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; of light alone, without what moves by itself, %.1f and %d; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.lightMost), s.lightSeconds, double(s.faintMost), s.faintSeconds);
     if (s.watcher) s.watcher->report();
+    if (s.gait) s.gait->report();
     if (std::vector<float>& t = s.stepTimes; !t.empty()) {
         std::sort(t.begin(), t.end());
         const auto at = [&](double part) { return double(t[size_t(part * double(t.size() - 1))]); };
