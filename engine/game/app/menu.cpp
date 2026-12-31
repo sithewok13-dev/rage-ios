@@ -630,6 +630,7 @@ void Menu::build() {
         add(text("Slanted arrow, two round arrows", "Throw, choose what to throw"));
         add(text("First-aid kit, pointing hand", "Bandage, melee attack"));
         add(text("Stack, plus and minus, tools", "Next ammo, look closer while aiming, use the last gadget again"));
+        add(text("A mounted gun", "Look around as on foot. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. The hand lets you leave it."));
         add(heading("By touch, in a vehicle"));
         add(text("The stick", "Forward: drive. Back: brake and reverse. Left and right: steer."));
         add(text("Crosshair, two arrows", "Fire, next weapon, if your vehicle has weapons"));
@@ -643,6 +644,7 @@ void Menu::build() {
         pad("[A], [B], [X], [Y]", "Jump, crouch, reload, use");
         pad("[RB], [LB]", "Next weapon, throw. Hold [RB] to choose a weapon, something to throw or a gadget, with the D-pad or the right stick.");
         pad("D-pad", "Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.");
+        pad("A mounted gun", "[RT] fires, the right stick looks around. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. [Y] lets you leave it.");
         add(heading("Controller, in a vehicle"));
         pad("[RT], [LT]", "Drive; brake and reverse");
         pad("[A], [B] or [X], [Y]", "Boost, handbrake, get out");
