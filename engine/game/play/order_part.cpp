@@ -42,7 +42,9 @@ public:
         if (e.type == Event::Type::Spawned || e.type == Event::Type::Shown) {
             // One whose model is a corpse is only there to fall. But someone alive looks like that as well: whose death matters.
             if (self->present() && self->fields.text("aiEditable.death.trigger").empty() && lowerName(self->fields.text("renderModelInfo.model")).compare(0, 16, "settlers/corpse/") == 0) return game.world().damage(self->id, 1e6f, kNoEntity);
-            return start(game, *self, false);
+            // Who comes hidden begins when he is shown, as those do who are hidden from the start of the level.
+            if (self->present()) start(game, *self, false);
+            return;
         }
         if (e.type != Event::Type::Signal) return;
         if (e.text == "script drops orders") {
