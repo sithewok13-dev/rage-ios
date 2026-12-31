@@ -332,6 +332,8 @@ public:
     void itemTaken(EntityId item);
     // What lies with it in an item group that switches off the layer of what is left as soon as one thing is taken.
     std::vector<EntityId> itemsWith(EntityId item);
+    // Whether itemTaken sets anything off, so that somebody may wait for it.
+    bool takingCounts(EntityId item);
 
     // ---- For entity classes and scripts.
     // Activates an entity later in this step, in the order asked.

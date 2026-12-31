@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <thread>
 
+#include "engine/core/threads.h"
+
 namespace rage {
 namespace {
 
@@ -101,10 +103,7 @@ void Horizon::build(const Scene& s, const DrawList& list, unsigned threads) {
                 }
         }
     };
-    std::vector<std::thread> pool;
-    for (unsigned k = 1; k < threads; ++k) pool.emplace_back(work);
-    work();
-    for (std::thread& t : pool) t.join();
+    together(threads, work);
 
     // Holes that go over several cells. Closed all around, no line of sight gets below the lowest of the ground there.
     std::vector<uint32_t> hole;

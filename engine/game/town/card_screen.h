@@ -15,7 +15,6 @@ struct CardTalk {
     std::function<void(bool won)> over;                 // after each game; not after a tie
     std::function<void(const CardTable::Decks&)> keep;  // the player's decks, whenever they may have changed
     std::string bet, win, lose;                         // sounds
-    bool explain = false;                               // the rules come first
 };
 std::unique_ptr<Screen> makeCardScreen(DeclLibrary& decls, const Purse& purse, TextSource text, const std::vector<DeckDef>& decks, uint32_t seed, const CardTable::Decks& saved, CardTalk talk);
 

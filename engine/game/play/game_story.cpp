@@ -2624,16 +2624,19 @@ bool Game::useStory(const GameInput&, bool pressed) {
         return dot(normalize(Vec3{d.x, d.y, d.z * height}), normalize(Vec3{ahead.x, ahead.y, ahead.z * height}));
     };
     // What lies out of reach of the feet, on a counter or a shelf.
-    size_t best = pickups_.size();
-    float facing = -1;
+    size_t best = pickups_.size(), tooMuch = best;
+    float facing = -1, seen = -1;
     for (size_t i = 0; i < pickups_.size(); ++i) {
         const Entity* e = world_->get(pickups_[i].entity);
         if (!e || !e->present() || !options_.story->canTake(*world_, e->id)) continue;
         const Vec3 d = e->origin - eye;
         if (d.x * d.x + d.y * d.y > kTakeReach * kTakeReach || std::fabs(d.z) > 100) continue;
         const float f = facingTo(e->origin, 1);
-        if (f <= facing || facingTo(e->origin, 0.4f) < 0.85f || !canReach(eye, e->origin + Vec3{0, 0, 4}, e->id, kClutter, kCounter) || behindHatch(*e)) continue;
-        facing = f, best = i;
+        // It would be gone, and he would have nothing of it. Unless something waits for that.
+        const bool full = !canCarryMore(pickups_[i].item) && !world_->takingCounts(e->id);
+        if (f <= (full ? seen : facing) || facingTo(e->origin, 0.4f) < 0.85f || !canReach(eye, e->origin + Vec3{0, 0, 4}, e->id, kClutter, kCounter) || behindHatch(*e)) continue;
+        if (full) seen = f, tooMuch = i;
+        else facing = f, best = i;
     }
     // Somebody behind the counter must not keep the player from what lies on it.
     Person* p = people_ && people_->usable() != kNoEntity ? people_->find(people_->usable()) : nullptr;
@@ -2691,6 +2694,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
         }
         return true;
     }
+    if (tooMuch < pickups_.size()) prompt_ = "You cannot carry more of this";
     return false;
 }
 
