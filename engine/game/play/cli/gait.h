@@ -45,6 +45,13 @@ private:
         std::string clip, before;
         int since = 0;                       // steps with this clip
         int step = -9;                       // when last seen
+        EntityId carrier = kNoEntity;
+        Vec3 carrierAt;
+        void shift(Vec3 by) {
+            for (std::vector<Vec3>* list : {&at[0], &at[1], &toes})
+                for (Vec3& p : *list) p += by;
+            feet += by;
+        }
     };
     struct Sum {                             // by kind and clip; straight: slid apart from turning, own: what the clip has of it by itself, clip: how far that went
         double planted = 0, slid = 0, straight = 0, own = 0, clip = 0, gone = 0, turned = 0, seconds = 0;

@@ -66,8 +66,16 @@ void Gait::look(Game& game, EntityId id, const Frame& f) {
         std::snprintf(s, sizeof s, "%s %s %.2f s at %.0f %.0f %.0f", game.world().map().c_str(), e ? e->name.c_str() : "?", double(now_) * double(kStep), double(f.feet.x), double(f.feet.y), double(f.feet.z));
         return std::string(s);
     };
+    // Whom something carries along does not walk.
+    const Entity* const under = e ? game.world().get(e->bindParent) : nullptr;
+    if (under && o.carrier == under->id) o.shift(under->origin - o.carrierAt);
+    o.carrier = under ? under->id : kNoEntity, o.carrierAt = under ? under->origin : Vec3{};
     const bool goesOn = o.step == now_ - 1 && length(f.feet - o.feet) < 40;
-    if (!goesOn) o = {};
+    if (!goesOn) {
+        const EntityId carrier = o.carrier;
+        const Vec3 at = o.carrierAt;
+        o = {}, o.carrier = carrier, o.carrierAt = at;
+    }
     if (clip != o.clip) o.before = o.clip, o.clip = clip, o.since = 0;
     else ++o.since;
     std::vector<Vec3> now;
@@ -75,8 +83,22 @@ void Gait::look(Game& game, EntityId id, const Frame& f) {
     if (goesOn && f.stands && o.at[1].size() == now.size()) {
         float most = 0;
         int which = 0;
-        for (size_t i = 0; i < now.size(); ++i)
-            if (const float jerk = length(now[i] - o.at[0][i] - (o.at[0][i] - o.at[1][i])); jerk > most) most = jerk, which = r.watched[i];
+        // Less what the clip does itself.
+        std::vector<Vec3> own[3];
+        if (f.clip && o.since > 1) {
+            const float by = f.frame >= f.frameBefore ? f.frame - f.frameBefore : 0;
+            for (int n = 0; n < 3; ++n) {
+                Pose pose;
+                std::vector<JointMatrix> joints;
+                f.clip->sample(std::max(0.0f, f.frame - by * float(n)), f.model->skeleton, pose);
+                modelMatrices(f.model->skeleton, pose, joints);
+                for (const int j : r.watched) own[n].push_back(at(joints[size_t(j)]));
+            }
+        }
+        for (size_t i = 0; i < now.size(); ++i) {
+            const float its = own[2].empty() ? 0 : length(own[0][i] - own[1][i] * 2 + own[2][i]);
+            if (const float jerk = length(now[i] - o.at[0][i] - (o.at[0][i] - o.at[1][i])) - its; jerk > most) most = jerk, which = r.watched[i];
+        }
         if (most > 7) {
             char what[400];
             std::snprintf(what, sizeof what, "%.1f %s after %d steps, %s", double(most), f.model->skeleton.names[size_t(which)].c_str(), o.since, where().c_str());
@@ -116,6 +138,7 @@ void Gait::look(Game& game, EntityId id, const Frame& f) {
                     if (f.frame >= f.frameBefore) s.own += double(level(foot[1] - foot[0]));
                 }
                 s.planted += double(kStep), s.slid += by, s.straight += double(level(slide - Vec3{-arm.y, arm.x, 0} * turn));
+                if (by > 4 && file_) std::fprintf(file_, "SLIDE %s | %s | %.1f after %d, went %.1f, turned %.0f | %s\n", f.state, key.c_str(), by, o.since, double(level(f.feet - o.feet)), double(turn * 57.3f), where().c_str());
                 if (by > s.worst) s.worst = by, s.where = where();
             }
         }
