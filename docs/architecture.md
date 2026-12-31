@@ -129,6 +129,12 @@ their source, which is in the folder `cli` next to what they use.
 `engine/scene/scene.h`, then `engine/game/world/world.h`, `engine/game/play/game.h` and `part.h`: the comments at the top first.
 For something small to follow from end to end, take a class in `entities.cpp` and its test in `engine/game/world/tests`.
 
+## More about single matters
+
+`docs/flashing.md`: how flashing light is counted and limited. `docs/textures.md`: which textures a device gets, and what is known of
+them. `docs/films.md`: the two films. `docs/texts.md`: every text of the app with its place in the source, for proofreading;
+it is made by hand and can be behind.
+
 ## Customs
 
 - What is not known but chosen is called a guess where it stands.
