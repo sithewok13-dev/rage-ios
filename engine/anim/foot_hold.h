@@ -51,8 +51,9 @@ public:
     // `ground`: the height of the ground at a point near one, asked for when a foot comes down; may be empty.
     using Ground = std::function<bool(Vec3 at, float& height)>;
     void step(const Legs& legs, const Skeleton& skeleton, FootSteps::Down down, bool stands, Place now, Vec3 carried, float dt, const std::function<void(Pose&)>& pose, const Ground& ground = {});
-    // Lets go, gently.
+    // Lets go, gently: with the pose, what is held goes back to the clip and does not jump there.
     void letGo(float dt);
+    void letGo(const Legs& legs, const Skeleton& skeleton, Place now, float dt, const std::function<void(Pose&)>& pose);
     void reset() { *this = {}; }
     void apply(const Legs& legs, const Skeleton& skeleton, Pose& pose, Place now) const;
     bool any() const { return foot_[0].what != What::Free || foot_[1].what != What::Free || uneven(); }

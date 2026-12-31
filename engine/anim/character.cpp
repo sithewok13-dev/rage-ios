@@ -158,6 +158,26 @@ std::shared_ptr<const AnimClip> ClipLibrary::find(const Md6Def& def, std::string
     return load(alias->anims[variation % alias->anims.size()]);
 }
 
+void Twitches::hit(std::shared_ptr<const AnimClip> clip) {
+    for (One& o : all_) o.goes = true;
+    if (!clip || !clip->additive()) return;
+    if (all_.size() >= kMost) all_.erase(all_.begin());
+    all_.push_back({std::move(clip)});
+}
+
+void Twitches::step(float dt) {
+    if (all_.empty() || !(dt > 0)) return;
+    for (One& o : all_) o.frame += dt * float(std::max(1, o.clip->framesPerSecond())), o.share = clampf(o.share + (o.goes ? -dt : dt) / kSeconds, 0, 1);
+    all_.erase(std::remove_if(all_.begin(), all_.end(), [](const One& o) { return o.frame > o.clip->lastFrame() || (o.goes && o.share <= 0); }), all_.end());
+    ++changes_;
+}
+
+void Twitches::add(const Skeleton& skeleton, Pose& pose) const {
+    Pose change;
+    for (const One& o : all_)
+        if (o.share > 0) sampleChange(*o.clip, o.frame, skeleton, change), addPose(pose, change, o.share);
+}
+
 void ClipPlayer::play(std::shared_ptr<const AnimClip> clip, bool loop, float fadeSeconds) {
     if (lasted_) {
         if (fade_ >= fadeLength_) from_.clear(), past_.clear();  // nothing of those is left

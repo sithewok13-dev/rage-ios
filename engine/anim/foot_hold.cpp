@@ -181,6 +181,18 @@ void FootHold::letGo(float dt) {
     follow(0, dt);
 }
 
+void FootHold::letGo(const Legs& legs, const Skeleton& skeleton, Place now, float dt, const std::function<void(Pose&)>& pose) {
+    if (legs.whole && (foot_[0].what == What::Down || foot_[1].what == What::Down)) {
+        Pose p;
+        std::vector<JointMatrix> joints;
+        pose(p);
+        modelMatrices(skeleton, p, joints);
+        for (int i = 0; i < 2; ++i)
+            if (foot_[i].what == What::Down) leave(foot_[i], own(legs.leg[i], joints, now), false);
+    }
+    letGo(dt);
+}
+
 void FootHold::apply(const Legs& legs, const Skeleton& skeleton, Pose& pose, Place now) const {
     if (!legs.whole || !any() || pose.size() != skeleton.size()) return;
     pose[0].translation.z += raised_;

@@ -28,6 +28,7 @@ private:
         const AnimClip* clip = nullptr;
         float frame = 0, frameBefore = 0;    // of it
         bool stands = false;                 // on a floor, alive
+        bool falls = false;                  // dead, and a clip carries him
         bool talks = false;
         const char* state = "";
     };

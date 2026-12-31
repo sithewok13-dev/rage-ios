@@ -1272,10 +1272,7 @@ void Bandit::animate(Game& game, float dt) {
         const LevelSolids::Query solid(game.solids(), mover_, entity_);
         motion_.feet = slideCapsule(solid, tuning_.capsule, motion_.feet, d, true, tuning_.minGroundZ, nullptr);
     }
-    if (pain_) {
-        painFrame_ += dt * float(std::max(1, pain_->framesPerSecond()));
-        if (painFrame_ > pain_->lastFrame()) pain_ = nullptr;
-    }
+    twitches_.step(dt);
     kick_ = std::max(0.0f, kick_ - 8 * dt);
     const bool aiming = state_ == State::Shoot || state_ == State::Own || state_ == State::Notice || state_ == State::Throw || (state_ == State::Cover && act_ == Act::Fire);
     const Vec3 to = foe_.eye - eye();
@@ -1352,7 +1349,7 @@ void Bandit::step(Game& game, float dt) {
     if (sits_) {
         inState_ += dt;
         player_.update(dt);
-        if (pain_ && (painFrame_ += dt * float(std::max(1, pain_->framesPerSecond()))) > pain_->lastFrame()) pain_ = nullptr;
+        twitches_.step(dt);
         if (model_) events(game);
         posed_ = false;
         game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
@@ -1453,11 +1450,8 @@ void Bandit::checkFloor(Game& game) {
 void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
     if (dead()) return;
     const bool front = std::cos(std::remainder(yawTo(motion_.feet, from) - yaw_, 2 * kPi)) >= 0;
-    if (where && !where->painGroup.empty()) {
-        pain_ = clip(game, weapon_.animPrefix + "/pain/twitch/" + (front ? "front/" : "back/") + where->painGroup, size_t(game.rng()() % 3));
-        if (pain_ && !pain_->additive()) pain_ = nullptr;
-        painFrame_ = 0;
-    }
+    if (where && !where->painGroup.empty())
+        twitches_.hit(clip(game, weapon_.animPrefix + "/pain/twitch/" + (front ? "front/" : "back/") + where->painGroup, size_t(game.rng()() % 3)));
     aimTime_ = 0;
     pause_ = std::max(pause_, 0.35f);
     answers_ = kAnswersFor;
@@ -1513,8 +1507,9 @@ void Bandit::die(Game& game, Vec3 from) {
     if (stands_) sits_ = stands_ = false;
     say(game, "painAndDeath.death");
     if (!model_) return;
-    if (sits_ && !death_.empty()) return pain_ = nullptr, play(game, death_, false, 0.12f);
-    if (const char* cramp = shockDeath(game)) return pain_ = nullptr, play(game, cramp, false, 0.08f);
+    twitches_.hit(nullptr);
+    if (sits_ && !death_.empty()) return play(game, death_, false, 0.12f);
+    if (const char* cramp = shockDeath(game)) return play(game, cramp, false, 0.08f);
     // Any that fits the side; if there is none, any at all. Running, one for that.
     const bool moves = flat(motion_.velocity) > 120, falls = !stiff_ && Ragdoll::fits(model_->model.skeleton);
     std::vector<const DeathClip*> fits, running;
@@ -1528,7 +1523,6 @@ void Bandit::die(Game& game, Vec3 from) {
     if (!running.empty()) fits = std::move(running);
     if (fits.empty())
         for (const DeathClip& d : model_->deaths) fits.push_back(&d);
-    pain_ = nullptr;
     if (!fits.empty()) play(game, fits[game.rng()() % fits.size()]->alias, false, 0.12f);
 }
 
@@ -1554,7 +1548,7 @@ void Bandit::pose() {
     Posed now;
     now.doll = doll_.active(), now.dead = state_ == State::Dead;
     if (now.doll) now.yaw = yaw_, now.feet = motion_.feet;
-    else now.moves = player_.changes(), now.pain = pain_.get(), now.painFrame = pain_ ? painFrame_ : 0, now.up = aimPitch_ + 0.12f * kick_, now.twist = feet_.twist(), now.under = under_, now.stride = under_ > 0 ? stride_.changes() : 0, now.held = stance_.changes();
+    else now.moves = player_.changes(), now.twitch = twitches_.changes(), now.up = aimPitch_ + 0.12f * kick_, now.twist = feet_.twist(), now.under = under_, now.stride = under_ > 0 ? stride_.changes() : 0, now.held = stance_.changes();
     if (posed_ && now == posedOf_) return;
     posed_ = true, posedOf_ = now;
     const Skeleton& skeleton = model_->model.skeleton;
@@ -1566,14 +1560,10 @@ void Bandit::pose() {
         return;
     }
     legPose(pose_);
-    if (!now.dead) stance_.apply(model_->steps.legs(skeleton), skeleton, pose_, {motion_.feet, yaw_});
-    if (pain_) {
-        Pose twitch;
-        sampleChange(*pain_, painFrame_, skeleton, twitch);
-        addPose(pose_, twitch, 1);
-    }
+    stance_.apply(model_->steps.legs(skeleton), skeleton, pose_, {motion_.feet, yaw_});
+    twitches_.add(skeleton, pose_);
     const float up = now.up;
-    if (!now.dead && std::fabs(up) > 0.01f && !model_->aim.empty())
+    if (std::fabs(up) > 0.01f && !model_->aim.empty())
         turnJoints(skeleton, pose_, model_->aim, axisAngle({0, 1, 0}, -up));
     modelMatrices(skeleton, pose_, joints_);
     skinningPalette(skeleton, joints_, palette_);

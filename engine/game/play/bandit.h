@@ -624,19 +624,18 @@ private:
     const AnimClip* walking_ = nullptr;  // the last one he walked with
     const AnimClip* turning_ = nullptr;  // the one that brings his feet after
     std::string alias_;
-    std::shared_ptr<const AnimClip> pain_;
-    float painFrame_ = 0, aimPitch_ = 0, voiceWait_ = 0;
+    Twitches twitches_;
+    float aimPitch_ = 0, voiceWait_ = 0;
     // What the pose was made of. It has to follow from how things are now, and not from when somebody last asked, or a shot
     // hits something else where nothing is drawn, or fewer pictures a second.
     struct Posed {
         uint32_t moves = 0;
-        const AnimClip* pain = nullptr;
-        float painFrame = 0, up = 0, yaw = 0, twist = 0, under = 0;
-        uint32_t stride = 0, held = 0;
+        float up = 0, yaw = 0, twist = 0, under = 0;
+        uint32_t stride = 0, held = 0, twitch = 0;
         Vec3 feet;
         bool dead = false, doll = false;
         bool operator==(const Posed& o) const {
-            return moves == o.moves && pain == o.pain && painFrame == o.painFrame && up == o.up && twist == o.twist && under == o.under && stride == o.stride && held == o.held && yaw == o.yaw && feet.x == o.feet.x && feet.y == o.feet.y && feet.z == o.feet.z && dead == o.dead && doll == o.doll;
+            return moves == o.moves && twitch == o.twitch && up == o.up && twist == o.twist && under == o.under && stride == o.stride && held == o.held && yaw == o.yaw && feet.x == o.feet.x && feet.y == o.feet.y && feet.z == o.feet.z && dead == o.dead && doll == o.doll;
         }
     };
     Posed posedOf_;

@@ -80,7 +80,7 @@ void Gait::look(Game& game, EntityId id, const Frame& f) {
     else ++o.since;
     std::vector<Vec3> now;
     for (const int j : r.watched) now.push_back(world(j));
-    if (goesOn && f.stands && o.at[1].size() == now.size()) {
+    if (goesOn && (f.stands || f.falls) && o.at[1].size() == now.size()) {
         float most = 0;
         int which = 0;
         // Less what the clip does itself.
@@ -224,6 +224,7 @@ void Gait::step(Game& game) {
         Frame f;
         f.kind = m->def, f.model = &m->model, f.joints = &joints, f.feet = b->feet(), f.yaw = b->yaw(), f.clip = b->moves().clip(), f.frame = b->moves().frame(), f.frameBefore = b->moves().previousFrame();
         f.stands = !b->dead() && b->stands() && !b->sitting() && !b->ragdoll().active();
+        f.falls = b->dead() && !b->ragdoll().active();
         f.state = stateName(b->state());
         look(game, b->entity(), f);
     }

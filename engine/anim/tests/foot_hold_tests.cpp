@@ -58,6 +58,19 @@ struct Held {
 
 }  // namespace
 
+TEST(who_falls_lets_go_without_a_jump) {
+    Held h;
+    h.step({{true, true}}, false);
+    for (int i = 0; i < 8; ++i) h.at.feet.x += 1, h.step({{true, true}}, false);
+    Vec3 last = h.toe(0);
+    for (int i = 0; i < 40; ++i) {
+        h.hold.letGo(h.legs, h.s, h.at, 1.0f / 60, [&](Pose& p) { p = h.s.bind; });
+        CHECK(length(h.toe(0) - last) < 2.0f);
+        last = h.toe(0);
+    }
+    CHECK(!h.hold.any() && length(last - toeOf(h.s, h.s.bind, 0, h.at)) < 0.01f);
+}
+
 TEST(foot_stays_while_it_carries) {
     Held h;
     CHECK(h.legs.whole);

@@ -128,12 +128,13 @@ void Bandit::legPose(Pose& pose) {
 
 void Bandit::holdFeet(Game& game, const Entity* self, float dt) {
     if (!model_) return;
-    if (!player_.clip() || !stands() || turret_ || dead() || doll_.active()) return stance_.letGo(dt);
     const Skeleton& skeleton = model_->model.skeleton;
+    const auto pose = [this](Pose& p) { legPose(p); };
+    if (!player_.clip() || !stands() || turret_ || dead() || doll_.active()) return stance_.letGo(model_->steps.legs(skeleton), skeleton, {motion_.feet, yaw_}, dt, pose);
     const ClipPlayer& legs = under_ > 0.5f && stride_.clip() ? stride_ : player_;
     const bool stands = !feet_.goes() && legs.looping();
     const Vec3 carried = self && self->bindParent != kNoEntity ? motion_.feet - before_ : Vec3{};
-    stance_.step(model_->steps.legs(skeleton), skeleton, model_->steps.at(*legs.clip(), skeleton, legs.frame()), stands, {motion_.feet + Vec3{0, 0, motion_.stepOffset}, yaw_}, carried, dt, [this](Pose& p) { legPose(p); },
+    stance_.step(model_->steps.legs(skeleton), skeleton, model_->steps.at(*legs.clip(), skeleton, legs.frame()), stands, {motion_.feet + Vec3{0, 0, motion_.stepOffset}, yaw_}, carried, dt, pose,
                  [&game](Vec3 at, float& height) { return game.groundUnder(at, height); });
 }
 
