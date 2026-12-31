@@ -108,7 +108,8 @@ inline bool pressByKeys(Screen& screen, const std::string& id) {
     std::map<std::string, std::array<std::string, 4>> led;
     for (int n = 0; n < 600; ++n) {
         const std::string at = now().focus;
-        if (at == id) return key(PadKey::A), true;
+        // To stand on a line of a list is to choose it; A there already does what it is for: buys it, or starts the race.
+        if (at == id) return (p = now(), w = p.find(id)) && w->kind == Widget::Kind::Row && w->chosen ? true : (key(PadKey::A), true);
         // The nearest one from which some direction was not tried yet, and the first step to it.
         std::vector<std::pair<std::string, int>> open = {{at, -1}};
         std::set<std::string> seen = {at};

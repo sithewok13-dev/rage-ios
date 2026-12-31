@@ -18,6 +18,42 @@ Of the 15.0 GB, 2.4 GB are the archives and sounds in `base/`, 1.8 GB are `_vmtr
 10.8 GB are the page files of the levels. Each level's list in the archive names its page files, so the choice needs no table
 in this repository, and it can be made for a few levels only: the first wasteland with its town takes 6.9 GB.
 
+So a drive or a zip needs only three folders of the installation: `base/`, `virtualtextures/` and `dlc/` (the sewers; not everybody
+has it). With what is in them and not needed that is 15.3 GB. The whole
+story was played to its end with only these files, on Linux and without drawing it, and it never asked for another one. The
+files with pictures were checked by the lists that the levels have of them: none names one in `mp/`. Of the 15.0 GB nothing more
+can go: every page file belongs to a level that the story, a side job or a race leads to, or to people, things and menus.
+The app itself leaves out the rest too, whatever it is given.
+
+## On a Mac: the Windows version with SteamCMD
+
+Not tried by us. Put together from what is public: Valve's page about
+[SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) and what others wrote about it. 9200 is RAGE's number at Steam.
+In the app Terminal:
+
+    mkdir ~/Steam && cd ~/Steam
+    curl -sqL "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz" | tar zxvf -
+    ./steamcmd.sh
+
+and at its prompt `Steam>`, with the name of your own account; it asks for the password, and perhaps for a code:
+
+    @sSteamCmdForcePlatformType windows
+    force_install_dir ./RAGE/
+    login NAME
+    app_update 9200 validate
+    quit
+
+The game is then in `~/Steam/RAGE`.
+
+## From a shared folder of a Windows computer
+
+Not tried by us. The device and the computer must be on the same network.
+
+1. Share: right-click the folder `RAGE`, Show more options, Give access to, Specific people; choose yourself, then Share.
+2. Find the address: Settings, Network & internet, Wi-Fi or Ethernet, the properties of the network, "IPv4 address".
+3. On the device, in the Files app: Browse, the button with three dots, Connect to Server, `smb://` and that address, Registered
+   User, the name and the password of the Windows account (not the PIN). Then choose the folder in the app.
+
 ## What there is: `rage_copy`
 
     cmake -B build && cmake --build build --target rage_copy

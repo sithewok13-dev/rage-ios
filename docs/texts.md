@@ -788,12 +788,12 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 **engine/game/app/guide.cpp**
 
 - 9: In short
-- 9: From Steam on Windows, with a USB drive
-- 9: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
-- 9: 2. Copy the folder that opens, “RAGE”, to the drive. It needs about 23 GB of free space.
-- 9: 3. Plug it in here; a Lightning port needs an adapter with power. In this app, tap “Add your game files”, then “Choose the game's folder”.
-- 9: 4. If you do not see the drive, tap “Browse”. Open “RAGE” on it and tap “Open” at the top.
-- 9: 5. Keep the app open until the copy is done; it says how long that takes. Then tap “New game”.
+- 10: From Steam on Windows, with a USB drive
+- 11: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
+- 12: 2. On the drive, make a folder “RAGE”. Copy three folders into it from the one that opens: “base”, “virtualtextures” and “dlc”. They need about 16 GB of free space.
+- 13: 3. Plug it in here; a Lightning port needs an adapter with power. In this app, tap “Add your game files”, then “Choose the game's folder”.
+- 14: 4. If you do not see the drive, tap “Browse”. Open “RAGE” on it and tap “Open” at the top.
+- 15: 5. Keep the app open until the copy is done; it says how long that takes. Then tap “New game”.
 - 16: With a zip that is already on this
 - 17: 1. Do not tap the zip in the Files app: that unpacks it there, and takes up the space twice.
 - 18: 2. In this app, tap “Add your game files”, then “Choose the game's folder”.
@@ -801,110 +801,130 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 20: 4. Tap “Unpack it”, and keep the app open until it is done. Then tap “New game”.
 - 21: 5. Now you can delete the zip in the Files app. Delete it under “Recently Deleted” there too, or it still takes up space.
 - 22: What you need
-- 10: Nothing leaves this
-- 10: The app never sends anything by itself, and it does not need the internet.
-- 11: Your own copy of RAGE
-- 11: The game from 2011, for Windows, for example from Steam. Not RAGE 2. This app,
-- 11: , comes without the game.
-- 12: Free space
-- 12: About 15 GB for everything, or 10 GB for only the first part of the story. The computer needs about 23 GB for the game.
-- 13: On the computer
-- 14: Windows
-- 14: Install RAGE with Steam. Then, in Steam, right-click RAGE and choose Manage, then Browse local files. The folder that opens is the one you need. It has a folder “base” in it.
-- 15: Mac
-- 15: Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, Valve's free tool SteamCMD can download the Windows version with your own account. We have not tried this way ourselves.
-- 16: Copy it to this
-- 17: With a drive
-- 17: Copy the folder “RAGE” to a USB drive with about 23 GB of free space, and plug it into this
-- 17: . Most drives work as they are. If this
-- 17: does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”. If you do not see the drive, tap “Browse”. Open the folder “RAGE” on it and tap “Open” at the top. The app takes only what it needs.
-- 17: If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
-- 18: From a shared folder
-- 18: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. Type the address of the computer, then the name and the password that you use on it. After that, choose the folder here, the same way as on a drive. It takes longer than a drive, and is harder to set up.
-- 19: As a zip
-- 19: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: choose the folder that the zip is in, on a drive or on this iPhone, such as Downloads. If the game is in several zips, put all of them into one folder. Or put them into the app's folder: in the Files app, open
-- 19: . A zip on this iPhone and the game both need free space, up to about 40 GB. When the game is unpacked, you can delete the zip. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device.
-- 20: With a cable
-- 20: Connect this
-- 20: to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this
-- 20: , then Files, and drag the folder “RAGE” onto
-- 20: , which is this app. This copies everything, so you need about 23 GB of free space here. The app notices when it is done.
-- 21: With the Files app
-- 21: However the folder gets to this
-- 21: : you can also put it into
-- 21: , yourself. The folders “base” and “virtualtextures” must be inside it. The app notices when it is there.
-- 21: While it copies
-- 21: Keep the app open and this
-- 21: awake; it says how long it takes. We expect 5 to 10 minutes from a fast drive, and half an hour or more from a slow one or over a network. If it stops, start it again: it continues where it left off.
-- 22: If something is missing
-- 23: “This folder cannot be used”
-- 23: Choose the folder “RAGE” itself, the one that has “base” in it, and wait until Steam has downloaded the whole game.
-- 24: The files are in iCloud
-- 24: In the Files app, touch and hold the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there.
-- 25: “This copy of the game is not complete”
-- 25: In Steam, right-click RAGE and choose Properties, then Installed Files, then Verify integrity of game files. Then copy again. Files that are already here are not copied twice.
-- 26: The game is in the wrong language
-- 26: In Steam, right-click RAGE, choose Properties, then Language, and pick another one. Wait for the download, then copy again. If people still speak the old language, choose the new one in the menu: Settings, Sound and text, Game language.
-- 27: A place is gray
-- 27: Its pictures are not here yet. “Copy more of the game” in the menu lists every missing place and its file, and copies them from your drive or computer.
-- 28: Something else
-- 28: Choose “Copy a report” under “Help”, and paste it
-- 29: The first steps
-- 30: By touch
-- 30: Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, a button with a hand appears. “Help” in the menu explains every button.
-- 31: With a controller
-- 31: It works for the whole game and its menus: connect it in the Settings app under Bluetooth, and “Help” in the menu explains every button. Only what belongs to iOS is made for touch: choosing the folder, writing a comment and sharing a report. The button that goes back closes these windows.
-- 32: Where to go
-- 32: The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows.
-- 33: When you fall
-- 33: When its defibrillator is ready, your suit can bring you back. Swipe on each side the way its arrow points, again and again: that fills the bar. Then tap once when the light is in the ring. With a controller, push the sticks and pull a trigger. The fuller the bar and the closer the light, the more health you get. If you do nothing, you still get up, but with little health. After that it needs time to recharge.
-- 33: Saving
-- 33: The game saves by itself. You can keep three separate games.
-- 34: Can't get any further?
-- 34: In the menu, choose “Stuck? Back to the start of this place”. You lose what you did since you got there. The menu asks first, and shows how much playing time that is.
-- 35: Still stuck?
-- 35: “Go back further” in the menu takes you to the place before, or to an earlier save. Your last save is kept there too.
-- 36: Too hard?
-- 36: Settings, Difficulty. You can change it at any time.
-- 37: Tips
-- 38: The shotgun
-- 38: No shop sells it. It is the reward for repairing the radio tower, a job from the Outrigger settlement.
-- 39: What shops show
-- 39: Some ammo and upgrades appear only when you own the weapon. Others are always there, so check before you buy. You can sell ammo for weapons that you do not have.
-- 40: Before the prison
-- 40: Stock up on ammo and bandages in Wellspring. There is no shop in the prison.
-- 41: Short of money?
-- 41: Many side jobs pay 100 to 200 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
-- 42: Armored enemies
-- 42: Keep Feltrite and AV2x rounds, Pulse Shot and Fat Mammas for them. They do twice the damage to armor.
-- 43: Energy cores
-- 43: Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds.
-- 49: Works
-- 50: The story
-- 50: From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so.
-- 51: Beside the story
-- 51: Side jobs, job boards, the sewers, races, the garage, shops, the workbench, Mutant Bash TV, and the card, dice, knife and banjo games.
-- 52: Achievements
-- 52: Our test player has reached all 44. They stay in this app: there is no Game Center.
-- 53: Playing
-- 53: By touch or with a controller. We have not tried a real controller yet, only a simulated one. Keyboard and mouse do not work in the game. The game saves by itself, and you can keep three separate games.
-- 54: Not yet, or different
-- 55: Multiplayer
-- 55: Not included. Only the story for one player.
-- 56: The Scorchers
-- 56: We have not tried this add-on. The sewers, which came separately, work.
-- 57: Languages
-- 57: People speak the language of your copy of the game. The menus of this app are in English only. We have tried only the English version of the game.
-- 58: Older devices
-- 58: The app needs iOS 15 or later. We have tried it from iOS 16.4 on, but only in a simulator on a computer.
-- 59: Long sessions
-- 59: We have tried only one real iPhone so far, and no real iPad. If yours gets hot or slow, lower “Visual effects” in the settings, under Graphics.
-- 60: The two movies
-- 60: The movies at the start and the end play only if you convert them on a computer first. Without them the game starts and ends without a movie, and nothing else is missing.
-- 61: Other versions
-- 61: We tried it with the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try.
-- 62: Feel
-- 62: Some rules are not written in the game's files, so we had to guess them. If something feels wrong, tell us: “Help”, then “Copy a report”.
+- 23: Nothing leaves this
+- 23: The app never sends anything by itself, and it does not need the internet.
+- 24: Your own copy of RAGE
+- 24: The game from 2011, for Windows, for example from Steam. Not RAGE 2. This app,
+- 24: , comes without the game.
+- 25: Free space
+- 25: About 15 GB for everything, or 10 GB for only the first part of the story. The computer needs about 23 GB for the game, and a drive about 16 GB.
+- 26: On the computer
+- 27: Windows
+- 27: Install RAGE with Steam. Then, in Steam, right-click RAGE and choose Manage, then Browse local files. The folder that opens is the one you need. It has a folder “base” in it.
+- 28: What to copy
+- 28: Only “base”, “virtualtextures” and “dlc”. The sewers are in “dlc”; if you do not have it, copy the other two. You can copy the whole folder “RAGE” too, but that is 23 GB instead of 16: the rest is mostly multiplayer, in “mp”, and the app never uses it. Do not delete anything in Steam's own folder.
+- 29: Mac
+- 29: Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, there is Valve's free tool SteamCMD.
+- 30: Mac, with SteamCMD
+- 31: We have not tried this ourselves. It downloads the Windows version with your own Steam account, and needs about 23 GB.
+- 32: 1. Open the app Terminal. Type each of these lines, and press Return after it:
+- 33: mkdir ~/Steam && cd ~/Steam
+- 34: curl -sqL "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz" | tar zxvf -
+- 35: ./steamcmd.sh
+- 36: 2. When it says “Steam>”, type these, with the name of your account in the third. It asks for your password, and perhaps for a code:
+- 37: @sSteamCmdForcePlatformType windows
+- 38: force_install_dir ./RAGE/
+- 39: login NAME
+- 40: app_update 9200 validate
+- 41: quit
+- 42: 3. The game is then in your home folder, in “Steam”, then “RAGE”. If the download stops, type the lines from “./steamcmd.sh” on again.
+- 43: Copy it to this
+- 44: With a drive
+- 44: Make a folder “RAGE” on a USB drive with about 16 GB of free space, copy the three folders into it, and plug it into this
+- 44: . Most drives work as they are. If this
+- 44: does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”. If you do not see the drive, tap “Browse”. Open the folder “RAGE” on it and tap “Open” at the top. The app takes only what it needs. If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
+- 45: From a shared folder
+- 45: This takes longer than a drive, and is harder to set up. We have not tried it ourselves. Both must be on the same network.
+- 46: 1. On Windows, right-click the folder “RAGE”: Show more options, Give access to, Specific people. Choose yourself, then Share.
+- 47: 2. Find the address: Settings, Network & internet, Wi-Fi or Ethernet, then the properties of your network. It is the number next to “IPv4 address”, such as 192.168.1.20.
+- 48: 3. Here, in the Files app: Browse, the button with three dots, Connect to Server. Type smb:// and that number. Choose Registered User, with the name and the password of your Windows account, not the PIN. After that, choose the folder in this app, the same way as on a drive.
+- 49: As a zip
+- 49: A zip of the three folders is fine too, or of the whole folder “RAGE”, made by Windows or a Mac, with any name. The app unpacks it: choose the folder that the zip is in, on a drive or on this
+- 49: , such as Downloads. If the game is in several zips, put all of them into one folder. Or put them into the app's folder: in the Files app, open
+- 49: . A zip on this
+- 49: and the game both need free space: about 31 GB with only the three folders in the zip, up to 40 GB with everything. When the game is unpacked, you can delete the zip. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device.
+- 50: With a cable
+- 50: Connect this
+- 50: to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this
+- 50: , then Files, and drag a folder “RAGE” with only the three folders in it onto
+- 50: , which is this app. This copies all that is in it, so you need about 16 GB of free space here. The app notices when it is done.
+- 51: With the Files app
+- 51: However the folder gets to this
+- 51: : you can also put it into
+- 51: , yourself. The folders “base” and “virtualtextures” must be inside it. The app notices when it is there.
+- 52: While it copies
+- 52: Keep the app open and this
+- 52: awake; it says how long it takes. We expect 5 to 10 minutes from a fast drive, and half an hour or more from a slow one or over a network. If it stops, start it again: it continues where it left off.
+- 53: If something is missing
+- 54: “This folder cannot be used”
+- 54: Choose the folder “RAGE” itself, the one that has “base” in it, and wait until Steam has downloaded the whole game.
+- 55: The files are in iCloud
+- 55: In the Files app, touch and hold the folder and choose “Download Now” or “Keep Downloaded”. Wait until all of it is there.
+- 56: “This copy of the game is not complete”
+- 56: In Steam, right-click RAGE and choose Properties, then Installed Files, then Verify integrity of game files. Then copy again. Files that are already here are not copied twice.
+- 57: The game is in the wrong language
+- 57: In Steam, right-click RAGE, choose Properties, then Language, and pick another one. Wait for the download, then copy again. If people still speak the old language, choose the new one in the menu: Settings, Sound and text, Game language.
+- 58: A place is gray
+- 58: Its pictures are not here yet. “Copy more of the game” in the menu lists every missing place and its file, and copies them from your drive or computer.
+- 59: Something else
+- 59: Choose “Copy a report” under “Help”, and paste it
+- 59: .
+- 60: The first steps
+- 61: By touch
+- 61: Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, a button with a hand appears. “Help” in the menu explains every button.
+- 62: With a controller
+- 62: It works for the whole game and its menus: connect it in the Settings app under Bluetooth, and “Help” in the menu explains every button. Only what belongs to iOS is made for touch: choosing the folder, writing a comment and sharing a report. The button that goes back closes these windows.
+- 63: Where to go
+- 63: The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows.
+- 64: When you fall
+- 64: When its defibrillator is ready, your suit can bring you back. Swipe on each side the way its arrow points, again and again: that fills the bar. Then tap once when the light is in the ring. With a controller, push the sticks and pull a trigger. The fuller the bar and the closer the light, the more health you get. If you do nothing, you still get up, but with little health. After that it needs time to recharge.
+- 65: Saving
+- 65: The game saves by itself. You can keep three separate games.
+- 66: Can't get any further?
+- 66: In the menu, choose “Stuck? Back to the start of this place”. You lose what you did since you got there. The menu asks first, and shows how much playing time that is.
+- 67: Still stuck?
+- 67: “Go back further” in the menu takes you to the place before, or to an earlier save. Your last save is kept there too.
+- 68: Too hard?
+- 68: Settings, Difficulty. You can change it at any time.
+- 69: Tips
+- 70: The shotgun
+- 70: No shop sells it. It is the reward for repairing the radio tower, a job from the Outrigger settlement.
+- 71: What shops show
+- 71: Some ammo and upgrades appear only when you own the weapon. Others are always there, so check before you buy. You can sell ammo for weapons that you do not have.
+- 72: Before the prison
+- 72: Stock up on ammo and bandages in Wellspring. There is no shop in the prison.
+- 73: Short of money?
+- 73: Many side jobs pay 100 to 200 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing.
+- 74: Armored enemies
+- 74: Keep Feltrite and AV2x rounds, Pulse Shot and Fat Mammas for them. They do twice the damage to armor.
+- 75: Energy cores
+- 75: Shoot the glowing core, or throw two EMP grenades close to it, and it stays off. A few in the prison give way only to an EMP grenade, and come back after five seconds.
+- 81: Works
+- 82: The story
+- 82: From the first drive to the end, in both parts of the wasteland. Our automatic test player finishes it; you may be the first person to do so.
+- 83: Beside the story
+- 83: Side jobs, job boards, the sewers, races, the garage, shops, the workbench, Mutant Bash TV, and the card, dice, knife and banjo games.
+- 84: Achievements
+- 84: Our test player has reached all 44. They stay in this app: there is no Game Center.
+- 85: Playing
+- 85: By touch or with a controller. We have not tried a real controller yet, only a simulated one. Keyboard and mouse do not work in the game. The game saves by itself, and you can keep three separate games.
+- 86: Not yet, or different
+- 87: Multiplayer
+- 87: Not included. Only the story for one player.
+- 88: The Scorchers
+- 88: We have not tried this add-on. The sewers, which came separately, work.
+- 89: Languages
+- 89: People speak the language of your copy of the game. The menus of this app are in English only. We have tried only the English version of the game.
+- 90: Older devices
+- 90: The app needs iOS 15 or later. We have tried it from iOS 16.4 on, but only in a simulator on a computer.
+- 91: Long sessions
+- 91: We have tried only one real iPhone so far, and no real iPad. If yours gets hot or slow, lower “Visual effects” in the settings, under Graphics.
+- 92: The two movies
+- 92: The movies at the start and the end play only if you convert them on a computer first. Without them the game starts and ends without a movie, and nothing else is missing.
+- 93: Other versions
+- 93: We tried it with the version from Steam. An older version from a disc, without updates, should start, but we had no copy to try.
+- 94: Feel
+- 94: Some rules are not written in the game's files, so we had to guess them. If something feels wrong, tell us: “Help”, then “Copy a report”.
 
 ## News (yours)
 
