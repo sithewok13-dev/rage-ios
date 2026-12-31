@@ -44,6 +44,7 @@
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/news.h"
 #include "engine/game/app/menu_facts.h"
+#include "engine/game/app/pad_play.h"
 #include "engine/game/app/stuck.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/story/save_history.h"
@@ -179,20 +180,20 @@ struct SavingTo {
 
     BOOL _upHeld, _downHeld, _jumpQueued;
     BOOL _padModeWasDown, _padMenuWasDown;
-    BOOL _padCrouchWasDown, _padThingsWasDown, _sprinting;
+    app::PadPlay _padPlay;    // its buttons while one plays
+    BOOL _sprinting;
     app::PadKeys _armsKeys;   // in the quick choice
-    float _weaponFor;         // how long the button for the next weapon is down; below 0: the choice has come of it
-    BOOL _padAimWasDown;
     std::vector<app::MenuKey> _scripted;  // see RagePadKeys
     std::vector<std::string> _script;     // what is left of them
     float _scriptWait;
     void (^_acceptDialog)(NSString* words);  // what the button for "yes" does in front of a dialog of the system
-    BOOL _padHeld;      // buttons that answered an offer do nothing else until they are let go
     BOOL _healQueued;   // from the inventory
     CFTimeInterval _savedTime;  // when "Saved" came up
     CFTimeInterval _toldNotSaved;  // when somebody was last told; 0: nothing to tell
     std::string _missingTold;   // the last list of missing files that was shown
     BOOL _usingPad;  // the last input came from a game controller
+    BOOL _touched;   // somebody has touched the glass since the app was started
+    BOOL _padGone;   // the controller in use went when there was nothing to pause yet
 
     CFTimeInterval _lastFrame, _hudTime;
     int _hudFrames;
@@ -313,7 +314,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _controls.autoresizingMask = _view.autoresizingMask;
     [self.view addSubview:_controls];
     __weak GameViewController* weak = self;
-    _controls.onTouch = ^{ [weak setUsingPad:NO]; };
+    _controls.onTouch = ^{ [weak glassTouched]; };
     _gameHud = [[GameHudView alloc] initWithFrame:self.view.bounds];
     _gameButtons = [[GameButtonsView alloc] initWithFrame:self.view.bounds];
     for (UIView* v in @[ _gameHud, _gameButtons ]) {
@@ -321,7 +322,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
         v.hidden = YES;
         [self.view addSubview:v];
     }
-    _gameButtons.onTouch = ^{ [weak setUsingPad:NO]; };
+    _gameButtons.onTouch = ^{ [weak glassTouched]; };
     _gameButtons.onDrag = ^(CGPoint d) {
         GameViewController* me = weak;
         if (me) [me->_controls input].drag({float(d.x), float(d.y)});
@@ -337,7 +338,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _townView = [[TownView alloc] initWithFrame:self.view.bounds];
     _townView.autoresizingMask = _view.autoresizingMask;
     _townView.hidden = YES;
-    _townView.onTouch = ^{ [weak setUsingPad:NO]; };
+    _townView.onTouch = ^{ [weak glassTouched]; };
     [self.view addSubview:_townView];
     _panel = [[PanelView alloc] initWithFrame:self.view.bounds];
     _panel.autoresizingMask = _view.autoresizingMask;
@@ -350,7 +351,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
         v.hidden = YES;
         [self.view addSubview:v];
     }
-    _menuView.onTouch = ^{ [weak setUsingPad:NO]; };
+    _menuView.onTouch = ^{ [weak glassTouched]; };
     _menuView.onCommand = ^(const app::MenuCommand& c) { [weak obey:c]; };
     _menuView.onPage = ^{ [weak menuTurned]; };
     _film = [[FilmView alloc] initWithFrame:self.view.bounds];
@@ -1065,7 +1066,8 @@ static uint64_t ownState(uint64_t* bytes) {
     [self closeMenu];
     _panelBlocksPlay = _tellEnd = NO;
     // What is held now was for what was in front.
-    _padHeld = _padCrouchWasDown = _padMenuWasDown = _padThingsWasDown = _padModeWasDown = YES, _weaponFor = -1;
+    _padPlay.hold();
+    _padMenuWasDown = _padModeWasDown = YES;
     [self updateControlsVisibility];
 }
 
@@ -1880,6 +1882,11 @@ static uint64_t ownState(uint64_t* bytes) {
     const Vec2 push = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.15f);
     std::vector<app::MenuKey> keys = _padKeys.update(s, dt);
     if (CACurrentMediaTime() < _quietUntil) keys.clear();
+    // Without the frame, which is only there for a controller, nobody knows what he would press: then the press brings it.
+    if (!_usingPad && !self.presentedViewController && _film.hidden && std::count(keys.begin(), keys.end(), app::MenuKey::Accept)) {
+        keys.erase(std::remove(keys.begin(), keys.end(), app::MenuKey::Accept), keys.end());
+        [self setUsingPad:YES];
+    }
     keys.insert(keys.end(), _scripted.begin(), _scripted.end());
     _scripted.clear();
     if (!keys.empty() || length(push) > 0) [self setUsingPad:YES];
@@ -2025,6 +2032,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [_film play:[NSURL fileURLWithPath:str(file)] volume:app::filmVolume(_settings) then:^{
         [weak updateFrameRate];
         over();
+        [weak waitForLostPad];
     }];
     if (!_film.hidden) _view.preferredFramesPerSecond = 30;  // there is nothing else to see
     [self updateControlsVisibility];
@@ -2431,6 +2439,7 @@ static uint64_t ownState(uint64_t* bytes) {
                     [self openMenu];
                     self->_unasked = !self->_menuView.hidden;
                 }
+                [self waitForLostPad];
                 return;
             }
             __weak GameViewController* weak = self;
@@ -2547,6 +2556,18 @@ static uint64_t ownState(uint64_t* bytes) {
     [_panel addButton:@"Choose a place" primary:YES action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
 }
 
+static app::Pad padState(GCExtendedGamepad* pad) {
+    app::Pad p;
+    p.left = {pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, p.right = {pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value};
+    p.leftTrigger = pad.leftTrigger.value, p.rightTrigger = pad.rightTrigger.value;
+    p.a = pad.buttonA.isPressed, p.b = pad.buttonB.isPressed, p.x = pad.buttonX.isPressed, p.y = pad.buttonY.isPressed;
+    p.leftShoulder = pad.leftShoulder.isPressed, p.rightShoulder = pad.rightShoulder.isPressed;
+    p.up = pad.dpad.up.isPressed, p.down = pad.dpad.down.isPressed, p.leftward = pad.dpad.left.isPressed, p.rightward = pad.dpad.right.isPressed;
+    p.leftStick = pad.leftThumbstickButton.isPressed, p.rightStick = pad.rightThumbstickButton.isPressed;
+    p.menu = pad.buttonMenu.isPressed, p.options = pad.buttonOptions.isPressed;
+    return p;
+}
+
 - (BOOL)playing {
     return _hudPreview || (_level && _level->play);
 }
@@ -2556,9 +2577,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (_inTown) {
         // The controller works the shop; only the menu comes before it.
         GCExtendedGamepad* pad = [self gamepad];
-        const BOOL menu = pad && pad.buttonMenu.isPressed;
-        if (menu && !_padMenuWasDown) [self setUsingPad:YES], [self openMenu];
-        _padMenuWasDown = menu, _padHeld = _padCrouchWasDown = _padThingsWasDown = YES;
+        if (_padPlay.menu(padState(pad))) [self setUsingPad:YES], [self openMenu];
         return in;
     }
     TouchInput& touch = [_controls input];
@@ -2571,24 +2590,16 @@ static uint64_t ownState(uint64_t* bytes) {
         // Fallen, with the defibrillator to get up again: nothing else counts.
         in.riseLeft = touch.takeSwipe(0), in.riseRight = touch.takeSwipe(1), in.riseHold = touch.bothDown(), in.riseHalf = touch.oneDown();
         if (GCExtendedGamepad* pad = [self gamepad]) {
-            const uint8_t l = fourWay({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.6f), r = fourWay({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.6f);
-            if (l) in.riseLeft = l;
-            if (r) in.riseRight = r;
-            in.riseHold |= pad.leftTrigger.value > 0.4f && pad.rightTrigger.value > 0.4f;
-            in.riseHalf |= pad.leftTrigger.value > 0.4f || pad.rightTrigger.value > 0.4f;
-            if (l || r || pad.leftTrigger.value > 0.4f || pad.rightTrigger.value > 0.4f) [self setUsingPad:YES];
-            const BOOL menu = pad.buttonMenu.isPressed;
-            if (menu && !_padMenuWasDown) [self openMenu];
-            _padMenuWasDown = menu, _padHeld = _padCrouchWasDown = _padThingsWasDown = YES;
+            const app::PadPlay::Read r = _padPlay.rise(padState(pad), in);
+            if (r.used) [self setUsingPad:YES];
+            if (r.menu) [self openMenu];
         }
         return in;
     }
     touch.forgetSwipes();
     if (GCExtendedGamepad* pad = [self gamepad]) {
-        const Vec2 l = applyDeadZone({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.12f);
-        const Vec2 r = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.10f);
-        move = move + l;
         if (!_arms.hidden) {
+            move = move + applyDeadZone(padState(pad).left, app::PadPlay::kMoveDead);
             // The quick choice has the controller, but for the stick that walks.
             app::PadState s;
             s.x = pad.rightThumbstick.xAxis.value, s.y = pad.rightThumbstick.yAxis.value;
@@ -2598,73 +2609,26 @@ static uint64_t ownState(uint64_t* bytes) {
             const std::vector<app::MenuKey> keys = _armsKeys.update(s, dt);
             if (!keys.empty()) [self setUsingPad:YES];
             for (const app::MenuKey k : keys) [_arms key:k];
-            _padHeld = _padCrouchWasDown = _padMenuWasDown = _padThingsWasDown = _padAimWasDown = YES, _weaponFor = -1;
+            _padPlay.hold();
             in.right = clampf(move.x, -1, 1), in.forward = clampf(move.y, -1, 1);
             in.yaw = look.x, in.pitch = look.y * _settings.pitchSign();
             return in;
         }
-        const float speed = 3.0f * length(r) * dt * _settings.lookScale(true, _aimingNow);
-        look = look + Vec2{-r.x * speed, r.y * speed * 0.7f};
-        const BOOL a = pad.buttonA.isPressed, b = pad.buttonB.isPressed, x = pad.buttonX.isPressed, y = pad.buttonY.isPressed;
-        const BOOL menu = pad.buttonMenu.isPressed, things = pad.buttonOptions.isPressed;
-        const bool driving = _hudPreview ? _preview.driving : _level->play->game().driving();
-        const bool offer = _hudPreview ? _preview.offer : _level->play->game().people() && _level->play->game().people()->offer();
-        if (!a && !b && !x && !y) _padHeld = NO;
-        if (offer) {
-            if (!_padHeld) in.accept |= a, in.decline |= b;
-            if (a || b) _padHeld = YES;
-        } else if (driving) {
-            _weaponFor = -1;  // the button is the trigger here
-            in.throttle = pad.rightTrigger.value - pad.leftTrigger.value;
-            if (!_padHeld) in.boost |= a, in.handbrake |= x || b, in.use |= y;
-            in.recover |= pad.dpad.up.isPressed;
-            in.fire |= pad.rightShoulder.isPressed;
-            in.nextWeapon |= pad.leftShoulder.isPressed;
-            in.throwItem |= pad.dpad.left.isPressed || pad.rightThumbstickButton.isPressed;
-            in.nextThrowable |= pad.dpad.right.isPressed;
-            in.heal |= pad.dpad.down.isPressed;
-        } else {
-            in.fire |= pad.rightTrigger.value > 0.4f;
-            const BOOL aim = pad.leftTrigger.value > 0.4f;
-            if (_settings.aimHolds(true)) in.aim |= aim;
-            else if (aim && !_padAimWasDown) _gameButtons.aiming = !_gameButtons.aiming, in.aim = _gameButtons.aiming;
-            _padAimWasDown = aim;
-            if (_padHeld) {
-                // meant for something else
-            } else if (_remote) {
-                in.boost |= a, in.handbrake |= x || b, in.use |= y;
-            } else if (_seated) {
-                in.use |= y;
-            } else {
-                in.reload |= x, in.use |= y;
-                if (_settings.crouchHolds()) in.crouch |= b;
-                else if (b && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
-                // Up first; the next press jumps. As on the glass.
-                if (a && _gameButtons.crouching) [_gameButtons toggleCrouch], in.crouch = NO, _padHeld = YES;
-                else in.jump |= a;
-            }
-            in.heal |= pad.dpad.up.isPressed;
-            in.previousWeapon |= pad.dpad.down.isPressed;
-            (_scoped ? in.nextScope : in.nextAmmo) |= pad.dpad.left.isPressed;
-            (in.aim ? in.gadget : in.nextThrowable) |= pad.dpad.right.isPressed;
-            // Short: the next one. Held: all of them to choose from.
-            if (pad.rightShoulder.isPressed) {
-                if (_weaponFor >= 0 && (_weaponFor += dt) > 0.35f) _weaponFor = -1, [self setUsingPad:YES], [self openArms];
-            } else {
-                in.nextWeapon |= _weaponFor > 0;
-                _weaponFor = 0;
-            }
-            in.throwItem |= pad.leftShoulder.isPressed;
-            in.melee |= pad.rightThumbstickButton.isPressed;
-        }
-        if (menu && !_padMenuWasDown) [self openMenu];
-        if (things && !_padThingsWasDown) [self openThings];
+        app::PadScene scene;
+        game::Game* const g = _hudPreview ? nullptr : &_level->play->game();
+        scene.inUse = _usingPad, scene.offer = g ? g->people() && g->people()->offer() : _preview.offer, scene.driving = g ? g->driving() : _preview.driving;
+        scene.remote = _remote, scene.seated = _seated, scene.scoped = _scoped;
+        scene.aiming = _gameButtons.aiming, scene.crouching = _gameButtons.crouching;
+        const app::PadPlay::Read r = _padPlay.read(padState(pad), scene, _settings, dt, _aimingNow, in);
+        move = move + r.move, look = look + r.look;
+        if (r.toggleAim) _gameButtons.aiming = !_gameButtons.aiming;
+        if (r.toggleCrouch) [_gameButtons toggleCrouch];
         // Pressing the stick starts a run that lasts until it is let go.
         if (pad.leftThumbstickButton.isPressed) _sprinting = YES;
-        if (length(l) > 0 || length(r) > 0 || pad.rightTrigger.value > 0.4f || pad.leftTrigger.value > 0.4f || a || b || x || y || pad.rightShoulder.isPressed ||
-            pad.leftShoulder.isPressed || menu || things || pad.dpad.up.isPressed || pad.dpad.down.isPressed || pad.dpad.left.isPressed || pad.dpad.right.isPressed)
-            [self setUsingPad:YES];
-        _padCrouchWasDown = b, _padMenuWasDown = menu, _padThingsWasDown = things;
+        if (r.used) [self setUsingPad:YES];
+        if (r.arms) [self openArms];
+        if (r.menu) [self openMenu];
+        if (r.things) [self openThings];
     }
     if (move.y < 0.3f) _sprinting = NO;
     in.right = clampf(move.x, -1, 1);
@@ -2758,7 +2722,7 @@ static uint64_t ownState(uint64_t* bytes) {
 // On-screen controls step aside once a controller is used, not merely connected, and come back at
 // the first touch.
 - (void)setUsingPad:(BOOL)pad {
-    if (pad) _padInUse = [self gamepad].controller;
+    if (pad) _padInUse = [self gamepad].controller, _padGone = NO;
     if (pad == _usingPad) return;
     _usingPad = pad;
     [self updateControlsVisibility];
@@ -2771,7 +2735,19 @@ static uint64_t ownState(uint64_t* bytes) {
     const BOOL there = used && [GCController.controllers containsObject:used];
     if (note.object && note.object != used && there) return;
     runlog::line("The controller in use is gone");
+    if (_usingPad && (_loading || !_film.hidden)) _padGone = YES;  // nobody could move in the level that comes
     if (_usingPad) [self waitForPlayer:app::Pause::Controller];
+    [self setUsingPad:NO];
+    [self refreshMenuUnasked];  // it names the buttons
+}
+// After a film or a level that was loading, when it went during that. Whoever has touched the glass since, or has it back, plays on.
+- (void)waitForLostPad {
+    if (!_padGone || _loading || !_film.hidden) return;
+    _padGone = NO;
+    [self waitForPlayer:app::Pause::Controller];
+}
+- (void)glassTouched {
+    _touched = YES, _padGone = NO;
     [self setUsingPad:NO];
 }
 
@@ -2798,8 +2774,10 @@ static uint64_t ownState(uint64_t* bytes) {
 }
 
 - (app::PadKind)padKind {
-    NSString* category = [NSUserDefaults.standardUserDefaults stringForKey:@"RagePadKind"] ?: [self gamepad].controller.productCategory;
-    return app::padKind(category.UTF8String ?: "");
+    NSString* const asIf = [NSUserDefaults.standardUserDefaults stringForKey:@"RagePadKind"];
+    if (asIf) return app::padKind(asIf.UTF8String ?: "");
+    GCExtendedGamepad* const pad = [self gamepad];
+    return app::padKind(pad.controller.productCategory.UTF8String ?: "", pad.buttonA.unmappedSfSymbolsName.UTF8String ?: "");
 }
 
 // Another one, or the first: its buttons may have other names. iOS keeps some of them for itself, unless asked.
@@ -2807,6 +2785,11 @@ static uint64_t ownState(uint64_t* bytes) {
     if (GCExtendedGamepad* pad = [self gamepad]) {
         pad.buttonMenu.preferredSystemGestureState = GCSystemGestureStateAlwaysReceive;
         pad.buttonOptions.preferredSystemGestureState = GCSystemGestureStateAlwaysReceive;
+#if !TARGET_OS_SIMULATOR
+        // Who starts with a controller sees from the beginning what its buttons press, and not only after the first of them.
+        // The simulator has one all the time.
+        if (!_touched && !_usingPad) return [self setUsingPad:YES], [self refreshMenuUnasked];
+#endif
     }
     [self updateControlsVisibility];
     [self refreshMenuUnasked];
