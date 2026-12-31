@@ -119,7 +119,8 @@ class ParticleShow {
 public:
     explicit ParticleShow(uint32_t seed = 1) : seed_(seed) {}
     // The z axis of `axis` is where things fly by default: away from a wall, for example.
-    void start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale = 1, float longest = 0);
+    // `within`: it is over after so many seconds, whatever its stages would still do; 0: it plays to its end.
+    void start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale = 1, float longest = 0, float within = 0);
     // `longest`: nothing narrow is drawn longer than that, 0: as long as it is.
     void start(std::shared_ptr<const ParticleDef> def, Vec3 at, Vec3 up, float scale = 1, float longest = 0);
     // A picture left on a surface. It fades away in the last fifth of its time.
