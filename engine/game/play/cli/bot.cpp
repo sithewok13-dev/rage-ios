@@ -392,7 +392,7 @@ bool Bot::lies(Vec3 at) const {
     return std::any_of(game_.world().entities().begin(), game_.world().entities().end(), [&](const Entity& e) { return e.present() && !e.fields.text("inventoryDecl").empty() && length(e.origin - at) < 1; });
 }
 
-bool Bot::rounds(const std::vector<Vec3>& except, Vec3& at) {
+bool Bot::rounds(const std::vector<Vec3>& except, Vec3& at, float within) {
     std::vector<std::string> fit;
     for (const Inventory::Weapon& w : game_.inventory().weapons()) {
         WeaponDef def;
@@ -405,7 +405,7 @@ bool Bot::rounds(const std::vector<Vec3>& except, Vec3& at) {
     std::vector<Aabb> closed = game_.solids().obstacles(Mover::Player);
     closed.insert(closed.end(), shut_.begin(), shut_.end());
     o.obstacles = closed.data(), o.obstacleCount = closed.size();
-    float best = 2500;
+    float best = within;
     for (const Entity& e : game_.world().entities()) {
         const std::string item = e.fields.text("inventoryDecl");
         if (!e.present() || length(e.origin - feet) > best || std::none_of(fit.begin(), fit.end(), [&](const std::string& f) { return sameName(f, item); })) continue;
@@ -416,7 +416,22 @@ bool Bot::rounds(const std::vector<Vec3>& except, Vec3& at) {
         for (size_t k = 1; k < way.points.size(); ++k) length += rage::length(way.points[k].position - way.points[k - 1].position);
         if (length < best) best = length, at = e.origin;
     }
-    return best < 2500;
+    return best < within;
+}
+
+const Bandit* Bot::toStrike(const Bandit* except, const std::vector<EntityId>& others) {
+    const Bandit* best = nullptr;
+    float least = 10000;
+    NavOptions o;
+    o.snapDistance = 90, o.maxDrop = 250, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+    NavPath way;
+    for (const std::unique_ptr<Bandit>& b : game_.bandits()) {
+        const Entity* e = b.get() == except || b->dead() || b->friendly() ? nullptr : game_.world().get(b->entity());
+        if (!e || !e->present() || e->actor->unhurt || std::count(others.begin(), others.end(), e->id) > 0) continue;
+        if (!game_.assets().nav.findPath(game_.playerFeet(), b->feet(), o, scratch_, way) || !way.complete) continue;
+        if (const float l = way.length(); l < least) least = l, best = b.get();
+    }
+    return best;
 }
 
 GameInput Bot::shootAt(Vec3 thing, Vec3 from) {

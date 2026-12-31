@@ -7,7 +7,9 @@ namespace rage::app {
 
 enum class PadKind { Xbox, PlayStation4, PlayStation5, Nintendo, Other };
 // `category` as iOS says it: "DualSense", "Xbox One".
-PadKind padKind(const std::string& category);
+// `mark`: the symbol that iOS has for its lowest button, "xmark.circle". Some only say of themselves that they were made for
+// iPhone, whatever is printed on them.
+PadKind padKind(const std::string& category, const std::string& mark = "");
 
 // [A] [B] [X] [Y] [LB] [RB] [LT] [RT] [Menu] [Options] in words; other brackets stay.
 std::string padWords(const std::string& text, PadKind kind);

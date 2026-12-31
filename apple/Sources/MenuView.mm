@@ -596,21 +596,20 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         }
     }
     const MenuPage page = _menu.page();
-    const int before = _menu.focus();
     if (_alone && key != MenuKey::Left && key != MenuKey::Right) [self aside:nil];
+    const float now = float(_list.contentOffset.y);
     if (_pane.hidden && (key == MenuKey::Up || key == MenuKey::Down)) {
-        const CGFloat now = _list.contentOffset.y, to = _layout.readOn(before, float(now), key == MenuKey::Down);
-        if (std::fabs(to - now) > 0.5) return [_list setContentOffset:CGPointMake(0, to) animated:NO];
+        const float to = _layout.byKey(_menu, key == MenuKey::Down, now);
+        [self refresh];
+        if (std::fabs(to - now) > 0.5f) [_list setContentOffset:CGPointMake(0, to) animated:NO];
+        return;
     }
+    // The stick has moved the row with the frame out of sight: nobody presses what he does not see, so first it comes back.
+    if (_pane.hidden && key == MenuKey::Accept && _menu.focus() >= 0 && !_layout.seen(_menu.focus(), now)) return [_list setContentOffset:CGPointMake(0, _layout.scrollTo(_menu.focus(), now)) animated:NO];
     [self done:_menu.key(key)];
     if ((key == MenuKey::Left || key == MenuKey::Right) && _menu.isOpen() && _menu.page() == page) {
         const int at = _menu.focus();
         if (at >= 0 && NSUInteger(at) < _rows.count && size_t(at) < _menu.rows().size() && _menu.rows()[size_t(at)].showsGame) [self asideFor:_rows[NSUInteger(at)]];
-    }
-    // Nothing more to stand on that way, but perhaps to read.
-    if ((key == MenuKey::Up || key == MenuKey::Down) && _menu.focus() == before) {
-        const CGFloat most = std::max(0.0f, _layout.listHeight - _layout.list.h);
-        return [_list setContentOffset:CGPointMake(0, std::clamp<CGFloat>(_list.contentOffset.y + (key == MenuKey::Up ? -80 : 80), 0, most)) animated:NO];
     }
     if (_menu.isOpen() && _menu.page() == page) {
         const CGFloat now = _list.contentOffset.y, to = _layout.scrollTo(_menu.focus(), float(now));

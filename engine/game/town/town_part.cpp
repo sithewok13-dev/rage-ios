@@ -194,7 +194,8 @@ public:
             if (!lock) return;
             if (!g.spend(need, 1)) {
                 g.sound(kErrorSound, g.playerEye());
-                const std::string how = howToMake(g, need, false);
+                std::string how = howToMake(g, need, false);
+                if (const size_t at = how.find(" (bag)"); at != std::string::npos) how.erase(at, 6);  // a message is the same for a controller
                 g.tell("You need a lock grinder. " + (how.empty() ? "Make one at the workbench in your inventory." : how));
                 return;
             }

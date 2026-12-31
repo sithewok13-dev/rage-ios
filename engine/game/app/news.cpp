@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 31, 2026",
          {
+             "Hints stay until they can be read, come again if they were cut short, and wait for the end of a fight.",
+             "Controllers: a vehicle no longer drives off by the stick alone, and buttons held in a menu do nothing after it.",
+             "People say lines that were silent before, and friends move their lips in a fight.",
+             "Whoever stands close to a door goes around, no longer straight into it.",
+             "Three folders of the game are enough to copy: 16 GB instead of 23.",
+         }},
+        {2255,
+         "December 31, 2026",
+         {
              "The defibrillator is the original's: swipe for eight seconds, then tap when the light is in the ring.",
              "Friends shoot at the enemies they see, and the giant marks where each blow will land.",
              "The dice, Strum and Five Finger Fillet have the original's rules, and Tombstones pays more.",
@@ -157,7 +166,7 @@ const std::vector<News>& news() {
          {
              "The light is closer to the original: more detail in sand and rock, and dark places are really dark.",
              "Too dark? Settings > Graphics has a new Brightness slider, and the menu steps aside while you move it.",
-             "Something wrong? In Help, \"Copy a report\" copies all we need to know. You paste it where you write to us.",
+             "Something wrong? In Help, \"Copy a report\" copies all we need to know. You paste it into an issue on GitHub.",
              "Whoever gives you a job is easier to hear over noise. EMP grenades now hurt Enforcers and sentry bots.",
              "The arrow leads right to Sally and Captain Marshall, and rivals make it over the gap in the race tracks.",
          }},

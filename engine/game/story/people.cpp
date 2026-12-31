@@ -234,14 +234,9 @@ void Person::begin(People& all, World& world) {
         skinningPalette(held_->skeleton, own, heldPalette_);
     }
     if (const JointGroup* g = model_->def.group("headTrackingGroup", "look")) look_ = jointShares(*g, model_->skeleton);
-    const size_t joints = model_->skeleton.size();
-    std::vector<uint8_t> moved(joints, 0);
-    for (const std::string& s : all.shapeNames_) {
-        shapes_.push_back(clip(all, s));
-        for (size_t j = 0; shapes_.back() && j < joints; ++j)
-            if (shapes_.back()->hasTrack(j)) moved[j] = uint8_t(maskWeight(model_->skeleton.groups[Skeleton::Mouth], j) * 255 + 0.5f);
-    }
-    mouth_ = std::move(moved);
+    std::vector<std::shared_ptr<const AnimClip>> shapes;
+    for (const std::string& s : all.shapeNames_) shapes.push_back(clip(all, s));
+    mouth_.take(model_->skeleton, std::move(shapes));
     if (idle_ >= 0) {
         go(idle_);
         advance(all);
@@ -300,9 +295,9 @@ void Person::advance(People& all) {
     }
 }
 
-void Person::say(People& all, const std::string& voiceOver, Reason why) {
+void Person::say(People& all, const std::string& voiceOver, Reason why, bool byClip) {
     silence(all);
-    why_ = why;
+    why_ = why, byClip_ = byClip;
     inLine_ = 0;
     nextGesture_ = 0;
     line_ = VoiceLine();
@@ -311,7 +306,7 @@ void Person::say(People& all, const std::string& voiceOver, Reason why) {
     speaking_ = true;
     if (!line_.sample.empty()) all.cue(*this, line_.sample);
     if (!line_.gesture.empty()) line_.gestures.insert(line_.gestures.begin(), {0, line_.gesture, 0, 0.25f, 0.25f});
-    if (talkNode_ >= 0 && at_ != talkNode_ && poseNode_ < 0 && !walking() && !line_.textKey.empty()) accent_ = -1, go(talkNode_);
+    if (!byClip && talkNode_ >= 0 && at_ != talkNode_ && poseNode_ < 0 && !walking() && !line_.textKey.empty()) accent_ = -1, go(talkNode_);
 }
 
 void Person::silence(People& all) {
@@ -535,7 +530,7 @@ void Person::shift(People& all, World& world) {
 }
 
 void Person::animate(People& all, float dt, const Listener& who) {
-    const bool busy = speaking_ || waiting_;
+    const bool busy = (speaking_ && !byClip_) || waiting_;
     // Turn on the spot when the head alone cannot reach.
     const Vec3 seen = gaze_ ? *gaze_ : who.eye;
     const float to = yawTo(feet_, seen), off = angleBetween(to, facing());
@@ -596,6 +591,13 @@ void Person::animate(People& all, float dt, const Listener& who) {
     }
     if (web_) advance(all);
     moved_ = player_.update(dt);  // counts only in scenes, see shift(); else they stay in place
+    // Some clips come with a line. The others are the gestures of one, and name it once more.
+    if (const AnimEvents* list = !speaking_ && !waiting_ && !who.skipping && player_.clip() && model_ ? model_->def.eventsOf(player_.clip()->name()) : nullptr)
+        for (const AnimEvent* e : eventsBetween(*list, player_.previousFrame(), player_.frame()))
+            if (e->type == "ae_voiceOver" && !e->parameters.empty()) {
+                say(all, e->parameters[0].second, Reason::Scene, true);
+                break;
+            }
     if (face_ && (faceFrame_ += dt * float(std::max(1, face_->framesPerSecond()))) > face_->lastFrame()) face_ = nullptr;
 
     float yaw = 0, pitch = 0;
@@ -637,26 +639,7 @@ const std::vector<JointMatrix>* Person::palette() {
         face_->sample(faceFrame_, skeleton, change);
         addPose(pose, change, 1);
     }
-    if (speaking_) {
-        // Mix the mouth shapes of this moment by their strength; what is left to 1 stays as the clip has it.
-        Pose mouth, one;
-        float total = 0;
-        for (const VoiceLine::Viseme& v : line_.visemes) {
-            if (v.start > inLine_) break;
-            const float t = inLine_ - v.start;
-            if (t >= v.seconds || v.shape < 0 || size_t(v.shape) >= shapes_.size() || !shapes_[size_t(v.shape)]) continue;
-            const float in = std::min(v.fadeIn, v.seconds);
-            const float w = v.weight * (t < in ? t / in : (v.seconds - t) / std::max(1e-3f, v.seconds - in));
-            if (!(w > 0)) continue;
-            shapes_[size_t(v.shape)]->sample(0, skeleton, one);
-            total += w;
-            if (mouth.empty())
-                mouth = one;
-            else
-                blendPose(mouth, one, w / total);
-        }
-        if (!mouth.empty()) blendPose(pose, mouth, std::min(total, 1.0f), mouth_);
-    }
+    if (speaking_) mouth_.apply(skeleton, mouthAt(line_, inLine_), pose);
     if (!look_.empty() && std::fabs(lookYaw_) + std::fabs(lookPitch_) > 0.01f)
         turnJoints(skeleton, pose, look_, axisAngle({0, 0, 1}, lookYaw_) * axisAngle({0, 1, 0}, -lookPitch_));
     if (legs_) stance_.apply(*legs_, skeleton, pose, {feet_, yaw_});

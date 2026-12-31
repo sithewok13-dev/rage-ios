@@ -24,6 +24,7 @@ struct CopyFacts {
     std::vector<std::string> missing;       // of them, those that the folder does not have
     std::vector<std::string> partly;        // and among these, those that are only there in part
     bool zip = false;                       // it is packed, and has to be unpacked all at once
+    size_t zips = 1;                        // in so many
     std::vector<UselessZip> useless;        // beside those that are unpacked
     bool noPictures = false;                // not one of the files with the pictures is there
     std::string stray;                      // the folder where they are instead, if there is one

@@ -1317,6 +1317,32 @@ TEST(what_one_cannot_carry_more_of_stays_on_the_counter) {
     CHECK(!w.game().world().find("rag"));
 }
 
+// On the glass one stick is all that he has. With a controller the gas is a trigger, and without it he only rolls, whatever
+// the stick does.
+TEST(with_triggers_the_stick_only_steers) {
+    float speed[2] = {};
+    for (const bool triggers : {false, true}) {
+        Trip t;
+        CHECK(t.enter());
+        t.campaign.story().give(kKey, 1);
+        t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        CHECK(t.game().driving());
+        GameInput in;
+        in.triggers = triggers, in.right = 1;
+        t.rig.run(3, in);
+        speed[triggers] = t.game().hud().speed;
+        in.forward = 1, in.right = 0;
+        t.rig.run(1, in);
+        CHECK(!triggers || t.game().hud().speed < 2);
+        in.throttle = 1;
+        t.rig.run(2, in);
+        CHECK(t.game().hud().speed > 10);
+    }
+    std::printf("the stick to the side, for 3 s: %.0f km/h by touch, %.0f with triggers\n", double(speed[0]), double(speed[1]));
+    CHECK(speed[0] > 5 && speed[1] < 2);
+}
+
 TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     Trip t;
     CHECK(t.enter());
@@ -2404,6 +2430,33 @@ TEST(who_is_carried_by_a_clip_goes_on_in_the_middle_of_it) {
         CHECK(std::fabs(x() - from - 300) < 6);
         CHECK(t.rig.logged("gate_opens") == 1);
     }
+}
+
+// Some clips come with a line, which is said once each time.
+TEST(a_clip_can_have_somebody_speak) {
+    Trip t;
+    const auto m = std::make_shared<CharacterModel>();
+    m->def = "test/man.md6", m->meshName = m->def, m->mesh = 7;
+    m->model.skeleton.names = {"origin"}, m->model.skeleton.parents = {-1};
+    m->model.skeleton.bind.resize(1), m->model.skeleton.inverseBind.resize(1);
+    AnimEvent says;
+    says.type = "ae_voiceOver", says.frame = 6, says.parameters = {{"voiceover", "man/this_way"}};
+    m->model.def.events.push_back({"go", {says}});
+    t.rig.assets.models[m->def] = m;
+    const std::shared_ptr<const AnimClip> go = rig::makeClip("go", 60, {}, {});
+    t.rig.assets.anims = [&](const Md6Def&, const std::string& alias, size_t) { return alias == "body/go" ? go : nullptr; };
+    t.more = entity("guard", "idAI2", rig::at(3000, 600, 0) + "health = 100; renderModelInfo = { model = \"test/man.md6\"; }") +
+             entity("scene", "idTarget_ActionScript", target("guard") + "actionScript = { num = 1; item[0] = { eventName = \"action_WaitForAnim\"; parms = { num = 1; item[0] = { type = 3; strVal = \"web/body/go\"; } } } }");
+    CHECK(t.enter());
+    t.rig.run(1);
+    t.game().takeSounds();
+    t.game().world().activateByName("scene", t.game().world().player());
+    int said = 0;
+    for (int i = 0; i < 180; ++i) {
+        t.rig.run(1 / 60.0);
+        for (const SoundCue& c : t.game().takeSounds()) said += c.kind == SoundCue::Kind::Voice && c.sound == "man/this_way" && c.owner == uint64_t(t.game().world().find("guard")->id);
+    }
+    CHECK(said == 1);
 }
 
 // Between two rounds the app may be put away: each round is paid once, and the next one comes with what goes on after it.

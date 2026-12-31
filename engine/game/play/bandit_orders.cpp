@@ -25,7 +25,7 @@ bool suits(CombatRole role, CombatHint::Kind kind) {
 }  // namespace
 
 void Bandit::takeOrders(Game& game, float dt) {
-    falling_ = std::max(0.0f, falling_ - dt), firing_ = std::max(0.0f, firing_ - dt);
+    falling_ = std::max(0.0f, falling_ - dt);
     if (bored_ < 0) bored_ = std::min(0.0f, bored_ + dt);
     // Cover may drive on, and whoever has his place behind it goes along.
     if (post_)

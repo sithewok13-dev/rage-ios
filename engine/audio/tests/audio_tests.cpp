@@ -152,6 +152,7 @@ fake::Bytes soundHeader(uint32_t channels, uint32_t rate, uint32_t frames, uint3
 struct FakeSource : SoundSource {
     std::map<std::string, std::string> decls;  // "type name"
     std::map<std::string, AudioClip> clips;
+    std::map<std::string, std::string> tracks;  // what they name
     mutable std::atomic<int> reads{0};
 
     bool readDecl(std::string_view type, std::string_view name, std::string& text) const override {
@@ -161,6 +162,10 @@ struct FakeSource : SoundSource {
         return true;
     }
     bool hasSample(std::string_view name) const override { return clips.count(std::string(name)) != 0; }
+    std::string sampleOfTrack(std::string_view track) const override {
+        const auto it = tracks.find(std::string(track));
+        return it == tracks.end() ? SoundSource::sampleOfTrack(track) : it->second;
+    }
     double seconds(std::string_view name) const override {
         const auto it = clips.find(std::string(name));
         return it == clips.end() ? 0 : it->second.seconds();
@@ -926,6 +931,10 @@ TEST(library_cache_and_missing_recordings) {
     CHECK(far && far->parms.maxDistance == 4096 && far->parms.group == SoundGroup::Voice && far->samples == std::vector<std::string>{"s4"});
     CHECK(plain && plain->parms.maxDistance == 1024 && !library.find("sound/vo/english/none.wav"));
     CHECK(library.voiceOverSamples("far").size() == 1);
+    // The track may name a recording that is called something else.
+    source->decls["voiceover odd"] = "{ edit = { tracks = { num = 1; item[0] = \"voicetrack/english/odd.vtr\"; } } }";
+    source->tracks["voicetrack/english/odd.vtr"] = "s5";
+    CHECK(library.voiceOverSamples("odd") == std::vector<std::string>{"s5"});
     // How long: the longest that it may be, and nothing is loaded for that.
     source->clips["long"] = sine(200, 10, 0.1);
     source->decls["sound two"] = "{ edit = { soundFiles = { num = 3; item[0] = \"s3\"; item[1] = \"long\"; item[2] = \"gone\"; } } }";

@@ -72,7 +72,7 @@ struct Rig {
         if (!world->load(files["map"], "game/town", box, story.worldOptions(), error)) return std::printf("%s\n", error.c_str()), false;
         const bool ok = story.entered(*world);
         PeopleSources s;
-        s.line = [](const std::string& vo, uint32_t, VoiceLine& out) { return out.textKey = "#" + vo, out.sample = vo, out.seconds = vo == "vo/long" ? 9 : 1, true; };
+        s.line = [](const std::string& vo, uint32_t, VoiceLine& out) { return out.textKey = "#" + vo, out.sample = vo, out.seconds = vo == "vo/long" ? 9 : 1, out.visemes.clear(), out.visemes.push_back({0, 1, 0.5f, 2, 1}), true; };
         if (bodies) s.model = [](const std::string&) -> const AnimatedModel* { static const AnimatedModel none; return &none; };
         if (body) s.model = [this](const std::string& def) { return def == "guys/ann.md6" ? body : nullptr; };
         if (bodies || body) s.clip = [](const auto&, const std::string&) { return std::make_shared<const AnimClip>(); };
@@ -356,6 +356,13 @@ TEST(who_fights_speaks_from_where_he_is) {
         return c.empty() ? 0.0f : c[0].mouth.x;
     };
     CHECK(said(bob) == 700 && r.people->subtitle().speaker == "#bob");
+    // He also moves his mouth, and nobody else does.
+    r.seconds(0.5);
+    const std::vector<MouthShape> lips = r.people->mouthOf(bob);
+    CHECK(lips.size() == 1 && lips[0].shape == 2 && lips[0].weight > 0.9f);
+    CHECK(r.people->mouthOf(r.world->find("driver")->id).empty());
+    r.seconds(1);
+    CHECK(r.people->mouthOf(bob).empty());
     CHECK(said(line) == -3000);
     // Neither does the driver of an airship fight, but he takes his words along.
     const EntityId driver = r.world->find("driver")->id;
@@ -365,6 +372,16 @@ TEST(who_fights_speaks_from_where_he_is) {
     CHECK(c.size() == 1 && c[0].mouth.x == 900 && c[0].follows == driver && c[0].speaker == line);
     r.world->find("bob")->actor->dead = true;
     CHECK(said(bob) == -3000);
+}
+
+// So much at once is not to be read any more, but all of it is heard.
+TEST(of_many_that_talk_at_once_each_is_heard) {
+    std::string lines;
+    for (int i = 0; i < 12; ++i) lines += entity("line" + std::to_string(i), "idTarget_PlayVoiceOver", at(i, 0) + "voiceOver = \"vo/" + std::to_string(i) + "\";");
+    Rig r(lines);
+    CHECK(r.enter(false));
+    for (int i = 0; i < 12; ++i) r.people->announce(*r.world, r.world->find("line" + std::to_string(i))->id);
+    CHECK(r.people->takeCues().size() == 12);
 }
 
 namespace {

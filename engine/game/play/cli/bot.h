@@ -33,7 +33,9 @@ public:
     GameInput shootAt(Vec3 thing, Vec3 from);
     int left(const Inventory::Weapon& w) const;  // rounds
     bool armed() const;               // with rounds for anything carried
-    bool rounds(const std::vector<Vec3>& except, Vec3& at);  // that lie about for a weapon carried, and can be walked to
+    bool rounds(const std::vector<Vec3>& except, Vec3& at, float within = 2500);  // that lie about for a weapon carried, and can be walked to
+    // Whom to go at with his fists: the nearest by the way there, of all but these.
+    const Bandit* toStrike(const Bandit* except, const std::vector<EntityId>& others);
     bool lies(Vec3 at) const;         // still, something to take
     // Only defends itself.
     GameInput stay() { return toward(game_.playerFeet()); }

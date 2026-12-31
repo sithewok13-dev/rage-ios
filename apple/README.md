@@ -11,9 +11,10 @@ SDK its window can be resized, which is not tried.
 
 ## Without a Mac
 
-CI (`.github/workflows/ios.yml`) makes an `.ipa` that is not signed: `Rage-unsigned-ipa` among the artifacts of a run. GitHub gives
-these only to people who are signed in, and deletes them after some time. iOS starts nothing that is not signed, so it has to be signed
-with an Apple account or a certificate of your own, by a signing app on the device or a program on a computer:
+The `.ipa` is under "Releases" on the page of this repository. It is not signed. iOS starts nothing that is not signed, so it has to
+be signed with an Apple account or a certificate of your own, by a signing app on the device, such as Feather, or a program on a
+computer. (Every run of CI, `.github/workflows/ios.yml`, makes one too: `Rage-unsigned-ipa` among its artifacts, for people who are
+signed in to GitHub.)
 
 - With a free Apple account a signature lasts for seven days. After that the app does not open until it is signed again; the
   game and the saves stay.
@@ -21,6 +22,10 @@ with an Apple account or a certificate of your own, by a signing app on the devi
   identifier it becomes a second app, with an empty folder of its own.
 - Do not delete the app to update it: that deletes the game's files and the saved games too.
 - It needs no special rights (entitlements).
+- If iOS says "Untrusted Developer" when you open it: in the Settings app, General, then VPN & Device Management, tap the name of the
+  account or certificate under the app, and trust it. That needs the internet once.
+- If iOS asks for Developer Mode: in the Settings app, Privacy & Security, then Developer Mode under Security. The device restarts, and
+  asks once more. Apple says that the switch is there only once the device was paired with a Mac. We have not tried how a device without one gets it.
 
 ## Where the game goes
 
@@ -135,8 +140,8 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestHappens call,memory` | what can come between while a level is played, one each time that a thumb was on the stick for a second: `call`, `alarm`, `unplugged`, `plugged`, `memory` (a warning), `plenty` (of memory, a minute later and later still), `scarce` (hardly any left), `controller`; see `watchForThumb` |
 | `-RageTestRings YES` | somebody is calling as the first level starts: the system refuses the sound once, and the game waits in its menu |
 | `-RageTestLoadTakes 6` | every level of a game takes so many seconds longer to load, before it is copied to the GPU |
-| `-RageTestInLoad again,memory` | what comes in the middle of the first load of a level of a game: `again` (the same game once more), `slot`, `new`, `try`, `stuck`, `menu`, `memory` (a warning); see `meddle` |
+| `-RageTestInLoad again,memory` | what comes in the middle of the first load of a level of a game: `again` (the same game once more), `slot`, `new`, `try`, `stuck`, `menu`, `controller` (it is unplugged), `memory` (a warning); see `meddle` |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |
 | `-RagePadKeys down,accept` | press its keys, one after the other; see `playScript` |
-| `-RageHudScene drive`, `hint`, `walk`, `long`, `gun`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, with one while somebody speaks, with a long message, at a mounted gun, in a conversation, for a job, or to get up again |
+| `-RageHudScene drive`, `hint`, `walk`, `long`, `gun`, `talk`, `offer`, `round` or `rise` | with it, what that shows in a vehicle, with a hint on foot, with one while somebody speaks, with a long message, at a mounted gun, in a conversation, for a job, after a round of a show, or to get up again |
 | `-RageLeftHanded YES` | with it, the buttons on the left, whatever the settings say |

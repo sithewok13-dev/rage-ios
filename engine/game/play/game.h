@@ -67,6 +67,7 @@ struct GameInput {
     bool riseHalf = false;
     // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
     float throttle = 0;            // 1 ahead, -1 brakes and backwards
+    bool triggers = false;         // he has them: without the gas the stick only steers
     bool boost = false, handbrake = false, recover = false;
 };
 
@@ -383,6 +384,7 @@ public:
     Vec3 onFootFrom() const { return narrowAt_; }  // where he was told last that no vehicle gets on from there
     // Whether this is a good moment for saving: alive, on the ground, no fight, no cinematic.
     bool calm() const;
+    bool fights() const;  // somebody is after him, on foot or in a vehicle
     // Whether what is saved now is a good place to go on from for one who has to leave in the middle of a fight. The
     // enemies will have lost sight of the player by then. What is in the air is gone then, and whoever is in the air
     // himself stands where he jumped off. `whyNot`: what is in the way.

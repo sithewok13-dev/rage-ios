@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <map>
 #include <set>
 
 #include "engine/game/play/part.h"
@@ -20,7 +21,11 @@ constexpr float kDt = 1.0f / kTicksPerSecond;
 constexpr float kReads = 1.5f;     // seconds that one stays although the player does it already
 constexpr float kPause = 0.6f;     // between two
 constexpr float kStale = 40;       // one that waited so long for its moment is no longer of use
+constexpr float kSeen = 3, kShort = 60, kPerSecond = 40;  // it counts as seen after so many seconds, longer by its letters beyond so many, at so many a second
+constexpr int kTries = 3;          // so often it comes at most until then
+constexpr const char* kUnread = "hints unread";  // in Story::extras: which of the levels' hints were cut short or wait for a quiet moment, and how often they came
 constexpr float kSimple = 12;      // the longest for one line about a button
+constexpr float kNoFight = 2;      // so long nobody has been after him: a quiet moment
 constexpr float kHurt = 0.5f;      // of the full health: time to speak of bandages
 constexpr const char* kSaveHint = "wl1/ghost/save";  // the data's says to save early and often
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
@@ -177,6 +182,8 @@ public:
 
     void event(Game& g, const Event& e) override {
         if (e.type == Event::Type::Signal && e.text == "hint") want(g, e.text2);
+        // The lock itself tells him what it takes, or is open.
+        if (e.type == Event::Type::Signal && e.text == "grind" && e.other == g.world().player()) drop(g, kLockHint);
         if (e.type == Event::Type::Signal && e.text == "held off" && ++heldOff_ == kShieldShots) tellOfShield(g, kShieldHint);
         if (e.type == Event::Type::Died && e.entity == g.world().player()) {
             if (g.driving() && g.car()->kind->spec.throwsDriver) tellOfBare(g);
@@ -187,23 +194,27 @@ public:
     }
 
     void step(Game& g, const GameInput& in) override {
+        if (!recalled_) recall(g);
+        fought_ = g.fights() ? 0 : fought_ + kDt;
         if (++ticks_ % 30 == 0) notice(g);
         teach(g, in);
         since_ += kDt;
         for (Waiting& w : waiting_)
-            if ((w.since += kDt) < kStale && fits(g, w.hint) && pressed(w.hint.control, in)) w.since = kStale + 1, remember(g, w.hint);  // knows it already
-        waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [](const Waiting& w) { return w.since > kStale; }), waiting_.end());
+            if (((w.since += kDt) < kStale || w.keeps) && fits(g, w.hint) && pressed(w.hint.control, in)) w.since = kStale + 1, w.keeps = false, remember(g, w.hint);  // knows it already
+        waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [](const Waiting& w) { return w.since > kStale && !w.keeps; }), waiting_.end());
         // One thing to read at a time: a hint gives way to messages and to who speaks, and goes on after them.
         const bool free = g.playerAlive() && g.phase() == Game::Phase::Playing && !g.watching() && !g.screen() && !(g.people() && g.people()->offer());
-        const auto told = [&](const Hint& h) { return h.whileTold ? g.messaging() : g.telling(); };
+        const auto told = [&](const Hint& h) { return hidden(g, h); };
         if (shows_) {
             if (free && !told(now_)) shown_ += kDt;
             done_ |= pressed(now_.control, in);
+            if (!read_ && (done_ || shown_ >= std::min(now_.seconds, kSeen + std::max(0.0f, float(now_.touch.size()) - kShort) / kPerSecond))) read_ = true, remember(g, now_);
             // Shorter if the next is about what he is at now.
             const bool next = std::any_of(waiting_.begin(), waiting_.end(), [&](const Waiting& w) { return fits(g, w.hint); });
             const float most = next ? std::min(now_.seconds, 3 + float(now_.touch.size()) / 30) : now_.seconds;
             if (shown_ < most && !(done_ && shown_ > kReads) && fits(g, now_)) return;
             shows_ = false, since_ = 0;
+            if (!read_) waiting_.push_back({std::move(now_), 0, true});  // nobody can have read it
             return;
         }
         if (!free || since_ < kPause) return;
@@ -212,14 +223,16 @@ public:
             now_ = std::move(waiting_[i].hint);
             waiting_.erase(waiting_.begin() + std::ptrdiff_t(i));
             shows_ = true, shown_ = 0, done_ = false;
-            remember(g, now_);
+            read_ = ++unread_[now_.name] >= kTries;
+            if (read_) remember(g, now_);
+            else keep(g);
             g.log("hint " + now_.name);
             return;
         }
     }
 
     void hud(const Game& g, HudState& h) override {
-        if (!shows_ || h.film || h.offer || h.dead || (now_.whileTold ? g.messaging() : g.telling())) return;
+        if (!shows_ || h.film || h.offer || h.dead || hidden(g, now_)) return;
         h.hintTitle = now_.title.empty() ? "" : g.assets().strings.get(now_.title, "");
         h.hintTouch = now_.touch, h.hintPad = now_.pad;
     }
@@ -232,6 +245,7 @@ public:
         std::vector<std::string> all(seen_.begin(), seen_.end());
         all.resize(n);
         for (std::string& s : all) io.io(s);
+        if (io.reading()) recalled_ = false;
         if (io.reading()) seen_ = io.failed() ? std::set<std::string>() : std::set<std::string>(all.begin(), all.end());
     }
 
@@ -239,7 +253,41 @@ private:
     struct Waiting {
         Hint hint;
         float since = 0;
+        bool keeps = false;  // for as long as he is in this level
     };
+
+    // That the game saves, how to open a lock and that it can be easier is nothing for the middle of a fight.
+    static bool forQuiet(const Hint& h) { return h.name == kSaveHint || h.name == kLockHint || h.name == kEasierHint; }
+    bool hidden(const Game& g, const Hint& h) const { return (h.whileTold ? g.messaging() : g.telling()) || (forQuiet(h) && fought_ < kNoFight); }
+
+    void keep(Game& g) {
+        if (!g.story()) return;
+        if (unread_.empty()) return void(g.story()->extras().erase(kUnread));
+        StateIo io;
+        io.map(unread_, [&](int& n) { io.io(n); });
+        g.story()->extras()[kUnread] = std::move(io.bytes());
+    }
+    // A level sets its hints off once: what nobody could read there comes in the next one. The lock stays behind.
+    void recall(Game& g) {
+        recalled_ = true;
+        if (!g.story()) return;
+        unread_.clear();
+        const auto it = g.story()->extras().find(kUnread);
+        if (it == g.story()->extras().end()) return;
+        StateIo io(it->second);
+        io.map(unread_, [&](int& n) { io.io(n); });
+        if (io.failed()) return unread_.clear();
+        for (const auto& [name, n] : std::map<std::string, int>(unread_))
+            if (name != kLockHint) want(g, name);
+        for (Waiting& w : waiting_) w.keeps = true;
+    }
+    void drop(Game& g, const std::string& name) {
+        Hint h;
+        h.name = name;
+        remember(g, h);
+        waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [&](const Waiting& w) { return w.hint.name == name; }), waiting_.end());
+        if (shows_ && now_.name == name) shows_ = false, since_ = 0;
+    }
 
     static std::string flag(const std::string& name) { return "hint/" + name; }
     bool known(Game& g, const std::string& name, const std::string& state) const {
@@ -249,6 +297,7 @@ private:
     }
     void remember(Game& g, const Hint& h) {
         seen_.insert(h.name);
+        if (unread_.erase(h.name)) keep(g);
         if (Story* s = g.story()) {
             s->setGameState(flag(h.name), 1);
             if (!h.state.empty()) s->setGameState(h.state, 1);
@@ -273,7 +322,9 @@ private:
         const auto same = [&](const Waiting& w) { return w.hint.name == name; };
         if ((shows_ && now_.name == name) || std::any_of(waiting_.begin(), waiting_.end(), same)) return;
         if (h.minor && (shows_ || !waiting_.empty())) return;
-        waiting_.push_back({std::move(h), 0});
+        const bool quiet = forQuiet(h);
+        waiting_.push_back({std::move(h), 0, quiet});
+        if (quiet && unread_.emplace(name, 0).second) keep(g);
     }
 
     void tellOfShield(Game& g, const char* name) {
@@ -592,13 +643,14 @@ private:
     }
 
     std::set<std::string> seen_;
+    std::map<std::string, int> unread_;  // how often each came that nobody had the time to read
     std::deque<Waiting> waiting_;
     std::deque<double> bareFalls_;  // when, in this level
     Hint now_;
-    bool shows_ = false, done_ = false;
+    bool shows_ = false, done_ = false, read_ = false, recalled_ = false;
     bool walked_ = false, drove_ = false, drives_ = false;  // in this level
     float stood_ = 0, quiet_ = 0;
-    float shown_ = 0, since_ = 0;
+    float shown_ = 0, since_ = 0, fought_ = kNoFight;  // the last: since somebody was after him
     float dry_ = 0;  // seconds without rockets before a great enemy
     int ticks_ = 0, heldOff_ = 0, shieldFalls_ = 0, prisonFalls_ = 0;
 };

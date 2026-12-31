@@ -14,6 +14,8 @@
 - (void)forgetPictures;
 // Every frame, with null while there is no screen; the view comes and goes by itself. `pad` may be null.
 - (void)show:(rage::game::Screen*)screen pad:(GCExtendedGamepad*)pad dt:(float)dt;
+// What is held now was for something else: it counts once it has been let go.
+- (void)holdKeys;
 @property(nonatomic, readonly) BOOL showing;
 @property(nonatomic) BOOL usingPad;  // marks what the controller is on
 @property(nonatomic) rage::app::PadKind padKind;
