@@ -89,6 +89,8 @@ bool byApproach(DeclLibrary& decls, const std::string& job) {
 
 void markElsewhere(Interactions& all, DeclLibrary& decls, const std::string& npcName) {
     for (Interaction& i : all.list) {
+        const Field* const own = i.job.empty() ? nullptr : decls.find("job", i.job);
+        i.late = own && own->text("edit.jobType") == "JOBTYPE_OPTIONAL";
         const Field* job = i.job.empty() || !i.completeVo.empty() ? nullptr : decls.find("job", i.job);
         const std::string who = job ? job->text("edit.completeNPCName") : "";
         i.elsewhere = !who.empty() && who != npcName;
@@ -103,6 +105,9 @@ bool isOpen(const Interaction& i, JobLog& jobs, const PlayerQuery& player) {
 
 TalkChoice chooseTalk(const Interactions& all, JobLog& jobs, const PlayerQuery& player, const std::set<std::string>& heard) {
     using What = TalkChoice::What;
+    // What was done for him in time is paid whenever he is met.
+    for (const Interaction& i : all.list)
+        if (i.late && !i.elsewhere && !i.expired.empty() && jobs.state(i.job) == JobState::ReadyToTurnIn && !isOpen(i, jobs, player)) return {What::Complete, &i};
     for (const Interaction& i : all.list) {
         if (!isOpen(i, jobs, player)) continue;
         if (!i.outfits.empty() && jobs.state(i.outfitJob) == JobState::Accepted) return {What::Outfits, &i};

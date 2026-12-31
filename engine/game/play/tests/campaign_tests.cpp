@@ -1984,6 +1984,51 @@ TEST(beside_the_mark_of_a_goal_the_arrow_leads_to_what_is_to_be_used_there) {
     CHECK(t.game().wayOpener() == kNoEntity);
 }
 
+// Some doors are drawn where they stand and hung up at the middle of the level.
+TEST(a_door_far_from_where_it_is_hung_up_can_be_opened) {
+    Rig r;
+    const auto volumes = r.assets.volumes;
+    r.assets.volumes = [volumes](const std::string& name, ClipVolume& v) {
+        if (name != "test/leaf") return volumes(name, v);
+        v.pieces.push_back({{{1000, -50, 30}, {1010, 50, 90}}, {}});
+        return true;
+    };
+    CHECK(r.start(entity("leaf", "idMover", at(-940, 0, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; } scriptObject = { type = \"wolf_door\"; }")));
+    r.run(0.2f);
+    CHECK(r.game->hud().prompt == "Open");
+    GameInput in;
+    in.use = true;
+    r.run(0.1f, in);
+    r.run(1.6f);
+    CHECK(r.game->world().find("leaf")->origin.y > 100);
+    // Not from where it is hung up.
+    CHECK(r.start(entity("leaf", "idMover", at(60, 0, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; } scriptObject = { type = \"wolf_door\"; }")));
+    r.run(0.2f);
+    CHECK(r.game->hud().prompt.empty());
+}
+
+// The lid of a fuse box, for one. A script says how fast; without any speed of its own it still falls.
+TEST(what_a_script_throws_flies_and_comes_to_rest) {
+    Rig r;
+    CHECK(r.start(entity("lid", "idProp_Moveable", at(300, 0, 80)) + entity("drops", "idProp_Moveable", at(300, 300, 80)) + entity("barrel", "idProp_Breakable", at(300, -300, 80)) + entity("stays", "idProp_Moveable", at(300, 600, 80))));
+    World& w = r.game->world();
+    const auto pos = [&](const char* n) { return w.find(n)->origin; };
+    w.emit(Event::Type::Signal, w.find("lid")->id, kNoEntity, "throw", "200 0 0");
+    w.emit(Event::Type::Signal, w.find("lid")->id, kNoEntity, "script spin", "0 -200 90");
+    w.emit(Event::Type::Signal, w.find("drops")->id, kNoEntity, "throw", "0 0 0");
+    w.emit(Event::Type::Signal, w.find("barrel")->id, kNoEntity, "throw", "-200 0 100");
+    r.run(0.2);
+    CHECK(pos("lid").x > 325 && pos("lid").z > 30 && pos("lid").z < 80);
+    r.run(4);
+    CHECK(pos("lid").x > 360 && pos("lid").x < 700 && pos("lid").z > 0 && pos("lid").z < 10);
+    CHECK(std::fabs(pos("drops").x - 300) < 1 && pos("drops").z > 0 && pos("drops").z < 10);
+    CHECK(pos("barrel").x < 240 && pos("barrel").z > 0 && pos("barrel").z < 10);
+    CHECK(length(pos("stays") - Vec3{300, 600, 80}) < 0.1f);
+    const Vec3 lies = pos("lid");
+    r.run(1);
+    CHECK(length(pos("lid") - lies) < 0.01f);
+}
+
 TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     Trip t;
     t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";

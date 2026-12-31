@@ -181,6 +181,22 @@ TEST(rounds_of_a_contest_are_counted_and_paid_once) {
     CHECK(s.pauses() && !s.closed() && !s.page(size).widgets.empty() && !resultCard(c, same).button.empty());
 }
 
+TEST(a_round_of_a_contest_pays_for_hitting) {
+    Contest c;
+    c.aimed(5, 5);  // before it begins nothing counts
+    c.start("one", 0, 3, 2, "");
+    c.stop();
+    CHECK(c.rounds()[0].forAccuracy() == 0);  // who never shot has not hit either
+    c.start("two", 0, 3, 2, "");
+    c.aimed(1, 1);
+    CHECK(c.rounds()[1].accuracy() == 100 && c.rounds()[1].forAccuracy() == 0);  // it may still get worse
+    c.stop(), c.aimed(9, 0);
+    CHECK(c.rounds()[1].forAccuracy() == 100 && c.pay() == 100);
+    c.start("three", 0, 3, 2, "");
+    c.aimed(3, 1), c.stop();
+    CHECK(c.pay() == 33);
+}
+
 TEST(the_way_through_a_contest_goes_on_after_each_round) {
     ContestWay w;
     CHECK(!w.next({}, 9) && w.done());

@@ -768,7 +768,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 22: To use
 - 22: Ammo
 - 22: Parts
-- 22: Recipes
+- 22: Schematics
 - 22: Collector cards
 - 22: Everything else
 - 70: To throw
@@ -850,6 +850,8 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 31: It works for the whole game and its menus: connect it in the Settings app under Bluetooth, and “Help” in the menu explains every button. Only what belongs to iOS is made for touch: choosing the folder, writing a comment and sharing a report. The button that goes back closes these windows.
 - 32: Where to go
 - 32: The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows.
+- 33: When you fall
+- 33: When its defibrillator is ready, your suit can bring you back. Swipe on each side the way its arrow points, again and again: that fills the bar. Then tap once when the light is in the ring. With a controller, push the sticks and pull a trigger. The fuller the bar and the closer the light, the more health you get. If you do nothing, you still get up, but with little health. After that it needs time to recharge.
 - 33: Saving
 - 33: The game saves by itself. You can keep three separate games.
 - 34: Can't get any further?
@@ -1056,11 +1058,11 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 26: Yes
 - 26: No
 - 26: Are the first races easier or harder here?
-- 27: Five Finger Fillet and Strum
-- 27: In the original, what does one mistake cost you?
+- 27: Strum, the banjo game
+- 27: In the original, what does one wrong note cost you?
 - 27: One of a few tries
 - 27: The whole bet
-- 27: In which of the two, and how many rounds are there?
+- 27: How many rounds are there?
 - 28: Picking things up
 - 28: In the original, how do you take ammo and search dead enemies?
 - 28: By walking over them
@@ -1250,6 +1252,12 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 138: Press [LB] to throw a grenade. Use D-pad right to choose what to throw.
 - 139: The inventory button (bag) shows your jobs and what you carry.
 - 139: [Options] shows your jobs and what you carry.
+- 140: You can make things now. Open the inventory (bag) and choose Workbench.
+- 140: You can make things now. Open the inventory ([Options]) and choose Workbench.
+- 140: This lock needs a lock grinder. With its schematic and the parts you can make one: open the inventory (bag) and choose Workbench.
+- 140: This lock needs a lock grinder. With its schematic and the parts you can make one: open the inventory ([Options]) and choose Workbench.
+- 140: Shields and other things for your vehicle can save your life. The throw button (slanted arrow) uses them. Shops sell them.
+- 140: Shields and other things for your vehicle can save your life. D-pad left uses them. Shops sell them.
 - 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
 - 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
 - 142: The game saves by itself when things are quiet. You can also save in the menu: press the pause button (two bars).
@@ -1287,14 +1295,13 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 390: There is more for you on the table where the pistol was: ammo and bandages.
 - 409: the Outrigger settlement
 - 410: Get your
-- 410: before the Mayor has the message. After that it is lost.
 - 411: There is still a
 - 411: to earn:
-- 411: . That job is gone once the Mayor has the message.
-- 429: Get your prize from Starky in Wellspring before you leave for Subway Town. After that it is lost.
+- 411:  That job is gone once the Mayor has the message.
+- 429: Get your prize from Starky in Wellspring.
 - 430: Starky in Wellspring still wants to race you, for a ram for your Cuprino. That race is gone once you leave for Subway Town, where the story goes on next.
 - 438: once both generators at the blockade are destroyed.
-- 440: The races and Strum
+- 440: The races and Strum, the banjo game,
 - 440: The races
 - 440: in Subway Town will be closed
 - 440: If you want to win there, do it first.
@@ -1302,7 +1309,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 441: A collector card in the laboratory of the Resistance will be out of reach
 - 453: EMP grenades stop turrets, and you can make them from ordinary grenades.
 - 484: The next fight is hard. Put out a sentry bot there: you have one.
-- 484: The next fight is hard. Bring sentry bots: you have the plan for them.
+- 484: The next fight is hard. Bring sentry bots: you have the schematic for them.
 - 475: You carry
 - 475: rounds for the Authority machine gun. A shop here sells one for
 - 475: dollars

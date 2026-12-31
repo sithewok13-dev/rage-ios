@@ -797,7 +797,7 @@ TEST(parts_are_fitted_and_kept) {
         good.setBoost(2);
         CarFit f;
         f.boost = bought, applyFit(d, nullptr, f, good);
-        CHECK(good.boostLevel == bought + 1 && std::fabs(good.boostSeconds - float(bought + 1) * tank) < 1e-3f);
+        CHECK(good.boostLevel == bought + 1 && std::fabs(good.boostSeconds - (bought == 1 ? 2 : 4) * tank) < 1e-3f);
     }
     // Rubbish in a save is no reason to stop.
     t.story->extras()["garage"] = {1, 2, 3}, t.story->extras()["race"] = {9};

@@ -123,6 +123,34 @@ TEST(charge_and_aim_are_what_comes_back) {
     CHECK_NEAR(never.first, 0.1f, 0.02);
 }
 
+// It must not look as if the game hung.
+TEST(who_does_nothing_is_up_again_soon) {
+    Defib r;
+    CHECK(r.start(kFoe));
+    r.run(0.2);
+    r.fall();
+    int pictures = 0, arrows = 0;
+    for (; pictures < 2000 && r.rise().on; ++pictures) {
+        CHECK(!r.game->hud().text.empty() && !r.rise().aiming);  // without a charge there is nothing to aim for
+        arrows += r.rise().arrows;
+        r.game->update(1 / 60.0f, {});
+    }
+    CHECK(r.game->playerAlive() && std::abs(arrows - 480) < 8 && std::abs(pictures - 960) < 12);  // the first time: eight seconds to read
+    CHECK_NEAR(r.health(), 0.1f, 0.02);
+}
+
+TEST(a_swipe_ends_the_reading) {
+    Defib r;
+    CHECK(r.start(kFoe));
+    r.run(0.2);
+    r.fall();
+    int pictures = 0;
+    GameInput in;
+    in.riseLeft = 1;
+    for (; pictures < 2000 && r.rise().on && !r.rise().arrows; ++pictures) r.game->update(1 / 60.0f, pictures % 10 ? GameInput() : in);
+    CHECK_NEAR(pictures, 32, 10);  // not at once: that would be a thumb that was still playing
+}
+
 TEST(a_wrong_way_costs_half_of_a_right_one) {
     Defib r;
     CHECK(r.start(kFoe));

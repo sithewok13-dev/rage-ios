@@ -55,6 +55,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
 constexpr float kFarOff = 24;
+constexpr float kNear = 400;  // what may be used at all
 constexpr float kBeforeRungs = 6;
 constexpr float kEdge = 60, kDeep = 300;  // no waking up so close to such a fall
 constexpr float kMostCover = 2.5f;  // pictures full of smoke and blood from explosions and hits, on top of each other
@@ -1828,7 +1829,9 @@ void Game::useThings(const GameInput& in) {
     EntityId shut = kNoEntity;
     float shutBest = 0;
     for (const Entity& e : world_->entities()) {
-        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;  // nearly all of them
+        if (!e.present()) continue;
+        // Nearly all of them. A few stand far from where they are hung up.
+        if (lengthSq(e.origin - middle) > kNear * kNear && (e.className != "idMover" || lengthSq(gripOf(e) - middle) > kNear * kNear)) continue;
         const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
         const char* const other = door || line ? nullptr : world_->promptOf(e);
         if (!door && !line && !other) continue;
@@ -1869,6 +1872,24 @@ void Game::useThings(const GameInput& in) {
         return;
     }
     if (pressed && useTarget_ != kNoEntity) world_->use(useTarget_, world_->player());
+}
+
+std::string Game::keepsFrom(Vec3 feet, const Entity& e) const {
+    const Vec3 eye = feet + Vec3{0, 0, eyeHeight_}, middle = feet + Vec3{0, 0, 40};
+    if (!e.fields.text("inventoryDecl").empty()) {
+        constexpr float kArm = 120, kClutter = 50, kCounter = 100;  // as in useStory
+        const Vec3 d = e.origin - middle, f = e.origin - eye;
+        if (d.x * d.x + d.y * d.y < kTakeRadius * kTakeRadius && std::fabs(d.z) < 75) return {};
+        if (f.x * f.x + f.y * f.y > kArm * kArm || std::fabs(f.z) > 100) return "far";
+        return canReach(eye, e.origin + Vec3{0, 0, 4}, e.id, kClutter, kCounter) ? "" : "behind something";
+    }
+    const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
+    const bool box = std::count(containers_.begin(), containers_.end(), e.id) > 0;
+    const Vec3 there = box && e.clipBounds.valid() ? e.clipBounds.center() : gripOf(e), d = there - eye;
+    const float reach = door ? kReach : box ? 100 : kTalkReach;
+    if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) return "far";
+    if (!box && !door && !line && e.className != "idMover" && lengthSq(e.origin - middle) > kNear * kNear) return "far from its own origin";
+    return canReach(eye, there, e.id, door || line || box ? 30 : kInSurface) ? "" : "behind something";
 }
 
 // Not through walls, nor through what the mission has yet to take away.

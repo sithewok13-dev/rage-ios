@@ -20,7 +20,7 @@ namespace {
 constexpr float kSlow = 0.35f;                      // how fast all else goes on meanwhile
 constexpr float kSecond = 1.0f / kTicksPerSecond / kSlow;  // of the player's time, in each step
 constexpr float kFull = 100;                        // of the charge that one time takes
-constexpr float kFall = 0.7f, kFirstFall = 3.0f;    // until the arrows come; the first time there is something to read
+constexpr float kFall = 0.7f, kFirstFall = 8.0f;    // until the arrows come; the first time there is something to read, and a swipe ends that
 // Its rules.
 constexpr float kArrows = 8;                        // seconds for charging, or until it is full
 constexpr float kRight = 0.08f, kWrong = 0.04f;     // of a full charge: what a right way adds and a wrong one takes
@@ -98,7 +98,7 @@ class DefibPart : public GamePart {
         switch (stage_) {
         case Stage::None: break;
         case Stage::Fall:
-            if (left_ <= 0) enter(Stage::Arrows, kArrows);
+            if (left_ <= 0 || (whole_ - left_ > kFall && (now[0] || now[1]))) enter(Stage::Arrows, kArrows);
             break;
         case Stage::Arrows:
             idle_ += kSecond;
@@ -109,6 +109,7 @@ class DefibPart : public GamePart {
                 else add(-kWrong), wrong_[i] = kWrongFor;
             }
             if (idle_ > kIdle) add(-kWrong), idle_ = 0;
+            if (left_ <= 0 && charge_ <= 0) return rise(g, kLeast);  // nothing to aim for
             if (charge_ >= 1 || left_ <= 0) {
                 enter(Stage::Aim, 1);
                 began_ = g.riseTime(), g.takeRiseTap();

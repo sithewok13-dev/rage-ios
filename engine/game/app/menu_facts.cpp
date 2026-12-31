@@ -20,7 +20,7 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
     f.played = game.story() ? game.story()->playSeconds() : 0;
     f.map = hasAreaMap(game.assets().map);
     f.journal = readJournal(game);
-    static constexpr const char* kGroups[] = {"Weapons", "To throw", "To use", "Ammo", "Parts", "Recipes", "Collector cards", "Everything else"};
+    static constexpr const char* kGroups[] = {"Weapons", "To throw", "To use", "Ammo", "Parts", "Schematics", "Collector cards", "Everything else"};
     const bool hands = !game.driving() && game.playerAlive();
     f.workbench = hands && !game.screen();
     f.race = game::Race::of(game) != nullptr;

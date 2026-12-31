@@ -381,6 +381,7 @@ struct Material {
     float alphaCutoff = 0.5f;        // Mask only
     bool softEdge = false;           // Mask only: instead of the cutoff, alpha is the share of a pixel that is covered
     float sways = 0;                 // plants: the wind moves them by so many units at most; see swayNow() in engine/render/effects.h
+    float reaches = 0;               // Mask only, plants: the vertex colour's alpha says how far one is seen, 1 is so many units; see reachLeft(). 0: any distance
     bool twoSided = false;
     bool unlit = false;              // lighting is already baked into the albedo or vertex colours
     bool litByVertex = false;        // with unlit: the vertex colour is the light, times kBakedScale (light_field.h)

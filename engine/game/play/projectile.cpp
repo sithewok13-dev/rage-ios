@@ -145,6 +145,14 @@ bool Projectile::gone(Game& game) {
 }
 
 bool Projectile::step(Game& game, float dt) {
+    const uint32_t before = game.struck();
+    const bool on = fly(game, dt);
+    // However many it hits, it is one shot.
+    if (counts_ && game.struck() != before) counts_ = false, game.countHit();
+    return on;
+}
+
+bool Projectile::fly(Game& game, float dt) {
     if (!humming_) {
         humming_ = true;
         sound_ = kSounds + game.nextSoundOwner();

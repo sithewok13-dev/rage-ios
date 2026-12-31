@@ -344,7 +344,7 @@ TEST(who_can_have_sentry_bots_hears_of_them_before_the_fight_in_the_vault) {
         CHECK(r.shown().empty());
         r.take();
         r.run(1);
-        const char* const text[] = {"", "The next fight is hard. Bring sentry bots: you have the plan for them.", "The next fight is hard. Put out a sentry bot there: you have one.", ""};
+        const char* const text[] = {"", "The next fight is hard. Bring sentry bots: you have the schematic for them.", "The next fight is hard. Put out a sentry bot there: you have one.", ""};
         CHECK(r.shown() == text[kind]);
         r.run(20);
         CHECK(r.shown().empty() && r.logged("hint own/plaza_bots") == (*text[kind] ? 1 : 0));  // once
@@ -476,17 +476,17 @@ TEST(who_faces_a_lock_hears_how_to_make_what_it_takes) {
         r.run(1);
         r.tell("lock");
         r.run(0.2);
-        CHECK((r.shown() == "A word.") == (bag == 0));
+        CHECK((r.shown().find("With its schematic and the parts") != std::string::npos) == (bag == 0));
         CHECK((r.shown().find("You still need Title.") != std::string::npos) == (bag == 1));
-        CHECK((r.shown().find("open the inventory (bag)") != std::string::npos) == (bag == 2));
-        CHECK((r.game->hud().hintPad.find("[Options]") != std::string::npos) == (bag == 2));
+        CHECK((r.shown().find("open the inventory (bag)") != std::string::npos) == (bag != 1));
+        CHECK((r.game->hud().hintPad.find("[Options]") != std::string::npos) == (bag != 1));
     }
 }
 
 TEST(who_carries_the_letter_hears_once_what_it_ends) {
     const std::string radio = "jobs/wasteland1/outrigger/repair_radio_tower", signal = "jobs/wasteland1/outrigger/signaling_the_guard_tower";
     const std::string gun = "There is still a shotgun to earn: repair the radio tower for A man in the Outrigger settlement. That job is gone once the Mayor has the message.";
-    const std::string fetch = "Get your shotgun from A man in the Outrigger settlement before the Mayor has the message. After that it is lost.";
+    const std::string fetch = "Get your shotgun from A man in the Outrigger settlement.";
     const std::string plan = "There is still a recipe to earn: signal the guard tower for the Outrigger settlement. That job is gone once the Mayor has the message.";
     for (const int kind : {0, 1, 2, 3, 4, 5}) {  // not begun; not handed in; the second; both done; he has the gun; no letter
         Outfitter r("game/wasteland1/wasteland1", "jobs/wasteland1/hagar/dans_message");
@@ -537,7 +537,7 @@ TEST(who_goes_to_the_blockade_hears_once_what_it_closes) {
         if (!song) deeds.add("RAGE_STAT_MINIGAME_TWITCH_HARDEST_SONG_COMPLETE");
         if (kind != 2) r.take();
         r.run(8);
-        CHECK((r.shown().find("Strum in Subway Town will be closed") == 0) == song && (r.shown().find("collector card") != std::string::npos) == card);
+        CHECK((r.shown().find("Strum, the banjo game, in Subway Town will be closed") == 0) == song && (r.shown().find("collector card") != std::string::npos) == card);
         r.run(20);
         CHECK(r.shown().empty() && r.logged("hint own/last_call/blockade") == (song || card ? 1 : 0));
     }
