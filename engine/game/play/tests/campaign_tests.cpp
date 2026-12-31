@@ -1257,6 +1257,42 @@ TEST(things_on_a_counter_are_in_reach) {
     }
 }
 
+// Else it would be gone, and nobody had anything of it.
+TEST(what_one_cannot_carry_more_of_stays_on_the_counter) {
+    Trip t;
+    t.rig.files["inventoryitem/inventory/parts/rag"] = "{ edit = { displayName = \"Rag\"; maxCount = 10; } }";
+    t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{16, -200, 0}, {200, 200, 300}, uint32_t(kContentsPlayerClip)}}));
+    t.more = entity("rag", "idProp_Moveable", at(80, 14, 50) + "inventoryDecl = \"inventory/parts/rag\"; ");
+    CHECK(t.enter());
+    t.rig.run(0.3);
+    t.press(&GameInput::use);  // the gun beside it
+    t.rig.run(0.3);
+    t.game().give("inventory/parts/rag", 10, true);
+    t.rig.run(0.1);
+    CHECK(t.game().hud().prompt == "You cannot carry more of this");
+    t.press(&GameInput::use);
+    t.rig.run(0.3);
+    CHECK(t.game().world().find("rag") && t.game().inventory().count("inventory/parts/rag") == 10);
+    t.game().spend("inventory/parts/rag", 1);
+    t.rig.run(0.1);
+    CHECK(t.game().hud().prompt.compare(0, 4, "Take") == 0);
+    t.press(&GameInput::use);
+    CHECK(!t.game().world().find("rag") && t.game().inventory().count("inventory/parts/rag") == 10);
+    // Not where taking it sets something off: nobody got on then.
+    Trip w;
+    w.rig.files["inventoryitem/inventory/parts/rag"] = t.rig.files["inventoryitem/inventory/parts/rag"];
+    w.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{16, -200, 0}, {200, 200, 300}, uint32_t(kContentsPlayerClip)}}));
+    w.more = entity("rag", "idProp_Moveable", at(80, 14, 50) + "inventoryDecl = \"inventory/parts/rag\"; triggerTargets = true; ");
+    CHECK(w.enter());
+    w.rig.run(0.3);
+    w.press(&GameInput::use);
+    w.game().give("inventory/parts/rag", 10, true);
+    w.rig.run(0.3);
+    CHECK(w.game().hud().prompt.compare(0, 4, "Take") == 0);
+    w.press(&GameInput::use);
+    CHECK(!w.game().world().find("rag"));
+}
+
 TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     Trip t;
     CHECK(t.enter());
