@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <thread>
-#include <unordered_set>
+#include <unordered_map>
 
 #include "engine/render/etc2.h"
 #include "engine/render/run_log.h"
@@ -1038,16 +1038,16 @@ void MetalRenderer::streamPages(id<MTLCommandBuffer> cmd, GpuScene& g, const Dyn
     if (!g.streamer) return;
     PageFeedback& f = *g.feedback;
     if (f.state == 2) {
-        std::unordered_set<uint64_t> unique;
-        uint64_t before = 0;
+        std::unordered_map<uint64_t, uint32_t> pixels;
         for (NSUInteger y = 0; y < f.height; ++y) {
             const auto* row = reinterpret_cast<const uint64_t*>(static_cast<const uint8_t*>(f.result.contents) + y * alignUp(f.width * 8, 256));
-            for (NSUInteger x = 0; x < f.width; ++x)
-                if (row[x] != before) unique.insert(before = row[x]);
+            for (NSUInteger x = 0, from = 0; x < f.width; from = x) {  // neighbours mostly look at the same one
+                while (x < f.width && row[x] == row[from]) ++x;
+                if (row[from] >> 32) pixels[row[from]] += uint32_t(x - from);
+            }
         }
         std::vector<PageStreamer::Seen> seen;
-        for (uint64_t v : unique)
-            if (v >> 32) seen.push_back(PageStreamer::Seen::unpack(uint32_t(v), uint32_t(v >> 32)));
+        for (const auto& [v, n] : pixels) seen.push_back(PageStreamer::Seen::unpack(uint32_t(v), uint32_t(v >> 32))), seen.back().pixels = n;
         f.wanted = seen.size();
         g.streamer->addFeedback(seen);
         f.state = 0;
