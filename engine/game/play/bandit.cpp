@@ -77,16 +77,19 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     }
     if (weapon_.name.empty() && !holstered.name.empty()) weapon_ = std::move(holstered), stowed_ = true;
     if (weapon_.name.empty() && away.empty()) weapon_ = std::move(club);
-    // Meanwhile a tool, such as a broom, which most of those without any weapon have, too.
-    if (weapon_.name.empty() || stowed_)
+    // Meanwhile a tool, such as a broom, which most of those without any weapon have, too. Beside a gun only in the hand that is free.
+    const bool free = weapon_.name.empty() || stowed_;
+    if (free || !second_)
         for (const Field* item : e.fields.list("startingInventory")) {
             const std::string name = item->text("inventoryDecl");
             const Field* thing = item->text("startSlot") != "EQUIPPED" || isWeapon(name) || isThrowable(name) ? nullptr : assets.decls->find("inventoryitem", name);
             const std::string mesh = thing && !thing->boolean("edit.initiallyHidden") ? lowerName(thing->text("edit.thirdPersonStatic")) : std::string();
             if (mesh.empty() || !model_) continue;
-            const char* const where = thing->text("edit.equipSlot") == "EQUIP_LEFT_HAND" ? "left_hand" : "right_hand";
+            const bool left = thing->text("edit.equipSlot") == "EQUIP_LEFT_HAND";
+            if (!free && !left) continue;
+            const char* const where = left ? "left_hand" : "right_hand";
             if ((toolHand_ = model_->model.def.tag(mesh, where))) {
-                tool_ = mesh;
+                tool_ = mesh, beside_ = !free;
                 break;
             }
         }
@@ -1767,7 +1770,7 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
         frame.pose(gun, gunPalette_.data(), gunPalette_.size());
         if (weapon_.laser) drawLaser(frame, game, held);
     }
-    if (toolHand_ && (stowed_ || weapon_.name.empty()) && !dead() && !lost(*toolHand_))
+    if (toolHand_ && (stowed_ || weapon_.name.empty() || (beside_ && state_ == State::Idle)) && !dead() && !lost(*toolHand_))
         if (const auto it = game.assets().props.find(tool_); it != game.assets().props.end() && it->second != kNone)
             frame.add(it->second, at * toMat4(toMatrix(tagTransform(*toolHand_, model_->model.skeleton, joints_))));
     drawShield(frame, game, at);
