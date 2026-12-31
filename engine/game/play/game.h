@@ -747,7 +747,7 @@ private:
     void noteSounds();
     void placeBodies();
     float turnScale() const;
-    bool throughScope() const { return gun_.def().scoped && gun_.zoom() > 0.6f; }  // the eye is at it
+    bool throughScope() const { return gun_.scoped() && gun_.zoom() > 0.6f; }  // the eye is at it
     void stepParked();
     const char* unsettled(bool leaves) const;
     void buryDead();

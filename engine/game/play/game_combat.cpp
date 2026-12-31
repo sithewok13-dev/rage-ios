@@ -269,13 +269,12 @@ int Game::give(const std::string& item, int count, bool quiet) {
     const int taken = inventory_.give(*assets_.decls, item, count);
     if (inventory_.count(gun_.def().ammo) != before && !gun_.def().melee) gun_.setReserve(inventory_.count(gun_.def().ammo));
     // It is on the gun at once.
-    if (taken > 0 && isWeaponUpgrade(item) && inventory_.held() && switchTo_.empty())
-        for (const WeaponUpgrade& u : upgradesOf(*assets_.decls, inventory_.heldName()))
-            if (sameName(u.item, item)) {
-                keepCount();
-                equip(std::string(inventory_.heldName()));
-                break;
-            }
+    if (taken > 0 && inventory_.held() && switchTo_.empty()) {
+        bool fits = sameName(item, "inventory/monocular") && !gun_.def().lens.empty();
+        if (isWeaponUpgrade(item))
+            for (const WeaponUpgrade& u : upgradesOf(*assets_.decls, inventory_.heldName())) fits |= sameName(u.item, item);
+        if (fits) keepCount(), equip(std::string(inventory_.heldName()));
+    }
     if (taken > 0 && !quiet) {
         got(item, taken);
         sound(isBandage(item) ? "items/health/healthtape_pickup" : "ui/pickup/item", playerFeet());
@@ -653,7 +652,7 @@ float Game::reach(const WeaponDef& gun) const { return stand_ && !gun.scopes.emp
 
 Vec2 Game::sway() const {
     // How much is a guess; the data has only the time until it settles.
-    if (!gun_.def().scoped || gun_.zoom() <= 0) return {};
+    if (!gun_.scoped() || gun_.zoom() <= 0) return {};
     const float size = radians(0.03f + 0.4f * gun_.unsteady()) * gun_.zoom() * (crouching_ ? 0.5f : 1), t = waveSeconds();
     return {size * std::sin(1.9f * t) + 0.4f * size * std::sin(4.3f * t), 0.7f * size * std::sin(2.7f * t + 1)};
 }
@@ -699,10 +698,10 @@ void Game::fireGun() {
     const Vec2 drift = sway();
     const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_ + kickYaw_ + drift.x, clampf(pitch_ + kick_ + drift.y, -1.5f, 1.5f));
     // Through a scope the help is as much smaller as things are larger.
-    const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead, 1, w.assistRange) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? reach(w) : 1088);
+    const Vec3 dir = w.scopes.empty() || !gun_.scoped() ? assisted(eye, ahead, 1, w.assistRange) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? reach(w) : 1088);
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     // It is as high as that at most, however fast the shots come.
-    const float kicks = kKickShare * upgraded_.kick * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
+    const float kicks = kKickShare * upgraded_.kick * (gun_.scoped() ? 1 - 0.7f * gun_.zoom() : 1);
     // The next shot goes where this has turned the view.
     kickTo_ = std::max(kick_, (w.kick.pitch + w.kick.pitchVaries * luck(-1, 1)) * kicks);
     kickYawTo_ = w.kick.yaw * kicks * (w.kick.oneWay ? 1 : luck(-1, 1));

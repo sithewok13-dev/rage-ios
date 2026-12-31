@@ -83,7 +83,7 @@ TouchShown touchShown(const game::HudState& hud) {
     set({B::Throw}, (foot || drives) && hud.throwables > 0);
     set({B::NextThrow}, (foot || drives) && hud.throwableKinds > 1);
     set({B::Ammo}, gun && hud.ammoKinds > 1);
-    set({B::Scope}, gun && hud.scope && hud.scopeLevels > 1);
+    set({B::Scope}, gun && (hud.scope || hud.aim > 0.6f) && hud.scopeLevels > 1);
     set({B::Gadget}, stands && hud.gadgets > 0);
     set({B::Boost}, drives || (hud.remote && hud.remoteBoost && !hud.film));
     set({B::Handbrake}, drives || (hud.remote && hud.remoteHandbrake && !hud.film));

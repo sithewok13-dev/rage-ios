@@ -75,8 +75,10 @@ struct WeaponDef {
         float fov = 0;            // horizontal, radians
         float seconds = 0.2f, turn = 1, move = 1, spread = 1;
         float settle = 0;         // seconds until the hand is steady
+        bool glass = true;        // seen through it; false: down the sights
     };
     std::vector<Scope> scopes;
+    std::vector<Scope> lens;      // what a monocular makes of it for who owns one; see applyUpgrades
     bool scoped = false;          // aiming shows a scope in place of the hands
 
     bool silenced = false;
@@ -167,6 +169,7 @@ public:
     // The scope. Another level, going round.
     void nextScope() { if (def_.scopes.size() > 1 && zoom_ > 0.5f) scope_ = (scope_ + 1) % def_.scopes.size(), steady_ = 0; }
     size_t scope() const { return scope_; }
+    bool scoped() const { return def_.scoped && (def_.scopes.empty() || def_.scopes[scope_].glass); }  // aims through one now
     // Aimed all the way: horizontal, radians. 0 if it cannot zoom.
     float zoomFov() const { return def_.scopes.empty() ? def_.zoomFov : fov_; }
     float zoomTurn() const { return def_.scopes.empty() ? def_.zoomTurn : def_.scopes[scope_].turn; }

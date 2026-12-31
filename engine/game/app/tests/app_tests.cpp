@@ -1640,6 +1640,11 @@ TEST(what_is_on_the_glass_in_each_state) {
     CHECK(count(s) == 13 && !on(s, B::Scope) && !on(s, B::Boost) && !on(s, B::Accept));
     foot.scope = true, foot.scopeLevels = 2;
     CHECK(on(touchShown(foot), B::Scope));
+    foot.scope = false, foot.aim = 1;  // down the sights, and a scope is the next step
+    CHECK(on(touchShown(foot), B::Scope));
+    foot.aim = 0;
+    CHECK(!on(touchShown(foot), B::Scope));
+    foot.scope = true;
     foot.aims = false;  // nothing to look through: the button would do nothing
     s = touchShown(foot);
     CHECK(!on(s, B::Aim) && on(s, B::Reload) && on(s, B::Fire) && on(s, B::Melee));
