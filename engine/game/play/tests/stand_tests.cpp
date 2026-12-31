@@ -229,6 +229,20 @@ TEST(a_car_on_a_trip_can_be_shot_to_pieces) {
     CHECK(r.logged("blows up") == 1 && std::fabs(r.where("car").x - 1500) < 200);
 }
 
+TEST(a_car_that_is_about_to_blow_up_does_so_after_loading) {
+    for (const int steps : {0, 1}) {
+        Stand r;
+        CHECK(r.go(rides(kThere)));
+        r.run(0.5);
+        r.game->world().emit(Event::Type::Signal, r.game->world().find("driver")->id, kNoEntity, "script blast");
+        r.run(steps * 1.01 / kTicksPerSecond);
+        CHECK(r.logged("blows up") == 0);
+        r.reload();
+        r.run(0.2);
+        CHECK(r.logged("ride car blows up") == 1 && r.logged("ScriptCall lost") == 1);
+    }
+}
+
 TEST(who_drives_keeps_clear_of_his_own_and_sets_off_what_waits_for_him) {
     // None of them is an enemy of the player there.
     Stand r;
