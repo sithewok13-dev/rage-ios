@@ -44,14 +44,16 @@ struct BanditMemory {
     int32_t grenades = 0;
     std::string limping;
     std::vector<uint8_t> armour;
-    // In the middle of a way that clips lead: into the level, over something, or down from the sky.
-    enum class On : uint8_t { Floor, Entrance, Gate, Leap, Drop };
+    // In the middle of a way that clips lead: into the level, over something, down from the sky, by order; or on foot
+    // to where such a way in begins.
+    enum class On : uint8_t { Floor, Entrance, Gate, Leap, Drop, Order, ToGate };
     On on = On::Floor;
     bool told = true;               // false: from a save of before there was this
     std::vector<std::string> clips;
+    std::string step;               // Told::begun
     Vec3 from, to;                  // of all of it
     float fromYaw = 0;
-    void io(StateIo& io, bool ways);
+    void io(StateIo& io, int version);
 };
 
 class Bandit {
