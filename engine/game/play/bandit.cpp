@@ -189,12 +189,12 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     turnRate_ = radians(float(e.fields.number("aiConstants.movement.bodyTurnRate.maxRange", 360)));
     run_ = std::min(kRun, maxSpeed_);
     if (mutant_) {
-        // They run as their animations do, each in its own way.
+        // They run as fast as their animations do.
         std::vector<std::string> ways;
-        for (const char* w : {"combat/runforward", "combat/runforward_a1", "combat/runforward_a2", "combat/runforward_b1", "combat/runforward_b2", "combat/runforward_b3"})
-            if (!named(game, w).empty()) ways.push_back(w);
-        if (!ways.empty()) running_ = ways[size_t(e.id) % ways.size()];
-        const std::shared_ptr<const AnimClip> c = clip(game, named(game, ways.empty() ? "combat/walkforward" : running_));
+        for (const char* w : {"", "_a1", "_a2", "_b1", "_b2", "_b3", "_b4"})
+            if (const std::string way = std::string("combat/runforward") + w; !named(game, way).empty()) ways.push_back(way);
+        const std::shared_ptr<const AnimClip> c = clip(game, named(game, ways.empty() ? "combat/walkforward" : ways[size_t(e.id) % ways.size()]));
+        if (!ways.empty()) piece_ = size_t(e.id) % ways.size(), running_ = std::move(ways);
         if (c && c->seconds() > 0.1f) run_ = clampf(flat(c->endRoot().translation) / c->seconds(), 60, kMutantRun);
     }
     if (moves_)
@@ -1282,6 +1282,7 @@ void Bandit::animate(Game& game, float dt) {
     const float pitch = aiming ? clampf(std::atan2(to.z, flat(to)), -0.9f, 0.9f) : 0;
     aimPitch_ += (pitch - aimPitch_) * (1 - std::exp(-8 * dt));
     events(game);
+    runOn(game);
     posed_ = false;
     feelTrunk();
 }

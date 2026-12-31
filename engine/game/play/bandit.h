@@ -418,7 +418,9 @@ private:
     bool blind_ = false;  // until it is hit, touched, sent or hears something
     float halfView_ = 1.2f;  // radians to either side, before it is alarmed. Guess where the level does not say
     float wanders_ = 0;      // so far from its place while it has nothing to do
-    std::string running_ = "combat/runforward";
+    // How a mutant runs: pieces that go on into one another, in this order and round again. And which one it is at.
+    std::vector<std::string> running_ = {"combat/runforward"};
+    size_t piece_ = 0;
     std::shared_ptr<const MoveTable> moves_;  // may be null
     std::vector<int> moveOf_;                 // by number of the path data's traversal; -1: cannot
     bool large_ = false;                      // goes by the path data for large ones
@@ -610,6 +612,7 @@ private:
     // bandit_gait.cpp
     void gait(Game& game, bool busy, float dt);
     void walkClip(Game& game, const std::string& alias, float fade);
+    void runOn(Game& game);
     void walkUnder(Game& game, float dt);
     void bringFeet();
     void legPose(Pose& pose);  // before the feet are held

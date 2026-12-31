@@ -27,6 +27,17 @@ void Bandit::walkClip(Game& game, const std::string& alias, float fade) {
     player_.seek(from);
 }
 
+// Where one piece ends the next one begins. By itself most of them would jump from its end to its beginning.
+void Bandit::runOn(Game& game) {
+    if (running_.size() < 2 || walking_ == nullptr || walking_ != player_.clip() || player_.frame() >= player_.previousFrame() || alias_ != named(game, running_[piece_])) return;
+    piece_ = (piece_ + 1) % running_.size();
+    std::shared_ptr<const AnimClip> c = clip(game, named(game, running_[piece_]));
+    if (!c) return;
+    const float on = player_.frame();
+    alias_ = named(game, running_[piece_]), walking_ = c.get();
+    player_.play(std::move(c), true, 0), player_.seek(on);
+}
+
 // The legs go on under a clip that has none of its own to go with, as while he loads his gun.
 void Bandit::walkUnder(Game& game, float dt) {
     const bool on = reload_ > 0 && feet_.goes();
@@ -66,7 +77,7 @@ void Bandit::gait(Game& game, bool busy, float dt) {
         const auto pick = [&]() -> std::string {
             if (state_ == State::Own && !order_.gait.empty()) return order_.gait + (!fast || order_.low ? "/walk" : "/run") + way;
             if (limps_ && !relaxed && speed >= 100 && way == "forward") return limping_;
-            if (mutant_ && fast && !walks_ && way == "forward") return named(game, running_);
+            if (mutant_ && fast && !walks_ && way == "forward") return named(game, running_[piece_]);
             return named(game, std::string(relaxed ? "relaxed/walk" : !fast || walks_ ? "combat/walk" : "combat/run") + way);
         };
         walkClip(game, pick(), 0.2f);
