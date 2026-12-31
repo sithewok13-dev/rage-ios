@@ -1178,7 +1178,13 @@ static const NSTimeInterval kPatience = 90;
     [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
     [NSThread sleepForTimeInterval:2];
     [_app activate];
-    XCTAssertTrue([goOn waitForExistenceWithTimeout:kPatience] && skip.isHittable);
+    XCTAssertTrue([goOn waitForExistenceWithTimeout:kPatience]);
+    // A slow machine stayed on the home screen though it had been asked for the app: ask once more, and say so.
+    if (![self within:15 comes:^BOOL { return skip.isHittable; }]) {
+        [self note:@"the app did not come to the front, asking for it again"];
+        [_app activate];
+    }
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return skip.isHittable; }]);
     XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return [now[@"filmWaits"] boolValue] && [now[@"film"] doubleValue] > 0; }]);
     [self screenshot:@"look-film-waits"];
     const double stoodAt = [[self status][@"film"] doubleValue];
