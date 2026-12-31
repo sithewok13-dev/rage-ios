@@ -1119,7 +1119,7 @@ void Bandit::think(Game& game, float dt) {
         const Entity* node = game.world().get(patrol_[patrolAt_]);
         if (patrolWait_ > 0) {
             patrolWait_ -= dt;
-        } else if (node && flat(node->origin - motion_.feet) > 24 && inState_ < 40) {
+        } else if (node && flat(node->origin - motion_.feet) > 24 && inState_ < 40 && !(path_.points.size() > 0 && next_ >= path_.points.size() && lengthSq(pathGoal_ - node->origin) < 1)) {  // or as near as it goes
             follow(game, dt, node->origin, kWalk);
         } else {
             patrolAt_ = (patrolAt_ + 1) % patrol_.size();
