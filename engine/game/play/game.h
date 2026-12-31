@@ -190,6 +190,11 @@ struct HudState {
     bool vehicleReloading = false;
     float vehicleLock = 0;       // 1: the next rocket follows its target
     int repairs = 0;             // GameInput::heal uses one
+    struct Rival {               // a vehicle that is after him: its number is shown above it
+        float yaw = 0, pitch = 0;  // as lockYaw and lockPitch
+        int rating = 0;          // how dangerous it is, 1 to 4
+    };
+    std::vector<Rival> rivals;   // the nearest first
     // In a race.
     struct Race {
         bool on = false, over = false, wrongWay = false;
@@ -321,8 +326,12 @@ public:
     struct Mark {
         EntityId entity = kNoEntity;
         Vec3 at, velocity;
+        bool vehicle = false;
+        float size = 80;  // from its middle, about
     };
     std::vector<Mark> marks();  // of the parts
+    // What a missile of somebody on foot can follow: the machines, and the vehicles of others. `all`: friends too.
+    std::vector<Mark> prey(bool all = false);
     // The part with this name; null if there is none.
     GamePart* part(const std::string& name);
     // The part that has something between a and b; see GamePart::onWay.
@@ -761,7 +770,7 @@ private:
     void noteSounds();
     void placeBodies();
     float turnScale() const;
-    bool throughScope() const { return gun_.def().scoped && gun_.zoom() > 0.6f; }  // the eye is at it
+    bool throughScope() const { return gun_.scoped() && gun_.zoom() > 0.6f; }  // the eye is at it
     void stepParked();
     const char* unsettled(bool leaves) const;
     void buryDead();
@@ -919,6 +928,7 @@ private:
     Upgraded upgraded_;  // the gun in the hand
     std::string switchTo_, throwing_;
     EntityId lockOn_ = kNoEntity;
+    Vec3 lockAt_;
     std::vector<SpentCase> spent_;
     struct Ejector {
         Vec3 at{16, -5, -5}, way{0, -0.9f, 0.4f};  // as the eye sees it: ahead, left, up

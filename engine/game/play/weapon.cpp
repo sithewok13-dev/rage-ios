@@ -119,7 +119,14 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     // Only a scope that brings things closer than the sights do is one.
     if (!out.scopes.empty() && out.zoomFov > 0 && out.scopes[0].fov >= 0.99f * out.zoomFov) out.scopes.clear();
     if (!out.scopes.empty()) out.scoped = true, out.zoomSeconds = out.scopes[0].seconds;
-    if (!w->boolean("canZoom", true)) out.scopes.clear(), out.scoped = false, out.zoomFov = 0;
+    if (w->boolean("canUseMonocular") && out.scopes.empty() && !out.scoped && out.zoomFov > 0)
+        for (const Field* f : w->list("scopeZoom"))
+            if (WeaponDef::Scope s = readScope(*f); out.lens.empty() && s.fov > 0 && s.fov < 0.99f * out.zoomFov) {
+                // It says nothing of how straight one shoots through it: as down the sights.
+                s.spread = float(f->number("spreadReductionWithZoom", double(out.zoomSpread)));
+                out.lens = {{out.zoomFov, out.zoomSeconds, out.zoomTurn, out.zoomMove, out.zoomSpread, 0, false}, s};
+            }
+    if (!w->boolean("canZoom", true)) out.lens.clear(), out.scopes.clear(), out.scoped = false, out.zoomFov = 0;
     out.silenced = w->boolean("silenced");
     if (const std::string thrown = lowerName(w->text("shellEmitter.breakableEmitter")); !thrown.empty())
         if (const Field* d = decls.find("breakable", thrown)) {

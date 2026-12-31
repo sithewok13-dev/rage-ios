@@ -89,6 +89,7 @@ public:
     // player's shot got no farther.
     virtual float onWay(Vec3 /*a*/, Vec3 /*b*/) { return 2; }
     virtual void struck(Game&, Vec3 /*at*/, Vec3 /*direction*/, float /*damage*/, EntityId /*by*/) {}
+    virtual bool hasVehicles() const { return false; }  // that is what onWay() finds
     // What the weapons of the player's vehicle can aim at and follow.
     virtual void marks(Game&, std::vector<Game::Mark>&) {}
     // Something would hurt the player in his vehicle. True: the vehicle has taken it.

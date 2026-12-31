@@ -346,7 +346,7 @@ TEST(orders_from_the_map) {
         "Version 3\n"
         "entity { entityDef foe { class = \"idVehicleAI\"; expandInheritance = false; edit = { startActive = true; minStartDelay = 5; maxStartDelay = 20; setup = {"
         " controlVehicle = { vehicleDef = \"vehicle/foe\"; } decisionState = \"VEHICLE_PATROL\"; patrol = { waypoint = \"w1\"; pathType = \"PATROL_CYCLICAL\"; } initialPath = \"path\";"
-        " dormancy = { distance = 14000; group = { num = 1; item[0] = \"other\"; } } control = { speedLimit = 20; } difficultyLevel = { damageScale = 0.15; damageTakenScale = 2.5; }"
+        " dormancy = { distance = 14000; group = { num = 1; item[0] = \"other\"; } } control = { speedLimit = 20; } vehicleRating = 3; difficultyLevel = { damageScale = 0.15; damageTakenScale = 2.5; }"
         " engage = { guard = { num = 2; item[0] = { entity = \"w1\"; engageDist = 9300; disengageDist = 10000; } item[1] = { entity = \"w2\"; } } }"
         " attack = { types = { num = 2; item[0] = { decl = \"range_shoot\"; params = { range = -1; time = -1; attempts = -1; minSpeed = -1; maxSpeed = 30; } } item[1] = { decl = \"unknown\"; } } }"
         " death = { respawnType = \"RESPAWN_AT_SPAWN_POINT\"; minRespawnTime = 30; maxRespawnTime = 60; numRespawns = 1; } } } } }\n"
@@ -364,6 +364,7 @@ TEST(orders_from_the_map) {
     CHECK_NEAR(o.attacks[0].range, 3200, 1e-4);
     CHECK_NEAR(o.attacks[0].maxSpeed, 30, 1e-4);
     CHECK_NEAR(o.damageTakenScale, 2.5f, 1e-5);
+    CHECK(o.rating == 3);
     CHECK_NEAR(o.speedLimit, 20 * kMilesPerHour, 1e-3);
     CHECK_NEAR(o.startMax, 20, 1e-5);
     CHECK(o.group == std::vector<std::string>{"other"});

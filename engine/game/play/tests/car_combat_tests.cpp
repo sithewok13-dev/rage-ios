@@ -375,6 +375,56 @@ TEST(upgrades_arm_the_vehicle_and_its_guns_find_their_target) {
     CHECK(r.foeOf("foe").state == State::Wreck && r.logged("is a wreck") == 1);
 }
 
+// Somebody on foot with a launcher: his missile finds a vehicle as it does a machine, and what it does to one is said apart.
+TEST(missiles_of_somebody_on_foot_follow_vehicles_and_are_the_worse_for_them) {
+    float left[2] = {};
+    for (const bool made : {false, true}) {
+        Road r;
+        r.files["weapon/weapon/tube"] =
+            "{ edit = { initialAmmoDecl = \"ammo/seeker\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/seeker\"; clipSize = 3; } } firingInterval = 500; lockTime = 1; lockAngle = 30; unlockYaw = 40; } }";
+        r.files["ammo/ammo/seeker"] = "{ edit = { projectileDecl = \"seeker\"; lockableTypes = { num = 1; item[0] = \"ID_VEHICLE\"; } } }";
+        r.files["projectile/seeker"] = "{ edit = { hitscan = false; maxRange = 9000; damageDecl = \"seeker\"; notHitscanInfo = { speed = 3000; useLocking = true; entityDef = \"seeker\"; physicsProperties = { noGravity = true; } } } }";
+        r.files["entitydef/seeker"] = "{ class = \"idProjectile_Homing\"; edit = { maxTurnRadius = 185; proximityExplosion = 160; } }";
+        r.files["damage/seeker"] = std::string("{ edit = { maxDamage = 20; ") + (made ? "vehicleDamageScale = 15; " : "") + "} }";
+        CHECK(r.begin(Road::enemy("foe", 2500, 700)));
+        r.game->placePlayer({0, 0, 0}, 0);
+        r.files["weapon/weapon/fists"] = "{ edit = { } }";
+        CHECK(r.game->give("weapon/fists") == 1 && r.game->give("weapon/tube") == 1 && r.game->give("ammo/seeker", 3) > 0 && r.game->selectWeapon("weapon/tube"));
+        r.run(1);
+        // Beside it, not at it.
+        const auto look = [&](GameInput in) {
+            const Vec3 d = r.foeOf("foe").at - r.game->playerFeet();
+            in.yaw = std::remainder(std::atan2(d.y, d.x) + 0.3f - r.game->yaw(), 2 * kPi);
+            r.run(1 / 60.0, in);
+        };
+        for (int i = 0; i < 300 && r.game->hud().lock < 1; ++i) look({});
+        CHECK(r.game->hud().lock >= 1);
+        GameInput in;
+        in.fire = true;
+        look(in);
+        for (int i = 0; i < 240 && r.foeOf("foe").health >= 600; ++i) look({});
+        left[made] = r.foeOf("foe").health;
+    }
+    CHECK_NEAR(left[0], 580, 1e-2);
+    CHECK_NEAR(left[1], 300, 1e-2);
+}
+
+TEST(the_vehicles_that_are_after_him_have_their_number) {
+    Road r;
+    CHECK(r.begin(Road::enemy("foe", 3000, 200, "vehicleRating = 4;", "startActive = false;")));
+    r.board();
+    CHECK(r.game->hud().rivals.empty());
+    CHECK(r.cars().start(*r.game, "foe"));
+    bool seen = false;
+    for (int i = 0; i < 600 && !seen; ++i) {
+        r.run(1 / 60.0);
+        const HudState h = r.game->hud();
+        seen = !h.rivals.empty();
+        CHECK(!seen || (h.rivals.size() == 1 && h.rivals[0].rating == 4 && std::fabs(h.rivals[0].yaw) < 1.2f));
+    }
+    CHECK(seen);
+}
+
 // Over the other gun and back they were loaded at once: a heavy one fired on and on.
 TEST(changing_the_guns_of_a_vehicle_loads_none_of_them) {
     const auto shots = [](bool changes) {

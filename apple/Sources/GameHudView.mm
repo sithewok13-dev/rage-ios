@@ -107,6 +107,7 @@ constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
     CAShapeLayer* _lines;
     CAShapeLayer* _gauge;  // round the crosshair: a charge, or the heat of a mounted gun
     CAShapeLayer* _lock;
+    UILabel* _rivals[4];  // the numbers over the vehicles that are after him
     UIView* _fade;
     CAShapeLayer* _cross;
     CAShapeLayer* _hit;
@@ -168,6 +169,17 @@ constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
         _gauge = [self line:3 color:UIColor.whiteColor];
         _lock = [self line:2 color:UIColor.whiteColor];
         _gauge.opacity = _lock.opacity = 0;
+        for (UILabel* __strong& l : _rivals) {
+            l = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 22, 22)];
+            l.font = [UIFont boldSystemFontOfSize:14];
+            l.textAlignment = NSTextAlignmentCenter;
+            l.textColor = UIColor.whiteColor;
+            l.backgroundColor = [UIColor colorWithRed:0.75 green:0.1 blue:0.08 alpha:0.85];
+            l.layer.cornerRadius = 5, l.layer.masksToBounds = YES;
+            l.isAccessibilityElement = NO;
+            l.hidden = YES;
+            [self addSubview:l];
+        }
         _healthBack = [CALayer layer];
         _healthBack.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45].CGColor;
         _healthBar = [CALayer layer];
@@ -561,6 +573,14 @@ static CGPathRef riseArrow() {
         _lock.affineTransform = CGAffineTransformMakeScale(size, size);
         _lock.lineWidth = hud.lock >= 1 ? 5 : 2;
         _lock.strokeColor = (hud.lock >= 1 ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
+    }
+    for (size_t i = 0; i < 4; ++i) {
+        const bool there = i < hud.rivals.size() && !out && !hud.film && !hud.offer;
+        if (_rivals[i].hidden == there) _rivals[i].hidden = !there;
+        if (!there) continue;
+        const HudState::Rival& r = hud.rivals[i];
+        _rivals[i].center = CGPointMake(CGRectGetMidX(self.bounds) - std::tan(r.yaw) * perRadian, CGRectGetMidY(self.bounds) - std::tan(r.pitch) * perRadian);
+        if (_rivals[i].tag != r.rating) _rivals[i].tag = r.rating, _rivals[i].text = [NSString stringWithFormat:@"%d", r.rating];
     }
     _cross.opacity = out || hud.driving || hud.offer || hud.film ? 0 : 1 - hud.aim;
     _hit.opacity = out ? 0 : hud.hitMark;

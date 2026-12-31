@@ -134,7 +134,7 @@ struct SavingTo {
     GameHudView* _gameHud;
     GameButtonsView* _gameButtons;
     ArmsView* _arms;
-    BOOL _scoped;  // the picture is seen through a scope
+    BOOL _scoped;  // the picture is seen through a scope, or can be
     BOOL _seated, _remote;  // see HudState
     UILabel* _hud;
     UIStackView* _topButtons;
@@ -2902,7 +2902,7 @@ static uint64_t ownState(uint64_t* bytes) {
         [_gameHud keepClearOf:_gameButtons.hidden ? nullptr : &[_gameButtons layout]];
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
-        _scoped = hud.scope, _seated = hud.seated, _remote = hud.remote;
+        _scoped = hud.scope || (hud.aim > 0.6f && hud.scopeLevels > 1), _seated = hud.seated, _remote = hud.remote;
         if (!_arms.hidden && (hud.dead || hud.driving || hud.film || hud.offer)) [_arms close];
         if (_level->campaign && playing) {
             if (!_level->campaign->keeps()) {

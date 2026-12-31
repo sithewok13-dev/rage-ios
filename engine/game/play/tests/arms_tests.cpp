@@ -166,6 +166,38 @@ TEST(scopes_come_closer_in_steps) {
     CHECK(readWeapon(*r.assets.decls, "weapon/wide", w) && w.scopes.empty() && !w.scoped);
 }
 
+// Who owns a monocular has it before the eye one step after the sights; nobody else has that step.
+TEST(a_monocular_is_a_scope_for_the_guns_that_take_one) {
+    Rig r;
+    arms(r);
+    r.files["monocular/inventory/monocular"] = r.files["inventoryitem/inventory/monocular"] = "{ edit = { maxCount = 1; } }";
+    r.files["weapon/weapon/small"] =
+        "{ edit = { initialAmmoDecl = \"ammo/a\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/a\"; clipSize = 9; } } canUseMonocular = true;"
+        " ironSightZoom = { zoomedFOV = 75; zoomTime = 100; spreadReductionWithZoom = 0.3; } scopeZoom = { num = 1; item[0] = { zoomedFOV = 25; hideHandsOnZoom = true; } } } }";
+    CHECK(r.start(""));
+    CHECK(r.game->give("weapon/small") == 1 && r.game->selectWeapon("weapon/small"));
+    r.run(1.5);
+    GameInput aim, closer;
+    aim.aim = closer.aim = closer.nextScope = true;
+    r.run(1, aim), r.run(0.1, closer), r.run(1, aim);
+    CHECK(!r.game->hud().scope && r.game->hud().scopeLevels == 0);
+    const float sights = r.game->view().fovY;
+    r.run(0.5);
+    CHECK(r.game->give("inventory/monocular", 1) == 1);  // with the gun in the hand
+    r.run(1.5), r.run(1, aim);
+    CHECK(!r.game->hud().scope && r.game->hud().scopeLevels == 2);
+    CHECK_NEAR(r.game->view().fovY, sights, 1e-3);
+    const float spread = r.game->hud().spread;
+    r.run(0.1, closer), r.run(1, aim);
+    CHECK(r.game->hud().scope && r.game->view().fovY < 0.5f * sights);
+    CHECK_NEAR(r.game->hud().spread, spread, 1e-4);
+    r.run(0.1, closer), r.run(1, aim);
+    CHECK(!r.game->hud().scope);
+    // Down and up again it begins with the sights.
+    r.run(0.1, closer), r.run(1, aim), r.run(0.5), r.run(1, aim);
+    CHECK(!r.game->hud().scope);
+}
+
 TEST(a_gun_names_the_angle_the_hands_are_seen_under) {
     Rig r;
     arms(r);
@@ -303,6 +335,11 @@ TEST(bolts_stay_and_come_back) {
     ProjectileDef d;
     CHECK(readProjectile(*r.assets.decls, "steel", d));
     CHECK(d.sticks && d.straight && !d.delayed && d.breaks == 0 && d.item == "ammo/steel");
+    // Where the data does not say how many break, about five of six can be had again.
+    r.files["projectile/plain"] = "{ edit = { hitscan = false; maxRange = 9000; damageDecl = \"steel\"; notHitscanInfo = { speed = 4000; entityDef = \"plain\"; } } }";
+    r.files["entitydef/plain"] = "{ class = \"idProjectile_Arrow\"; edit = { inventoryItem = \"ammo/steel\"; } }";
+    CHECK(readProjectile(*r.assets.decls, "plain", d) && d.sticks);
+    CHECK_NEAR(d.breaks, 1 / 6.0f, 0.01);
     CHECK(r.game->give("weapon/bow") == 1 && r.game->give("ammo/steel", 3) == 3 && r.game->selectWeapon("weapon/bow"));
     r.run(1.5);
     r.game->placePlayer({1700, 0, 0}, 0);

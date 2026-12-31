@@ -52,6 +52,7 @@ struct VehicleOrders {
     std::vector<VehicleAttack> attacks;
     float damageScale = 0.15f, damageTakenScale = 1;
     bool takesDamage = true;
+    int rating = 0;                     // how dangerous it is, 1 to 4, for the player to see; 0: not said
     float speedLimit = 0;               // on its round; 0: none. Inches per second. Taken so: a bomb that kept to it would catch nobody
     int respawns = 0;                   // how often it comes back; negative: always
     float backFrom = 3000;               // no nearer to him than this

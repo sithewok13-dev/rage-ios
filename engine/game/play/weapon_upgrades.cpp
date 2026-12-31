@@ -41,6 +41,8 @@ Upgraded applyUpgrades(DeclLibrary& decls, WeaponDef& w, const std::function<boo
     Upgraded out;
     const Field* d = edit(decls, "weapon", lowerName(w.name));
     if (!d || !has) return out;
+    // First the sights, and a step closer the monocular.
+    if (!w.lens.empty() && has("inventory/monocular")) w.scopes = w.lens, w.scoped = true;
     const auto factor = [&](const char* key) { return clampf(float(d->number(key, 1)), 0, 1); };
     for (const WeaponUpgrade& u : upgradesOf(decls, w.name)) {
         if (!has(u.item)) continue;

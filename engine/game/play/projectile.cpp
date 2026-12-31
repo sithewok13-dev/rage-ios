@@ -15,7 +15,7 @@ constexpr float kSteer = 3.2f;         // radians per second that a wingstick tu
 constexpr float kOutward = 1100;       // it turns back after this far if it is after nobody
 constexpr float kCatch = 55;
 constexpr float kBreaks = 0.4f;        // the chance that it does not survive hitting somebody
-constexpr float kBoltBreaks = 0.35f;   // where the data does not say
+constexpr float kBoltBreaks = 0.17f;   // a guess where the data does not say; about five of six can be had again
 constexpr float kThrown = 0.15f, kFullThrust = 1.2f;  // a missile's share of its speed before its motor, and the seconds that takes to give all
 constexpr float kBoltStays = 90;       // seconds
 constexpr float kPullOut = 62;         // how close one has to be to a bolt to have it back
@@ -84,7 +84,8 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.bounceSound = g->text("bounceSound");
     }
     out.damageDecl = p->text("damageDecl"), out.blastDecl = p->text("splashDamageDecl");
-    if (edit(decls, "damage", p->text("damageDecl"))) {
+    if (const Field* d = edit(decls, "damage", p->text("damageDecl"))) {
+        out.onVehicles = clampf(float(d->number("vehicleDamageScale", 1)), 0, 1000);
         const Harm h = readHarm(decls, p->text("damageDecl"));
         out.damage = h.damage, out.harm = h.kinds;
     }
@@ -425,12 +426,11 @@ bool Projectile::follow(Game& game, float dt) {
         if (now > 0) velocity_ = velocity_ * (def_.speed * (kThrown + (1 - kThrown) * up * up) / now);
     }
     if (target_ == kNoEntity) return false;
-    const Target* what = nullptr;
-    for (const Target* t : game.targets())
-        if (t->entity() == target_) what = t;
-    if (!what) return target_ = kNoEntity, false;
-    const Vec3 to = what->middle() - at_;
-    const float l = length(to), speed = length(velocity_), near = std::min(def_.proximity, what->radius() + 60);
+    const std::vector<Game::Mark> all = game.prey(true);
+    const auto what = std::find_if(all.begin(), all.end(), [&](const Game::Mark& m) { return m.entity == target_; });
+    if (what == all.end()) return target_ = kNoEntity, false;
+    const Vec3 to = what->at - at_;
+    const float l = length(to), speed = length(velocity_), near = std::min(def_.proximity, what->size + 60);
     // Past it, or as close as it gets.
     if (l < near && l > closest_) return true;
     closest_ = std::min(closest_, l);
@@ -516,7 +516,7 @@ bool Projectile::stepDart(Game& game, float dt) {
         float along = 1;
         if (GamePart* p = game.partOn(at_, end, along)) {
             const Vec3 at = lerp(at_, end, along);
-            p->struck(game, at, dir, def_.damage, thrower_);
+            p->struck(game, at, dir, def_.damage * (p->hasVehicles() ? def_.onVehicles : 1), thrower_);
             if (def_.blast > 0) game.explode(def_, at - dir * 6, thrower_);
             return gone(game);
         }
