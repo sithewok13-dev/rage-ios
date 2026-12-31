@@ -13,6 +13,7 @@ struct Stranger {
     std::function<Game&()> game;
     std::string place;          // what he calls where he is
     bool pockets = true;        // full
+    bool mixed = false;         // instead of that: each button in the middle of each other one
     bool stay = true;           // he is put back after each thing that he tried
     // Prints a line for each thing with what came of it; returns how many of them begin with ODD.
     int tryAll();

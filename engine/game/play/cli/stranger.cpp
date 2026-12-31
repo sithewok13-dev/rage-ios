@@ -77,8 +77,97 @@ public:
         return odd_;
     }
 
+    // Every button in the middle of what every other one began. Nothing of what he carries may get lost or more by that, and
+    // the gun in his hands has to be of use again.
+    int mixed() {
+        feet_ = g().playerFeet(), yaw_ = g().yaw(), pitch_ = g().pitch();
+        rest(1);
+        const TouchButton all[] = {TouchButton::Fire, TouchButton::Aim, TouchButton::Reload, TouchButton::Jump, TouchButton::Crouch, TouchButton::Heal, TouchButton::Weapon,
+                                   TouchButton::Throw, TouchButton::NextThrow, TouchButton::Ammo, TouchButton::Melee, TouchButton::Gadget, TouchButton::Use};
+        for (const char* gun : kGuns) {
+            if (std::string(gun) != "weapon/fists") g().give(gun, 1, true);
+            WeaponDef w;
+            if (!g().readArm(gun, w, "")) continue;
+            for (const WeaponDef::Load& l : w.loads) g().give(l.ammo, 60, true);
+            int tried = 0;
+            for (const WeaponDef::Load& l : w.loads)
+                for (const TouchButton a : all)
+                    for (const TouchButton b : all)
+                        for (const float after : {0.05f, 0.3f, 0.9f}) {
+                            if (a == b || (after > 0.5f && a != TouchButton::Reload && a != TouchButton::Fire && a != TouchButton::Weapon && a != TouchButton::Ammo)) continue;
+                            tried += pair(gun, l.ammo, a, b, after);
+                        }
+            tell(std::string(gun) + ": " + std::to_string(tried) + " pairs");
+        }
+        return odd_;
+    }
+
 private:
     Game& g() { return s_.game(); }
+
+    // All that he has of a kind, in the guns or not.
+    int rounds() {
+        int n = 0;
+        for (const Inventory::Weapon& w : g().inventory().weapons()) n += w.name == g().gun().def().name ? g().gun().clip() : w.clip;
+        for (const auto& [item, count] : g().inventory().state().items)
+            if (item.rfind("ammo/", 0) == 0) n += count;
+        return n;
+    }
+    int things(const char* folder) {
+        int n = 0;
+        for (const auto& [item, count] : g().inventory().state().items)
+            if (item.rfind(folder, 0) == 0) n += count;
+        return n;
+    }
+    bool pair(const std::string& gun, const std::string& ammo, TouchButton a, TouchButton b, float after) {
+        const std::string how = gun + (ammo.empty() ? "" : " " + ammo) + ", " + kButtons[int(a)] + " and after " + std::to_string(after).substr(0, 4) + " s " + kButtons[int(b)];
+        // As at first: this gun with these rounds, some of them gone, and enough of all else.
+        if (g().driving() || g().seated()) run(0.05f, pressed(TouchButton::Use)), run(1.5f);
+        if (g().hud().remote) run(0.05f, pressed(TouchButton::Fire)), run(3);
+        if (!ammo.empty() && g().inventory().count(ammo) < 20) g().give(ammo, 60, true);
+        for (const char* t : {"throwable/wingstick", "throwable/grenade/highexplosive", "inventory/health/bandages", "deployable/turret"})
+            if (g().inventory().count(t) < 2) g().give(t, 2, true);
+        if (g().gun().def().name != gun || g().gun().def().ammo != ammo) {
+            if (!g().choose(gun, ammo)) return false;
+            for (int n = 0; n < 80 && !(g().gun().def().name == gun && g().gun().def().ammo == ammo); ++n) run(0.1f);
+            run(1);
+            if (g().gun().def().name != gun) return odd(how + ": the gun did not come"), false;
+        }
+        ready(8);
+        g().placePlayer(feet_, yaw_), g().face(yaw_, pitch_);
+        if (Entity* self = g().world().get(g().world().player()); self && self->actor) self->actor->health = self->actor->maxHealth * 0.6f;
+        run(0.3f);
+        if (g().gun().clip() == g().gun().def().clipSize && !g().gun().def().melee) run(g().gun().def().chargeSeconds > 0 ? g().gun().def().chargeSeconds + 0.3f : 0.05f, pressed(TouchButton::Fire)), run(1.2f), ready(8), run(0.3f);
+        const int rounds0 = rounds(), thrown0 = things("throwable/"), bandages0 = things("inventory/health/"), put0 = things("deployable/");
+        if (!offered(a)) return false;
+        const GameInput first = pressed(a), second = pressed(b);
+        run(0.05f, first);
+        run(after, isHeld(a) ? first : GameInput());
+        if (!offered(b)) return run(1), false;
+        run(isHeld(b) ? 0.5f : 0.05f, second);
+        run(1.5f);
+        const bool fired = a == TouchButton::Fire || b == TouchButton::Fire;
+        if (g().driving() || g().seated()) run(0.05f, pressed(TouchButton::Use)), run(1.5f);
+        if (g().hud().remote) run(0.05f, pressed(TouchButton::Fire)), run(3);
+        if (!ready(10)) odd(how + ": still busy");
+        const auto lost = [&](const char* what, int before, int now, int most) {
+            if (before - now > most || (now > before && b != TouchButton::Use)) odd(how + ": " + what + " " + std::to_string(before) + ">" + std::to_string(now));
+        };
+        lost("rounds", rounds0, rounds(), fired ? 12 : 0);
+        lost("thrown things", thrown0, things("throwable/"), a == TouchButton::Throw || b == TouchButton::Throw);
+        lost("bandages", bandages0, things("inventory/health/"), a == TouchButton::Heal || b == TouchButton::Heal);
+        lost("turrets", put0, things("deployable/"), a == TouchButton::Gadget || b == TouchButton::Gadget);
+        for (int n = 0; n < 20 && (g().hud().aim > 0.05f || g().hud().crouching); ++n) run(0.1f);
+        const HudState h = g().hud();
+        if (h.aim > 0.05f || h.crouching) odd(how + ": aims or crouches on and on");
+        // And it fires, or strikes.
+        const int before = rounds();
+        hands_.clear();
+        const float charge = g().gun().def().chargeSeconds;
+        for (int n = 0; n < 40 && rounds() == before && hands_.empty(); ++n) run(charge > 0 ? charge + 0.3f : 0.05f, pressed(TouchButton::Fire)), run(0.2f);
+        if (rounds() == before && hands_.empty()) odd(how + ": does not fire any more");
+        return true;
+    }
 
     // What a player can see or hear of what he has done.
     struct State {
@@ -262,7 +351,8 @@ private:
 }  // namespace
 
 int Stranger::tryAll() {
-    const int odd = Trial(*this).all();
+    Trial t(*this);
+    const int odd = mixed ? t.mixed() : t.all();
     std::printf("TRY %s: %d odd\n", place.c_str(), odd);
     return odd;
 }

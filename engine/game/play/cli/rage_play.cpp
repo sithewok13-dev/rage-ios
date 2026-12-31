@@ -306,8 +306,9 @@ const char* kUsage =
     "  event                       at a board of races: chooses what the mission needs, or buys what that needs, and goes back\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
-    "  stranger PLACE full|empty   tries everything there is in the hands and every button on the glass, here and as he stands now: what comes\n"
-    "                              of each, and ODD where it is nothing. PLACE is only what the lines call it; hands out all of it\n"
+    "  stranger PLACE full|empty|mixed   tries everything there is in the hands and every button on the glass, here and as he stands now: what comes\n"
+    "                              of each, and ODD where it is nothing. PLACE is only what the lines call it; hands out all of it.\n"
+    "                              mixed: each button in the middle of each other one, and what he has must stay the same\n"
     "  throwbench                  throws what is chosen at whoever is there, from 3 to 45 m and with the eyes beside him\n"
     "  bagtable                    all else in the bag: what it does, costs and is made of\n"
     "  carguntable                 the same for the guns and rockets of vehicles\n"
@@ -5153,7 +5154,9 @@ int main(int argc, char** argv) {
         } else if (c == "stranger") {
             Stranger who;
             who.game = [&]() -> Game& { return *s.game; };
-            who.place = word(), who.pockets = word() != "empty";
+            who.place = word();
+            const std::string how = word();
+            who.pockets = how != "empty", who.mixed = how == "mixed";
             who.tryAll();
         } else if (c == "throwbench") {
             throwBench(s);
