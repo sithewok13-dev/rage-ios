@@ -148,9 +148,12 @@ public:
         return &view_;
     }
 
+    void standing(std::vector<Standing>& out) const override { out.insert(out.end(), standing_.begin(), standing_.end()); }
+
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
         World& world = g.world();
         const GameView v = g.view();
+        standing_.clear();
         for (CastMember& a : actors_) {
             const Entity& e = *world.get(a.entity());
             if (!e.present() || !a.model() || (g.people() && g.people()->carries(e.id))) continue;
@@ -158,6 +161,7 @@ public:
             const bool speaks = speaker_ == &a;
             a.pose(world, (1 - ahead) * kStep, speaks ? [&](const Skeleton& s, Pose& p) { talk(g, a, s, p, world.seconds() - double((1 - ahead) * kStep)); } : std::function<void(const Skeleton&, Pose&)>());
             a.draw(frame, e);
+            if (Standing s; a.standing(e, s)) standing_.push_back(s);
         }
         const uint32_t glow = g.assets().effects.glow;
         if (glow == kNone) return;
@@ -411,6 +415,7 @@ private:
 
     CastMember::Sources sources_;
     std::vector<CastMember> actors_;
+    std::vector<Standing> standing_;  // of the last picture
     World* world_ = nullptr;
     std::vector<std::pair<double, std::string>> music_;  // to put on, and when
 

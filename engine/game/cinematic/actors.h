@@ -11,6 +11,7 @@
 
 #include "engine/game/cinematic/timeline.h"
 #include "engine/game/play/character_model.h"
+#include "engine/game/play/part.h"
 #include "engine/game/story/anim_web.h"
 
 namespace rage::game {
@@ -66,6 +67,8 @@ public:
     const std::vector<JointMatrix>& joints() const { return joints_; }  // in the space of the model, as last posed
     Vec3 joint(const Entity& self, const std::string& name) const;  // in the world, as last posed
     bool tag(const Entity& self, const std::string& name, Mat4& out) const;  // the same for a tag of any prop
+    // Where its shadow belongs, as last posed. False for what neither stands on two feet nor has four tyres.
+    bool standing(const Entity& self, GamePart::Standing& out) const;
 
 private:
     struct Leg {

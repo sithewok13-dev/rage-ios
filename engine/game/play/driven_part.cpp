@@ -167,6 +167,10 @@ public:
         for (const auto& d : cars_)
             if (d->there && !d->wreck && d->ride && d->ride->active()) out.push_back(&d->car);
     }
+    void silent(std::vector<Game::Car*>& out) override {
+        for (const auto& d : cars_)
+            if (d->there && !(d->wreck && d->bomb) && !(!d->wreck && d->ride && d->ride->active())) out.push_back(&d->car);
+    }
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
         const Vec3 eye = g.view().eye;
         for (const auto& d : cars_) {

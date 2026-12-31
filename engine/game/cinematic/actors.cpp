@@ -362,6 +362,10 @@ void CastMember::pose(World& world, float ago, const std::function<void(const Sk
 }
 
 namespace {
+// Of the game's buggies, measured on their models: from a wheel's middle to the ground, how far the body reaches beyond
+// the wheels lengthwise and stays within them sideways, and half its height.
+constexpr float kTyre = 23, kOverhang = 30, kInside = 8, kBodyHalf = 26;
+constexpr float kAnkle = 4, kUpright = 35;  // who holds his head lower than that lies there
 Mat4 placeOf(const Entity& e, Vec3 scale) {
     Mat4 m;
     const Vec3 rows[4] = {e.axis.x * scale.x, e.axis.y * scale.y, e.axis.z * scale.z, e.origin};
@@ -390,6 +394,26 @@ bool CastMember::tag(const Entity& self, const std::string& name, Mat4& out) con
     for (const JointTag& t : model_->model.def.tags)
         if (sameName(t.name, name)) return out = placeOf(self, scale_) * toMat4(toMatrix(tagTransform(t, model_->model.skeleton, joints_))), true;
     return false;
+}
+
+bool CastMember::standing(const Entity& self, GamePart::Standing& out) const {
+    if (!model_ || joints_.empty() || lowerName(model_->model.def.name).compare(0, 7, "player/") == 0) return false;  // only a pair of hands
+    const Skeleton& s = model_->model.skeleton;
+    const auto has = [&](const char* name) { const int j = s.find(name); return j >= 0 && size_t(j) < joints_.size(); };
+    out = {};
+    if (has("left_front_tire") && has("right_front_tire") && has("left_back_tire") && has("right_back_tire")) {
+        const Vec3 lf = joint(self, "left_front_tire"), rf = joint(self, "right_front_tire"), lb = joint(self, "left_back_tire"), rb = joint(self, "right_back_tire");
+        const Vec3 ahead = (lf + rf - lb - rb) * 0.25f, aside = (lf + lb - rf - rb) * 0.25f, up = normalize(cross(ahead, aside), {0, 0, 1});
+        const float along = length(ahead), across = length(aside);
+        if (along < 1 || across < 1) return false;
+        out.feet = (lf + rf + lb + rb) * 0.25f - up * kTyre;
+        out.half[0] = ahead * ((along + kOverhang) / along), out.half[1] = aside * (std::max(across - kInside, across * 0.5f) / across), out.half[2] = up * kBodyHalf;
+        return true;
+    }
+    if (!has("leftfoot") || !has("rightfoot") || !has("head")) return false;
+    const Vec3 l = joint(self, "leftfoot"), r = joint(self, "rightfoot");
+    out.feet = (l + r) * 0.5f, out.feet.z = std::min(l.z, r.z) - kAnkle;
+    return joint(self, "head").z - out.feet.z > kUpright;
 }
 
 Vec3 CastMember::joint(const Entity& self, const std::string& name) const {

@@ -101,6 +101,15 @@ public:
     // What the player steers from afar, to be heard, and what happened to it since the last call.
     virtual const Vehicle* steered(std::vector<VehicleEvent>& /*happened*/) { return nullptr; }
     virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's
+    virtual void silent(std::vector<Game::Car*>&) {}    // the others that it draws: they only stand there
+    // What the last draw() showed standing on the ground that is neither one of the level's people nor a Car, for the
+    // shadow under it.
+    struct Standing {
+        Vec3 feet;                 // of a person; of a vehicle: the ground in the middle between its wheels
+        Vec3 half[3];              // a vehicle's half extents, ahead, aside and up; all 0: a person
+        bool vehicle() const { return lengthSq(half[0]) > 0; }
+    };
+    virtual void standing(std::vector<Standing>&) const {}
 
     virtual void state(StateIo&) {}  // for saving, and when the level is left; reading what is no good must do no harm
 };

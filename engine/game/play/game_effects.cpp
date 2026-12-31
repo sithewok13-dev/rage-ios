@@ -49,6 +49,7 @@ constexpr float kShadowsWithin = 2600;
 constexpr size_t kMostSunShadows = 12;
 constexpr float kSunShadowsWithin = 5000, kManShadeWithin = 1500;
 constexpr float kShadeSize = 1 / 0.68f;   // EffectPicture::Shade against what it is the shadow of
+constexpr float kUnderWide = 1.8f, kUnderLong = 1.6f;  // the soft shadow under a vehicle, by its size
 constexpr float kMostShade = 0.5f;        // of what is there: the game leaves the ground at least half of its light
 constexpr float kLeastSunHeight = 0.25f;  // of the direction to the sun: from lower down shadows would be endless
 constexpr Vec3 kManHalf{9, 9, 34};
@@ -388,30 +389,47 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
         ++shades;
         return dark;
     };
+    const auto person = [&](Vec3 feet) {
+        const Vec3 half[3] = {{kManHalf.x, 0, 0}, {0, kManHalf.y, 0}, {0, 0, kManHalf.z}};
+        shadow(feet, {}, 48, 60, shade(feet + Vec3{0, 0, kManHalf.z}, half, {-toSun.x, -toSun.y, 0}, kManShadeWithin));
+    };
     for (size_t i = firstPerson; i < lastPerson && i < frame.world.size(); ++i) {
         const DynamicInstance& d = frame.world[i];
-        if (d.jointCount >= 40 && !d.wounded) {
-            const Vec3 half[3] = {{kManHalf.x, 0, 0}, {0, kManHalf.y, 0}, {0, 0, kManHalf.z}};
-            const Vec3 feet{d.transform.m[12], d.transform.m[13], d.transform.m[14]};
-            shadow(feet, {}, 48, 60, shade(feet + Vec3{0, 0, kManHalf.z}, half, {-toSun.x, -toSun.y, 0}, kManShadeWithin));
-        }
+        if (d.jointCount >= 40 && !d.wounded) person({d.transform.m[12], d.transform.m[13], d.transform.m[14]});
     }
+    // The cast of a film, and what only stands there. Who sits in a vehicle has the shadow of that.
+    std::vector<GamePart::Standing> cast;
+    for (const auto& p : parts_) p->standing(cast);
+    const auto aboard = [&](Vec3 at) {
+        return std::any_of(cast.begin(), cast.end(), [&](const GamePart::Standing& v) {
+            const Vec3 d = at - v.feet;
+            return v.vehicle() && std::fabs(dot(d, v.half[0])) < lengthSq(v.half[0]) && std::fabs(dot(d, v.half[1])) < lengthSq(v.half[1]) && std::fabs(d.z) < 60;
+        });
+    };
+    for (const GamePart::Standing& s : cast)
+        if (!s.vehicle() && !aboard(s.feet)) person(s.feet);
     std::vector<Car*> cars;
     if (car_) cars.push_back(car_.get());
-    for (const auto& p : parts_) p->vehicles(cars);
+    for (const auto& p : parts_) p->vehicles(cars), p->silent(cars);
     for (const Parked& p : parked_)
         if (p.there && (!car_ || p.entity != car_->entity)) cars.push_back(p.car.get());
     shades = 0;
+    for (const GamePart::Standing& s : cast) {
+        if (!s.vehicle()) continue;
+        const float along = length(s.half[0]), wide = length(s.half[1]) * 2 * kUnderWide;
+        const Vec3 forward = s.half[0] * (1 / along);
+        shadow(s.feet, forward * std::max(1.0f, along * 2 * kUnderLong - wide), wide, 230, shade(s.feet + s.half[2] * 2, s.half, forward, kSunShadowsWithin));
+    }
     for (Car* c : cars) {
         const Aabb& box = c->vehicle.spec().box;
         const RigidTransform at = c->vehicle.pose(ahead_);  // as it is drawn
         const Vec3 forward = rotate(at.rotation, {1, 0, 0}), middle = at.translation + rotate(at.rotation, (box.min + box.max) * 0.5f);
-        const float wide = (box.max.y - box.min.y) * 1.8f;
+        const float wide = (box.max.y - box.min.y) * kUnderWide;
         Vec3 size = (box.max - box.min) * 0.5f;
         size.z *= 0.8f;  // only guns and bars reach higher
         const Vec3 half[3] = {forward * size.x, rotate(at.rotation, {0, size.y, 0}), rotate(at.rotation, {0, 0, size.z})};
         const float sunny = shade(middle, half, forward, kSunShadowsWithin);
-        shadow(middle - Vec3{0, 0, (box.min.z + box.max.z) * 0.5f}, forward * std::max(1.0f, (box.max.x - box.min.x) * 1.6f - wide), wide, 230, sunny);
+        shadow(middle - Vec3{0, 0, (box.min.z + box.max.z) * 0.5f}, forward * std::max(1.0f, (box.max.x - box.min.x) * kUnderLong - wide), wide, 230, sunny);
     }
 }
 

@@ -233,6 +233,10 @@ public:
         for (Driven& d : vehicles_)
             if (d.there && d.driver) out.push_back(d.car.get());
     }
+    void silent(std::vector<Game::Car*>& out) override {
+        for (Driven& d : vehicles_)
+            if (d.there && !d.driver) out.push_back(d.car.get());
+    }
 
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
         World& world = g.world();

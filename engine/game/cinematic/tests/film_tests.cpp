@@ -356,6 +356,39 @@ TEST(poses_follow_the_web) {
     CHECK(s.head() < 100 && s.calls("steps") >= 2);
 }
 
+// Whoever stands in a film has a shadow at his feet, a vehicle one between its wheels; who lies there has none.
+TEST(the_cast_has_shadows) {
+    using Joints = std::vector<std::pair<const char*, Vec3>>;
+    const auto shadows = [](const Joints& joints) {
+        Set s;
+        CharacterModel& m = *s.assets.models.at("test/man.md6");
+        Skeleton& k = m.model.skeleton;
+        k.names = {"origin", "moved by the clip"}, k.parents = {-1, 0}, k.bind.resize(2);
+        for (const auto& [name, where] : joints) {
+            k.names.push_back(name), k.parents.push_back(0), k.bind.emplace_back();
+            k.bind.back().translation = where;
+        }
+        k.inverseBind.resize(k.names.size());
+        CHECK(s.start(Set::man()));
+        s.run(0.2);
+        DynamicFrame f;
+        s.game->draw(f);
+        std::vector<Sprite> out;
+        for (const Sprite& sprite : f.sprites)
+            if (sprite.shadow) out.push_back(sprite);
+        return out;
+    };
+    const auto man = shadows({{"leftfoot", {20, 8, 4}}, {"rightfoot", {20, -8, 4}}, {"head", {20, 0, 66}}});
+    CHECK(man.size() == 1 && near(man[0].position.x, 520) && near(man[0].position.y, 0) && near(man[0].position.z, 0, 0.5f));
+    CHECK(shadows({{"leftfoot", {20, 8, 4}}, {"rightfoot", {20, -8, 4}}, {"head", {80, 0, 8}}}).empty());
+    CHECK(shadows({{"head", {20, 0, 66}}}).empty());
+    const Joints tyres = {{"left_front_tire", {80, 50, 23}}, {"right_front_tire", {80, -50, 23}}, {"left_back_tire", {-80, 50, 23}}, {"right_back_tire", {-80, -50, 23}}};
+    const auto car = shadows(tyres);
+    CHECK(car.size() == 1 && near(car[0].position.x, 500) && near(car[0].position.z, 0, 0.5f) && car[0].size > man[0].size && length(car[0].stretch) > 1);
+    // All wheels in one place, as in a clip that has not begun: no direction, no shadow.
+    CHECK(shadows({{"left_front_tire", {}}, {"right_front_tire", {}}, {"left_back_tire", {}}, {"right_back_tire", {}}}).empty());
+}
+
 TEST(figures_may_be_small) {
     Set s;
     CHECK(s.start(Set::counters() + Set::man("", "scale = { x = 0.2; y = 0.2; z = 0.2; } ")));
