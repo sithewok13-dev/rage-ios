@@ -8,6 +8,13 @@ I make these ports for my own phone. I want to play these games on the go when t
 
 It also doesn't leave me the time to sit and compare the port with the original, so **I'm depending on you** to tell me what doesn't work, what feels off, and what you remember being different. Think of this as more of an alpha than a beta. You'll run into bugs.
 
+### What's new since the first alpha
+- **Smoother movement:** the feet of enemies and townspeople no longer slide, and they stand properly on stairs.
+- **Fewer stutters** in the big levels.
+- **Sharper ground** on phones with little memory.
+- **Vehicle fights:** rockets hit vehicles as hard as the game's own numbers say, and Viper missiles follow cars.
+- **Weapons:** the monocular works as a scope, and you can pick up more of your steel bolts again.
+
 ### How it was made
 This isn't a recomp, a decomp or an emulator. It's a new engine, written from scratch with Claude, Anthropic's AI. It reads the files from your own copy of RAGE and plays them on your phone.
 

@@ -2,7 +2,7 @@ name: iOS
 
 on:
   push:
-    branches: ["claude/**"]
+    branches: ["claude/**", "main"]
   workflow_dispatch:
 
 permissions:
@@ -121,7 +121,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     env:
-      OLD: 2d170b64b2eba8de1f03be3f5cd925b8b12450fd  # version 1180, which testers had
+      OLD: d9d28803e08da1511714d76d0faf3ed8d0455d1b  # version 1180, which testers had
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -361,3 +361,50 @@ jobs:
           python3 -m venv venv && venv/bin/pip install --quiet pillow
           for f in looks/"$device"/*.png; do if [ -e "$f" ]; then cp "$f" "looks/$device-$(basename "$f")"; fi; done
           venv/bin/python apple/scripts/log_pictures.py looks/*.png
+
+  publish:
+    name: Publish the newest version
+    # Only from main, and only when every other check has passed. What goes up is the unsigned file those checks were made with.
+    # The page of the ports and its source for Feather read this release; its first line, "Build NUMBER", is what they show.
+    needs: [linux, sanitizers, ipa, update, simulator, screens]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ios-latest
+      FILE: SerenityNow-unsigned.ipa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: The file of this run
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name Rage-unsigned-ipa --dir app
+          mv app/Rage-unsigned.ipa "$FILE"
+          unzip -tq "$FILE"
+          if unzip -l "$FILE" | grep -E '_CodeSignature|embedded.mobileprovision'; then echo "signed: not published"; exit 1; fi
+          sha256sum "$FILE"
+      - name: The release
+        run: |
+          { echo "Build $(git rev-list --count HEAD) · $(date -u +%F)"; echo; cat docs/release-notes.md; } > notes.md
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+            gh release edit "$TAG" --notes-file notes.md --title "Serenity Now, newest version" --prerelease=false --latest
+          else
+            gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --notes-file notes.md --title "Serenity Now, newest version" --latest
+          fi
+      - name: The release's source code is that of this version
+        # The app is out either way: GitHub may refuse this when a workflow file has changed.
+        continue-on-error: true
+        run: gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true --jq .object.sha
+      - name: Tell the page of the ports
+        env:
+          PING: ${{ secrets.BUILDS_PING_TOKEN }}
+        run: |
+          [ -n "$PING" ] || exit 0
+          curl -fsS -X POST -H "Authorization: Bearer $PING" -H "Accept: application/vnd.github+json" \
+            -d '{"event_type":"build-published"}' https://api.github.com/repos/sithewok13-dev/sithewok13-dev.github.io/dispatches || true

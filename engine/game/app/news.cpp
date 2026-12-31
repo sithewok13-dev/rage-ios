@@ -7,6 +7,15 @@ const std::vector<News>& news() {
         {0,
          "December 31, 2026",
          {
+             "Enemies and townspeople move more smoothly: feet no longer slide, and they stand properly on stairs.",
+             "Fewer short hitches in the large levels when somebody looks for a way.",
+             "The ground is sharper on devices with little memory, and while you stand still.",
+             "Rockets do to vehicles what the game's files say, and Vipers follow cars.",
+             "The monocular is a scope for the guns that take one, and more steel bolts can be picked up again.",
+         }},
+        {2300,
+         "December 31, 2026",
+         {
              "Hints stay until they can be read, come again if they were cut short, and wait for the end of a fight.",
              "Controllers: a vehicle no longer drives off by the stick alone, and buttons held in a menu do nothing after it.",
              "People say lines that were silent before, and friends move their lips in a fight.",
