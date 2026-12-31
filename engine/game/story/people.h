@@ -22,7 +22,7 @@
 #include "engine/game/story/anim_web.h"
 #include "engine/game/story/interactions.h"
 #include "engine/game/story/story.h"
-#include "engine/game/story/voice_line.h"
+#include "engine/game/story/mouth.h"
 #include "engine/scene/scene.h"
 
 namespace rage::game {
@@ -125,7 +125,7 @@ private:
 
     void step(People& all, World& world, const Listener& who, float dt);
     void begin(People& all, World& world);
-    void say(People& all, const std::string& voiceOver, Reason why);
+    void say(People& all, const std::string& voiceOver, Reason why, bool byClip = false);
     void silence(People& all);
     void lineOver(People& all, World& world);
     void heardOut(People& all, World& world);
@@ -203,13 +203,13 @@ private:
     bool focusBody_ = false, mayLook_ = true;
     std::optional<Vec3> gaze_;    // where that is
 
-    std::vector<uint8_t> mouth_;  // joints the mouth shapes move
-    std::vector<std::shared_ptr<const AnimClip>> shapes_;
+    Mouth mouth_;
     std::shared_ptr<const AnimClip> face_;  // additive
     float faceFrame_ = 0;
 
     // Talk.
     bool near_ = false, speaking_ = false, waiting_ = false;
+    bool byClip_ = false;  // the line belongs to the clip that he plays, which goes on
     Reason why_ = Reason::None;
     std::string item_;     // name of the interaction under way
     std::string greeted_;  // of the one that was announced
@@ -257,12 +257,15 @@ public:
     // A voice without a person, such as a loudspeaker: an entity with `voiceOver`.
     // If `person` is there and has nothing else to say, it is his line.
     void announce(World& world, EntityId speaker, EntityId person = kNoEntity);
-    void announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& nameKey);
+    bool announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& nameKey);  // whether there is such a line
 
     // For whoever lets a voice be heard by himself: finds the line and, with `at`, shows its text as if it came from there.
     bool caption(EntityId speaker, const std::string& voiceOver, const std::string& nameKey, uint32_t pick, const Vec3* at, VoiceLine& line);
     // The same out of loudspeakers: the text is there for as long as one of them can be heard.
     bool caption(EntityId speaker, const std::string& voiceOver, const std::string& nameKey, uint32_t pick, const std::vector<Loudspeaker>& from, VoiceLine& line);
+    // For whoever is none of us but speaks: his mouth at this moment, and the clips of all its shapes.
+    std::vector<MouthShape> mouthOf(EntityId speaker) const;
+    const std::vector<std::string>& mouthShapes() const { return shapeNames_; }
     void cut(EntityId speaker);  // the text of what he said goes: he says something else, or no more
     // On to that node of the web, through what lies between, and there he stays: a script asks for it.
     void sendTo(EntityId person, const std::string& node);
@@ -308,6 +311,7 @@ private:
         float reach = 0;  // as far as it is heard; 0: anywhere
         float held = 0;   // seconds for which its text gives way to a talk
         std::vector<Loudspeaker> others = {};
+        EntityId mouth = kNoEntity;  // who says it, if the level has something else say it for him
     };
     Vec3 nearest(const Voice& v) const;  // where it comes from
     bool heard(const Voice& v) const;

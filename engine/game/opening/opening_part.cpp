@@ -45,13 +45,14 @@ public:
     void classes(World& w) override { registerOpeningClasses(w); }
 
     void state(StateIo& io) override {
-        uint8_t version = 1;
+        uint8_t version = 2;
         io.io(version);
-        if (version != 1) return io.fail();
+        if (version != 1 && version != 2) return io.fail();
         io.io(noHands_);
+        if (version > 1) io.io(asked_);
         bool waits = stage_ == Stage::Waiting;
         io.io(waits);
-        if (io.failed()) noHands_ = waits = false;
+        if (io.failed()) noHands_ = waits = false, asked_.clear();
         if (waits) stage_ = Stage::Waiting;
     }
 
@@ -94,6 +95,10 @@ public:
         shown_ += kStep;
         if (said_ > 0 && (said_ -= kStep) <= 0) caption_.clear(), speaker_.clear();
         stepDate(g, press);
+        if (!asked_.empty() && (said_ <= 0 || hurrying())) {
+            const std::string name = std::exchange(asked_, {});
+            if (const Entity* e = g.world().find(name)) g.world().activateTargets(*e, g.world().player());
+        }
         if (noHands_ && g.inventory().count("weapon/pistol") > 0) noHands_ = false;
         Driven* const mine = own();
         if (!mine) return;
@@ -151,7 +156,9 @@ public:
                 dateText_ = g.assets().strings.get(self->fields.text("guiString1"));
                 shown_ = 0, released_ = false;
             } else if (e.text2 == "SHOWGUI_INVERT_QUESTION") {
-                world.activateTargets(*self, world.player());  // that is in the settings here
+                // That is in the settings here. The answer would have taken longer than what is being said, and the next
+                // line comes with it.
+                asked_ = self->name;
             }
         } else if (e.text == "vehicle ai") {
             for (Driven& d : vehicles_) {
@@ -450,6 +457,7 @@ private:
     float date_ = 0, fadeIn_ = 0;
     EntityId dateEntity_ = kNoEntity;
     std::string dateText_, caption_, speaker_;
+    std::string asked_;  // a question that the game puts to the player, until the line before it is over
     VoiceLine captionLine_;
     float said_ = 0, shown_ = 0;
     bool released_ = false, held_ = false, useHeld_ = false;

@@ -9,6 +9,7 @@
 
 #include <unistd.h>
 
+#include "engine/audio/sound_library.h"
 #include "engine/game/story/people.h"
 #include "engine/game/story/story_steps.h"
 #include "engine/game/story/save_file.h"
@@ -167,17 +168,18 @@ TEST(voice_tracks) {
     std::string error;
     CHECK(parseVoiceTrack(file, "english", v, error));
     CHECK(v.textKey == "#str_hello" && v.sample == "sound/vo/hello.wav" && v.gesture == "nod" && std::fabs(v.seconds - 1.5f) < 1e-5f);
+    CHECK(sampleInVoiceTrack(file, "english") == v.sample && sampleInVoiceTrack(file, "german").empty() && sampleInVoiceTrack(file, "french").empty());
     CHECK(v.visemes.size() == 2 && v.visemes[0].shape == 1 && v.visemes[1].shape == 3 && v.visemes[1].weight == 1);
     CHECK(v.words.size() == 1 && v.words[0].text == "hello");
     CHECK(v.gestures.size() == 1 && v.gestures[0].clip == "wave" && v.gestures[0].channel == 7 && v.gestures[0].start == 0.25f);
     CHECK(!parseVoiceTrack(file, "french", v, error) && !parseVoiceTrack(file, "german", v, error));
-    for (size_t n = 0; n < file.size(); ++n) CHECK(!parseVoiceTrack({file.begin(), file.begin() + long(n)}, "english", v, error));
+    for (size_t n = 0; n < file.size(); ++n) CHECK(!parseVoiceTrack({file.begin(), file.begin() + long(n)}, "english", v, error) && sampleInVoiceTrack({file.begin(), file.begin() + long(n)}, "english").empty());
     // Any byte may be wrong; it only must not crash.
     for (size_t i = 0; i < file.size(); ++i)
         for (const uint8_t x : {0xff, 0x80, 0x01}) {
             std::vector<uint8_t> bad = file;
             bad[i] ^= x;
-            parseVoiceTrack(bad, "english", v, error);
+            parseVoiceTrack(bad, "english", v, error), sampleInVoiceTrack(bad, "english");
         }
 }
 

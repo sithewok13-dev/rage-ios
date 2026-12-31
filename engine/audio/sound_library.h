@@ -26,6 +26,8 @@ public:
     // Text of a declaration of this type ("sound", "table", "voiceover"). False if there is none.
     virtual bool readDecl(std::string_view type, std::string_view name, std::string& text) const = 0;
     virtual bool hasSample(std::string_view name) const = 0;
+    // The recording of a "voicetrack". Nearly always it has the track's name.
+    virtual std::string sampleOfTrack(std::string_view track) const;
     // How long it is, without reading all of it; 0 if that is not known.
     virtual double seconds(std::string_view) const { return 0; }
     // Called from the loader thread.
@@ -111,5 +113,7 @@ private:
 
 // "voicetrack/english/ai/x.vtr" is recorded in "sound/vo/english/ai/x.wav". Empty if it is not a track.
 std::string sampleOfVoiceTrack(std::string_view track);
+// The one that the track itself names; empty if that cannot be read.
+std::string sampleInVoiceTrack(const std::vector<uint8_t>& file, std::string_view language);
 
 }  // namespace rage

@@ -29,6 +29,7 @@
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/ragdoll.h"
 #include "engine/game/story/action_script.h"
+#include "engine/game/story/mouth.h"
 
 namespace rage::game {
 
@@ -370,6 +371,7 @@ private:
     Vec3 muzzle();
     // "awareness.enemySighted"; silent if its kind has no such line.
     bool say(Game& game, const char* event, float chance = 1, bool where = false);  // where: it says where the player is
+    void saysByClip(Game& game, const std::string& voiceOver);
     const Entity* spot(Game& game) const;
     // See bandit_talk.cpp.
     void remark(Game& game, float dt);
@@ -624,6 +626,8 @@ private:
     bool posed_ = false;
     Pose pose_;
     std::vector<JointMatrix> joints_, palette_, gunPalette_, secondPalette_;
+    Mouth mouth_;                   // of those with a name; the others only cry
+    std::vector<MouthShape> lips_;  // as they are now
 };
 
 const char* stateName(Bandit::State s);
