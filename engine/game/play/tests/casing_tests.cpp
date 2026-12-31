@@ -1,4 +1,5 @@
 // Empty cases out of guns.
+#include "engine/anim/md6_def.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rig;
@@ -39,4 +40,41 @@ TEST(empty_cases_fall_and_lie_there_for_a_while) {
     CHECK(cases().size() > 10 && cases().size() <= 24);
     r.run(13);
     CHECK(cases().empty());
+}
+
+// Along the x of the tag at the port of the gun, read as the data writes it.
+TEST(empty_cases_leave_by_the_port_of_the_gun) {
+    Rig r;
+    r.files["breakable/brass"] = "{ model models/brass.lwo }";
+    r.files["ammo/ammo/r"] = "{ edit = { projectileDecl = \"r\"; } }";
+    r.files["weapon/weapon/spitter"] =
+        "{ edit = { handsModelMD6 = \"weapons/spitter.md6\"; initialAmmoDecl = \"ammo/r\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/r\"; clipSize = 30; } } firingInterval = 100; automatic = true;"
+        " shellEmitter = { breakableEmitter = \"brass\"; deltaAngle = 1; } } }";
+    r.assets.props["models/brass.lwo#0"] = 77;
+    const auto model = [&](const std::string& name, uint32_t mesh, const char* text) {
+        auto m = std::make_shared<CharacterModel>();
+        std::string error;
+        CHECK(parseMd6Def(text, m->model.def, error));
+        m->def = m->model.def.name = name, m->mesh = mesh;
+        m->model.skeleton.names = {"origin"}, m->model.skeleton.parents = {-1}, m->model.skeleton.bind = {{{}, {}, {1, 1, 1}}}, m->model.skeleton.inverseBind = {JointMatrix()};
+        r.assets.models[name] = m;
+    };
+    model("player/fp_hands.md6", 5, "{\nprops {\nprop \"weapons/spitter.md6\" {\ntag \"RightHand\" {\ntrans ( 20 -5 -5 )\nrot ( 0 0 0 1 )\nparent \"origin\"\n}\n}\n}\n}");
+    // Written like this the x of the port goes to the right.
+    model("weapons/spitter.md6", 6, "{\nprops {\nprop \"_info\" {\ntag \"shelleject_left\" {\ntrans ( 2 0 2 )\nrot ( 0 0 0.7071068 0.7071068 )\nparent \"origin\"\n}\n}\n}\n}");
+    CHECK(r.start(""));
+    r.game->give("weapon/spitter", 1), r.game->give("ammo/r", 60);
+    CHECK(r.game->selectWeapon("weapon/spitter"));
+    DynamicFrame frame;
+    r.run(3);
+    r.game->draw(frame);
+    GameInput in;
+    in.fire = true;
+    r.run(0.05, in);
+    r.run(0.1);
+    r.game->draw(frame);
+    int seen = 0;
+    for (const DynamicInstance& i : frame.world)
+        if (i.mesh == 77) ++seen, CHECK(i.transform.m[13] < r.game->playerEye().y - 8);
+    CHECK(seen == 1);
 }
