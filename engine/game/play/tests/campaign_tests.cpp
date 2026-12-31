@@ -1317,6 +1317,32 @@ TEST(what_one_cannot_carry_more_of_stays_on_the_counter) {
     CHECK(!w.game().world().find("rag"));
 }
 
+// On the glass one stick is all that he has. With a controller the gas is a trigger, and without it he only rolls, whatever
+// the stick does.
+TEST(with_triggers_the_stick_only_steers) {
+    float speed[2] = {};
+    for (const bool triggers : {false, true}) {
+        Trip t;
+        CHECK(t.enter());
+        t.campaign.story().give(kKey, 1);
+        t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        CHECK(t.game().driving());
+        GameInput in;
+        in.triggers = triggers, in.right = 1;
+        t.rig.run(3, in);
+        speed[triggers] = t.game().hud().speed;
+        in.forward = 1, in.right = 0;
+        t.rig.run(1, in);
+        CHECK(!triggers || t.game().hud().speed < 2);
+        in.throttle = 1;
+        t.rig.run(2, in);
+        CHECK(t.game().hud().speed > 10);
+    }
+    std::printf("the stick to the side, for 3 s: %.0f km/h by touch, %.0f with triggers\n", double(speed[0]), double(speed[1]));
+    CHECK(speed[0] > 5 && speed[1] < 2);
+}
+
 TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     Trip t;
     CHECK(t.enter());

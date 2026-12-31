@@ -3094,7 +3094,7 @@ bool Game::drive(const GameInput& in) {
     prompt_.clear();
     solids_->near(c.vehicle.position(), 500, c.ground.placed);
     DriveInput d = driveFromStick({clampf(in.right, -1, 1), clampf(in.forward, -1, 1)});
-    if (in.throttle != 0) d.throttle = clampf(in.throttle, -1, 1), d.steer = clampf(in.right, -1, 1);
+    if (in.triggers || in.throttle != 0) d.throttle = clampf(in.throttle, -1, 1), d.steer = clampf(in.right, -1, 1);
     d.engine = true, d.boost = in.boost, d.handbrake = in.handbrake;
     d.recover = in.recover && !recoverHeld_;
     recoverHeld_ = in.recover;
