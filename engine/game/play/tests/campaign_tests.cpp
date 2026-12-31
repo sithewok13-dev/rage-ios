@@ -179,6 +179,29 @@ TEST(who_can_only_crouch_from_a_niche_into_a_walled_yard_is_put_back) {
     }
 }
 
+// Round a gap at the edge of a hall there may be nothing but invisible walls, with the hall right before his eyes. After loading
+// only the start of the level is known of all the places where he was, and that may be locked since.
+TEST(who_is_wedged_between_invisible_walls_is_put_beside_them) {
+    for (const bool seen : {false, true}) {
+        Trip t;
+        t.rig.assets.nav = floorTo(2000);
+        const uint32_t what = seen ? 1u : uint32_t(kContentsPlayerClip);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{270, -30, 0}, {280, 30, 400}, what}, {{320, -30, 0}, {330, 30, 400}, what}, {{270, -30, 0}, {330, -20, 400}, what}, {{270, 20, 0}, {330, 30, 400}, what}}));
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("world", "idWorldspawn", "") + entity("start", "idPlayerStart", at(-600, 0, 1)) + entity("goal", "idGuiEntity", at(900, 450, 40) + "initialState = \"INIT_STATE_READY\"; usable = true;");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(1);
+        t.game().placePlayer({300, 0, 1}, 0);
+        t.rig.run(1);
+        CHECK(t.reload());
+        for (int i = 0; i < 400 && !t.rig.logged("wedged in there"); ++i) t.rig.run(0.1, forward());
+        CHECK(t.rig.logged("wedged in there") == 1);
+        CHECK((std::fabs(t.game().playerFeet().x - 300) < 250) == !seen);
+    }
+}
+
 // Behind a counter, where nobody walks: the way there ends beside him, but he can use it from where he is.
 TEST(the_arrow_leads_straight_to_what_is_at_hand) {
     Trip t;
