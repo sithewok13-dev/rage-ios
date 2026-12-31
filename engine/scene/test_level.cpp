@@ -362,7 +362,7 @@ Scene makeTestLevel() {
     mat(kChart, "orientation chart", chartTex, true);
     mat(kCrate, "crate", crateTex, false);
     Material& fence = mat(kFence, "fence", fenceTex, false);
-    fence.alphaMode = AlphaMode::Mask, fence.twoSided = true, fence.softEdge = true, fence.sways = 0.3f;
+    fence.alphaMode = AlphaMode::Mask, fence.twoSided = true, fence.softEdge = true, fence.sways = 0.3f; fence.reaches = 12;  // metres: some of it is thin from where the pictures are made
     Material& glass = mat(kGlass, "glass", kNone, true);
     glass.alphaMode = AlphaMode::Blend, glass.baseColor = {0.25f, 0.55f, 0.60f, 0.35f}, glass.mirror = {0.2f, 0.4f, 0.5f, 1};
     mat(kLamp, "lamp", kNone, true).baseColor = {1.0f, 0.93f, 0.78f, 1};

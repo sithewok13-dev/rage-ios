@@ -42,7 +42,7 @@ constexpr uintmax_t kEmptyPageFile = 4096;     // no page fits into less
 constexpr size_t kPlantPieces = 4;            // that a picture is cut into, see cutout(). More hardly save anything
 constexpr float kPlantPieceSaves = 0.03f;     // of a picture, by one more
 constexpr size_t kPlantBytes = size_t(20) << 20;  // of all plants of a level; with more, their pictures are cut into fewer pieces
-constexpr float kNearPlants = 60, kFarPlants = 170, kPlantSquare = 40;  // metres
+constexpr float kNearPlants = 85, kFarPlants = 170, kPlantSquare = 40;  // metres
 constexpr float kTallPlant = 55;                                        // units
 constexpr uint32_t kPlantPicture = 256;                                 // most pixels along a side
 constexpr float kGlowOffset = 0.25f;  // glow layers sit this far in front of their surface
@@ -1211,6 +1211,8 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const 
         most = std::max(most, t.sway * t.height * (1 + t.heightVariation));
     }
     scene.materials[material].sways = most;
+    // One by one they go before their square does.
+    scene.materials[material].reaches = kFarPlants * scene.unitsPerMeter;
     for (auto& s : squares) {
         auto tall = [&](uint32_t i) { return file.types[file.plants[i].type].height >= kTallPlant; };
         std::stable_partition(s.second.begin(), s.second.end(), tall);
@@ -1241,6 +1243,7 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, const 
                         v.normal = up, v.tangent = {most > 0 ? t.sway * height * (1 - down) / most : 0, 0, 0, 1};
                         v.uv = {rect.x + rect.z * right, rect.y + rect.w * down};
                         for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];
+                        v.color[3] = tall(i) ? 255 : uint8_t(kNearPlants / kFarPlants * 255);
                         m.vertices.push_back(v);
                     }
                     for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);

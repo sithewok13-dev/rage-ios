@@ -122,7 +122,10 @@ vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     out.position = frame.viewProjection * at;
     out.depth = out.position.w;
     out.uv = float2(v.uv) + float2(mat.shift[0], mat.shift[1]);
-    float4 color = float4(uchar4(v.color)) / 255.0f * inst.tint;
+    float4 color = float4(uchar4(v.color)) / 255.0f;
+    // reachLeft() in engine/render/effects.h
+    if (mat.reaches > 0) color.a = saturate((mat.reaches * color.a - distance(at.xyz, frame.eye.xyz)) / max(mat.reaches * color.a * 0.2f, 1e-3f));
+    color *= inst.tint;
     color.rgb *= mat.vertexScale;
     if (mat.lit > 0.5f) {
         n = normalize(inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z);

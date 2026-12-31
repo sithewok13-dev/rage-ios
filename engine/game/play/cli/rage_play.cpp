@@ -1687,7 +1687,7 @@ public:
         const float share = float(all) / (640 * 360) * 100;
         std::printf("%8.2f  jump %.3f %% of the picture, most at %u,%u %.0f %%, on %.0f units of way, from %.0f,%.0f,%.0f yaw %.1f, before %.0f,%.0f,%.0f\n", time(), double(share), x, y, double(most) / (kCell * kCell) * 100, double(way),
                     double(v.eye.x), double(v.eye.y), double(v.eye.z), double(v.yaw * 180 / kPi), double(was.x), double(was.y), double(was.z));
-        if (most < kCell * kCell / 4 && share < 0.3f) return;
+        if (most < kCell * kCell / 4 && share < 0.2f) return;
         char name[48];
         std::snprintf(name, sizeof name, "jump_%06.0f_", time() * 100);
         writePng(out + "/" + name + "a.png", before), writePng(out + "/" + name + "b.png", now);

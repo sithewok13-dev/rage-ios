@@ -69,7 +69,7 @@ struct MaterialUniforms {
     float litByVertex;           // Material::litByVertex: the vertex colour is the light
     float waterLevel;            // of water only: the level of what is around it that it shows; below 0: only the mean colour
     float sways;                 // Material::sways
-    float pad;
+    float reaches;               // Material::reaches
 };
 
 // rage::ScreenEffects

@@ -1112,6 +1112,36 @@ TEST(plants_sway_in_the_wind) {
     CHECK(!RenderQuality::of(EffectLevel::Low).sways && !RenderQuality().spared(true, true).sways && RenderQuality::of(EffectLevel::Medium).sways);
 }
 
+TEST(plants_go_softly_where_their_reach_ends) {
+    CHECK(reachLeft(100, 10) == 1 && reachLeft(100, 80) == 1 && reachLeft(100, 100) == 0 && reachLeft(100, 500) == 0 && reachLeft(0, 0) == 0);
+    CHECK_NEAR(reachLeft(100, 90), 0.5f, 1e-5f);
+    Scene s = makeTestLevel();
+    RenderParams p;
+    p.width = 96, p.height = 64, p.supersample = 1, p.quality.sways = false;
+    p.eye = {24, 21, 1.2f}, p.view = viewFromAngles(p.eye, radians(90), 0);  // at the fence
+    auto fence = std::find_if(s.materials.begin(), s.materials.end(), [](const Material& m) { return m.reaches > 0; });
+    CHECK(fence != s.materials.end());
+    if (fence == s.materials.end()) return;
+    const auto with = [&](float reaches) { return fence->reaches = reaches, renderSoftware(s, p); };
+    const Image all = with(0), none = with(0.01f), wide = with(1000);
+    CHECK(all.rgba == wide.rgba);
+    const auto differs = [&](const Image& a, const Image& b) {
+        size_t n = 0;
+        for (size_t i = 0; i < a.rgba.size(); i += 4) n += !std::equal(&a.rgba[i], &a.rgba[i] + 3, &b.rgba[i]);
+        return n;
+    };
+    const size_t whole = differs(all, none);
+    float reaches = 1;
+    size_t left = 0;
+    while (reaches < 20 && !(left = differs(with(reaches), none))) reaches += 0.25f;
+    const Image some = with(reaches);
+    CHECK(whole > 100 && left > 0 && left < whole);
+    for (Mesh& m : s.meshes)  // of one with a fifth of the reach there is as much as with a fifth of the units
+        for (const Submesh& u : m.submeshes)
+            for (uint32_t i = 0; i < u.indexCount && u.material == uint32_t(fence - s.materials.begin()); ++i) m.vertices[m.indices[u.firstIndex + i]].color[3] = 51;
+    CHECK(differs(with(reaches * 5), some) == 0);
+}
+
 TEST(what_is_far_is_graded_less) {
     Look look;
     look.grading.desaturate = 0.5f, look.grading.multiply = {0.5f, 1, 0.5f};

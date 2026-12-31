@@ -572,13 +572,14 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             c.pos = mvp * Vec4{at.x, at.y, at.z, 1};
             Vec3 n = mat.water > 0 ? transformPoint(model, at) : normalize(nm * normal);
             Vec3 lit{v.color[0] / 255.0f, v.color[1] / 255.0f, v.color[2] / 255.0f};
+            const float alpha = mat.reaches > 0 ? reachLeft(mat.reaches * float(v.color[3]) / 255, length(transformPoint(model, at) - p.eye)) : float(v.color[3]) / 255;
             if (mat.litByVertex) lit = lit * kBakedScale;
             if (item.light && p.mode == ViewMode::Shaded && !(mat.reflects && somethingAround)) {
                 // Both sides of what is two-sided are lit as the one that is seen.
                 const bool away = mat.twoSided && dot(n, p.eye - transformPoint(model, at)) < 0;
                 lit = lit * item.light->on(away ? -n : n);
             }
-            const float a[kAttribs] = {v.uv.x + shift.x, v.uv.y + shift.y, lit.x, lit.y, lit.z, v.color[3] / 255.0f, n.x, n.y, n.z, v.position.x, v.position.y, v.position.z};
+            const float a[kAttribs] = {v.uv.x + shift.x, v.uv.y + shift.y, lit.x, lit.y, lit.z, alpha, n.x, n.y, n.z, v.position.x, v.position.y, v.position.z};
             std::copy(a, a + kAttribs, c.a);
             return c;
         };
