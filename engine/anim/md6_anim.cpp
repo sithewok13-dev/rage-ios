@@ -276,6 +276,14 @@ RigidTransform rootMotion(const AnimClip& clip, float from, float to) {
     return inverse(a) * clip.root(clip.lastFrame()) * inverse(clip.root(0)) * b;
 }
 
+void sampleChange(const AnimClip& clip, float frame, const Skeleton& skeleton, Pose& change) {
+    Pose end;
+    clip.sample(frame, skeleton, change);
+    clip.sample(clip.lastFrame(), skeleton, end);
+    for (size_t i = 0; i < change.size(); ++i) change[i].rotation = normalize(conjugate(end[i].rotation) * change[i].rotation), change[i].translation -= end[i].translation;
+    if (!change.empty()) change[0] = {};
+}
+
 void removeRootMotion(const AnimClip& clip, Pose& pose) {
     if (pose.empty() || clip.additive()) return;
     const RigidTransform start = clip.root(0);

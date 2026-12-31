@@ -251,6 +251,21 @@ TEST(player_fades_between_clips) {
     CHECK_NEAR(pose[2].translation.x, 7, 0);
 }
 
+// What a hit changes is counted from how that ends, and the root is none of it.
+TEST(a_change_ends_where_it_began) {
+    AnimClip clip;
+    std::string error;
+    CHECK(clip.parse(makeClip(), error));
+    const Skeleton s = makeSkeletonOf3();
+    Pose first, end, change;
+    clip.sample(0, s, first), clip.sample(clip.lastFrame(), s, end);
+    sampleChange(clip, clip.lastFrame(), s, change);
+    for (const JointPose& j : change) CHECK(length(j.translation) < 1e-5f && std::fabs(j.rotation.w) > 0.99999f);
+    sampleChange(clip, 0, s, change);
+    CHECK(length(change[0].translation) == 0);
+    for (size_t i = 1; i < s.size(); ++i) CHECK(length(change[i].translation - (first[i].translation - end[i].translation)) < 1e-5f);
+}
+
 // Shots go by the pose, so it must not matter who has asked for it before, or how often.
 TEST(the_pose_does_not_depend_on_who_has_looked) {
     AnimClip clip;

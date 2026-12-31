@@ -1583,7 +1583,7 @@ void Bandit::pose() {
     player_.pose(skeleton, pose_);
     if (pain_) {
         Pose twitch;
-        pain_->sample(painFrame_, skeleton, twitch);
+        sampleChange(*pain_, painFrame_, skeleton, twitch);
         addPose(pose_, twitch, 1);
     }
     const float up = now.up;
