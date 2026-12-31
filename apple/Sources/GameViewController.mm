@@ -1139,7 +1139,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // The one for consoles may have files of the same names.
         if (levels.empty() && registry->hasReaders() && (!folder || rage::findInstallation(folder.fileSystemRepresentation).empty() ||
                                                          rage::whatIsInstead(folder.fileSystemRepresentation).kind == rage::WrongFolder::Kind::Console))
-            if (NSString* instead = [GameFolder insteadOfTheGame]) problem = instead, problemTitle = @"The game is not here yet";
+            if (NSArray<NSString*>* const instead = [GameFolder insteadOfTheGame]) problemTitle = instead[0], problem = instead[1];
         std::array<std::string, app::Settings::kDifficulties> names;
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());

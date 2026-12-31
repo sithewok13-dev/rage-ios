@@ -52,6 +52,7 @@ std::string unreadableText(const std::string& root, const std::string& error, bo
 std::string nothingInItText();
 // There is no game, but something that says what went wrong; empty if it says nothing. `ours`: in the app's own folder.
 std::string wrongFolderText(const WrongFolder& what, bool ours);
+std::string notHereTitle(const WrongFolder& what);  // above that, for what is in the app's own folder
 // `files` of the game are only in iCloud or a storage like it.
 std::string notLoadedText(size_t files, uint64_t bytes);
 // Somebody copies them into the app's folder just now.
