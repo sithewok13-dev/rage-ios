@@ -108,11 +108,16 @@ void TexturePacker::packOne(std::unique_lock<std::mutex>& lock) {
     job.pack = nullptr;
     lock.lock();
     packing_ -= job.needs, --busy_;
+    if (!failure && !failure_) {
+        try {
+            done_.emplace_back(job.place, std::move(packed));
+        } catch (...) {
+            failure = std::current_exception();
+        }
+    }
     if (failure) {
         if (!failure_) failure_ = failure;
         waiting_.clear(), held_ = 0;
-    } else if (!failure_) {
-        done_.emplace_back(job.place, std::move(packed));
     }
     room_.notify_all(), more_.notify_all();
 }

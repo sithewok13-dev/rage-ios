@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "engine/core/memory.h"
 #include "engine/formats/resources.h"
 
 namespace rage {
@@ -184,8 +185,13 @@ std::shared_ptr<SoundSample> SoundLibrary::request(std::string_view name) {
 void SoundLibrary::load(SoundSample& sample) {
     auto clip = std::make_shared<AudioClip>();
     std::string error;
-    const bool ok = source_->readSample(sample.name_, *clip, error);
-    if (ok) clip->loudness = meanLoudness(*clip);
+    bool ok = false;
+    try {
+        ok = source_->readSample(sample.name_, *clip, error);
+        if (ok) clip->loudness = meanLoudness(*clip);
+    } catch (const std::bad_alloc&) {  // one sound less, and not the end of the game
+        ok = false, error = kNoMemory;
+    }
     std::lock_guard<std::mutex> lock(mutex_);
     if (ok) {
         bytes_ += clip->data.size();
