@@ -47,6 +47,7 @@
 #include "engine/game/play/cli/leaps.h"
 #include "engine/game/play/cli/made_out.h"
 #include "engine/game/play/cli/things.h"
+#include "engine/game/play/cli/put_away.h"
 #include "engine/game/play/cli/sudden_ends.h"
 #include "engine/game/play/cli/revisit.h"
 #include "engine/game/play/cli/twins.h"
@@ -104,6 +105,8 @@ const char* kUsage =
     "  --no-spares    without the saves for an end without warning\n"
     "  --ends DIR     with continue: goes on in that folder of saves as the app does after an end without warning, with either answer,\n"
     "                 and compares with what was written down there when it saved; see killed\n"
+    "  --put-away DIR  at awkward moments, each of them once, it saves as the app does when it is put away, and ends with code 77:\n"
+    "                 to be started again with continue, until it ends with another. What there was is written down in that folder\n"
     "  --stop         at the first failure\n"
     "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
@@ -502,6 +505,7 @@ public:
     }
 #ifdef __linux__
     SuddenEnds ends;
+    PutAway putAway;
     bool wantsSpare() const { return ends.wantsSudden(*game); }
 #else
     bool wantsSpare() const { return false; }
@@ -1442,6 +1446,13 @@ public:
         if (!has("doors")) saveSpare();
 #ifdef __linux__
         ends.step(*game, 1.0 / kTicksPerSecond, level);
+        if (!putAway.folder.empty()) {
+            putAway.look(*game, level);
+            if (std::string why; campaign && putAway.step(*game, 1.0 / kTicksPerSecond)) {
+                if (!save(why)) std::printf("FAILED to save: %s\n", why.c_str()), ++broken;
+                putAway.end(*game, *campaign);
+            }
+        }
 #endif
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
@@ -1747,6 +1758,9 @@ private:
         for (const std::string& l : game->takeLog()) {
             if (log) std::printf("%s\n", l.c_str());
             if (watcher) watcher->hear(*game, l);
+#ifdef __linux__
+            putAway.hear(*game, level, l);
+#endif
             if (log) falls.hear(*game, l);
             // Whoever wandered about is on his way again as soon as the story is.
             if (wandered && (l.find(" JobChanged ") != std::string::npos || l.find(" LevelTransition ") != std::string::npos))
@@ -2071,6 +2085,7 @@ int main(int argc, char** argv) {
         }
 #ifdef __linux__
         else if (o == "--ends") s.ends.folder = next();
+        else if (o == "--put-away") s.putAway.folder = next();
 #endif
         else if (o == "--losses") s.losses = true;
         else if (o == "--no-spares") s.spares = false;
@@ -2191,6 +2206,7 @@ int main(int argc, char** argv) {
     if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
 #ifdef __linux__
     if (!s.ends.folder.empty()) s.ends.compare(*s.game, *s.campaign);
+    if (!s.putAway.folder.empty() && s.campaign) s.putAway.begin(s.options.seed), s.putAway.compare(*s.game, *s.campaign);
 #endif
     if (s.has("doors") && !s.save(error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     int failures = 0, oncemore = 0;
