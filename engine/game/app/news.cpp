@@ -11,7 +11,7 @@ const std::vector<News>& news() {
              "The giant marks where each blow will land, and a secret room that never opened can be found.",
              "The dice, Strum and Five Finger Fillet have the original's rules, and Tombstones pays more.",
              "Mutant Bash TV pays for good aim, and a bounty for every vehicle you wreck.",
-             "Signs and rocks far away keep their right look, and what is thrown flies and rolls.",
+             "The ground gets sharp sooner after you turn, grass comes and goes softly, and far signs look right.",
          }},
         {2199,
          "December 31, 2026",
