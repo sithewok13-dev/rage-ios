@@ -1386,6 +1386,7 @@ void Bandit::step(Game& game, float dt) {
     if (held(game, dt)) return;
     inState_ += dt;
     voiceWait_ -= dt;
+    firing_ = std::max(0.0f, firing_ - dt);  // under orders of the level, too: others wait for their turn
     throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, answers_ -= dt, diveWait_ -= dt, shunWait_ -= dt;
     wish_ = {};
     const Entity* self = game.world().get(entity_);
