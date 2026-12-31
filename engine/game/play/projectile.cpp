@@ -15,7 +15,7 @@ constexpr float kSteer = 3.2f;         // radians per second that a wingstick tu
 constexpr float kOutward = 1100;       // it turns back after this far if it is after nobody
 constexpr float kCatch = 55;
 constexpr float kBreaks = 0.4f;        // the chance that it does not survive hitting somebody
-constexpr float kBoltBreaks = 0.35f;   // where the data does not say
+constexpr float kBoltBreaks = 0.17f;   // a guess where the data does not say; about five of six can be had again
 constexpr float kThrown = 0.15f, kFullThrust = 1.2f;  // a missile's share of its speed before its motor, and the seconds that takes to give all
 constexpr float kBoltStays = 90;       // seconds
 constexpr float kPullOut = 62;         // how close one has to be to a bolt to have it back

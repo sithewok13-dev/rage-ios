@@ -335,6 +335,11 @@ TEST(bolts_stay_and_come_back) {
     ProjectileDef d;
     CHECK(readProjectile(*r.assets.decls, "steel", d));
     CHECK(d.sticks && d.straight && !d.delayed && d.breaks == 0 && d.item == "ammo/steel");
+    // Where the data does not say how many break, about five of six can be had again.
+    r.files["projectile/plain"] = "{ edit = { hitscan = false; maxRange = 9000; damageDecl = \"steel\"; notHitscanInfo = { speed = 4000; entityDef = \"plain\"; } } }";
+    r.files["entitydef/plain"] = "{ class = \"idProjectile_Arrow\"; edit = { inventoryItem = \"ammo/steel\"; } }";
+    CHECK(readProjectile(*r.assets.decls, "plain", d) && d.sticks);
+    CHECK_NEAR(d.breaks, 1 / 6.0f, 0.01);
     CHECK(r.game->give("weapon/bow") == 1 && r.game->give("ammo/steel", 3) == 3 && r.game->selectWeapon("weapon/bow"));
     r.run(1.5);
     r.game->placePlayer({1700, 0, 0}, 0);
