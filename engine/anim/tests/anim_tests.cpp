@@ -449,6 +449,19 @@ TEST(skins_replace_materials) {
 
 int main() { return check::runAll(); }
 
+// A pipe that leans back by sixty degrees: what it blows goes backwards and up.
+TEST(what_is_on_a_joint_is_turned_as_the_makers_wrote_it) {
+    Md6Def def;
+    std::string error;
+    CHECK(parseMd6Def("{\nprops {\nprop \"_info\" {\ntag \"exhaust\" {\ntrans ( -57 0 20 )\nrot ( 0 0.5 0 0.8660254 )\nparent \"origin\"\n}\n}\n}\n}", def, error));
+    const JointTag* const t = def.tag("_info", "exhaust");
+    CHECK(t);
+    if (!t) return;
+    const Vec3 up = rotate(t->offset.rotation, {0, 0, 1});
+    CHECK_NEAR(double(up.x), -0.866, 1e-3);
+    CHECK_NEAR(double(up.z), 0.5, 1e-3);
+}
+
 // Many characters have most of their events from the same parent: once in memory.
 TEST(what_is_inherited_is_shared) {
     Md6Def parent, one, other;

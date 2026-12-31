@@ -38,6 +38,7 @@ namespace {
 constexpr float kSeenWithin = 4000;
 
 // All in the pose that the model was made in. Theirs would be in clips, which are not looked for.
+// Also what the level ties to a hand, a head or a leg of somebody: it goes with that, not with where he stands.
 class JointedPart : public GamePart {
     const char* name() const override { return "jointed things"; }
 
@@ -51,7 +52,36 @@ class JointedPart : public GamePart {
         if (const Entity* const self = g.world().get(e.entity)) add(g, *self);
     }
 
+    void step(Game& g, const GameInput&) override {
+        World& w = g.world();
+        for (const Tied& t : tied_) {
+            const Entity *const e = w.get(t.id), *const on = e && e->active ? w.get(e->bindParent) : nullptr;
+            if (!on || !on->present() || lowerName(on->name) != t.parent || lengthSq(on->origin - g.playerFeet()) > kSeenWithin * kSeenWithin) continue;
+            Bandit* const who = g.banditAt(on->id);
+            Mat4 bone;
+            if (!who || !who->model() || !who->bone(who->model()->model.skeleton.find(t.joint), 1, bone)) continue;
+            const auto turned = [&](Vec3 v) { return normalize(transformPoint(bone, v) - transformPoint(bone, {}), v); };
+            const Axis& a = t.axis;
+            w.setTransform(t.id, transformPoint(bone, t.at), e->bindTurns ? Axis{turned(a.x), turned(a.y), turned(a.z)} : e->axis);
+        }
+    }
+
+    // The level was made with everybody in the pose of his model: that is where it is on the joint.
+    void tie(Game& g, const Entity& e) {
+        const std::string joint = e.fields.text("bindInfo.bindToJoint"), parent = lowerName(e.fields.text("bindInfo.bindParent"));
+        if (joint.empty() || parent.empty() || std::any_of(tied_.begin(), tied_.end(), [&](const Tied& t) { return t.id == e.id; })) return;
+        const Entity* const on = g.world().find(parent);
+        if (!on || on->className != "idAI2") return;
+        const auto axisOf = [](const Entity& of) {
+            const Field* const m = of.fields.find("spawnOrientation.mat");
+            return m ? Axis{m->vector("mat[0]", {1, 0, 0}), m->vector("mat[1]", {0, 1, 0}), m->vector("mat[2]", {0, 0, 1})} : Axis();
+        };
+        const Axis stood = axisOf(*on), own = axisOf(e);
+        tied_.push_back({e.id, parent, joint, stood.toLocal(e.fields.vector("spawnPosition") - on->fields.vector("spawnPosition")), {stood.toLocal(own.x), stood.toLocal(own.y), stood.toLocal(own.z)}});
+    }
+
     void add(Game& g, const Entity& e) {
+        tie(g, e);
         const std::string model = e.fields.text("renderModelInfo.model");
         if ((!standsJointed(e.className, model) && !drifts(e)) || std::any_of(things_.begin(), things_.end(), [&](const Thing& t) { return t.id == e.id; })) return;
         const CharacterModel* const m = g.assets().model(model);
@@ -92,6 +122,13 @@ class JointedPart : public GamePart {
         std::vector<JointMatrix> joints;
     };
     std::vector<Thing> things_;
+    struct Tied {
+        EntityId id = kNoEntity;
+        std::string parent, joint;
+        Vec3 at;    // on him as he stood
+        Axis axis;
+    };
+    std::vector<Tied> tied_;
 };
 
 }  // namespace

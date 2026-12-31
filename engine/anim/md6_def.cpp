@@ -84,7 +84,8 @@ void readTags(const DeclNode& block, Md6Def& out) {
             if (const DeclNode* n = t.child("rot")) {
                 float q[4] = {0, 0, 0, 0};
                 numbers(*n, q, 4);
-                tag.offset.rotation = normalize(Quat{q[0], q[1], q[2], q[3]});  // some are all zero
+                // Written the other way round than in the clips: else exhausts blow into the car and mortars fire into the ground.
+                tag.offset.rotation = conjugate(normalize(Quat{q[0], q[1], q[2], q[3]}));  // some are all zero
             }
             out.tags.push_back(std::move(tag));
         }

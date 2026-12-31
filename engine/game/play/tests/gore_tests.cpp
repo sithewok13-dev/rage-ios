@@ -1,5 +1,6 @@
 // Bodies that come apart. The body, its pieces and the decls are made up.
 #include "engine/game/play/gore.h"
+#include "engine/game/play/tests/clips.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/play/tumble.h"
 
@@ -312,6 +313,33 @@ TEST(what_has_joints_lies_about_too) {
     if (Entity* e = w.find("gun")) w.remove(e->id);
     r.run(0.1);
     CHECK(with > 0 && r.drawn(kBody) == with - 1);
+}
+
+// A case in the left hand goes with the hand: the level has it where that is while the arms are spread.
+TEST(what_is_tied_to_a_hand_goes_with_it) {
+    for (const char* const joint : {"hand", "", "tail"}) {
+        Rig r;
+        const auto m = std::make_shared<CharacterModel>();
+        m->def = "test/man.md6", m->meshName = m->def, m->mesh = kBody;
+        Skeleton& s = m->model.skeleton;
+        s.names = {"origin", "hand"}, s.parents = {-1, 0};
+        s.bind = {{{}, {}, {1, 1, 1}}, {{}, {0, 40, 55}, {1, 1, 1}}};
+        s.inverseBind = {toMatrix(RigidTransform{}), toMatrix(RigidTransform{{}, {0, -40, -55}})};
+        r.assets.models[m->def] = m;
+        // It hangs down, and is turned: what was to the left of the hand is below it.
+        r.assets.anims = [](const Md6Def&, const std::string&, size_t) { return makeClip("stand", 30, {0, 15, 30}, {0, 15, 30}, axisAngle({1, 0, 0}, -kPi / 2)); };
+        CHECK(r.start(entity("man", "idAI2", at(400, 0, 0) + facing(-1, 0) + "team = 1; health = 100; renderModelInfo = { model = \"test/man.md6\"; }\n") +
+                      entity("case", "idMover", at(400, -48, 55) + "bindInfo = { bindParent = \"MAN\"; bindToJoint = \"" + joint + "\"; }\n")));
+        r.run(0.5);
+        const Entity* const c = r.game->world().find("case");
+        CHECK(c);
+        if (!c) return;
+        const Vec3 on = r.bandit("man").feet();
+        const bool held = std::string(joint) == "hand";
+        CHECK_NEAR(double(c->origin.y - on.y), held ? -15 : -48, 0.5);
+        CHECK_NEAR(double(c->origin.z - on.z), held ? 22 : 55, 0.5);
+        CHECK(held ? c->axis.y.z > 0.99f : c->axis.y.y > 0.99f);
+    }
 }
 
 // A heap that is searched falls apart.
