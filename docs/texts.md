@@ -1287,11 +1287,10 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 390: There is more for you on the table where the pistol was: ammo and bandages.
 - 409: the Outrigger settlement
 - 410: Get your
-- 410: before the Mayor has the message. After that it is lost.
 - 411: There is still a
 - 411: to earn:
-- 411: . That job is gone once the Mayor has the message.
-- 429: Get your prize from Starky in Wellspring before you leave for Subway Town. After that it is lost.
+- 411:  That job is gone once the Mayor has the message.
+- 429: Get your prize from Starky in Wellspring.
 - 430: Starky in Wellspring still wants to race you, for a ram for your Cuprino. That race is gone once you leave for Subway Town, where the story goes on next.
 - 438: once both generators at the blockade are destroyed.
 - 440: The races and Strum
