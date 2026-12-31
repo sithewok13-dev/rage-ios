@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "engine/game/app/pad_play.h"
+#include "engine/game/app/pad_watch.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -172,4 +173,87 @@ TEST(the_defibrillator_goes_by_sticks_and_triggers) {
     CHECK(in.riseHold);
     p.menu = true;
     CHECK(play.rise(p, in).menu && !play.rise(p, in).menu);
+}
+
+TEST(the_game_waits_wherever_the_controller_goes) {
+    using Front = PadWatch::Front;
+    // On foot, in a vehicle, in a talk, a shop, a game of cards, with the defibrillator: all of that goes on by itself.
+    PadWatch w;
+    w.used();
+    CHECK(w.inUse() && w.left(Front::Game) && !w.inUse());
+    CHECK(!w.left(Front::Game));  // told twice
+    // In a menu or a panel nothing goes on, and leaving it takes a press.
+    w.used();
+    CHECK(!w.left(Front::Waiting) && !w.goesOn(Front::Game));
+    // While a level loads or a film plays: once that is over, and only once.
+    w.used();
+    CHECK(!w.left(Front::Coming) && !w.goesOn(Front::Coming) && w.goesOn(Front::Game) && !w.goesOn(Front::Game));
+    // Something to press comes after it: that is enough.
+    w.used();
+    w.left(Front::Coming);
+    CHECK(!w.goesOn(Front::Waiting) && !w.goesOn(Front::Game));
+    // It is used again, or the glass is touched, before that is over.
+    w.used();
+    w.left(Front::Coming), w.used();
+    CHECK(!w.goesOn(Front::Game) && w.inUse());
+    w.left(Front::Coming), w.touched();
+    CHECK(!w.goesOn(Front::Game) && !w.inUse());
+    // Whoever plays on the glass is not disturbed by one that goes.
+    CHECK(!w.left(Front::Game) && !w.left(Front::Coming) && !w.goesOn(Front::Game));
+}
+
+TEST(another_controller_that_lies_there_does_not_play_on) {
+    using Front = PadWatch::Front;
+    PadWatch w;
+    w.came();
+    CHECK(w.inUse() && !w.held());
+    w.used();
+    CHECK(w.held());
+    w.left(Front::Coming);
+    w.came();  // the system names the next one as the first of all
+    CHECK(w.inUse() && w.goesOn(Front::Game));
+    w.touched(), w.came();
+    CHECK(!w.inUse());
+}
+
+TEST(the_first_press_after_a_touch_only_shows_the_frame) {
+    using Front = PadWatch::Front;
+    PadWatch w;
+    w.touched();
+    CHECK(!w.onlyShows(Front::Game) && !w.onlyShows(Front::Coming));  // there is no frame
+    CHECK(w.onlyShows(Front::Waiting) && w.inUse() && !w.onlyShows(Front::Waiting));
+    PadWatch fresh;
+    fresh.came();
+    CHECK(!fresh.onlyShows(Front::Waiting));
+}
+
+TEST(a_press_that_closed_the_menu_buys_nothing_in_the_shop_under_it) {
+    TownKeys k;
+    using game::PadKey;
+    using Keys = std::vector<PadKey>;
+    Pad p;
+    CHECK(k.update(p, kStep).empty());
+    p.a = true;
+    CHECK(k.update(p, kStep) == Keys{PadKey::A} && k.update(p, kStep).empty());
+    k.update({}, kStep);
+    // The menu is over it now, and A chooses "Resume".
+    k.hold();
+    for (int i = 0; i < 60; ++i) CHECK(k.update(p, kStep).empty());
+    k.update({}, kStep);
+    CHECK(k.update(p, kStep) == Keys{PadKey::A});
+    // Held it goes on; at the edge it is not another push.
+    p = {}, p.left = {0, -0.6f};
+    CHECK(k.update(p, kStep) == Keys{PadKey::Down});
+    p.left.y = -0.5f;
+    CHECK(k.update(p, kStep).empty());
+    p.left.y = -0.6f;
+    CHECK(k.update(p, kStep).empty());
+    size_t steps = 0;
+    for (int i = 0; i < 60; ++i) steps += k.update(p, kStep).size();
+    CHECK(steps > 3 && steps < 9);
+    p.left.y = 0;
+    CHECK(k.update(p, kStep).empty());
+    // What it did not let go of when it went, it does not hold any more when it comes back.
+    k.hold();
+    CHECK(k.update({}, kStep).empty());
 }

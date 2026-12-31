@@ -173,6 +173,7 @@ static NSString* told(const char* what, NSString* text) {
 }
 
 - (BOOL)zip { return !_zips.empty(); }
+- (NSUInteger)zips { return _zips.size(); }
 
 // Which places are in there is only known once it is unpacked.
 - (void)lookIntoZips {

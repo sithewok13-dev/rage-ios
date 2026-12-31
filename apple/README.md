@@ -21,6 +21,10 @@ with an Apple account or a certificate of your own, by a signing app on the devi
   identifier it becomes a second app, with an empty folder of its own.
 - Do not delete the app to update it: that deletes the game's files and the saved games too.
 - It needs no special rights (entitlements).
+- If iOS says "Untrusted Developer" when you open it: in the Settings app, General, then VPN & Device Management, tap the name of the
+  account or certificate under the app, and trust it. That needs the internet once.
+- If iOS asks for Developer Mode: in the Settings app, Privacy & Security, then Developer Mode under Security. The device restarts, and
+  asks once more. Apple says that the switch is there only once the device was paired with a Mac. We have not tried how a device without one gets it.
 
 ## Where the game goes
 

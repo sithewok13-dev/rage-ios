@@ -176,6 +176,7 @@ const char* kUsage =
     "                 doors (his only save is that of the way in: whoever falls begins the level again; needs --save),\n"
     "                 nofists (does not strike when nothing is left to fire), newcomer (does not know that a great enemy has weak spots)\n"
     "  --pad          the bot has nothing but a controller, see made_up_pad.h; with --shown the texts are those for it\n"
+    "  --pad-goes S   the same, and every S seconds it goes for a moment, with whatever he held\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --shuts-within FAR  with --falls-behind: how near that is, 1500 units if not given; a script may shut a door far behind him\n"
@@ -1343,9 +1344,9 @@ public:
         Screen* const bench = game->screen();
         if (!bench) return false;
         const int had = own(item);
-        for (const char* id : {"make", plan, "do make"}) bench->page({874, 402}), bench->press(id);
+        for (const char* id : {"make", plan, "do make"}) bench->page({874, 402}), pressOn(*bench, id);
         step({});  // what was made is counted a moment later
-        bench->page({874, 402}), bench->press("close");
+        bench->page({874, 402}), pressOn(*bench, "close");
         if (own(item) <= had) return false;
         std::printf("%8.2f  makes %s\n", time(), item);
         return true;
@@ -1417,6 +1418,13 @@ public:
         else sprays |= in.fire || bot->nearest(true);
         if (!sprays || in.weapon >= 0 || in.nextAmmo || h.reloading) return;
         in.fire = game->gun().def().automatic || steps % 12 < 6, in.reload = false;
+    }
+
+    void pressOn(Screen& screen, const std::string& id) {
+        if (!pad) return screen.press(id);
+        if (pressByKeys(screen, id)) return;
+        std::printf("%8.2f  NOT WITH A CONTROLLER: %s\n", time(), id.c_str());
+        screen.press(id);
     }
 
     void step(GameInput in) {
@@ -2319,6 +2327,7 @@ int main(int argc, char** argv) {
         else if (o == "--doings") s.doingsToo = true;
         else if (o == "--shown") s.shown.emplace();
         else if (o == "--pad") s.pad.emplace();
+        else if (o == "--pad-goes") s.pad ? void() : void(s.pad.emplace()), s.pad->goesEvery = std::stof(next());
         else if (o == "--wary") s.wary = true;
         else if (o == "--habit") s.habits.insert(next());
         else if (o == "--able" || o == "--careful") s.able = true;
@@ -2857,7 +2866,7 @@ int main(int argc, char** argv) {
         if (cars() == 0 && s.campaign && s.campaign->story().count("inventory/recipes/rcbomb") > 0 && !s.game->driving() && !s.bot->nearest(true) && std::fabs(s.time() - lacked) > 30) {
             s.game->openWorkbench();
             if (Screen* const bench = s.game->screen()) {
-                const auto press = [&](const char* id) { bench->page({874, 402}), bench->press(id); };
+                const auto press = [&](const char* id) { bench->page({874, 402}), s.pressOn(*bench, id); };
                 press("make"), press("inventory/recipes/rcbomb"), press("do make"), s.step({}), press("close");
                 run(0.3f, {});
             }
@@ -3051,6 +3060,7 @@ int main(int argc, char** argv) {
             run(3.0f, {});
         } else if (c == "scope") {
             press(&GameInput::nextScope), run(0.4f, {});
+            std::printf("%8.2f  scope: %s %d of %d, %.1f degrees high\n", s.time(), s.game->hud().scope ? "in it," : "none,", s.game->hud().scopeLevel, s.game->hud().scopeLevels, double(s.game->view().fovY) * 57.2958);
         } else if (c == "burst") {
             GameInput in;
             in.fire = true;
@@ -3075,12 +3085,12 @@ int main(int argc, char** argv) {
         } else if (c == "press") {
             // A button of the shop, table or workbench that is open; "page" lists them.
             const std::string id = word();
-            if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press(id);
+            if (Screen* screen = s.game->screen()) screen->page({874, 402}), s.pressOn(*screen, id);
             else fail("press " + id + ": nothing is open");
             if (id == "page" && s.game->screen())
                 for (const Widget& w : s.game->screen()->page({874, 402}).widgets) std::printf("          %-10s %4.0f %4.0f  %s\n", w.id.c_str(), double(w.at.x), double(w.at.y), w.text.c_str());
         } else if (c == "close") {
-            if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press("close");
+            if (Screen* screen = s.game->screen()) screen->page({874, 402}), s.pressOn(*screen, "close");
             run(0.3f, {});
         } else if (c == "play") {
             // At the table that is open, by what is to be seen and by its buttons: "play [ROUNDS [THUMB]]", the thumb being off
@@ -3163,7 +3173,7 @@ int main(int argc, char** argv) {
                     if (began >= games) break;
                     push = "begin", ++began, tune.clear(), played = 0;
                 } else if (push.empty() && find("begin")) break;  // no money left
-                if (!push.empty()) table.press(push), ++moves;
+                if (!push.empty()) s.pressOn(table, push), ++moves;
                 s.step({});
             }
             std::printf("%8.2f  played %d times with %d moves, money %d to %d\n", s.time(), began, moves, had, s.game->inventory().count("inventory/currency/currency_unit"));
@@ -3181,7 +3191,7 @@ int main(int argc, char** argv) {
                 return std::any_of(p.widgets.begin(), p.widgets.end(), [&](const Widget& w) { return w.id == id && w.enabled; });
             };
             const auto rows = [&](const char* tab) {
-                page(), shop->press(tab);
+                page(), s.pressOn(*shop, tab);
                 std::vector<Widget> out;
                 for (Widget& w : page().widgets)
                     if (w.kind == Widget::Kind::Row) out.push_back(std::move(w));
@@ -3194,9 +3204,9 @@ int main(int argc, char** argv) {
             for (const Widget& row : rows("buy")) {
                 const auto before = funds();
                 const int had = have(row.id);
-                page(), shop->press(row.id);
+                page(), s.pressOn(*shop, row.id);
                 const bool can = isOn("do buy");
-                if (can) page(), shop->press("do buy");
+                if (can) page(), s.pressOn(*shop, "do buy");
                 const auto now = funds();
                 const int got = have(row.id) - had, dollars = before.first - now.first, certificates = before.second - now.second;
                 std::printf("  buys %-60s %4d for %d and %d, %s%s\n", row.id.c_str(), got, dollars, certificates, row.side.c_str(), can ? "" : " (off)");
@@ -3207,7 +3217,7 @@ int main(int argc, char** argv) {
             for (const Widget& row : rows("sell")) {
                 const auto before = funds();
                 const int had = have(row.id);
-                page(), shop->press(row.id), page(), shop->press("do sell");
+                page(), s.pressOn(*shop, row.id), page(), s.pressOn(*shop, "do sell");
                 const int gone = had - have(row.id), dollars = funds().first - before.first;
                 std::printf("  sells %-59s %4d for %d\n", row.id.c_str(), gone, dollars);
                 if (gone <= 0 || dollars <= 0) fail("trade " + row.id + ": nothing for it, or it is still there");
@@ -3220,7 +3230,7 @@ int main(int argc, char** argv) {
                 s.game->openWorkbench();
                 if (Screen* const bench = s.game->screen()) {
                     const int had = have(kBandages);
-                    const auto press = [&](const char* id) { bench->page({874, 402}), bench->press(id); };
+                    const auto press = [&](const char* id) { bench->page({874, 402}), s.pressOn(*bench, id); };
                     press("make"), press("inventory/recipes/bandages");
                     for (int n = 0, last = -1; n < 20 && have(kBandages) < 10 && have(kBandages) != last; ++n) last = have(kBandages), press("do make");
                     s.step({}), press("close");
@@ -3232,8 +3242,8 @@ int main(int argc, char** argv) {
                 s.game->openWorkbench();
                 if (Screen* const bench = s.game->screen()) {
                     const int had = have("throwable/grenade/emp");
-                    for (const char* id : {"make", "inventory/recipes/emp_grenade", "do make", "do make"}) bench->page({874, 402}), bench->press(id);
-                    s.step({}), bench->press("close");
+                    for (const char* id : {"make", "inventory/recipes/emp_grenade", "do make", "do make"}) bench->page({874, 402}), s.pressOn(*bench, id);
+                    s.step({}), s.pressOn(*bench, "close");
                     if (have("throwable/grenade/emp") > had) std::printf("%8.2f  makes %d EMP grenades\n", s.time(), have("throwable/grenade/emp") - had);
                 }
                 run(0.3f, {});
@@ -3260,14 +3270,14 @@ int main(int argc, char** argv) {
             }
             const auto have = [&](const std::string& item) { return s.game->inventory().count(item); };
             const auto rows = [&](const char* tab) {
-                shop->page({874, 402}), shop->press(tab);
+                shop->page({874, 402}), s.pressOn(*shop, tab);
                 std::vector<std::string> out;
                 for (const Widget& w : shop->page({874, 402}).widgets)
                     if (w.kind == Widget::Kind::Row) out.push_back(w.id);
                 return out;
             };
             const auto act = [&](const char* tab, const std::string& item, const char* what) {
-                shop->page({874, 402}), shop->press(tab), shop->page({874, 402}), shop->press(item), shop->page({874, 402}), shop->press(what);
+                shop->page({874, 402}), s.pressOn(*shop, tab), shop->page({874, 402}), s.pressOn(*shop, item), shop->page({874, 402}), s.pressOn(*shop, what);
             };
             // Things that are of no other use, and that nobody waits for.
             const int before = have(kDollars);
@@ -3341,7 +3351,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             const auto page = [&] { return bench->page({874, 402}); };
-            page(), bench->press("make");
+            page(), s.pressOn(*bench, "make");
             if (at < todo.size() && todo[at].find("/recipes/") != std::string::npos) {
                 const std::string what = word();
                 Recipe r;
@@ -3350,7 +3360,7 @@ int main(int argc, char** argv) {
                 const int had = s.game->inventory().count(r.makes);
                 for (; left > 0; --left) {
                     const int now = s.game->inventory().count(r.makes);
-                    page(), bench->press(what), page(), bench->press("do make");
+                    page(), s.pressOn(*bench, what), page(), s.pressOn(*bench, "do make");
                     s.step({});  // what was made is counted a moment later
                     if (s.game->inventory().count(r.makes) <= now) break;
                 }
@@ -3364,7 +3374,7 @@ int main(int argc, char** argv) {
                 Recipe r;
                 if (!readRecipe(*s.assets.decls, row.id, r)) continue;
                 const int had = s.game->inventory().count(r.makes);
-                page(), bench->press(row.id), page(), bench->press("do make");
+                page(), s.pressOn(*bench, row.id), page(), s.pressOn(*bench, "do make");
                 s.step({});
                 const int got = s.game->inventory().count(r.makes) - had;
                 std::printf("  makes %-50s %3d of \"%s\", %s\n", r.makes.c_str(), got, row.text.c_str(), row.side.c_str());
@@ -4993,18 +5003,18 @@ int main(int argc, char** argv) {
             if (!drives && wants("armingdunebuster")) {
                 const std::string guns = "inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns";
                 if (const std::vector<std::string> has = rows(guns); !has.empty()) {
-                    board->press(guns), board->page({874, 402});
-                    if (isOn("do buy")) board->press("do buy"), std::printf("%8.2f  event: buys the guns\n", s.time());
+                    s.pressOn(*board, guns), board->page({874, 402});
+                    if (isOn("do buy")) s.pressOn(*board, "do buy"), std::printf("%8.2f  event: buys the guns\n", s.time());
                     continue;
                 }
                 // Against the clock first, as that asks for no weapons; another one each time.
                 std::vector<std::string> open;
                 for (const bool clock : {true, false})
                     for (const std::string& id : rows("races/"))
-                        if ((id.find("timetrial") != std::string::npos) == clock && (board->press(id), isOn("do race"))) open.push_back(id);
+                        if ((id.find("timetrial") != std::string::npos) == clock && (s.pressOn(*board, id), isOn("do race"))) open.push_back(id);
                 if (!open.empty()) {
                     const std::string& id = open[size_t(raced++) % open.size()];
-                    board->page({874, 402}), board->press(id), drives = true;
+                    board->page({874, 402}), s.pressOn(*board, id), drives = true;
                     std::printf("%8.2f  event: drives %s\n", s.time(), id.c_str());
                 }
             }
@@ -5206,11 +5216,11 @@ int main(int argc, char** argv) {
                     bool leads = false;
                     for (const Widget& w : garage->page({874, 402}).widgets) leads |= w.id == "do leave" && w.enabled;
                     if (leads && !garageKey.empty()) {
-                        garage->press(garageKey), garage->page({874, 402});
+                        s.pressOn(*garage, garageKey), garage->page({874, 402});
                         std::printf("%8.2f  drives out with %s\n", s.time(), garageKey.c_str());
                     }
-                    if (leads) garage->press("do leave");
-                    else garage->press("close");
+                    if (leads) s.pressOn(*garage, "do leave");
+                    else s.pressOn(*garage, "close");
                     run(0.2f, {});
                 } else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
                 else if (s.time() > end - 7 && s.time() < end - 3 && s.game->hud().way && !s.game->driving()) along(false);  // to the very end of the marks, and looks about again there
@@ -5967,7 +5977,7 @@ int main(int argc, char** argv) {
                         // As the lock says to whoever has only the parts for it.
                         if (opener->className == "idProp_LockGrinder" && s.game->inventory().count("inventory/lockgrinder") == 0) {
                             if (s.game->openWorkbench(); Screen* const bench = s.game->screen())
-                                for (const char* id : {"make", "inventory/recipes/lockgrinder", "do make", "close"}) bench->page({874, 402}), bench->press(id);
+                                for (const char* id : {"make", "inventory/recipes/lockgrinder", "do make", "close"}) bench->page({874, 402}), s.pressOn(*bench, id);
                             run(0.5f, {});
                             std::printf("%8.2f  makes a lock grinder: has %d\n", s.time(), s.game->inventory().count("inventory/lockgrinder"));
                         }

@@ -10,9 +10,15 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"From Steam on Windows, with a USB drive",
          "1. Install RAGE with Steam. Right-click it: Manage, Browse local files.\n"
          "2. Copy the folder that opens, “RAGE”, to the drive. It needs about 23 GB of free space.\n"
-         "3. Plug it in here; a Lightning port needs an adapter with power. “Add your game files”, “Choose the game's folder”.\n"
+         "3. Plug it in here; a Lightning port needs an adapter with power. In this app, tap “Add your game files”, then “Choose the game's folder”.\n"
          "4. If you do not see the drive, tap “Browse”. Open “RAGE” on it and tap “Open” at the top.\n"
          "5. Keep the app open until the copy is done; it says how long that takes. Then tap “New game”."},
+        {"With a zip that is already on this " + device,
+         "1. Do not tap the zip in the Files app: that unpacks it there, and takes up the space twice.\n"
+         "2. In this app, tap “Add your game files”, then “Choose the game's folder”.\n"
+         "3. You cannot choose the zip itself. Open the folder that it is in, such as Downloads, and tap “Open” at the top.\n"
+         "4. Tap “Unpack it”, and keep the app open until it is done. Then tap “New game”.\n"
+         "5. Now you can delete the zip in the Files app. Delete it under “Recently Deleted” there too, or it still takes up space."},
         {"What you need", ""},
         {"Nothing leaves this " + device, "The app never sends anything by itself, and it does not need the internet."},
         {"Your own copy of RAGE", "The game from 2011, for Windows, for example from Steam. Not RAGE 2. This app, " + std::string(kAppName) + ", comes without the game."},
@@ -22,7 +28,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"Mac", "Steam installs RAGE only on Windows. The easiest way is to install it on a Windows computer and take the folder “RAGE” from there. Without one, Valve's free tool SteamCMD can download the Windows version with your own account. We have not tried this way ourselves."},
         {"Copy it to this " + device, ""},
         {"With a drive", "Copy the folder “RAGE” to a USB drive with about 23 GB of free space, and plug it into this " + device + ". Most drives work as they are. If this " + device + " does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”. If you do not see the drive, tap “Browse”. Open the folder “RAGE” on it and tap “Open” at the top. The app takes only what it needs. If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it."},
-        {"From a shared folder", "Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive."},
+        {"From a shared folder", "Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. Type the address of the computer, then the name and the password that you use on it. After that, choose the folder here, the same way as on a drive. It takes longer than a drive, and is harder to set up."},
         {"As a zip", "A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: choose the folder that the zip is in, on a drive or on this " + device + ", such as Downloads. If the game is in several zips, put all of them into one folder. Or put them into the app's folder: in the Files app, open " + appFolder(device) + ". A zip on this " + device + " and the game both need free space, up to about 40 GB. When the game is unpacked, you can delete the zip. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device."},
         {"With a cable", "Connect this " + device + " to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this " + device + ", then Files, and drag the folder “RAGE” onto " + kAppName + ", which is this app. This copies everything, so you need about 23 GB of free space here. The app notices when it is done."},
         {"With the Files app", "However the folder gets to this " + device + ": you can also put it into " + appFolder(device) + ", yourself. The folders “base” and “virtualtextures” must be inside it. The app notices when it is there."},

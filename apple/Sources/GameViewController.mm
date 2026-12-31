@@ -22,6 +22,7 @@
 #import "PhoneHaptics.h"
 #import "PlaySession.h"
 #import "PressLog.h"
+#import "PadReading.h"
 #import "TownView.h"
 #include <algorithm>
 #include <array>
@@ -44,7 +45,7 @@
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/news.h"
 #include "engine/game/app/menu_facts.h"
-#include "engine/game/app/pad_play.h"
+#include "engine/game/app/pad_watch.h"
 #include "engine/game/app/stuck.h"
 #include "engine/game/play/contest.h"
 #include "engine/game/race/race_part.h"
@@ -192,9 +193,7 @@ struct SavingTo {
     CFTimeInterval _savedTime;  // when "Saved" came up
     CFTimeInterval _toldNotSaved;  // when somebody was last told; 0: nothing to tell
     std::string _missingTold;   // the last list of missing files that was shown
-    BOOL _usingPad;  // the last input came from a game controller
-    BOOL _touched;   // somebody has touched the glass since the app was started
-    BOOL _padGone;   // the controller in use went when there was nothing to pause yet
+    app::PadWatch _padWatch;  // whether the last input came from a controller, and whether that is gone
 
     CFTimeInterval _lastFrame, _hudTime;
     int _hudFrames;
@@ -394,7 +393,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _loadsLeft = int([args integerForKey:@"RageTestLoads"]), _loads = [NSMutableArray array];
     for (NSString* key in [[args stringForKey:@"RagePadKeys"] componentsSeparatedByString:@","]) _script.push_back(key.UTF8String);
     _scriptWait = 2;
-    if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
+    if ([args stringForKey:@"RagePadKind"]) _padWatch.used();
     _hudPreview = [args boolForKey:@"RageHudPreview"];
     _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"], _blasts = [args boolForKey:@"RageBlasts"], _air = [args boolForKey:@"RageAir"];
     if ([args stringForKey:@"RageTestSound"]) [self testSound];
@@ -1011,7 +1010,7 @@ static bool regionHasMiles() {
 // dark as usual, or a phone that was put down would be empty in the morning. A controller in use does not count as a touch.
 - (void)updateSleep {
     const BOOL lacks = _lookedAt || _levels.empty() || !_notHere.empty();
-    const BOOL idle = _menuView && !_menuView.hidden && !_loading && !_copying && _checks == 0 && !(_panelBlocksPlay && lacks) && !_usingPad;
+    const BOOL idle = _menuView && !_menuView.hidden && !_loading && !_copying && _checks == 0 && !(_panelBlocksPlay && lacks) && !_padWatch.held();
     _awake = !_view.paused && !idle;
     if (UIApplication.sharedApplication.idleTimerDisabled != _awake) UIApplication.sharedApplication.idleTimerDisabled = _awake;
 }
@@ -1078,7 +1077,7 @@ static uint64_t ownState(uint64_t* bytes) {
     [self closeMenu];
     _panelBlocksPlay = _tellEnd = NO;
     // What is held now was for what was in front.
-    _padPlay.hold();
+    _padPlay.hold(), [_townView holdKeys];
     _padMenuWasDown = _padModeWasDown = YES;
     [self updateControlsVisibility];
 }
@@ -1271,7 +1270,7 @@ static uint64_t ownState(uint64_t* bytes) {
             facts.all = copy.all, facts.first = copy.first, facts.room = copy.room, facts.bytesPerSecond = copy.speed, facts.languages = copy.languages;
             for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
             for (NSString* f in copy.partly) facts.partly.push_back(f.UTF8String);
-            facts.files = copy.files, facts.device = deviceWord(), facts.zip = copy.zip, facts.noPictures = copy.noPictures, facts.stray = copy.stray, facts.useless = copy.useless;
+            facts.files = copy.files, facts.device = deviceWord(), facts.zip = copy.zip, facts.zips = copy.zips, facts.noPictures = copy.noPictures, facts.stray = copy.stray, facts.useless = copy.useless;
             if (const size_t left = [Diagnostics bytesFree]) facts.memory = left + [Diagnostics bytesInUse];
             const app::CopyOffer offer = app::copyOffer(facts);
             [me showPanel:str(offer.title) body:str(offer.body)];
@@ -1525,7 +1524,7 @@ static uint64_t ownState(uint64_t* bytes) {
     _justSaved = NO;
     _panel.hidden = _loadingView.hidden = YES;
     _menuView.hidden = NO;
-    _menuView.showsFocus = _usingPad;
+    _menuView.showsFocus = _padWatch.inUse();
     _padKeys.hold();
     _menuView.menu.open([self facts], _settings, page);
     [_menuView refresh];
@@ -1778,7 +1777,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (opens == takes || (_scriptWait -= dt) > 0) return;
     _scriptWait = 0.7f;
     _script.erase(_script.begin());
-    [self setUsingPad:YES];
+    [self padUsed];
     if (opens) return [self openArms];
     static const std::pair<const char*, app::MenuKey> kKeys[] = {{"up", app::MenuKey::Up}, {"down", app::MenuKey::Down}, {"left", app::MenuKey::Left}, {"right", app::MenuKey::Right}, {"accept", app::MenuKey::Accept},
                                                                  {"back", app::MenuKey::Back}, {"next", app::MenuKey::NextTab}, {"previous", app::MenuKey::PreviousTab}, {"close", app::MenuKey::Close}};
@@ -1839,6 +1838,7 @@ static uint64_t ownState(uint64_t* bytes) {
     else if (what == "try") [self tryOut:"show"];
     else if (what == "stuck") [self backToEntrance:0 of:slot];
     else if (what == "menu") [self openMenu];
+    else if (what == "controller") [self pretendController];
     else if (what == "memory") [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];
     const BOOL same = loads && _loading && _loadsBegun == begun && _slot == slot && _campaign == campaign && !_loadingView.hidden && _panel.hidden && _menuView.hidden && _film.hidden;
     _meddledWith = [_meddledWith stringByAppendingFormat:@"%@%@%@", _meddledWith.length ? @"," : @"", @(what.c_str()), same ? @"" : loads ? @" CHANGED SOMETHING" : @" CAME TOO LATE"];
@@ -1866,7 +1866,7 @@ static uint64_t ownState(uint64_t* bytes) {
             if (!me) return;
             const BOOL there = !error && [me gamepad];
             runlog::line("A controller for the test: %s", error ? error.localizedDescription.UTF8String : there ? "there" : "not there");
-            [me setUsingPad:YES];
+            [me padUsed];
             // Before iOS 17 nothing can push its stick, so it would never be the one in use.
             if (GCController* mine = me->_virtualPad.controller) me->_padInUse = mine;
             if (@available(iOS 17.0, *)) [me->_virtualPad setPosition:CGPointMake(0, 1) forDirectionPadElement:GCInputLeftThumbstick];
@@ -1895,13 +1895,15 @@ static uint64_t ownState(uint64_t* bytes) {
     std::vector<app::MenuKey> keys = _padKeys.update(s, dt);
     if (CACurrentMediaTime() < _quietUntil) keys.clear();
     // Without the frame, which is only there for a controller, nobody knows what he would press: then the press brings it.
-    if (!_usingPad && !self.presentedViewController && _film.hidden && std::count(keys.begin(), keys.end(), app::MenuKey::Accept)) {
-        keys.erase(std::remove(keys.begin(), keys.end(), app::MenuKey::Accept), keys.end());
-        [self setUsingPad:YES];
+    if (!self.presentedViewController && std::count(keys.begin(), keys.end(), app::MenuKey::Accept)) {
+        const app::PadWatch::Front front = [self inFront];
+        __block bool only = false;
+        [self padWatch:^(app::PadWatch& w) { only = w.onlyShows(front); }];
+        if (only) _padInUse = pad.controller, keys.erase(std::remove(keys.begin(), keys.end(), app::MenuKey::Accept), keys.end());
     }
     keys.insert(keys.end(), _scripted.begin(), _scripted.end());
     _scripted.clear();
-    if (!keys.empty() || length(push) > 0) [self setUsingPad:YES];
+    if (!keys.empty() || length(push) > 0) [self padUsed];
     // Something else may be in front: whatever the user shares the log with.
     if (UIViewController* other = self.presentedViewController) {
         if (other.isBeingDismissed || other.isBeingPresented) return;
@@ -2039,7 +2041,7 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)playFilm:(const std::string&)file then:(void (^)(void))over {
     if (_level && _level->play) _level->play->setPaused(true);  // its sound first, or it would take that of the film away
     _padKeys.hold();
-    _film.usingPad = _usingPad;
+    _film.usingPad = _padWatch.inUse();
     __weak GameViewController* weak = self;
     [_film play:[NSURL fileURLWithPath:str(file)] volume:app::filmVolume(_settings) then:^{
         [weak updateFrameRate];
@@ -2290,7 +2292,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (_hudPreview) all = {{"a", "First weapon", true, {{"a1", "Rounds", 38, true}, {"a2", "Other rounds", 6, false}}}, {"b", "Second weapon", false, {{"b1", "Bolts", 12, true}}}, {"", "To throw", false, {{"c1", "Grenades", 3, true}, {"c2", "Wingsticks", 5, false}}}, {"", "To use", false, {{"d1", "Bandages", 2, false}, {"d2", "Sentry Turret", 1, false}}}};
     else if (_level && _level->play && _level->play->game().playerAlive() && !_level->play->game().driving()) all = app::quickChoices(_level->play->game());
     [_gameButtons releaseAll];
-    _arms.showsFocus = _usingPad;
+    _arms.showsFocus = _padWatch.inUse();
     _armsKeys.hold();
     [_arms open:std::move(all)];
 }
@@ -2332,7 +2334,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self tellRun:_report.end()];
     runlog::forgetPeak();  // what is loaded now counts for the new level
-    [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level" pad:_usingPad kind:[self padKind]];
+    [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level" pad:_padWatch.inUse() kind:[self padKind]];
     [self showLoading];
     const std::string title = entry ? entry->info.title : "Test level";
     runlog::level(title);
@@ -2568,18 +2570,6 @@ static uint64_t ownState(uint64_t* bytes) {
     [_panel addButton:@"Choose a place" primary:YES action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
 }
 
-static app::Pad padState(GCExtendedGamepad* pad) {
-    app::Pad p;
-    p.left = {pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, p.right = {pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value};
-    p.leftTrigger = pad.leftTrigger.value, p.rightTrigger = pad.rightTrigger.value;
-    p.a = pad.buttonA.isPressed, p.b = pad.buttonB.isPressed, p.x = pad.buttonX.isPressed, p.y = pad.buttonY.isPressed;
-    p.leftShoulder = pad.leftShoulder.isPressed, p.rightShoulder = pad.rightShoulder.isPressed;
-    p.up = pad.dpad.up.isPressed, p.down = pad.dpad.down.isPressed, p.leftward = pad.dpad.left.isPressed, p.rightward = pad.dpad.right.isPressed;
-    p.leftStick = pad.leftThumbstickButton.isPressed, p.rightStick = pad.rightThumbstickButton.isPressed;
-    p.menu = pad.buttonMenu.isPressed, p.options = pad.buttonOptions.isPressed;
-    return p;
-}
-
 - (BOOL)playing {
     return _hudPreview || (_level && _level->play);
 }
@@ -2589,7 +2579,7 @@ static app::Pad padState(GCExtendedGamepad* pad) {
     if (_inTown) {
         // The controller works the shop; only the menu comes before it.
         GCExtendedGamepad* pad = [self gamepad];
-        if (_padPlay.menu(padState(pad))) [self setUsingPad:YES], [self openMenu];
+        if (_padPlay.menu(padState(pad))) [self padUsed], [self openMenu];
         return in;
     }
     TouchInput& touch = [_controls input];
@@ -2597,13 +2587,13 @@ static app::Pad padState(GCExtendedGamepad* pad) {
     [_gameButtons addTo:in stickAtEnd:move.y > kRunsFrom];
     look = look * _settings.lookScale(false, _aimingNow);
     const game::HudState::Rise rise = _hudPreview ? _preview.rise : _level->play->game().rising() ? _level->play->game().hud().rise : game::HudState::Rise();
-    if (_controls.stickHidden != (_usingPad || rise.on)) _controls.stickHidden = _usingPad || rise.on;  // it would lie under an arrow
+    if (_controls.stickHidden != (_padWatch.inUse() || rise.on)) _controls.stickHidden = _padWatch.inUse() || rise.on;  // it would lie under an arrow
     if (rise.on) {
         // Fallen, with the defibrillator to get up again: nothing else counts.
         in.riseLeft = touch.takeSwipe(0), in.riseRight = touch.takeSwipe(1), in.riseHold = touch.bothDown(), in.riseHalf = touch.oneDown();
         if (GCExtendedGamepad* pad = [self gamepad]) {
             const app::PadPlay::Read r = _padPlay.rise(padState(pad), in);
-            if (r.used) [self setUsingPad:YES];
+            if (r.used) [self padUsed];
             if (r.menu) [self openMenu];
         }
         return in;
@@ -2619,7 +2609,7 @@ static app::Pad padState(GCExtendedGamepad* pad) {
             s.accept = pad.buttonA.isPressed, s.back = pad.buttonB.isPressed, s.close = pad.buttonMenu.isPressed;
             s.nextTab = pad.rightShoulder.isPressed, s.previousTab = pad.leftShoulder.isPressed;
             const std::vector<app::MenuKey> keys = _armsKeys.update(s, dt);
-            if (!keys.empty()) [self setUsingPad:YES];
+            if (!keys.empty()) [self padUsed];
             for (const app::MenuKey k : keys) [_arms key:k];
             _padPlay.hold();
             in.right = clampf(move.x, -1, 1), in.forward = clampf(move.y, -1, 1);
@@ -2628,7 +2618,7 @@ static app::Pad padState(GCExtendedGamepad* pad) {
         }
         app::PadScene scene;
         game::Game* const g = _hudPreview ? nullptr : &_level->play->game();
-        scene.inUse = _usingPad, scene.offer = g ? g->people() && g->people()->offer() : _preview.offer, scene.driving = g ? g->driving() : _preview.driving;
+        scene.inUse = _padWatch.inUse(), scene.offer = g ? g->people() && g->people()->offer() : _preview.offer, scene.driving = g ? g->driving() : _preview.driving;
         scene.remote = _remote, scene.seated = _seated, scene.scoped = _scoped;
         scene.aiming = _gameButtons.aiming, scene.crouching = _gameButtons.crouching;
         const app::PadPlay::Read r = _padPlay.read(padState(pad), scene, _settings, dt, _aimingNow, in);
@@ -2637,7 +2627,7 @@ static app::Pad padState(GCExtendedGamepad* pad) {
         if (r.toggleCrouch) [_gameButtons toggleCrouch];
         // Pressing the stick starts a run that lasts until it is let go.
         if (pad.leftThumbstickButton.isPressed) _sprinting = YES;
-        if (r.used) [self setUsingPad:YES];
+        if (r.used) [self padUsed];
         if (r.arms) [self openArms];
         if (r.menu) [self openMenu];
         if (r.things) [self openThings];
@@ -2646,7 +2636,7 @@ static app::Pad padState(GCExtendedGamepad* pad) {
     in.right = clampf(move.x, -1, 1);
     in.forward = clampf(move.y, -1, 1);
     // On the glass the stick pushed all the way forward runs.
-    in.sprint = _sprinting || (!_usingPad && in.forward > kRunsFrom);
+    in.sprint = _sprinting || (!_padWatch.inUse() && in.forward > kRunsFrom);
     in.yaw = look.x;
     in.pitch = look.y * _settings.pitchSign();
     in.heal |= _healQueued;
@@ -2714,17 +2704,17 @@ static app::Pad padState(GCExtendedGamepad* pad) {
     if (_inTown) panel = YES;  // it has its own buttons
     _hud.hidden = panel;
     _controls.hidden = panel;
-    _controls.stickHidden = _usingPad;
-    _actionButtons.hidden = panel || _usingPad || playing;
+    _controls.stickHidden = _padWatch.inUse();
+    _actionButtons.hidden = panel || _padWatch.inUse() || playing;
     _topButtons.hidden = panel;
     _modeButton.hidden = playing;
     _thingsButton.hidden = !_level || !_level->play;
-    _townView.usingPad = _usingPad;
-    _menuView.showsFocus = _panel.showsFocus = _film.usingPad = _usingPad;
-    _gameHud.usingPad = _arms.showsFocus = _usingPad;
+    _townView.usingPad = _padWatch.inUse();
+    _menuView.showsFocus = _panel.showsFocus = _film.usingPad = _padWatch.inUse();
+    _gameHud.usingPad = _arms.showsFocus = _padWatch.inUse();
     _gameHud.padKind = _townView.padKind = [self padKind];
     _gameHud.hidden = panel || !playing;
-    _gameButtons.hidden = panel || !playing || _usingPad;
+    _gameButtons.hidden = panel || !playing || _padWatch.inUse();
     if (_gameButtons.hidden) [_gameButtons releaseAll], _gameButtons.aiming = NO;
     if ((panel || !playing) && !_arms.hidden) [_arms close];
     if (_controls.hidden) [_controls input].cancelAll();
@@ -2733,13 +2723,21 @@ static app::Pad padState(GCExtendedGamepad* pad) {
 
 // On-screen controls step aside once a controller is used, not merely connected, and come back at
 // the first touch.
-- (void)setUsingPad:(BOOL)pad {
-    if (pad) _padInUse = [self gamepad].controller, _padGone = NO;
-    if (pad == _usingPad) return;
-    _usingPad = pad;
-    [self updateControlsVisibility];
+// What is in front of the game now, for whoever loses his controller.
+- (app::PadWatch::Front)inFront {
+    using Front = app::PadWatch::Front;
+    if (_loading || !_film.hidden) return Front::Coming;
+    return [self uncovered] && !self.presentedViewController ? Front::Game : Front::Waiting;
 }
-// Its batteries may be empty in the middle of a fight.
+- (void)padWatch:(void (^)(app::PadWatch& watch))what {
+    const bool before = _padWatch.inUse();
+    what(_padWatch);
+    if (_padWatch.inUse() != before) [self updateControlsVisibility];
+}
+- (void)padUsed {
+    _padInUse = [self gamepad].controller;
+    [self padWatch:^(app::PadWatch& w) { w.used(); }];
+}
 - (void)controllerLeft:(NSNotification*)note {
     // Another one that only lay there: nothing changes. But if it was the one in use, the game waits even if there is
     // another: that one is in nobody's hands.
@@ -2747,23 +2745,22 @@ static app::Pad padState(GCExtendedGamepad* pad) {
     const BOOL there = used && [GCController.controllers containsObject:used];
     if (note.object && note.object != used && there) return;
     runlog::line("The controller in use is gone");
-    if (_usingPad && (_loading || !_film.hidden)) _padGone = YES;  // nobody could move in the level that comes
-    if (_usingPad) [self waitForPlayer:app::Pause::Controller];
-    [self setUsingPad:NO];
+    const app::PadWatch::Front front = [self inFront];
+    const bool inUse = _padWatch.inUse();
+    __block bool waits = false;
+    [self padWatch:^(app::PadWatch& w) { waits = w.left(front); }];
+    if (waits || (inUse && _unasked)) [self waitForPlayer:app::Pause::Controller];  // a menu that came by itself says so too
+    [_townView holdKeys];
+    _padPlay.hold();
     [self refreshMenuUnasked];  // it names the buttons
 }
-// After a film or a level that was loading, when it went during that. Whoever has touched the glass since, or has it back, plays on.
+// After a film or a level that was loading, when it went during that.
 - (void)waitForLostPad {
-    if (!_padGone || _loading || !_film.hidden) return;
-    _padGone = NO;
-    [self waitForPlayer:app::Pause::Controller];
+    if (_padWatch.goesOn([self inFront])) [self waitForPlayer:app::Pause::Controller];
 }
 - (void)glassTouched {
-    _touched = YES, _padGone = NO;
-    [self setUsingPad:NO];
+    [self padWatch:^(app::PadWatch& w) { w.touched(); }];
 }
-
-// Something took the game out of the player's hands: it waits in its menu.
 - (void)waitForPlayer:(app::Pause)why {
     // With a call that fills the screen, the app has left the front before it is told why.
     if (_unasked && !_menuView.hidden) {
@@ -2800,7 +2797,8 @@ static app::Pad padState(GCExtendedGamepad* pad) {
 #if !TARGET_OS_SIMULATOR
         // Who starts with a controller sees from the beginning what its buttons press, and not only after the first of them.
         // The simulator has one all the time.
-        if (!_touched && !_usingPad) return [self setUsingPad:YES], [self refreshMenuUnasked];
+        if (!_padWatch.inUse()) _padInUse = pad.controller;
+        [self padWatch:^(app::PadWatch& w) { w.came(); }];
 #endif
     }
     [self updateControlsVisibility];
@@ -2838,7 +2836,7 @@ static app::Pad padState(GCExtendedGamepad* pad) {
         BOOL mode = pad.buttonY.isPressed, menu = pad.buttonMenu.isPressed;
         if (mode && !_padModeWasDown) [self toggleMode];
         if (menu && !_padMenuWasDown) [self openMenu];
-        if (length(l) > 0 || length(r) > 0 || pad.buttonA.isPressed || pad.buttonB.isPressed || mode) [self setUsingPad:YES];
+        if (length(l) > 0 || length(r) > 0 || pad.buttonA.isPressed || pad.buttonB.isPressed || mode) [self padUsed];
         _padModeWasDown = mode;
         _padMenuWasDown = menu;
     }
@@ -2890,7 +2888,7 @@ static app::Pad padState(GCExtendedGamepad* pad) {
         if (playing)
             for (const std::string& d : _doings.look(hud, in, play.game().playerFeet(), dt)) runlog::did(d);
         if (playing && _settings.vibration) {
-            GCController* shaking = _usingPad ? [self gamepad].controller : nil;
+            GCController* shaking = _padWatch.inUse() ? [self gamepad].controller : nil;
             for (const app::Haptic& h : _haptics.update(hud, dt)) [_phoneHaptics play:h controller:shaking];
         } else {
             _haptics.reset();
@@ -3079,7 +3077,7 @@ static app::Pad padState(GCExtendedGamepad* pad) {
         @"keysLeft" : @(_script.size()), @"happened" : _happened ?: @"", @"thumb" : @([_controls input].stickActive()), @"sounding" : @(_level && _level->play && _level->play->sounding()),
         // What was asked for, what the system says, and what may be in the way of going dark.
         @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
-        @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_usingPad) ],
+        @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_padWatch.inUse()) ],
         @"meddled" : _meddledWith ?: @"", @"loadsBegun" : @(_loadsBegun), @"loadedAway" : @(_loadedAway), @"slot" : @(_slot),
         @"way" : [self wayUp], @"loads" : _loads ?: @[],
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),

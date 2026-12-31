@@ -888,6 +888,10 @@ TEST(other_ways_to_bring_the_game_are_told_in_words) {
     o = copyOffer(f);
     CHECK(!o.everything && o.title == "Not enough free space" && o.body.find("free up 14.3 GB more") != std::string::npos);
     CHECK(o.body.find("move it to a drive") != std::string::npos);
+    CHECK(o.body.find("in a zip file") != std::string::npos && o.body.find("“Recently Deleted”") != std::string::npos);
+    f.zips = 3, f.room = 60'000'000'000;
+    CHECK(copyOffer(f).body.find("in 3 zip files") != std::string::npos && copyOffer(f).body.find("delete the zips") != std::string::npos);
+    f.zips = 1;
     // One of several, or one beside them that is of no use.
     f.room = 60'000'000'000, f.missing = {"base/gameresources.resources"};
     o = copyOffer(f);
@@ -1492,6 +1496,44 @@ TEST(the_menu_fits_the_screens) {
                 }
             }
         }
+}
+
+// With the D-pad alone, from the top of each page to its end and back, as MenuView does it: the frame is always to be seen, at
+// least in part, unless one reads what lies between two rows, and no line is jumped over.
+TEST(a_controller_reads_every_line_at_any_size_of_text) {
+    const TouchArea screens[] = {{568, 320, 0, 0, 0, 0}, {667, 375, 0, 0, 0, 0}, {844, 390, 47, 0, 47, 21}, {956, 440, 62, 0, 62, 21}, {1366, 1024, 0, 24, 0, 20}};
+    MenuFacts f = playing();
+    f.journal.jobs[1].text = std::string(1500, 'x');
+    int skipped = 0, hidden = 0;
+    for (const TouchArea& a : screens)
+        for (int page = 0; page < int(MenuPage::Confirm); ++page)
+            for (const float text : {1.0f, 1.2f, 1.4f}) {
+                Menu m;
+                m.open(f, {}, MenuPage(page));
+                if (m.rows().empty() || m.rows()[0].kind == MenuRow::Kind::Map) continue;
+                const MenuLayout l = layMenu(m, a, textHeight, text);
+                float at = l.scrollTo(m.focus(), 0);
+                for (const bool down : {false, true, false}) {
+                    float edge = down ? at + l.list.h : at;  // read up to here
+                    for (int n = 0; n < 600; ++n) {
+                        const int was = m.focus();
+                        const float before = at;
+                        at = l.byKey(m, down, at);
+                        const float from = at, to = at + l.list.h;
+                        if (down ? from > edge + 1 : to < edge - 1) {
+                            if (skipped++ < 12) std::printf("jumped over %.0f points on \"%s\", %g x %g, text %g\n", double(down ? from - edge : edge - to), m.title().c_str(), double(a.width), double(a.height), double(text));
+                        }
+                        edge = down ? std::max(edge, to) : std::min(edge, from);
+                        if (m.focus() >= 0 && m.focus() != was) {
+                            const MenuBox& b = l.rows[size_t(m.focus())].box;
+                            hidden += b.bottom() < from + 8 || b.y > to - 8;
+                        }
+                        if (m.focus() == was && at == before) break;
+                    }
+                    CHECK(down ? edge >= l.listHeight - 1 : edge <= 1);
+                }
+            }
+    CHECK(skipped == 0 && hidden == 0);
 }
 
 // On the smallest phone but one, and as large as usual: a tap on a difficulty begins the game, so all has to be read before it.

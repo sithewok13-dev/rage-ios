@@ -80,12 +80,12 @@ CopyOffer copyOffer(const CopyFacts& f) {
         o.firstIsBest = o.first && !o.everything;  // or the story stops after the first
         o.title = o.everything || o.first ? "Copy your game?" : "Not enough free space";
         if (brief) o.body = "Unpacked: " + takes(f.all) + ".\n";
-        else if (f.zip) o.body = "The game is in a zip file, and the app can unpack it.\nUnpacked: " + takes(f.all) + ".\n";
+        else if (f.zip) o.body = (f.zips > 1 ? "The game is in " + std::to_string(f.zips) + " zip files, and the app can unpack them." : std::string("The game is in a zip file, and the app can unpack it.")) + "\nUnpacked: " + takes(f.all) + ".\n";
         else if (parts) o.body = "Everything: " + takes(f.all) + ".\nOnly the first part: " + takes(f.first) + ".\n";
         else o.body = (f.first == 0 ? "The rest of the game: " : "The game: ") + takes(f.all) + ".\n";
         o.body += "Free on this device: " + sizeText(f.room) + ".\n\n";
         if (!o.everything && !o.first) {
-            o.body += "Please free up " + sizeText(least + kSpare - std::min(f.room, least)) + " more" + (parts ? " for the first part" : "") + ", then check again. Large apps and videos are listed in the Settings app under General, " + f.device + " Storage.";
+            o.body += "Please free up " + sizeText(least + kSpare - std::min(f.room, least)) + " more" + (parts ? " for the first part" : "") + ", then check again. Large apps and videos are listed in the Settings app under General, " + f.device + " Storage. What you delete in the Files app takes up space until you delete it under “Recently Deleted” there too.";
             if (f.zip) o.body += "\n\nIf the zip is on this " + f.device + ", you can also move it to a drive, and choose the folder there. Then it takes up no space here.";
             named();
             return o;
@@ -96,7 +96,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
         if (brief) o.body += "Keep the app open, and do not lock the screen. When it is done, you can delete the zip.";
         if (!brief && f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
         if (!brief) o.body += "Keep the app open, and do not lock the screen. If it stops, you can continue later. The app changes nothing in the folder you chose.";
-        if (f.zip && !brief) o.body += " When it is done, the app does not need the zip anymore, and you can delete it.";
+        if (f.zip && !brief) o.body += f.zips > 1 ? " When it is done, you can delete the zips in the Files app." : " When it is done, you can delete the zip in the Files app.";
         if (!f.useless.empty()) o.whole = false, o.body = uselessZipsText(f.useless) + "\n\n" + o.body;
         if (f.memory && f.memory < kMemoryNeeded)
             o.body = "This " + f.device + " may be too small for the game: it gives an app " + sizeText(f.memory) + " of memory, and the largest places need about " + sizeText(kMemoryNeeded) + ". iOS may close the app there.\n\n" + o.body;
@@ -114,7 +114,7 @@ std::string addFilesText(const std::string& device) {
     return "You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.\n\n"
            "Put the folder “RAGE” on a USB drive and plug it into this " + device + ". Then choose it here. If you do not see the drive, tap “Browse”. Open the folder and tap “Open” at the top. "
            "The app copies 10 to 15 GB, and first says how long that takes.\n\n"
-           "A zip works too: choose the folder it is in. No drive? See “How do I get the files?”.";
+           "A zip works too. Do not unpack it: choose the folder it is in. No drive? See “How do I get the files?”.";
 }
 
 std::string unreadableText(const std::string& root, const std::string& error, bool ours) {
