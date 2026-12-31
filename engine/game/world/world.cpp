@@ -442,7 +442,7 @@ bool World::restore(const SavedState& saved, std::string& problem) {
         // What had happened comes first. Some of it has just been said again.
         const auto again = [&](const Event& e) {
             const auto same = [&](const Event& o) { return o.type == e.type && o.entity == e.entity && o.other == e.other && o.text == e.text && o.text2 == e.text2; };
-            return (e.entity != kNoEntity && !kept[size_t(e.entity)]) || std::any_of(events_.begin(), events_.end(), same);
+            return (e.entity != kNoEntity && (e.entity < 0 || size_t(e.entity) >= kept.size() || !kept[size_t(e.entity)])) || std::any_of(events_.begin(), events_.end(), same);
         };
         std::vector<Event> before = saved.events;
         before.erase(std::remove_if(before.begin(), before.end(), again), before.end());
