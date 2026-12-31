@@ -685,6 +685,7 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
             if (size_t k = 0; scratch.nodes[goal].stamp != scratch.stamp) {
                 enough = nearestLeft(scratch, options, b.area, b.position, k);
                 if (enough >= 0) std::rotate(scratch.floods.begin() + std::ptrdiff_t(k), scratch.floods.begin() + std::ptrdiff_t(k) + 1, scratch.floods.end());
+                if (enough >= 0 && options.within > 0 && std::min(enough, closestDistance) > options.within + length(b.position - to)) return false;
             }
         }
         if (closestDistance <= enough) break;

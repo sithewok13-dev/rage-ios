@@ -1465,11 +1465,11 @@ std::optional<Vec3> Game::viewOf(const Entity& core) {
             for (const float up : {0.0f, 150.0f}) {
                 const float a = float(i) * kPi / 12;
                 Vec3 p = core.origin + Vec3{std::cos(a) * away, std::sin(a) * away, up};
-                if (floorAt(p, p.z) && coreInView(core, p + Vec3{0, 0, eye}) && !inFire(p)) from.push_back(p);
+                if (floorAt(p, p.z)) from.push_back(p);
             }
     std::sort(from.begin(), from.end(), [&](Vec3 a, Vec3 b) { return lengthSq(a - motion_.feet) < lengthSq(b - motion_.feet); });
     NavOptions o;
-    o.maxDrop = 250, o.snapDistance = 40;
+    o.maxDrop = 250, o.snapDistance = 40, o.within = 60;
     // Who stands in them gets out first.
     if (inFire(motion_.feet)) closed.resize(solid);
     o.obstacles = closed.data(), o.obstacleCount = closed.size();
@@ -1477,10 +1477,13 @@ std::optional<Vec3> Game::viewOf(const Entity& core) {
     int tries = 0;
     std::vector<Vec3> cut;  // what lies behind the barrier does, all of it
     for (const Vec3 p : from) {
+        if (length(p - motion_.feet) >= best) break;
         if (std::any_of(cut.begin(), cut.end(), [&](Vec3 c) { return length(c - p) < kViewCut; })) continue;
-        if (length(p - motion_.feet) >= best || ++tries > kViewTries) break;
+        // To look from all of them takes longest, and most lie further off than the one that is taken.
+        if (inFire(p) || !coreInView(core, p + Vec3{0, 0, eye})) continue;
+        if (++tries > kViewTries) break;
         NavPath way;
-        if (!assets_.nav.findPath(motion_.feet, p, o, viewScratch_, way) || way.points.empty() || length(way.points.back().position - p) > 60) {
+        if (!assets_.nav.findPath(motion_.feet, p, o, viewScratch_, way) || way.points.empty() || length(way.points.back().position - p) > o.within) {
             cut.push_back(p);
             continue;
         }

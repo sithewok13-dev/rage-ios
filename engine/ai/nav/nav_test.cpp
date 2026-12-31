@@ -348,7 +348,7 @@ TEST(nav_floods_change_no_answer) {
     uint32_t seed = 11;
     const auto next = [&](float range) { return seed = seed * 1664525 + 1013904223, float(seed >> 12) / 1048576.0f * range; };
     std::vector<Aabb> boxes;
-    size_t none = 0, some = 0;
+    size_t none = 0, some = 0, gaveUp = 0;
     uint64_t before = 0;
     for (int round = 0; round < 6000; ++round) {
         // Now and then something opens or shuts.
@@ -376,9 +376,15 @@ TEST(nav_floods_change_no_answer) {
         CHECK(a.complete == b.complete && a.seconds == b.seconds && a.points.size() == b.points.size());
         for (size_t i = 0; i < a.points.size() && i < b.points.size(); ++i) CHECK(lengthSq(a.points[i].position - b.points[i].position) == 0 && a.points[i].move == b.points[i].move && a.points[i].area == b.points[i].area);
         CHECK(old.work - work <= fresh.work && old.floods.size() <= NavScratch::kFloods);
-        ++(b.complete ? some : none), before += fresh.work;
+        // Who only wants one that ends near enough gets the same if there is one, and else either none or one that does not.
+        o.within = next(300);
+        CHECK(m.findPath(from, to, o, old, a) == b.complete);
+        const bool near = !b.points.empty() && length(b.points.back().position - to) <= o.within;
+        CHECK(!(b.complete || near) || (a.points.size() == b.points.size() && a.seconds == b.seconds));
+        gaveUp += a.points.empty() && !b.points.empty();
+        ++(b.complete ? some : none), before += 2 * fresh.work;
     }
-    CHECK(none > 500 && some > 500 && old.work < before);
+    CHECK(none > 500 && some > 500 && gaveUp > 100 && old.work < before);
 }
 
 TEST(nav_grid_finds_what_a_plain_search_finds) {

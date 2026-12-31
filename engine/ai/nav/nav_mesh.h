@@ -74,6 +74,9 @@ struct NavOptions {
     const NavGrid* grid = nullptr;      // of the obstacles; a search through many makes its own
     float snapDistance = 96;            // how far start and goal may be from the floor
     uint64_t mostWork = 0;              // above 0: findPath gives up after so many links, see NavScratch::work
+    // Above 0: a way that does not lead to the goal is of no use unless it ends this near to it. Where that is known not to be, findPath
+    // gives up at once and returns no points; it may still return one that ends further off.
+    float within = 0;
     // One number for each of NavMesh::traversals(): those with a negative one are not for this character. Null: all are.
     const std::vector<int>* traversals = nullptr;
 };
