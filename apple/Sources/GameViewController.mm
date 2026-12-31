@@ -1827,7 +1827,7 @@ static uint64_t ownState(uint64_t* bytes) {
     else if (what == "menu") [self openMenu];
     else if (what == "memory") [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];
     const BOOL same = loads && _loading && _loadsBegun == begun && _slot == slot && _campaign == campaign && !_loadingView.hidden && _panel.hidden && _menuView.hidden && _film.hidden;
-    _meddledWith = [_meddledWith stringByAppendingFormat:@"%s%s%s", _meddledWith.length ? "," : "", what.c_str(), same ? "" : loads ? " CHANGED SOMETHING" : " CAME TOO LATE"];
+    _meddledWith = [_meddledWith stringByAppendingFormat:@"%@%@%@", _meddledWith.length ? @"," : @"", @(what.c_str()), same ? @"" : loads ? @" CHANGED SOMETHING" : @" CAME TOO LATE"];
     if (_inLoad.empty()) return void(dispatch_semaphore_signal(_meddled));
     __weak GameViewController* weak = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{ [weak meddle]; });
