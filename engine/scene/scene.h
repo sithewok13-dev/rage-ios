@@ -370,6 +370,7 @@ struct MaterialMotion {
     Motion across, down;  // the fourth number of each is added to the texture coordinate
     Motion color;         // screen space, instead of Material::baseColor
     bool colored = false;
+    bool hops = false;    // see hops(): one of the first two does
 };
 
 struct Material {

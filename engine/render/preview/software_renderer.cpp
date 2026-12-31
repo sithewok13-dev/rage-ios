@@ -545,7 +545,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         const Mat4 mvp = (item.view ? viewVp : vp) * model;
         const float nearPlane = item.view ? viewNear : p.nearPlane;
         const NormalMatrix nm = normalMatrix(model);
-        const Vec2 shift = shiftNow(mat, p.time);
+        const Vec2 shift = shiftNow(mat, p.time, p.quality.calm);
         auto shadeVertex = [&](uint32_t index) {
             const Vertex& v = mesh.vertices[index];
             Vec3 at = v.position, normal = v.normal;

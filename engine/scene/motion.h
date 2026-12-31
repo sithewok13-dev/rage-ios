@@ -45,4 +45,8 @@ private:
     std::vector<Step> steps_;
 };
 
+// Whether the last of the four, which moves a picture along, jumps more often than three times a second: a neon sign that
+// shows one picture after the other. What glides does not.
+bool hops(const Motion& m);
+
 }  // namespace rage
