@@ -123,6 +123,8 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
         const bool shaded = s.shaded && s.inShade < 1 && r.sun;
         if (shaded && sunny < 0) sunny = r.sun->visible(r.at, kSunSoftness);
         const float lit = shaded ? s.inShade + (1 - s.inShade) * sunny : 1;
+        Vec4 blink{1, 1, 1, 1};
+        if (s.blinks) blink = s.blinks->color.at(float(std::fmod(r.age, 3600.0)));
         for (uint32_t i = 0; i < s.count; ++i) {
             uint32_t round = 0;
             double begun = r.age - double(s.delay);
@@ -247,6 +249,7 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
             else c.w *= shown;
             o.color = {std::max(0.0f, c.x) * bright, std::max(0.0f, c.y) * bright, std::max(0.0f, c.z) * bright, clampf(c.w, 0, 1)};
             o.color = {o.color.x * r.color.x, o.color.y * r.color.y, o.color.z * r.color.z, o.color.w * r.color.w};
+            if (s.blinks) o.color = {o.color.x * std::max(0.0f, blink.x), o.color.y * std::max(0.0f, blink.y), o.color.z * std::max(0.0f, blink.z), o.color.w};
             o.encoded = true, o.glow = s.additive ? 1.0f : 0.0f;
             if (s.bends > 0) {
                 frame.bends.push_back({o.position, o.normal, o.size, o.aspect, o.turn, o.rect, s.bendTexture, o.color.w, s.bends});

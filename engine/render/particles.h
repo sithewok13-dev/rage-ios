@@ -33,6 +33,7 @@ struct ParticleStage {
     bool additive = false;           // of that material
     float bends = 0;                 // of that material: DynamicFrame::bends
     uint32_t bendTexture = kNone;
+    std::shared_ptr<const MaterialMotion> blinks;  // of that material, if its colour changes with the time; may be null
     uint32_t count = 0;
     float bunching = 1;              // 0: all at once, 1: spread over their life
     float delay = 0;                 // seconds
