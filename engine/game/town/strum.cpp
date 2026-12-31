@@ -16,7 +16,8 @@ constexpr std::array<double, Strum::kRounds> kPots = {1.4, 2, 3, 4.5, 7};  // ti
 
 }  // namespace
 
-float Strum::beat() const { return std::max(0.3f, 0.7f - 0.08f * float(std::max(0, round_ - 1))); }
+// Not under 0.6 s: sixteen notes have to be followed on a small screen.
+float Strum::beat() const { return 0.7f - 0.025f * float(std::clamp(round_, 1, kRounds) - 1); }
 float Strum::left() const { return phase_ == Phase::Playing ? std::clamp(1 - time_ / kPatience, 0.0f, 1.0f) : 1; }
 
 int64_t Strum::pot(int bet) const {
