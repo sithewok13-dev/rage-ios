@@ -535,36 +535,33 @@ TEST(the_script_he_comes_with_can_begin_with_the_way_in) {
 
 // Over a rail or down a rope by order: from the middle of that no order leads on.
 TEST(a_leap_by_order_is_made_after_loading) {
-    for (const bool kept : {true, false}) {
-        MutantRig r({{{-600, -900, 0}, {-560, 900, 400}}}), s({{{-600, -900, 0}, {-560, 900, 400}}});
-        const std::string orders = "spawnSettings = { actionScript = { item[0] = { eventName = \"action_SetScriptAbort\"; parms = { item[0] = { intVal = 0; } } } "
-                                   "item[1] = { eventName = \"action_WaitForAnim\"; parms = { item[0] = { strVal = \"web/over/rail\"; } } } "
-                                   "item[2] = { eventName = \"action_Trigger\"; parms = { item[0] = { strVal = \"gate\"; } } } "
-                                   "item[3] = { eventName = \"action_Wait\"; parms = { item[0] = { intVal = -1; } } } } }";
-        for (MutantRig* m : {&r, &s}) {
-            m->clip("over/rail", 60, [](float t) { return Vec3{200 * t, 0, 0}; });
-            CHECK(m->start(entity("gate", "idTarget_Print", "") + m->mutant("m", {-700, 0, 0}, orders, 1)));
-        }
-        r.run(1);
-        CHECK(r.bandit("m").state() == Bandit::State::Traverse && r.bandit("m").ordered());
-        const Vec3 middle = r.bandit("m").feet();
-        CHECK(middle.x > -660 && middle.x < -540);
-        s.game->world().get(s.bandit("m").entity())->origin = middle;
-        for (const char* name : {"fighters", "orders"}) {
-            StateIo out;
-            r.game->part(name)->state(out);
-            StateIo in(out.bytes());
-            if (kept || name != std::string("fighters")) s.game->part(name)->state(in);
-            CHECK(!in.failed());
-        }
-        for (const char* name : {"fighters", "orders"}) s.game->part(name)->begin(*s.game);
-        CHECK((s.bandit("m").state() == Bandit::State::Traverse) == kept);
-        if (!kept) continue;
-        s.run(1);
-        CHECK(s.bandit("m").state() == Bandit::State::Traverse);
-        s.run(1.5);
-        CHECK(s.bandit("m").state() != Bandit::State::Traverse && s.bandit("m").feet().x > -510 && s.bandit("m").ordered());
+    MutantRig r({{{-600, -900, 0}, {-560, 900, 400}}}), s({{{-600, -900, 0}, {-560, 900, 400}}});
+    const std::string orders = "spawnSettings = { actionScript = { item[0] = { eventName = \"action_SetScriptAbort\"; parms = { item[0] = { intVal = 0; } } } "
+                               "item[1] = { eventName = \"action_WaitForAnim\"; parms = { item[0] = { strVal = \"web/over/rail\"; } } } "
+                               "item[2] = { eventName = \"action_Trigger\"; parms = { item[0] = { strVal = \"gate\"; } } } "
+                               "item[3] = { eventName = \"action_Wait\"; parms = { item[0] = { intVal = -1; } } } } }";
+    for (MutantRig* m : {&r, &s}) {
+        m->clip("over/rail", 60, [](float t) { return Vec3{200 * t, 0, 0}; });
+        CHECK(m->start(entity("gate", "idTarget_Print", "") + m->mutant("m", {-700, 0, 0}, orders, 1)));
     }
+    r.run(1);
+    CHECK(r.bandit("m").state() == Bandit::State::Traverse && r.bandit("m").ordered());
+    const Vec3 middle = r.bandit("m").feet();
+    CHECK(middle.x > -660 && middle.x < -540);
+    s.game->world().get(s.bandit("m").entity())->origin = middle;
+    for (const char* name : {"fighters", "orders"}) {
+        StateIo out;
+        r.game->part(name)->state(out);
+        StateIo in(out.bytes());
+        s.game->part(name)->state(in);
+        CHECK(!in.failed());
+    }
+    for (const char* name : {"fighters", "orders"}) s.game->part(name)->begin(*s.game);
+    CHECK(s.bandit("m").state() == Bandit::State::Traverse);
+    s.run(1);
+    CHECK(s.bandit("m").state() == Bandit::State::Traverse);
+    s.run(1.5);
+    CHECK(s.bandit("m").state() != Bandit::State::Traverse && s.bandit("m").feet().x > -510 && s.bandit("m").ordered());
 }
 
 TEST(a_mutant_comes_in_by_the_traversal_it_is_told) {

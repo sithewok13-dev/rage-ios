@@ -18,6 +18,7 @@ void BanditMemory::io(StateIo& io, int version) {
     uint8_t what = uint8_t(on);
     if (version > 1) io.io(what), io.io(clips), io.io(from), io.io(to), io.io(fromYaw);
     if (version > 2) io.io(step);
+    if (version > 3) io.io(guards);
     if (!io.reading()) return;
     told = version > 1;
     if (what > uint8_t(On::ToGate) || clips.size() > kMostClips) return io.fail();
@@ -31,7 +32,7 @@ void BanditMemory::io(StateIo& io, int version) {
 BanditMemory Bandit::memory() {
     BanditMemory m;
     m.home = home_, m.homeYaw = homeYaw_, m.known = lastKnown_;
-    m.sent = sent_, m.awake = !blind_, m.drawn = !stowed_, m.grenades = grenades_;
+    m.sent = sent_, m.awake = !blind_, m.drawn = !stowed_, m.guards = guards_, m.grenades = grenades_;
     // Those who are after somebody else find him again.
     m.hunts = huntsOn_ || (!friendly_ && !turret_ && !sits_ && foe_.isPlayer && state_ != State::Idle && state_ != State::Enter && state_ != State::Dead && !(state_ == State::Traverse && way_.comes));
     if (limps_) m.limping = limping_, m.limp = limp_;
@@ -109,11 +110,14 @@ void Bandit::recall(Game& game, const BanditMemory& m, bool goesOn) {
         was.state(io);
         if (!io.failed() && !io.left()) armour_ = std::move(was);
     }
+    // He would seem to hold up what stops nothing any more, and never get it back.
+    if (kind_ && kind_->shielded && armour_.carried && armour_.shield() <= 0) kind_->shieldBroke();
     grenades_ = std::clamp(m.grenades, 0, grenades_);
     if (!m.limping.empty() && clip(game, m.limping)) canLimp_ = limps_ = true, limping_ = m.limping, limp_ = clampf(m.limp, 0.4f, 1);
     if (m.awake) blind_ = false;
     if (sits_ || (bound(game) && m.on == BanditMemory::On::Floor)) return;
     home_ = m.home, homeYaw_ = m.homeYaw;
+    if (m.guards) guards_ = returns_ = true;
     sent_ = m.sent && !friendly_ && !turret_;
     if (goesOnWay(game, m)) return;
     // Whoever left has been given up, but for those whom the level sent after him.
@@ -142,9 +146,9 @@ class MemoryPart : public GamePart {
     }
 
     void state(StateIo& io) override {
-        uint8_t version = 3;  // 1: without the ways they were on; 2: without those by order
+        uint8_t version = 4;  // 1: without the ways they were on; 2: without those by order; 3: without who guards his place
         io.io(version);
-        if (version < 1 || version > 3) return io.fail();
+        if (version < 1 || version > 4) return io.fail();
         std::map<std::string, BanditMemory> all;
         if (!io.reading() && game_)
             for (const auto& b : game_->bandits())

@@ -82,6 +82,36 @@ TEST(a_blast_throws_who_has_a_shield) {
     }
 }
 
+// He would seem to stand behind it, while every shot went through, and never have it back.
+TEST(a_broken_shield_is_broken_after_loading_and_comes_back) {
+    Bearer r, s;
+    CHECK(r.meet() && s.meet());
+    r.go(0), r.shoot(1000);
+    CHECK(!r.bandit("bearer").behindShield() && s.bandit("bearer").behindShield());
+    s.bandit("bearer").recall(*s.game, r.bandit("bearer").memory(), true);
+    CHECK(!s.bandit("bearer").behindShield());
+    s.run(5);
+    CHECK(!s.bandit("bearer").behindShield());
+    for (int i = 0; i < 40; ++i) s.go(0), s.run(0.25);  // out of reach of his club
+    CHECK(s.bandit("bearer").behindShield());
+}
+
+TEST(who_guards_a_place_still_does_after_loading) {
+    Bearer r;
+    CHECK(r.meet());
+    BanditMemory m = r.bandit("bearer").memory();
+    CHECK(!m.guards);
+    m.guards = true;
+    StateIo out;
+    m.io(out, 4);
+    StateIo in(out.bytes());
+    BanditMemory read;
+    read.io(in, 4);
+    CHECK(!in.failed() && !in.left() && read.guards);
+    r.bandit("bearer").recall(*r.game, read, true);
+    CHECK(r.bandit("bearer").memory().guards);
+}
+
 TEST(a_pulse_hurts_only_whose_fields_leave_nothing_out) {
     // It takes the shield from everybody. Who wears powered armour, as machines, is hurt as well.
     ProjectileDef pulse;
