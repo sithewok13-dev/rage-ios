@@ -24,7 +24,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 68: Everything in this folder that belongs to the game is on this device.
 - 75: Copy your game?
 - 75: Not enough free space
-- 76: The game is in a zip file, and the app can unpack it.  Unpacked:
+- 76: The game is in a zip file, and the app can unpack it. Unpacked:
 - 77: Everything:
 - 77: . Only the first part:
 - 78: The rest of the game:
@@ -54,7 +54,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 104: Put the folder “RAGE” on a USB drive and plug it into this
 - 104: . Then choose it here. If you do not see the drive, tap “Browse”. Open the folder and tap “Open” at the top.
 - 105: The app copies 10 to 15 GB, and first says how long that takes.
-- 106: A zip works too: choose the folder it is in. No drive? “How do I get the files?” has every way.
+- 106: A zip works too: choose the folder it is in. No drive? See “How do I get the files?”.
 - 115: The game is
 - 115: on this device
 - 115: in this folder

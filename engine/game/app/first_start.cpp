@@ -78,7 +78,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
         o.first = parts && f.first + kSpare <= f.room;
         o.firstIsBest = o.first && !o.everything;  // or the story stops after the first
         o.title = o.everything || o.first ? "Copy your game?" : "Not enough free space";
-        if (f.zip) o.body = "The game is in a zip file, and the app can unpack it.\n\nUnpacked: " + takes(f.all) + ".\n";
+        if (f.zip) o.body = "The game is in a zip file, and the app can unpack it.\nUnpacked: " + takes(f.all) + ".\n";
         else if (parts) o.body = "Everything: " + takes(f.all) + ".\nOnly the first part: " + takes(f.first) + ".\n";
         else o.body = (f.first == 0 ? "The rest of the game: " : "The game: ") + takes(f.all) + ".\n";
         o.body += "Free on this device: " + sizeText(f.room) + ".\n\n";
@@ -111,7 +111,7 @@ std::string addFilesText(const std::string& device) {
     return "You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.\n\n"
            "Put the folder “RAGE” on a USB drive and plug it into this " + device + ". Then choose it here. If you do not see the drive, tap “Browse”. Open the folder and tap “Open” at the top. "
            "The app copies 10 to 15 GB, and first says how long that takes.\n\n"
-           "A zip works too: choose the folder it is in. No drive? “How do I get the files?” has every way.";
+           "A zip works too: choose the folder it is in. No drive? See “How do I get the files?”.";
 }
 
 std::string unreadableText(const std::string& root, const std::string& error, bool ours) {
