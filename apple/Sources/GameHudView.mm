@@ -173,6 +173,8 @@ constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
         }
         _health = [self label:15 weight:UIFontWeightBold name:@"health"];
         _ammo = [self label:26 weight:UIFontWeightBold name:@"ammo"];
+        _ammo.adjustsFontSizeToFitWidth = YES;
+        _ammo.minimumScaleFactor = 0.5;
         _objective = [self label:14 weight:UIFontWeightSemibold name:@"objective"];
         _objective.numberOfLines = 2;
         _prompt = [self label:15 weight:UIFontWeightSemibold name:@"prompt"];
@@ -321,16 +323,17 @@ constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
     // In the middle, or as near to it as the buttons allow.
     const CGFloat gear = _to > _from ? std::min<CGFloat>(320, _to - _from) : 320;
     const CGFloat low = _to > _from ? std::min(std::max(middle, _from + gear / 2), _to - gear / 2) : middle;
-    _health.frame = CGRectMake(low - 100, bottom - 34, 80, 20);
-    _healthBack.frame = CGRectMake(low - 100, bottom - 10, 120, 6);
-    _ammo.frame = CGRectMake(low, bottom - 38, 110, 32);
+    const rage::app::LowerPlaces p = rage::app::lowerPlaces(float(_from), float(_to), float(low));
+    _health.frame = CGRectMake(p.bar.x, bottom - 34, std::min(80.0f, p.bar.width), 20);
+    _healthBack.frame = CGRectMake(p.bar.x, bottom - 10, p.bar.width, 6);
+    _ammo.frame = CGRectMake(p.ammo.x, bottom - 38, p.ammo.width, 32);
     _objective.frame = CGRectMake(middle - 190, CGRectGetMinY(b) + 10, 380, 40);
     // A phone has no room for it under the way: it is in its place.
     _title.frame = CGRectMake(middle - 280, [self isLow] ? CGRectGetMinY(b) + 50 : CGRectGetHeight(self.bounds) * 0.2, 560, 34);
     [self fitMessage];
-    [self placePrompt];
     _gear.frame = CGRectMake(low - gear / 2, bottom - 74, gear, 32);
     [self fitGear];
+    [self placePrompt];
     _arrow.position = CGPointMake(middle, CGRectGetMinY(b) + 62);
     _distance.frame = CGRectMake(middle - 120, CGRectGetMinY(b) + 71, 240, 15);
     // The buttons for the answer are below it, to the right.
@@ -363,6 +366,11 @@ static void put(UILabel* label, NSString* s) {
 // At `f`, or as near to it as the buttons that are there allow, and as high as its lines, up to `most`. `up`: from the
 // lower edge of `f` upwards.
 - (void)place:(UILabel*)label at:(CGRect)f most:(CGFloat)most up:(BOOL)up {
+    f = [self placeOf:label at:f most:most up:up];
+    if (!CGRectEqualToRect(f, label.frame)) label.frame = f;
+}
+
+- (CGRect)placeOf:(UILabel*)label at:(CGRect)f most:(CGFloat)most up:(BOOL)up {
     const CGFloat x = f.origin.x, width = f.size.width, bottom = CGRectGetMaxY(f);
     f.size.height = 0;
     // Narrower it is higher, and then there may be more in its way.
@@ -375,7 +383,7 @@ static void put(UILabel* label, NSString* s) {
         const rage::app::TextPlace p = rage::app::besideButtons(_buttons, _shownButtons, {float(x), float(width)}, float(f.origin.y), float(CGRectGetMaxY(f)));
         f.origin.x = p.x, f.size.width = p.width;
     }
-    if (!CGRectEqualToRect(f, label.frame)) label.frame = f;
+    return f;
 }
 
 - (void)fitMessage {
@@ -403,10 +411,16 @@ static void put(UILabel* label, NSString* s) {
     put(_message, text(rage::app::wholeSentences(said, job ? "More in the menu, under “Jobs”." : "", fits)));
 }
 
-// Only as wide as it is, for there are buttons on both sides of it.
+// Only as wide as it is, for there are buttons on both sides of it. Lower than usual if what is said above it reaches down
+// to there, but not into the gear.
 - (void)placePrompt {
     const CGFloat line = std::ceil(22 * _textScale), wide = std::min<CGFloat>(320, std::ceil([_prompt sizeThatFits:CGSizeMake(320, CGFLOAT_MAX)].width) + 2);
-    [self place:_prompt at:CGRectMake(CGRectGetMidX(self.bounds) - wide / 2, CGRectGetHeight(self.bounds) * 0.62, wide, line) most:2 * line up:YES];
+    const CGRect usual = CGRectMake(CGRectGetMidX(self.bounds) - wide / 2, CGRectGetHeight(self.bounds) * 0.62, wide, line);
+    CGRect f = [self placeOf:_prompt at:usual most:2 * line up:YES];
+    const CGFloat above = _speech.text.length ? CGRectGetMaxY(_speech.frame) : _message.text.length ? CGRectGetMaxY(_message.frame) : 0;
+    const CGFloat down = std::min(above + 8 - CGRectGetMinY(f), CGRectGetMinY(_gear.frame) - 4 - CGRectGetMaxY(f));
+    if (_prompt.text.length && above > 0 && down > 0) f = [self placeOf:_prompt at:CGRectOffset(usual, 0, down) most:2 * line up:YES];
+    if (!CGRectEqualToRect(f, _prompt.frame)) _prompt.frame = f;
 }
 
 - (void)layoutScope {
@@ -581,7 +595,6 @@ static CGPathRef risePath(bool arrow) {
     // On the glass there is a button for it; a controller's has to be named.
     put(_prompt, hud.offer ? @"" : _usingPad && !hud.prompt.empty() ? text(rage::app::padWords("[Y]: ", _padKind) + hud.prompt) : text(hud.prompt));
     _shownButtons = rage::app::touchShown(hud);
-    [self placePrompt];
     const BOOL crowded = [self isLow] && !hud.hintTouch.empty() && (_crowded || !hud.subtitle.empty());  // until the hint goes: sentences come one after the other
     if (crowded != _crowded) {
         _crowded = crowded;
@@ -607,6 +620,7 @@ static CGPathRef risePath(bool arrow) {
     if (!_hint.hidden && x < CGRectGetMaxX(_hint.frame) && x + said > CGRectGetMinX(_hint.frame)) y = std::max(y, CGRectGetMaxY(_hint.frame) + 6);
     // No higher than its lines, as there may be buttons right below.
     [self place:_speech at:CGRectMake(x, y, said, 0) most:most up:NO];
+    [self placePrompt];
     for (HudText* l in _overGame) [l updateHalo];
 }
 

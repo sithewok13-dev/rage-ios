@@ -1608,6 +1608,9 @@ TEST(touch_buttons_fit_for_both_hands) {
                 CHECK((l.stick.x < a.width / 2) != left);
                 // What is written at the lower edge has room, and nothing lies over it.
                 CHECK(l.textTo - l.textFrom > (a.width < 600 ? 100 : 150));
+                const LowerPlaces low = lowerPlaces(l.textFrom, l.textTo, a.width / 2);
+                CHECK(low.bar.x >= l.textFrom && low.ammo.x + low.ammo.width <= l.textTo + 1e-3f && low.bar.x + low.bar.width <= low.ammo.x + 20.001f);
+                CHECK(low.bar.width > (a.width < 600 ? 40 : 60) && low.ammo.width > (a.width < 600 ? 50 : 80));
                 for (const TouchLayout::Spot& s : l.button)
                     CHECK(s.middle.y + s.size / 2 <= a.height - a.bottom - 80 || s.middle.x + s.size / 2 <= l.textFrom || s.middle.x - s.size / 2 >= l.textTo);
             }
@@ -1616,6 +1619,15 @@ TEST(touch_buttons_fit_for_both_hands) {
     CHECK_NEAR(l.scale, 1, 1e-6);
     CHECK_NEAR(l.button[int(TouchButton::Fire)].middle.x, 956 - 62 - 14 - 58, 1e-3);
     CHECK_NEAR(l.button[int(TouchButton::Fire)].middle.y, 440 - 21 - 14 - 108, 1e-3);
+    // The texts below have all of the room up to the buttons, not only half of the screen.
+    CHECK(l.textTo > 580 && layTouch({956, 440, 62, 0, 62, 21}, 1, true, 60).textFrom < 376);
+    const TouchLayout s = layTouch({667, 375, 0, 0, 0, 0}, 1, false, 60);
+    CHECK(s.textTo - s.textFrom > 205);
+}
+
+TEST(health_and_ammo_stay_where_they_were_if_there_is_room) {
+    for (const LowerPlaces& p : {lowerPlaces(0, 0, 400), lowerPlaces(200, 600, 400)}) CHECK(p.bar.x == 300 && p.bar.width == 120 && p.ammo.x == 400 && p.ammo.width == 110);
+    CHECK(lowerPlaces(200, 450, 400).ammo.x == 340 && lowerPlaces(350, 600, 400).bar.x == 350);
 }
 
 TEST(what_is_on_the_glass_in_each_state) {
