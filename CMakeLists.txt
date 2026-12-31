@@ -60,7 +60,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   return()
 endif()
 
-add_library(rage_software STATIC engine/render/preview/software_renderer.cpp engine/render/preview/flash_meter.cpp)
+add_library(rage_software STATIC engine/render/preview/software_renderer.cpp engine/render/preview/flash_meter.cpp engine/render/preview/flicker_meter.cpp)
 target_link_libraries(rage_software PUBLIC rage_engine Threads::Threads)
 rage_warnings(rage_software)
 
