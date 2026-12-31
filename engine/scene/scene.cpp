@@ -151,14 +151,17 @@ std::vector<uint8_t> decodeMip(const Texture& t, size_t level) {
     return out;
 }
 
+void finalize(Mesh& m) {
+    for (Submesh& s : m.submeshes) {
+        if (s.bounds.valid()) continue;
+        size_t end = std::min(m.indices.size(), size_t(s.firstIndex) + s.indexCount);
+        for (size_t i = s.firstIndex; i < end; ++i)
+            if (m.indices[i] < m.vertices.size()) s.bounds.add(m.vertices[m.indices[i]].position);
+    }
+}
+
 void finalize(Scene& scene) {
-    for (Mesh& m : scene.meshes)
-        for (Submesh& s : m.submeshes) {
-            if (s.bounds.valid()) continue;
-            size_t end = std::min(m.indices.size(), size_t(s.firstIndex) + s.indexCount);
-            for (size_t i = s.firstIndex; i < end; ++i)
-                if (m.indices[i] < m.vertices.size()) s.bounds.add(m.vertices[m.indices[i]].position);
-        }
+    for (Mesh& m : scene.meshes) finalize(m);
 }
 
 bool validate(const Scene& s, std::string* error) {

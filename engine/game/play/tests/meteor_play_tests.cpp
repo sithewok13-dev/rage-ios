@@ -39,6 +39,20 @@ struct Sky : Rig {
         game->world().activateByName("sky", game->world().player());
         run(0.1);
     }
+    // The app was ended and comes back. `parts`: without, as an earlier version saved it.
+    void reload(bool parts = true) {
+        game->store();
+        if (!parts)
+            for (auto& [name, bytes] : story->extras())
+                if (name.find("meteors") != std::string::npos) bytes.clear();
+        const std::vector<uint8_t> bytes = story->save(game->world());
+        std::string error;
+        CHECK(story->load(bytes, error));
+        GameOptions o;
+        o.story = story.get();
+        CHECK(start(level, o));
+        run(0.1);
+    }
     void stand(float x) { game->placePlayer({x, 0, 0}, 0), run(0.1); }
     int crystals() { return game->inventory().count("thing/crystal"); }
     JobState job() const { return story->jobs().state(kJob); }
@@ -67,6 +81,40 @@ TEST(meteors_in_a_row_are_collected_before_the_time_is_up) {
     CHECK(r.game->part("meteors")->busy() && r.job() == JobState::Accepted);
     r.stand(2000);
     CHECK(r.crystals() == 2 && r.job() == JobState::Completed && !r.game->part("meteors")->busy());
+}
+
+TEST(meteors_go_on_after_loading_with_the_time_that_was_left) {
+    for (const bool row : {true, false}) {
+        Sky r(row ? "idVehicleMeteorRunEncounter" : "idVehicleMeteorShowerEncounter", row ? "checkpoints" : "meteorInfo", 3, "totalTime = 6; ");
+        r.begin();
+        r.run(0.4), r.reload();  // in the air
+        CHECK(r.job() == JobState::Accepted && r.game->part("meteors")->busy() && r.crystals() == 0);
+        r.run(1);
+        Vec3 to;
+        CHECK(r.game->part("meteors")->goal(*r.game, to));
+        r.stand(to.x);
+        CHECK(r.crystals() == 1);
+        r.reload();
+        Vec3 next;
+        CHECK(r.crystals() == 1 && r.job() == JobState::Accepted && r.game->part("meteors")->goal(*r.game, next) && std::fabs(next.x - to.x) > 900);
+        r.stand(to.x);  // that one is gone
+        CHECK(r.crystals() == 1);
+        r.run(row ? 2 : 10);
+        CHECK(r.job() == JobState::Accepted);
+        if (row) {
+            r.run(3);
+            CHECK(r.job() == JobState::Failed && r.crystals() == 1);
+        } else {
+            for (int i = 0; i < 2; ++i) CHECK(r.game->part("meteors")->goal(*r.game, next)), r.stand(next.x);
+            CHECK(r.job() == JobState::Completed && r.crystals() == 3);
+        }
+        r.reload();
+        CHECK(!r.game->part("meteors")->busy() && r.job() == (row ? JobState::Failed : JobState::Completed));
+    }
+    // An earlier version did not say how far it was.
+    Sky r("idVehicleMeteorRunEncounter", "checkpoints", 2, "totalTime = 6; ");
+    r.begin(), r.reload(false);
+    CHECK(r.job() == JobState::Failed && !r.game->part("meteors")->busy());
 }
 
 TEST(meteors_that_are_left_lying_or_left_behind_lose_the_job) {

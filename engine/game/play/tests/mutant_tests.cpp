@@ -3,6 +3,7 @@
 #include <cstring>
 #include <random>
 
+#include "engine/game/play/part.h"
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/ragdoll.h"
 #include "engine/game/play/tests/rig.h"
@@ -130,7 +131,7 @@ struct MutantRig : Rig {
     std::map<std::string, std::shared_ptr<const AnimClip>> clips;
     std::shared_ptr<CharacterModel> body = std::make_shared<CharacterModel>();
 
-    explicit MutantRig(std::vector<Box> level = {}) : Rig(std::move(level)) {
+    explicit MutantRig(std::vector<rig::Box> level = {}) : Rig(std::move(level)) {
         files["weapon/weapon/club"] = "{ edit = { initialAmmoDecl = \"ammo/c\"; animPrefix = \"club\"; } }";
         files["aibehavior/mutant"] =
             "{ edit = { rolePreferenceOrder = { num = 1; item[0] = \"ROLE_CHARGE\"; } closeMeleeDist = 90; leapAttackChance = 100; minLeapAttackDistance = 200; maxLeapAttackDistance = 320;"
@@ -359,7 +360,7 @@ TEST(a_mutant_without_the_move_stays_below) {
 // Some come out of their hole into another one, beside the floor they know.
 TEST(a_mutant_gets_out_of_a_hole_when_nobody_looks) {
     for (const bool looks : {false, true}) {
-        std::vector<Box> level{{{-1290, -80, 0}, {-1280, 80, 300}}, {{-1130, -80, 0}, {-1120, 80, 300}}, {{-1290, -90, 0}, {-1120, -80, 300}}, {{-1290, 80, 0}, {-1120, 90, 300}}};
+        std::vector<rig::Box> level{{{-1290, -80, 0}, {-1280, 80, 300}}, {{-1130, -80, 0}, {-1120, 80, 300}}, {{-1290, -90, 0}, {-1120, -80, 300}}, {{-1290, 80, 0}, {-1120, 90, 300}}};
         if (!looks) level.push_back({{-820, -400, 0}, {-800, 400, 300}});
         MutantRig r(level);
         twoFloors(r, "x");
@@ -532,6 +533,37 @@ TEST(the_script_he_comes_with_can_begin_with_the_way_in) {
     CHECK(r.bandit("m").state() == Bandit::State::Chase && r.bandit("m").feet().x > -560);
 }
 
+// Over a rail or down a rope by order: from the middle of that no order leads on.
+TEST(a_leap_by_order_is_made_after_loading) {
+    MutantRig r({{{-600, -900, 0}, {-560, 900, 400}}}), s({{{-600, -900, 0}, {-560, 900, 400}}});
+    const std::string orders = "spawnSettings = { actionScript = { item[0] = { eventName = \"action_SetScriptAbort\"; parms = { item[0] = { intVal = 0; } } } "
+                               "item[1] = { eventName = \"action_WaitForAnim\"; parms = { item[0] = { strVal = \"web/over/rail\"; } } } "
+                               "item[2] = { eventName = \"action_Trigger\"; parms = { item[0] = { strVal = \"gate\"; } } } "
+                               "item[3] = { eventName = \"action_Wait\"; parms = { item[0] = { intVal = -1; } } } } }";
+    for (MutantRig* m : {&r, &s}) {
+        m->clip("over/rail", 60, [](float t) { return Vec3{200 * t, 0, 0}; });
+        CHECK(m->start(entity("gate", "idTarget_Print", "") + m->mutant("m", {-700, 0, 0}, orders, 1)));
+    }
+    r.run(1);
+    CHECK(r.bandit("m").state() == Bandit::State::Traverse && r.bandit("m").ordered());
+    const Vec3 middle = r.bandit("m").feet();
+    CHECK(middle.x > -660 && middle.x < -540);
+    s.game->world().get(s.bandit("m").entity())->origin = middle;
+    for (const char* name : {"fighters", "orders"}) {
+        StateIo out;
+        r.game->part(name)->state(out);
+        StateIo in(out.bytes());
+        s.game->part(name)->state(in);
+        CHECK(!in.failed());
+    }
+    for (const char* name : {"fighters", "orders"}) s.game->part(name)->begin(*s.game);
+    CHECK(s.bandit("m").state() == Bandit::State::Traverse);
+    s.run(1);
+    CHECK(s.bandit("m").state() == Bandit::State::Traverse);
+    s.run(1.5);
+    CHECK(s.bandit("m").state() != Bandit::State::Traverse && s.bandit("m").feet().x > -510 && s.bandit("m").ordered());
+}
+
 TEST(a_mutant_comes_in_by_the_traversal_it_is_told) {
     MutantRig r({{{-300, -600, 0}, {-260, 600, 60}}});
     r.clip("over/up", 40, [](float t) { return Vec3{120 * t, 0, 80 * std::sin(kPi * t)}; });
@@ -577,7 +609,7 @@ TEST(who_falls_out_of_the_level_is_dead) {
 
 TEST(nobody_strikes_through_bars) {
     for (const bool bars : {true, false}) {
-        MutantRig r(bars ? std::vector<Box>{{{-4, -300, 0}, {4, 300, 200}, kContentsShotClip | kContentsPlayerClip}} : std::vector<Box>{});
+        MutantRig r(bars ? std::vector<rig::Box>{{{-4, -300, 0}, {4, 300, 200}, kContentsShotClip | kContentsPlayerClip}} : std::vector<rig::Box>{});
         CHECK(r.start(r.mutant("m", {-300, 0, 0}, kAware, 1)));
         r.game->placePlayer({24, 0, 0}, kPi);
         for (int i = 0; i < 60 * 8; ++i) {
@@ -869,7 +901,7 @@ TEST(bodies_come_to_rest_on_the_floor) {
 TEST(near_a_body_the_level_is_the_same) {
     std::mt19937 rng(7);
     const auto any = [&](float a, float b) { return a + (b - a) * float(rng() % 10000) * 1e-4f; };
-    std::vector<Box> blocks;
+    std::vector<rig::Box> blocks;
     for (int i = 0; i < 60; ++i) {
         const Vec3 p{any(-200, 200), any(-200, 200), any(-20, 60)};
         blocks.push_back({p, p + Vec3{any(4, 60), any(4, 60), any(2, 40)}, i % 3 ? uint32_t(kContentsSolid) : uint32_t(kContentsMonsterClip)});
@@ -909,7 +941,7 @@ TEST(near_a_body_the_level_is_the_same) {
 TEST(bodies_do_not_tremble_for_long) {
     std::mt19937 rng(28);
     const auto any = [&](float a, float b) { return a + (b - a) * float(rng() % 10000) * 1e-4f; };
-    std::vector<Box> rubble;
+    std::vector<rig::Box> rubble;
     for (int i = 0; i < 250; ++i) {
         const Vec3 p{any(-300, 300), any(-300, 300), -5};
         rubble.push_back({p, p + Vec3{any(6, 40), any(6, 40), any(8, 35)}});

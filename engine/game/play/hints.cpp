@@ -22,9 +22,13 @@ constexpr float kPause = 0.6f;     // between two
 constexpr float kStale = 40;       // one that waited so long for its moment is no longer of use
 constexpr float kSimple = 12;      // the longest for one line about a button
 constexpr float kHurt = 0.5f;      // of the full health: time to speak of bandages
+constexpr const char* kSaveHint = "wl1/ghost/save";  // the data's says to save early and often
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
 // One of ours: nearly all the rounds in the Authority's prison are for a gun that nobody has to have by then.
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
+// Before the fight in the vault, which is as hard: a sentry bot, for who has one or can make one and has not used any for so many minutes of play.
+constexpr const char *kBotHint = "own/plaza_bots", *kBotJob = "jobs/wasteland2/subwaytown/raidthegearheadvault", *kBot = "deployable/sentrybot", *kBotWasOut = "hint/bot_was_out";
+constexpr int kBotsLately = 60;  // guess
 // And who comes back to a town with many of them and still without it: early, so that he can save up for it: once, and once more when he has the money.
 constexpr const char *kIdleHint = "own/idle_rounds", *kIdleCanBuy = "own/idle_rounds_money";
 constexpr int kIdleRounds = 100;  // guess
@@ -141,14 +145,21 @@ const struct {
     {"new/fps/bandage", "Press the bandage button (first-aid kit) to use a bandage.", "Press D-pad up to use a bandage."},
     {"new/fps/grenade", "Press the throw button (slanted arrow) to throw a grenade. Use the small button next to it to choose what to throw.", "Press [LB] to throw a grenade. Use D-pad right to choose what to throw."},
     {"new/dossier", "The inventory button (bag) shows your jobs and what you carry.", "[Options] shows your jobs and what you carry."},
+    // The data has other names for these menus.
+    {"wl1/outrigger/recipie", "You can make things now. Open the inventory (bag) and choose Workbench.", "You can make things now. Open the inventory ([Options]) and choose Workbench."},
+    {"lock_grinder", "This lock needs a lock grinder. With its schematic and the parts you can make one: open the inventory (bag) and choose Workbench.",
+     "This lock needs a lock grinder. With its schematic and the parts you can make one: open the inventory ([Options]) and choose Workbench."},
+    {"wl1/hagar/veh_quick", "Shields and other things for your vehicle can save your life. The throw button (slanted arrow) uses them. Shops sell them.",
+     "Shields and other things for your vehicle can save your life. D-pad left uses them. Shops sell them."},
     // Here nothing has to be pressed for it.
     {"wl1/ghost/loot", "Walk over dead enemies to search them. They carry ammo, money and things to sell.", "Walk over dead enemies to search them. They carry ammo, money and things to sell."},
+    {kSaveHint, "The game saves by itself when things are quiet. You can also save in the menu: press the pause button (two bars).", "The game saves by itself when things are quiet. You can also save in the menu."},
     {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button (slanted arrow) throws one. Shops sell more.", "You have wingsticks now. [LB] throws one. Shops sell more."},
     {"wl1/outrigger/ammo_types", "You can now use stronger ammo in your pistol. The ammo button (stack) switches between the two kinds.", "You can now use stronger ammo in your pistol. D-pad left switches between the two kinds."},
     {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. While you aim, the scope button (plus and minus) zooms in.", "The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in."},
 };
-// To save early and often, when the app does it by itself; a question that the settings answer; a shop on the internet.
-constexpr const char* kNotOurs[] = {"wl1/ghost/save", "wl1/intro/invert_question", "wl1/sewer_dlc"};
+// A question that the settings answer; a shop on the internet.
+constexpr const char* kNotOurs[] = {"wl1/intro/invert_question", "wl1/sewer_dlc"};
 
 class HintLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId activator) override {
@@ -251,6 +262,7 @@ private:
         const std::string name = lowerName(wanted);
         Hint h;
         if (name.empty() || seen_.count(name) || !readHint(g.assets(), name, h)) return;
+        if (name == kSaveHint && !g.story()) return;  // nothing is saved there
         if (name == kLockHint)
             if (const std::string how = howToMake(g, kGrinder, false); !how.empty()) h.touch = "This lock needs a lock grinder. " + how, h.pad = "This lock needs a lock grinder. " + howToMake(g, kGrinder, true);
         want(g, std::move(h));
@@ -412,8 +424,8 @@ private:
             std::string who = d ? g.assets().strings.get(d->text("completeNPCName"), "") : "";
             if (const size_t at = who.rfind(" Outrigger"); at != std::string::npos) who.erase(at);  // called after the settlement, which is named anyway
             const std::string from = (who.empty() ? std::string() : who + " in ") + "the Outrigger settlement";
-            h.touch = is == JobState::ReadyToTurnIn ? "Get your " + std::string(e.pays) + " from " + from + " before the Mayor has the message. After that it is lost."
-                                            : "There is still a " + std::string(e.pays) + " to earn: " + e.what + " for " + from + ". That job is gone once the Mayor has the message.";
+            h.touch = is == JobState::ReadyToTurnIn ? "Get your " + std::string(e.pays) + " from " + from + "."
+                                            : "There is still a " + std::string(e.pays) + " to earn: " + e.what + " for " + from + "." + (is == JobState::Accepted ? "" : " That job is gone once the Mayor has the message.");
             h.pad = h.touch;
             if (is != JobState::Failed && g.inventory().count(e.pay) == 0) want(g, std::move(h));
             return;  // the next one is there only after this one
@@ -431,7 +443,7 @@ private:
         if ((data == JobState::ReadyToTurnIn || data == JobState::Completed) && jobs.state(kFlight) == JobState::None && (level == kFirstCountry || level == kFirstTown) &&
             jobs.state(kRivalAfter) == JobState::Completed && race != JobState::Completed) {
             h.name = kLastCall + std::string("starky");
-            h.touch = race == JobState::ReadyToTurnIn ? "Get your prize from Starky in Wellspring before you leave for Subway Town. After that it is lost."
+            h.touch = race == JobState::ReadyToTurnIn ? "Get your prize from Starky in Wellspring."
                                                       : "Starky in Wellspring still wants to race you, for a ram for your Cuprino. That race is gone once you leave for Subway Town, where the story goes on next.";
         } else if (jobs.state(kBridge) == JobState::Accepted) {
             Deeds* const d = g.deeds();
@@ -442,7 +454,7 @@ private:
             if (!race && !song && !card) return;
             const std::string when = " once both generators at the blockade are destroyed.";
             h.name = kLastCall + std::string("blockade");
-            if (race || song) h.touch = std::string(race && song ? "The races and Strum" : race ? "The races" : "Strum") + " in Subway Town will be closed" + when + " If you want to win there, do it first.";
+            if (race || song) h.touch = std::string(race && song ? "The races and Strum, the banjo game," : race ? "The races" : "Strum, the banjo game,") + " in Subway Town will be closed" + when + " If you want to win there, do it first.";
             if (card) h.touch += race || song ? " And a collector card in the laboratory of the Resistance will be out of reach." : "A collector card in the laboratory of the Resistance will be out of reach" + when;
         }
         h.pad = h.touch;
@@ -456,6 +468,26 @@ private:
         Hint h;
         h.name = kStunHint, h.walking = true, h.seconds = 12;
         h.touch = h.pad = "EMP grenades stop turrets, and you can make them from ordinary grenades.";
+        want(g, std::move(h));
+    }
+
+    void tellOfBots(Game& g) {
+        Story* const s = g.story();
+        if (!s || !g.assets().decls) return;
+        const int minute = int(clampf(float(s->playSeconds() / 60), 0, 1e6f)) + 1;
+        for (const Target* t : g.targets())
+            if (t->ofPlayer() && t->calledOut() && std::string_view(t->calledOut()) == "squadEnemyTracking.spottedSentry") s->setGameState(kBotWasOut, minute);
+        if (g.world().jobs().state(kBotJob) != JobState::Accepted || known(g, kBotHint, "")) return;
+        if (const int was = s->gameState(kBotWasOut); was > 0 && minute - was < kBotsLately) return;
+        const auto& items = g.inventory().state().items;
+        const bool has = std::any_of(items.begin(), items.end(), [](const auto& i) { return i.second > 0 && i.first.rfind(kBot, 0) == 0; });
+        if (!has) {
+            const std::vector<Recipe> all = Workbench(*g.assets().decls, purseOf(g)).recipes();
+            if (std::none_of(all.begin(), all.end(), [](const Recipe& r) { return lowerName(r.makes).rfind(kBot, 0) == 0; })) return;
+        }
+        Hint h;
+        h.name = kBotHint, h.walking = true, h.seconds = 12;
+        h.touch = h.pad = has ? "The next fight is hard. Put out a sentry bot there: you have one." : "The next fight is hard. Bring sentry bots: you have the schematic for them.";
         want(g, std::move(h));
     }
 
@@ -525,6 +557,7 @@ private:
             h.pad = h.touch;
             if (!h.touch.empty()) want(g, std::move(h));
         }
+        tellOfBots(g);
         tellOfIdleRounds(g);
         for (const auto& l : kLongFights)
             if (sameName(g.assets().map, l.town) && g.world().jobs().state(l.job) == JobState::Accepted) want(g, supplies(g, l.job, true));

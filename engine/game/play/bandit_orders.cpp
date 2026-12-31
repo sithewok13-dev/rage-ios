@@ -9,6 +9,7 @@ namespace {
 constexpr float kClimbs = 400;
 constexpr float kAskAgain = 0.5f;   // seconds
 constexpr float kLeash = 90;        // may be so much further out than its place reaches
+constexpr float kOthers = 20000;    // further away than any place: what is not marked for his class comes after what is
 constexpr float kFallBackFor = 7;   // seconds in which it thinks of nothing but getting there
 
 bool suits(CombatRole role, CombatHint::Kind kind) {
@@ -41,6 +42,8 @@ void Bandit::takeOrders(Game& game, float dt) {
         return;
     }
     stays_ = o->stayInCombat;
+    // The class he wears is for the places of his group's stages. By himself he holds one only where nobody leads.
+    if (!o->hints.empty() && !friendly_) guards_ = false;
     // Its place in the group, and how many are left.
     size_t place = 0, alive = 0;
     bool fight = false;
@@ -67,12 +70,14 @@ void Bandit::takeOrders(Game& game, float dt) {
     if (charging_ || (!role && !any) || turret_ || (guards_ && !friendly_)) return;
     // The nearest of the places for this role, and rather one that nobody has.
     // A marksman stays up where he is rather than to run to the foot of another rock.
+    // Some places are for one class, and those who wear it.
     float best = 1e9f;
-    const std::string kind = marksman() ? self->fields.text("aiEditable.behaviors.combatHintClass", self->fields.text("aiEditable.movement.combatHintClass")) : std::string();
+    const std::string kind = self->fields.text("aiEditable.behaviors.combatHintClass", self->fields.text("aiEditable.movement.combatHintClass"));
     for (const CombatHint& h : o->hints) {
         if (!any && !suits(*role, h.kind)) continue;
         if (marksman() && (std::fabs(h.origin.z - motion_.feet.z) > kClimbs || (h.only && (kind.empty() || kind.back() != h.only)))) continue;
         float score = length(h.origin - motion_.feet);
+        if (const char own = kind.empty() ? 0 : kind.back(); h.only != own) score += h.only ? 2 * kOthers : kOthers;
         for (const std::unique_ptr<Bandit>& b : game.bandits())
             if (b.get() != this && !b->dead() && b->post_ && b->post_->entity == h.entity) score += 400;
         if (score < best) best = score, post_ = Post{h.entity, h.origin, std::max(64.0f, h.radius)};

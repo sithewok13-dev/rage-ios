@@ -1296,6 +1296,31 @@ TEST(save_files) {
     for (size_t n = 0; n < file.size(); ++n) CHECK(!unpackSave({file.begin(), file.begin() + long(n)}, got, error));
 }
 
+// Those after the first count as well, and are paid at once.
+TEST(a_bounty_pays_for_every_one) {
+    for (const bool again : {true, false}) {
+        Rig r;
+        r.files["job/jobs/bounty"] = std::string("{ edit = { jobType = \"") + (again ? "JOBTYPE_REPEATING" : "JOBTYPE_OPTIONAL") +
+            "\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/proof\"; removeInventory = true; } }"
+            " rewards = { num = 2; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/currency/coin\"; count = 10; } item[1] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/picture\"; } } } }";
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        for (const int n : {3, 1}) {
+            const int before = r.story.count("inventory/currency/coin"), left = r.story.count("inventory/proof");
+            r.world->applyJob("jobs/bounty", JobState::Accepted);
+            r.story.give("inventory/proof", n);
+            r.steps(20);
+            CHECK(r.story.jobs().state("jobs/bounty") == JobState::ReadyToTurnIn);
+            r.world->applyJob("jobs/bounty", JobState::Completed);
+            r.steps(5);
+            CHECK(r.story.count("inventory/currency/coin") - before == (again ? 10 * n : 10));
+            CHECK(r.story.count("inventory/proof") == (again ? 0 : left + n - 1));
+            if (!again) break;
+        }
+        CHECK(r.story.count("inventory/picture") == (again ? 2 : 1));
+    }
+}
+
 TEST(starting_further_on) {
     Rig r;
     r.files["job/jobs/first"] =
@@ -1333,6 +1358,33 @@ TEST(starting_further_on) {
         }
     }
     CHECK(!startAtStep(r.story, r.decls, "nowhere") && r.story.jobs().state("jobs/wasteland1/hagar/dans_message") == JobState::Completed);
+}
+
+// A job may be ready by itself, after all else of a step. Its pay must not be lost if he saves, or leaves the level, just then.
+TEST(what_a_job_pays_is_there_after_a_save_or_a_way_out_in_the_same_moment) {
+    for (const bool leaves : {false, true}) {
+        Rig r;
+        r.files["job/jobs/errand"] =
+            "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/letter\"; count = 1; } }"
+            " readyRewards = { num = 1; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/coin\"; count = 7; } } } }";
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        r.world->applyJob("jobs/errand", JobState::Accepted), r.steps(20);
+        const int coins = r.story.count("inventory/coin");
+        r.story.give("inventory/letter", 1);
+        for (int i = 0; i < 20 && r.story.jobs().state("jobs/errand") != JobState::ReadyToTurnIn; ++i) r.steps(1);
+        CHECK(r.story.jobs().state("jobs/errand") == JobState::ReadyToTurnIn && r.story.count("inventory/coin") == coins);
+        if (leaves) {
+            r.story.goTo("game/cave", "mouth"), r.story.leave(*r.world);
+            CHECK(r.enter());
+            r.steps(5);
+            CHECK(r.story.count("inventory/coin") == coins + 7);
+        } else {
+            const auto s = r.again();
+            s->steps(5), r.steps(5);
+            CHECK(s->story.count("inventory/coin") == coins + 7 && r.story.count("inventory/coin") == coins + 7);
+        }
+    }
 }
 
 // Else whoever fails has one more of them with every try, and is asked for only one.
@@ -1621,6 +1673,64 @@ TEST(a_job_for_somebody_else_is_not_paid_here) {
         CHECK(!all.list[0].elsewhere);
         markElsewhere(all, d, "#carl");
         CHECK(all.list[0].elsewhere == more.empty());
+    }
+}
+
+// They leave when a letter is delivered elsewhere, but not from under a job that somebody has taken from them.
+TEST(a_settlement_waits_for_whoever_has_a_job_of_theirs) {
+    const std::string letter = "jobs/wasteland1/hagar/dans_message";
+    for (const std::string job : {"jobs/wasteland1/outrigger/repair_radio_tower", "jobs/wasteland1/outrigger/signaling_the_guard_tower"})
+        for (const JobState far : {JobState::None, JobState::Accepted, JobState::ReadyToTurnIn, JobState::Completed}) {
+            Rig r;
+            r.files["job/" + letter] = "{ edit = { jobLayerInfo = { acceptLayers = { num = 1; item[0] = \"lay/job/outrigger/l1\"; } completeLayers = { num = 1; item[0] = \"lay/job/outrigger/l2\"; }"
+                                       " completeLayersRemove = { num = 1; item[0] = \"lay/job/outrigger/l1\"; } } } }";
+            r.files["job/" + job] = "{ edit = { } }";
+            r.story.newGame("town", "spot_a");
+            CHECK(r.enter());
+            const auto on = [&](const char* name) {
+                const std::vector<std::string> l = r.story.worldOptions().layers.value_or(std::vector<std::string>());
+                return std::find(l.begin(), l.end(), name) != l.end();
+            };
+            r.world->applyJob(letter, JobState::Accepted);
+            if (far != JobState::None) r.world->applyJob(job, far);
+            r.steps(2), r.story.goTo("town", "spot_a"), r.story.leave(*r.world);
+            CHECK(on("lay/job/outrigger/l1") && !on("lay/job/outrigger/l2"));
+            CHECK(r.enter());
+            r.world->applyJob(letter, JobState::Completed);
+            r.steps(2), r.story.goTo("town", "spot_a"), r.story.leave(*r.world);
+            const bool open = far == JobState::Accepted || far == JobState::ReadyToTurnIn;
+            CHECK(on("lay/job/outrigger/l1") == open && on("lay/job/outrigger/l2") == !open);
+            // Done late, they are gone the next time.
+            CHECK(r.enter());
+            r.world->applyJob(job, JobState::Completed);
+            r.steps(2), r.story.goTo("town", "spot_a"), r.story.leave(*r.world);
+            CHECK(!on("lay/job/outrigger/l1") && on("lay/job/outrigger/l2"));
+        }
+}
+
+// Offered only for a time; but what was won in that time is paid afterwards as well.
+TEST(who_was_in_time_is_paid_late) {
+    for (const char* type : {"JOBTYPE_OPTIONAL", "JOBTYPE_REQUIRED"}) {
+        Rig r;
+        r.files["job/jobs/race"] = std::string("{ edit = { jobType = \"") + type + "\"; } }";
+        r.files["job/jobs/away"] = "{ edit = { } }";
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        Interactions all;
+        Interaction i;
+        i.name = "race", i.job = "jobs/race", i.offerVo = "vo/offer", i.completeVo = "vo/paid";
+        Interaction::Condition gone;
+        gone.kind = Interaction::Condition::Kind::Job, gone.decl = "jobs/away";
+        i.expired = {gone};
+        all.list = {i};
+        markElsewhere(all, r.decls, "#ann");
+        JobLog& jobs = r.world->jobs();
+        const auto what = [&] { return chooseTalk(all, jobs, r.story.query(), {}).what; };
+        CHECK(what() == TalkChoice::What::Offer);
+        r.world->applyJob("jobs/away", JobState::Completed);
+        CHECK(what() == TalkChoice::What::Nothing);
+        r.world->applyJob("jobs/race", JobState::ReadyToTurnIn);
+        CHECK((what() == TalkChoice::What::Complete) == (std::string(type) == "JOBTYPE_OPTIONAL"));
     }
 }
 

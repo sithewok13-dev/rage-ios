@@ -60,10 +60,11 @@ struct GameInput {
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
     // While HudState::offer is set.
     bool accept = false, decline = false;
-    // While HudState::rise is on: which way each thumb or stick went, 1 up, 2 right, 3 down, 4 left, and that both hold on.
+    // While HudState::rise is on: which way each thumb or stick went, 1 up, 2 right, 3 down, 4 left, and
+    // that both are down, or one of them.
     uint8_t riseLeft = 0, riseRight = 0;
     bool riseHold = false;
-    bool riseHalf = false;         // only one of them: that takes twice as long
+    bool riseHalf = false;
     // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
     float throttle = 0;            // 1 ahead, -1 brakes and backwards
     bool boost = false, handbrake = false, recover = false;
@@ -129,11 +130,11 @@ struct HudState {
     float defib = -1;
     int defibs = 0;
     struct Rise {                // he has fallen and can get up again, see GameInput::riseLeft; `text` says how
-        bool on = false, arrows = false, holding = false;
+        bool on = false, arrows = false, aiming = false;
         uint8_t left = 0, right = 0;  // as in GameInput
-        bool leftDone = false, rightDone = false, wrong = false;
-        int pair = 0, pairs = 0;
-        float time = 0, hold = 0;     // 0..1: what is left of it, and how long both have held on
+        bool leftDone = false, rightDone = false, leftWrong = false, rightWrong = false;  // just now
+        float time = 0, charge = 0;   // 0..1: what is left of it, and how much health there is to be had
+        float light = 0, mark = 0;    // while aiming, 0..1: where the light is, and where it should be when he taps
     } rise;
     std::string hintTitle, hintTouch, hintPad;  // for new players, as said to who has the glass or a controller; hints.h
     float fade = 0;              // 1: black
@@ -146,6 +147,7 @@ struct HudState {
     Vec3 foeAt;                  // here
     std::string weapon, ammo;    // names to show
     bool fists = false;          // nothing to load
+    bool aims = true;            // one can look down the sights now: not of the pulse cannon, which has none, nor on a ladder
     WeaponDef::Rumble rumble;    // of its shots
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
@@ -161,6 +163,7 @@ struct HudState {
     int gadgets = 0;
     float stronger = 0;          // seconds that the player still hits harder
     bool seated = false;         // he sits at a mounted gun or the like, where he cannot jump, crouch or put anything up
+    bool hangs = false;          // from a zipline, by both hands: nothing else can be done until its end
     bool remote = false;         // he steers something from afar: `fire` sets it off, `speed` and `boost` are its own
     bool remoteBoost = false, remoteHandbrake = false;  // it has them
     float signal = 1;            // of the picture from there; 0: lost
@@ -279,7 +282,11 @@ public:
     EntityId felledBy() const { return felledBy_; }  // who or what he fell to last
     bool engineer();  // wears what makes better things of the same parts
     // The player has fallen and may get up again; all goes on that slowly. Then with so much of his health, and spared for a moment.
-    void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1; }
+    void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1, riseTap_ = -1; }
+    // Seconds as the player has them, for what goes by them while all else is slow; and when a thumb or a trigger last went
+    // down, once, or -1.
+    double riseTime() const { return riseTime_; }
+    double takeRiseTap() { return std::exchange(riseTap_, -1.0); }
     bool rising() const { return rising_; }
     void rise(float share, float peace);
     bool helpedUp() const { return helpedUp_; }  // the last time that he fell, instead of being put back
@@ -322,6 +329,7 @@ public:
     bool handsDown() const;     // some part says so
     // From 0, raised, to 1, out of sight: nobody holds his fists or a gun in the face of somebody friendly.
     float handsLowered() const { return lowered_; }
+    const std::string& handsDo() const { return handsAlias_; }  // the animation they are in
     bool handsRest() const { return handsAlias_ == "rest"; }  // bare fists, with nobody to use them on
     void markHit(bool killed);  // the player's shot hit something that is not a bandit
     // Others that only stand there, as on the lift of a garage.
@@ -388,7 +396,13 @@ public:
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
+    // Lays what is large and flat on the ground as it is there, with its ups and downs. `level`: where a step, a wall
+    // or a stone rises from a level floor, it goes on inside of that, instead of up it or ending before it.
+    void layOnGround(Sprite& s, bool level = false) const;
     void placePlayer(Vec3 feet, float yaw);
+    // For looking through a level by program: what keeps somebody who stands there and looks at this thing from using or
+    // taking it, whether it offers itself now or not. Empty: nothing does.
+    std::string keepsFrom(Vec3 feet, const Entity& e) const;
     Vec3 gripOf(const Entity& e) const;  // where one takes hold of it, or looks to use it
     // What takes the player from the floor below `from` to that below `to` once he uses the lever, for finding the way.
     void addRide(EntityId lever, Vec3 from, Vec3 to);
@@ -460,7 +474,15 @@ public:
     };
     std::vector<Dummy> dummies;
     const Dummy* dummyOf(EntityId id) const;
-    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity, bool atHead = false);
+    // `counts`: as a shot of the player's own, see aim().
+    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity, bool atHead = false, bool counts = false);
+    // How often the player shot a gun or threw a wingstick here, and how many of those met somebody or something that minds.
+    struct Aim {
+        int shots = 0, hits = 0;
+    };
+    Aim aim() const { return aim_; }
+    uint32_t struck() const { return struck_; }  // goes up with all that the player strikes
+    void countHit() { ++aim_.hits; }
     uint64_t nextSoundOwner() { return ++soundOwner_; }  // no entity has it, nor does anything add to it what others have
     Bandit* banditAt(EntityId id);
     // Things of the level that mind being shot, on the way of something from a to b, where it was stopped.
@@ -601,9 +623,6 @@ private:
     // game_effects.cpp
     void throwOwnCase();
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
-    // Lays what is large and flat on the ground as it is there, with its ups and downs. `level`: where a step, a wall
-    // or a stone rises from a level floor, it goes on inside of that, instead of up it or ending before it.
-    void layOnGround(Sprite& s, bool level = false) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
     void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware);  // deeds.cpp
@@ -887,6 +906,8 @@ private:
     std::set<EntityId> containers_;                       // that have not been opened
     std::vector<Projectile> flying_, launched_;
     FlightTrail trails_;
+    Aim aim_;
+    uint32_t struck_ = 0;
     bool fliesNow_ = false;  // each has its turn: what it launches joins them only afterwards
     std::vector<std::pair<EntityId, ClipVolume>> waters_;  // that a current can go through; read when it first does
     bool watersKnown_ = false;
@@ -1081,6 +1102,10 @@ private:
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, music_;
     bool rising_ = false;
+    void riseClock(double seconds, const GameInput& in);
+    double riseTime_ = 0, riseTap_ = -1;
+    int riseDown_ = 0;  // thumbs
+    bool updating_ = false;
     bool carWedged_ = false;  // it stands in something
     int putBack_ = 0;  // times in a row about putBackAt_
     Vec3 putBackAt_;

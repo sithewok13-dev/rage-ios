@@ -1,10 +1,13 @@
+#include <atomic>
 #include <cstring>
 #include <random>
+#include <stdexcept>
 
 #include "engine/core/memory.h"
 #include "engine/core/bc_decode.h"
 #include "engine/core/bvh.h"
 #include "engine/core/collision.h"
+#include "engine/core/threads.h"
 #include "engine/core/touch_input.h"
 #include "tests/check.h"
 
@@ -22,6 +25,34 @@ TEST(too_little_memory_is_a_failure_like_others) {
     error = "none";
     CHECK(withMemory([] { return true; }, error) && error == "none");
     CHECK(!withMemory([&] { return error = "its own", false; }, error) && error == "its own");
+}
+
+TEST(what_goes_wrong_in_a_thread_is_told_where_it_was_called) {
+    for (const size_t threads : {0, 1, 2, 4}) {
+        // All of it is done, whoever does it.
+        std::atomic<int> next{0}, sum{0}, calls{0};
+        together(threads, [&] {
+            ++calls;
+            for (int i; (i = next++) < 1000;) sum += i;
+        });
+        CHECK(sum == 499500 && calls == int(std::max<size_t>(1, threads)));
+        // One of them has no memory, or all: that is a failure like any other, once the others are done.
+        for (const bool all : {false, true}) {
+            std::atomic<size_t> begun{0}, over{0};
+            std::string error;
+            CHECK(!withMemory([&] {
+                together(threads, [&] {
+                    struct Over {
+                        std::atomic<size_t>& n;
+                        ~Over() { ++n; }
+                    } o{over};
+                    if (++begun == std::max<size_t>(1, threads) || all) throw std::bad_alloc();
+                });
+                return true;
+            }, error) && error == kNoMemory);
+            CHECK(over == std::max<size_t>(1, threads));
+        }
+    }
 }
 
 TEST(view_and_projection_conventions) {

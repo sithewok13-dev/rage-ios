@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <future>
 #include <set>
+#include <utility>
 
 #include "engine/formats/rage_level.h"
 #include "engine/formats/level.h"
@@ -347,12 +348,19 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     // Beside the rest, as they take long and nothing needs them before the roads do.
     std::string solidsError;
     double solidsTook = 0;
-    std::future<bool> solids = std::async(std::launch::async, [&] {
+    const auto paths = std::make_shared<GameAssets::PathWork>();
+    std::shared_future<bool> solids = std::async(std::launch::async, [&] {
         const bool ok = loadSolidWorld(*game, map, out.solids, solidsError, out.entities);
         solidsTook = secondsSince(begun);
         return ok;
     });
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
+    // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
+    std::shared_future<std::vector<NavMesh::Join>> stairs;
+    if (out.entities.find("idTownGarageCamera") != std::string::npos && !out.nav.empty())
+        stairs = std::async(std::launch::async, [solids, &nav = std::as_const(out.nav), &world = std::as_const(out.solids), &stop = paths->stop] {
+            return solids.get() ? findStairs(nav, world, &stop) : std::vector<NavMesh::Join>();
+        });
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     addParticles(*game, *out.decls, out.particles);
     loadSenses(*game, *out.decls, out.senses);
@@ -640,6 +648,129 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     }
     if (const Field* pack = soldiers ? out.decls->find("inventoryitem", "inventory/ai/regime/jetpack") : nullptr)
         if (const std::string mesh = lowerName(pack->text("edit.thirdPersonStatic")); !mesh.empty()) out.props[mesh] = kNone;
+    std::set<std::string> flights;
+    for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons, &flights))
+        if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
+        else wanted.insert(m);
+    for (const std::string& fx : flights) addFlightEffect(*game, *out.decls, fx, out.effectDecls, out.particles);
+    const auto flies = [&](const std::string& projectile) {
+        ProjectileDef def;
+        if (!readProjectile(*out.decls, projectile, def)) return;
+        if (!def.model.empty()) out.props[lowerName(def.model)] = kNone;
+        addExplosion(*game, def.fxDecl, out.effectDecls, out.particles);
+        if (def.trail == ProjectileDef::Trail::Smoke) addFlightEffect(*game, *out.decls, def.fxDecl, out.effectDecls, out.particles);
+    };
+    for (const std::string& i : items) {
+        WeaponDef def;
+        if (isThrowable(i)) flies(projectileOf(*out.decls, i));
+        // Settlers hold cups and tools.
+        if (const Field* thing = isWeapon(i) ? nullptr : out.decls->find("inventoryitem", i)) {
+            wanted.insert(lowerName(thing->text("edit.thirdPersonMD6")));
+            if (const std::string rigid = lowerName(thing->text("edit.thirdPersonStatic")); rigid.size() > 4 && rigid.compare(rigid.size() - 4, 4, ".lwo") == 0) out.props[rigid] = kNone;
+        }
+        if (!isWeapon(i) || !readWeapon(*out.decls, i, def)) continue;
+        flies(def.projectile);
+        if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));
+        if (!def.casing.empty()) out.props[def.casing] = kNone;
+    }
+    std::map<std::string, std::vector<std::string>> changes;
+    for (const std::string& i : playerItems) {
+        WeaponDef def;
+        if (isThrowable(i)) {
+            flies(projectileOf(*out.decls, i));
+            if (ProjectileDef def; readProjectile(*out.decls, projectileOf(*out.decls, i), def) && !def.child.empty()) flies(def.child);
+            if (const Field* t = findItem(*out.decls, i)) wanted.insert(lowerName(t->text("handsModelMD6")));
+        }
+        if (!isWeapon(i) || !readWeapon(*out.decls, i, def) || def.handsModel.empty()) continue;
+        wanted.insert(lowerName(def.handsModel));
+        flies(def.projectile);
+        if (!def.casing.empty()) out.props[def.casing] = kNone;
+        std::vector<std::string>& changing = changes[lowerName(def.handsModel)];
+        changing.insert(changing.end(), def.changingParts.begin(), def.changingParts.end());
+        // Every kind of ammunition flies in its own way.
+        for (const WeaponDef::Load& l : def.loads)
+            if (const Field* ammo = findItem(*out.decls, l.ammo)) flies(ammo->text("projectileDecl"));
+        // The model has parts for every kind of ammunition and for upgrades.
+        for (const std::string& part : def.hiddenParts) hidden.insert(lowerName(def.handsModel + " " + part));
+    }
+    // Several definitions share a mesh; its vertices are wanted once.
+    std::set<std::string> hiddenOfMesh;
+    struct Reading {
+        const std::string* name;
+        std::shared_ptr<CharacterModel> model;
+        std::vector<std::string> hidden;
+    };
+    std::vector<Reading> people;
+    for (const std::string& name : wanted)
+        if (!name.empty()) people.push_back({&name, nullptr, {}});
+    KnownMd6Defs known;
+    std::atomic<size_t> next{0};
+    const auto readModel = [&](size_t i) {
+        const std::string& name = *people[i].name;
+        std::string why;
+        auto m = std::make_shared<CharacterModel>();
+        if (!loadAnimatedModel(*game, name, "", m->model, why, &known)) return;
+        m->def = name;
+        m->meshName = m->model.def.mesh;
+        for (const AnimatedModel::Part& p : m->model.parts)
+            if (hidden.count(lowerName(name + " " + p.surface))) people[i].hidden.push_back(lowerName(m->meshName + " " + p.surface));
+        m->hitBoxes = makeHitBoxes(m->model);
+        if (const JointGroup* g = m->model.def.group("headTrackingGroup", "aim")) m->aim = jointShares(*g, m->model.skeleton);
+        if (const auto it = changes.find(name); it != changes.end() && !it->second.empty()) {
+            // Not the mesh that others hold.
+            m->meshName += " in hand";
+            splitPieces(*m, it->second);
+        }
+        if (!m->aim.empty()) findDeathClips(*m, out.anims);
+        people[i].model = std::move(m);
+    };
+    // Each by itself, on three threads: the solids are made on a fourth.
+    {
+        const auto work = [&] {
+            for (size_t i; (i = next++) < people.size();) readModel(i);
+        };
+        std::future<void> second = std::async(std::launch::async, work), third = std::async(std::launch::async, work);
+        work();
+        second.get(), third.get();
+    }
+    for (Reading& r : people) {
+        hiddenOfMesh.insert(r.hidden.begin(), r.hidden.end());
+        if (r.model) out.models[*r.name] = std::move(r.model);
+    }
+    const std::map<std::string, Skin> skins = stained.empty() ? std::map<std::string, Skin>() : readSkins(*game, stained);
+    std::map<std::string, bool> telling;
+    for (auto& entry : out.models) {
+        CharacterModel& m = *entry.second;
+        std::vector<AnimatedModel::Part>& parts = m.model.parts;
+        parts.erase(std::remove_if(parts.begin(), parts.end(), [&](const auto& p) { return hiddenOfMesh.count(lowerName(m.meshName + " " + p.surface)); }), parts.end());
+        for (const AnimatedModel::Part& p : parts) {
+            const auto [known, fresh] = telling.try_emplace(p.material, false);
+            if (fresh) known->second = showsShield(*game, p.material);
+            m.shieldlessMaterials.push_back(known->second ? p.material + kShieldless : p.material);
+            if (known->second) m.shieldlessName = m.meshName + kShieldless;
+        }
+        if (m.shieldlessName.empty()) m.shieldlessMaterials.clear();
+        const auto skin = stained.find(entry.first);
+        if (skin == stained.end()) continue;
+        const auto it = skins.find(skin->second);
+        if (it == skins.end()) continue;
+        bool differs = false;
+        for (const AnimatedModel::Part& p : parts) m.woundedMaterials.push_back(it->second.replace(p.material)), differs |= m.woundedMaterials.back() != p.material;
+        if (differs) m.woundedName = m.meshName + " " + skin->second;
+        else m.woundedMaterials.clear();
+    }
+    // Nobody of these is kept, only what was read for them.
+    if (!out.race) {
+        JobLog jobs(*out.decls);
+        World level(*out.decls, jobs);
+        PeopleSources sources = peopleFromGame(game, out.clips, *out.decls, nullptr);
+        sources.model = [&](const std::string& def) {
+            const CharacterModel* m = out.model(def);
+            return m ? &m->model : nullptr;
+        };
+        if (level.load(out.entities, map, out.volumes, WorldOptions(), ignored)) readPeople(level, std::move(sources), *out.decls);
+    }
+    // Last of all, so that nothing else has to wait for the solids.
     const Clock::time_point waiting = Clock::now();
     if (!solids.get()) return error = solidsError, false;
     const double solidsWaited = secondsSince(waiting);
@@ -724,117 +855,15 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             const NavHit a = out.nav.nearest(places[low], kDeck), b = out.nav.nearest(places[high], kDeck);
             if (a && b) rides.push_back({a.area, b.area, a.position, b.position});
         }
-    {
-        // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
-        const bool stairs = out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty();
-        auto work = std::make_shared<GameAssets::PathWork>();
-        work->done = std::async(std::launch::async, [stairs, rides, doors, &nav = out.nav, &world = out.solids, &stop = work->stop] {
-            const Clock::time_point from = Clock::now();
-            if (stairs) nav.join(findStairs(nav, world, &stop));
-            nav.join(rides);
-            nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
-            return secondsSince(from);
-        });
-        out.paths_ = std::move(work);
-    }
-    std::set<std::string> flights;
-    for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons, &flights))
-        if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
-        else wanted.insert(m);
-    for (const std::string& fx : flights) addFlightEffect(*game, *out.decls, fx, out.effectDecls, out.particles);
-    const auto flies = [&](const std::string& projectile) {
-        ProjectileDef def;
-        if (!readProjectile(*out.decls, projectile, def)) return;
-        if (!def.model.empty()) out.props[lowerName(def.model)] = kNone;
-        addExplosion(*game, def.fxDecl, out.effectDecls, out.particles);
-        if (def.trail == ProjectileDef::Trail::Smoke) addFlightEffect(*game, *out.decls, def.fxDecl, out.effectDecls, out.particles);
-    };
-    for (const std::string& i : items) {
-        WeaponDef def;
-        if (isThrowable(i)) flies(projectileOf(*out.decls, i));
-        // Settlers hold cups and tools.
-        if (const Field* thing = isWeapon(i) ? nullptr : out.decls->find("inventoryitem", i)) {
-            wanted.insert(lowerName(thing->text("edit.thirdPersonMD6")));
-            if (const std::string rigid = lowerName(thing->text("edit.thirdPersonStatic")); rigid.size() > 4 && rigid.compare(rigid.size() - 4, 4, ".lwo") == 0) out.props[rigid] = kNone;
-        }
-        if (!isWeapon(i) || !readWeapon(*out.decls, i, def)) continue;
-        flies(def.projectile);
-        if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));
-        if (!def.casing.empty()) out.props[def.casing] = kNone;
-    }
-    std::map<std::string, std::vector<std::string>> changes;
-    for (const std::string& i : playerItems) {
-        WeaponDef def;
-        if (isThrowable(i)) {
-            flies(projectileOf(*out.decls, i));
-            if (ProjectileDef def; readProjectile(*out.decls, projectileOf(*out.decls, i), def) && !def.child.empty()) flies(def.child);
-            if (const Field* t = findItem(*out.decls, i)) wanted.insert(lowerName(t->text("handsModelMD6")));
-        }
-        if (!isWeapon(i) || !readWeapon(*out.decls, i, def) || def.handsModel.empty()) continue;
-        wanted.insert(lowerName(def.handsModel));
-        flies(def.projectile);
-        if (!def.casing.empty()) out.props[def.casing] = kNone;
-        std::vector<std::string>& changing = changes[lowerName(def.handsModel)];
-        changing.insert(changing.end(), def.changingParts.begin(), def.changingParts.end());
-        // Every kind of ammunition flies in its own way.
-        for (const WeaponDef::Load& l : def.loads)
-            if (const Field* ammo = findItem(*out.decls, l.ammo)) flies(ammo->text("projectileDecl"));
-        // The model has parts for every kind of ammunition and for upgrades.
-        for (const std::string& part : def.hiddenParts) hidden.insert(lowerName(def.handsModel + " " + part));
-    }
-    // Several definitions share a mesh; its vertices are wanted once.
-    std::set<std::string> hiddenOfMesh;
-    KnownMd6Defs known;
-    for (const std::string& name : wanted) {
-        auto m = std::make_shared<CharacterModel>();
-        if (name.empty() || !loadAnimatedModel(*game, name, "", m->model, ignored, &known)) continue;
-        m->def = name;
-        m->meshName = m->model.def.mesh;
-        for (const AnimatedModel::Part& p : m->model.parts)
-            if (hidden.count(lowerName(name + " " + p.surface))) hiddenOfMesh.insert(lowerName(m->meshName + " " + p.surface));
-        m->hitBoxes = makeHitBoxes(m->model);
-        if (const JointGroup* g = m->model.def.group("headTrackingGroup", "aim")) m->aim = jointShares(*g, m->model.skeleton);
-        if (const auto it = changes.find(name); it != changes.end() && !it->second.empty()) {
-            // Not the mesh that others hold.
-            m->meshName += " in hand";
-            splitPieces(*m, it->second);
-        }
-        if (!m->aim.empty()) findDeathClips(*m, out.anims);
-        out.models[name] = std::move(m);
-    }
-    const std::map<std::string, Skin> skins = stained.empty() ? std::map<std::string, Skin>() : readSkins(*game, stained);
-    std::map<std::string, bool> telling;
-    for (auto& entry : out.models) {
-        CharacterModel& m = *entry.second;
-        std::vector<AnimatedModel::Part>& parts = m.model.parts;
-        parts.erase(std::remove_if(parts.begin(), parts.end(), [&](const auto& p) { return hiddenOfMesh.count(lowerName(m.meshName + " " + p.surface)); }), parts.end());
-        for (const AnimatedModel::Part& p : parts) {
-            const auto [known, fresh] = telling.try_emplace(p.material, false);
-            if (fresh) known->second = showsShield(*game, p.material);
-            m.shieldlessMaterials.push_back(known->second ? p.material + kShieldless : p.material);
-            if (known->second) m.shieldlessName = m.meshName + kShieldless;
-        }
-        if (m.shieldlessName.empty()) m.shieldlessMaterials.clear();
-        const auto skin = stained.find(entry.first);
-        if (skin == stained.end()) continue;
-        const auto it = skins.find(skin->second);
-        if (it == skins.end()) continue;
-        bool differs = false;
-        for (const AnimatedModel::Part& p : parts) m.woundedMaterials.push_back(it->second.replace(p.material)), differs |= m.woundedMaterials.back() != p.material;
-        if (differs) m.woundedName = m.meshName + " " + skin->second;
-        else m.woundedMaterials.clear();
-    }
-    // Nobody of these is kept, only what was read for them.
-    if (!out.race) {
-        JobLog jobs(*out.decls);
-        World level(*out.decls, jobs);
-        PeopleSources sources = peopleFromGame(game, out.clips, *out.decls, nullptr);
-        sources.model = [&](const std::string& def) {
-            const CharacterModel* m = out.model(def);
-            return m ? &m->model : nullptr;
-        };
-        if (level.load(out.entities, map, out.volumes, WorldOptions(), ignored)) readPeople(level, std::move(sources), *out.decls);
-    }
+    if (!out.roads.empty()) paths->stop = true, stairs = {};
+    paths->done = std::async(std::launch::async, [stairs, rides, doors, &nav = out.nav] {
+        const Clock::time_point from = Clock::now();
+        if (stairs.valid()) nav.join(stairs.get());
+        nav.join(rides);
+        nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
+        return secondsSince(from);
+    });
+    out.paths_ = paths;
     out.loadTimes = timeOf("things of the game", secondsSince(begun)) + ", " + timeOf("solids", solidsTook) + " beside them, " + timeOf("waited", solidsWaited) + " for those";
     if (!out.model(kHands)) return error = map + ": the player's hands could not be read", false;
     return true;

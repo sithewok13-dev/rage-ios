@@ -24,6 +24,10 @@ public:
         if (game.people()) game.people()->setOthers(this);
         // Saved before there was this part: what they had to do is long done.
         const bool late = !restored_ && game.story() && game.story()->extras().count("part scenes " + game.world().map());
+        for (const auto& b : game.bandits())
+            if (const Entity* e = game.world().get(b->entity()); e && e->present())
+                if (const auto a = acting_.find(e->name); a != acting_.end() && b->actsOn(game, a->second)) had_.insert(e->id);
+        acting_.clear();
         for (const Entity& e : game.world().entities())
             if (e.present()) start(game, e, late);
         if (restored_)
@@ -157,9 +161,9 @@ public:
     }
 
     void state(StateIo& io) override {
-        uint8_t version = 2;  // 1: without who has no weapon in his hands
+        uint8_t version = 3;  // 1: without who has no weapon in his hands; 2: without what they were in the middle of
         io.io(version);
-        if (version != 1 && version != 2) return io.fail();
+        if (version < 1 || version > 3) return io.fail();
         std::map<std::string, Run> runs;
         // Of what a script said only the script knows the rest.
         for (const auto& [name, r] : runs_)
@@ -172,10 +176,16 @@ public:
             for (const auto& b : game_->bandits())
                 if (const Entity* e = b->unarmed() && !b->dead() ? game_->world().get(b->entity()) : nullptr) unarmed.push_back(e->name);
         if (version > 1) io.io(unarmed);
+        std::map<std::string, Bandit::Acting> acting;
+        if (!io.reading() && game_)
+            for (const auto& b : game_->bandits())
+                if (const Entity* e = game_->world().get(b->entity()); e && e->present() && acting.size() < kMostRuns)
+                    if (Bandit::Acting a = b->acting(); !a.clip.empty()) acting.emplace(e->name, std::move(a));
+        if (version > 2) io.map(acting, [&](Bandit::Acting& a) { a.io(io); });
         if (!io.reading()) return;
         if (io.left()) return io.fail();
         if (io.failed() || runs.size() > kMostRuns) return;
-        runs_ = std::move(runs), restored_ = true, unarmed_ = {unarmed.begin(), unarmed.end()};
+        runs_ = std::move(runs), restored_ = true, acting_ = std::move(acting), unarmed_ = {unarmed.begin(), unarmed.end()};
     }
 
 private:
@@ -268,6 +278,7 @@ private:
     std::set<EntityId> had_;           // enemies that do as they are told
     bool restored_ = false;
     std::set<std::string> unarmed_;    // when it was saved
+    std::map<std::string, Bandit::Acting> acting_;  // the same
 };
 
 }  // namespace

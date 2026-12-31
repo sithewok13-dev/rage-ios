@@ -7,6 +7,7 @@
 #include "engine/game/story/save_history.h"
 #include "engine/game/town/screen.h"
 #include "engine/game/play/tests/floor.h"
+#include "engine/game/play/tests/clips.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -175,6 +176,29 @@ TEST(who_can_only_crouch_from_a_niche_into_a_walled_yard_is_put_back) {
         t.game().placePlayer({290, 0, 1}, 0);
         for (int i = 0; i < 900 && !t.rig.logged("crouching leads out of that niche"); ++i) t.rig.run(0.1, forward());
         CHECK(t.rig.logged("to where nothing leads on") == int(walled) && (t.game().playerFeet().x > 420) == !walled);
+    }
+}
+
+// Round a gap at the edge of a hall there may be nothing but invisible walls, with the hall right before his eyes. After loading
+// only the start of the level is known of all the places where he was, and that may be locked since.
+TEST(who_is_wedged_between_invisible_walls_is_put_beside_them) {
+    for (const bool seen : {false, true}) {
+        Trip t;
+        t.rig.assets.nav = floorTo(2000);
+        const uint32_t what = seen ? 1u : uint32_t(kContentsPlayerClip);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{270, -30, 0}, {280, 30, 400}, what}, {{320, -30, 0}, {330, 30, 400}, what}, {{270, -30, 0}, {330, -20, 400}, what}, {{270, 20, 0}, {330, 30, 400}, what}}));
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("world", "idWorldspawn", "") + entity("start", "idPlayerStart", at(-600, 0, 1)) + entity("goal", "idGuiEntity", at(900, 450, 40) + "initialState = \"INIT_STATE_READY\"; usable = true;");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(1);
+        t.game().placePlayer({300, 0, 1}, 0);
+        t.rig.run(1);
+        CHECK(t.reload());
+        for (int i = 0; i < 400 && !t.rig.logged("wedged in there"); ++i) t.rig.run(0.1, forward());
+        CHECK(t.rig.logged("wedged in there") == 1);
+        CHECK((std::fabs(t.game().playerFeet().x - 300) < 250) == !seen);
     }
 }
 
@@ -1257,6 +1281,42 @@ TEST(things_on_a_counter_are_in_reach) {
     }
 }
 
+// Else it would be gone, and nobody had anything of it.
+TEST(what_one_cannot_carry_more_of_stays_on_the_counter) {
+    Trip t;
+    t.rig.files["inventoryitem/inventory/parts/rag"] = "{ edit = { displayName = \"Rag\"; maxCount = 10; } }";
+    t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{16, -200, 0}, {200, 200, 300}, uint32_t(kContentsPlayerClip)}}));
+    t.more = entity("rag", "idProp_Moveable", at(80, 14, 50) + "inventoryDecl = \"inventory/parts/rag\"; ");
+    CHECK(t.enter());
+    t.rig.run(0.3);
+    t.press(&GameInput::use);  // the gun beside it
+    t.rig.run(0.3);
+    t.game().give("inventory/parts/rag", 10, true);
+    t.rig.run(0.1);
+    CHECK(t.game().hud().prompt == "You cannot carry more of this");
+    t.press(&GameInput::use);
+    t.rig.run(0.3);
+    CHECK(t.game().world().find("rag") && t.game().inventory().count("inventory/parts/rag") == 10);
+    t.game().spend("inventory/parts/rag", 1);
+    t.rig.run(0.1);
+    CHECK(t.game().hud().prompt.compare(0, 4, "Take") == 0);
+    t.press(&GameInput::use);
+    CHECK(!t.game().world().find("rag") && t.game().inventory().count("inventory/parts/rag") == 10);
+    // Not where taking it sets something off: nobody got on then.
+    Trip w;
+    w.rig.files["inventoryitem/inventory/parts/rag"] = t.rig.files["inventoryitem/inventory/parts/rag"];
+    w.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{16, -200, 0}, {200, 200, 300}, uint32_t(kContentsPlayerClip)}}));
+    w.more = entity("rag", "idProp_Moveable", at(80, 14, 50) + "inventoryDecl = \"inventory/parts/rag\"; triggerTargets = true; ");
+    CHECK(w.enter());
+    w.rig.run(0.3);
+    w.press(&GameInput::use);
+    w.game().give("inventory/parts/rag", 10, true);
+    w.rig.run(0.3);
+    CHECK(w.game().hud().prompt.compare(0, 4, "Take") == 0);
+    w.press(&GameInput::use);
+    CHECK(!w.game().world().find("rag"));
+}
+
 TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     Trip t;
     CHECK(t.enter());
@@ -1747,6 +1807,29 @@ TEST(a_vehicle_in_a_deadly_pit_comes_back_at_once) {
     }
 }
 
+// Back at the road after he was shot, the vehicle hangs in the air for a moment: a save from then is not from where he fell.
+TEST(who_wakes_up_in_the_vehicle_is_not_saved_where_he_fell) {
+    Trip t;
+    t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {5000, 5000, 0}}}));
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    Vehicle& v = t.game().car()->vehicle;
+    t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+    t.press(&GameInput::use);
+    t.rig.run(1);
+    CHECK(t.game().driving() && v.moveTo({-6000, 0, 0}, 0));
+    t.rig.run(1);
+    t.game().world().damage(t.game().world().player(), 1000000, kNoEntity);
+    t.rig.run(0.3);
+    CHECK(!t.game().playerAlive());
+    t.game().respawn();
+    v.put({axisAngle({0, 0, 1}, 0), {-3000, 0, 90}});
+    for (int i = 0; i < 120 && !(t.game().driving() && t.game().canLeave()); ++i) t.rig.run(1 / 60.0);
+    CHECK(t.game().driving() && t.game().canLeave());
+    CHECK(t.reload());
+    CHECK(t.game().car() && std::fabs(t.game().car()->vehicle.position().x + 3000) < 400);
+}
+
 // The only way leads through what kills him, as over the shaft of a lift that is gone: in the end he comes back behind it.
 TEST(whoever_dies_again_and_again_on_the_only_way_comes_back_behind_it) {
     for (const bool there : {true, false}) {
@@ -1899,6 +1982,51 @@ TEST(beside_the_mark_of_a_goal_the_arrow_leads_to_what_is_to_be_used_there) {
     t.game().world().find("near")->hidden = true;
     t.rig.run(2);
     CHECK(t.game().wayOpener() == kNoEntity);
+}
+
+// Some doors are drawn where they stand and hung up at the middle of the level.
+TEST(a_door_far_from_where_it_is_hung_up_can_be_opened) {
+    Rig r;
+    const auto volumes = r.assets.volumes;
+    r.assets.volumes = [volumes](const std::string& name, ClipVolume& v) {
+        if (name != "test/leaf") return volumes(name, v);
+        v.pieces.push_back({{{1000, -50, 30}, {1010, 50, 90}}, {}});
+        return true;
+    };
+    CHECK(r.start(entity("leaf", "idMover", at(-940, 0, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; } scriptObject = { type = \"wolf_door\"; }")));
+    r.run(0.2f);
+    CHECK(r.game->hud().prompt == "Open");
+    GameInput in;
+    in.use = true;
+    r.run(0.1f, in);
+    r.run(1.6f);
+    CHECK(r.game->world().find("leaf")->origin.y > 100);
+    // Not from where it is hung up.
+    CHECK(r.start(entity("leaf", "idMover", at(60, 0, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; } scriptObject = { type = \"wolf_door\"; }")));
+    r.run(0.2f);
+    CHECK(r.game->hud().prompt.empty());
+}
+
+// The lid of a fuse box, for one. A script says how fast; without any speed of its own it still falls.
+TEST(what_a_script_throws_flies_and_comes_to_rest) {
+    Rig r;
+    CHECK(r.start(entity("lid", "idProp_Moveable", at(300, 0, 80)) + entity("drops", "idProp_Moveable", at(300, 300, 80)) + entity("barrel", "idProp_Breakable", at(300, -300, 80)) + entity("stays", "idProp_Moveable", at(300, 600, 80))));
+    World& w = r.game->world();
+    const auto pos = [&](const char* n) { return w.find(n)->origin; };
+    w.emit(Event::Type::Signal, w.find("lid")->id, kNoEntity, "throw", "200 0 0");
+    w.emit(Event::Type::Signal, w.find("lid")->id, kNoEntity, "script spin", "0 -200 90");
+    w.emit(Event::Type::Signal, w.find("drops")->id, kNoEntity, "throw", "0 0 0");
+    w.emit(Event::Type::Signal, w.find("barrel")->id, kNoEntity, "throw", "-200 0 100");
+    r.run(0.2);
+    CHECK(pos("lid").x > 325 && pos("lid").z > 30 && pos("lid").z < 80);
+    r.run(4);
+    CHECK(pos("lid").x > 360 && pos("lid").x < 700 && pos("lid").z > 0 && pos("lid").z < 10);
+    CHECK(std::fabs(pos("drops").x - 300) < 1 && pos("drops").z > 0 && pos("drops").z < 10);
+    CHECK(pos("barrel").x < 240 && pos("barrel").z > 0 && pos("barrel").z < 10);
+    CHECK(length(pos("stays") - Vec3{300, 600, 80}) < 0.1f);
+    const Vec3 lies = pos("lid");
+    r.run(1);
+    CHECK(length(pos("lid") - lies) < 0.01f);
 }
 
 TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
@@ -2197,8 +2325,9 @@ TEST(who_leaves_on_a_zipline_can_take_it_again) {
     const Vec3 from = t.game().playerFeet();
     GameInput use;
     use.use = true;
+    CHECK(!t.game().hud().hangs);
     t.rig.run(0.1, use);
-    CHECK(t.game().riding());
+    CHECK(t.game().riding() && t.game().hud().hangs && t.game().hud().prompt.empty());
     t.rig.run(1);
     CHECK(t.game().riding() && length(t.game().playerFeet() - from) > 100 && t.game().canLeave() && !t.game().calm());
     CHECK(t.reload());
@@ -2238,6 +2367,45 @@ TEST(saving_in_the_air_leaves_the_jump_alone) {
     CHECK(length(t.game().playerFeet() - at) == 0 && length(t.game().world().get(t.game().world().player())->origin - was) == 0);
 }
 
+// He sets a charge and steps back by a clip that carries and turns him, onto what sets it off. Saved in the middle of it he
+// still gets there, and what he sets off with his hands on the way happens once.
+TEST(who_is_carried_by_a_clip_goes_on_in_the_middle_of_it) {
+    for (const float at : {0.3f, 1.0f, 1.8f}) {
+        Trip t;
+        const auto m = std::make_shared<CharacterModel>();
+        m->def = "test/man.md6", m->meshName = m->def, m->mesh = 7;
+        Skeleton& s = m->model.skeleton;
+        s.names = {"origin", "body"}, s.parents = {-1, 0};
+        s.bind.resize(2), s.inverseBind.resize(2);
+        AnimEvent sets;
+        sets.type = "ae_trigger", sets.frame = 6, sets.parameters = {{"string", "gate"}};
+        m->model.def.events.push_back({"go", {sets}});
+        t.rig.assets.models[m->def] = m;
+        const std::map<std::string, std::shared_ptr<const AnimClip>> clips{{"body/squat", rig::makeClip("squat", 30, {}, {})}, {"body/go", rig::makeClip("go", 60, {}, {300, 0, 0}, {}, true)}};
+        t.rig.assets.anims = [&clips](const Md6Def&, const std::string& alias, size_t) {
+            const auto it = clips.find(alias);
+            return it == clips.end() ? nullptr : it->second;
+        };
+        const auto step = [](int n, const std::string& name, const std::string& parms) { return "item[" + std::to_string(n) + "] = { eventName = \"action_" + name + "\"; parms = { " + parms + " } }\n"; };
+        t.more = entity("guard", "idAI2", rig::at(3000, 600, 0) + "health = 100; renderModelInfo = { model = \"test/man.md6\"; }") + entity("gate", "idTarget_Count", "call = \"gate_opens\";") +
+                 entity("scene", "idTarget_ActionScript", target("guard") + "actionScript = { num = 3;\n" + step(0, "SetScriptAbort", "num = 2; item[0] = { type = 1; intVal = 0; } item[1] = { type = 1; intVal = 0; }") +
+                                                              step(1, "ChangeAnimStateVia", "num = 3; item[0] = { type = 1; intVal = 0; } item[1] = { type = 3; strVal = \"web/body/squat\"; } item[2] = { type = 3; strVal = \"web/body/go\"; }") +
+                                                              step(2, "LoopAnim", "num = 2; item[0] = { type = 3; strVal = \"web/body/squat\"; } item[1] = { type = 1; intVal = -1; }") + "}\n");
+        CHECK(t.enter());
+        t.rig.run(1);
+        const auto x = [&] { return t.game().world().find("guard")->origin.x; };
+        const float from = x();
+        t.game().world().activateByName("scene", t.game().world().player());
+        t.rig.run(double(at));
+        const float before = x();
+        CHECK(before > from + 20 && before < from + 295);
+        CHECK(t.game().canLeave() && t.reload());
+        t.rig.run(3);
+        CHECK(std::fabs(x() - from - 300) < 6);
+        CHECK(t.rig.logged("gate_opens") == 1);
+    }
+}
+
 // Between two rounds the app may be put away: each round is paid once, and the next one comes with what goes on after it.
 TEST(a_contest_goes_on_between_its_rounds) {
     Trip t;
@@ -2247,7 +2415,7 @@ TEST(a_contest_goes_on_between_its_rounds) {
     };
     t.more = entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") + round("1", "go1") + round("2", "go2") + entity("hit", "idTarget_JobTimerIncrementScore", "") + entity("over", "idTarget_JobTimerStop", "") +
              entity("prize", "idTarget_JobTimerGiveMoney", "cashAmount = 7;") + entity("card", "idTarget_ShowGui", "specialCase = \"SHOWGUI_BASHTV_INPROGRESS\";") + entity("go1", "idTarget_Hide", target("lamp1")) + entity("go2", "idTarget_Hide", target("lamp2")) +
-             entity("lamp1", "idStaticEntity", "") + entity("lamp2", "idStaticEntity", "");
+             entity("lamp1", "idStaticEntity", "") + entity("lamp2", "idStaticEntity", "") + entity("a2doorgate", "idMover", at(300, 0, 0));
     CHECK(t.enter());
     t.rig.run(3);
     const auto set = [&](const char* name) { t.game().world().activateByName(name, t.game().world().player()), t.rig.run(0.2); };
@@ -2284,6 +2452,14 @@ TEST(a_contest_goes_on_between_its_rounds) {
     set("round2"), set("hit"), set("over"), set("card");
     closed();
     CHECK(dollars() == before + 37 && t.game().world().find("lamp2")->hidden);
+    // The gate that comes next has gone down into the floor meanwhile: the arrow leads to where it stood all the same.
+    t.rig.run(1.5);
+    CHECK(t.game().hud().way && t.game().hud().wayMeters < 8.5f);
+    t.game().world().find("a2doorgate")->origin.z -= 320;
+    CHECK(t.reload());
+    t.rig.run(1.5);
+    CHECK(t.game().world().find("a2doorgate")->origin.z < -300);
+    CHECK(t.game().hud().way && t.game().hud().wayMeters < 8.5f);
 }
 
 // In a fight that does not end nothing is saved for good, but there is something for when the app breaks off.

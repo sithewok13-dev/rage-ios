@@ -5,8 +5,24 @@ Build on a Mac with Xcode and CMake 3.22 or newer:
     cmake -S . -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
     open build-ios/rage_ios.xcodeproj
 
-Set your team on the `RageApp` target to run it on a device. CI (`.github/workflows/ios.yml`)
-produces an unsigned `.ipa` to sign yourself.
+Set your team on the `RageApp` target to run it on a device, and, if Xcode says that the identifier is taken, another bundle
+identifier. It is built and tested with Xcode 16.4. A newer one may build an app that behaves differently, as with the iOS 27
+SDK its window can be resized, which is not tried.
+
+## Without a Mac
+
+CI (`.github/workflows/ios.yml`) makes an `.ipa` that is not signed: `Rage-unsigned-ipa` among the artifacts of a run. GitHub gives
+these only to people who are signed in, and deletes them after some time. iOS starts nothing that is not signed, so it has to be signed
+with an Apple account or a certificate of your own, by a signing app on the device or a program on a computer:
+
+- With a free Apple account a signature lasts for seven days. After that the app does not open until it is signed again; the
+  game and the saves stay.
+- Always sign it with the same identifier and the same account or certificate, and install a new version over the old one. With another
+  identifier it becomes a second app, with an empty folder of its own.
+- Do not delete the app to update it: that deletes the game's files and the saved games too.
+- It needs no special rights (entitlements).
+
+## Where the game goes
 
 The app looks for a folder named `Rage` in its Documents (Files app: On My iPhone > Serenity Now).
 The app is called Serenity Now, which stands only in `engine/game/app/app_name.h`; RAGE is always the game. Files, folders and
@@ -23,7 +39,7 @@ left stick moves, right stick looks, A jumps (or rises), B descends, Y switches 
 The pause button opens the menu: go on, save, start or change games, the jobs, a map of the wasteland (drag, pinch, tap
 twice), what is carried, the achievements, and the settings: look speed for touch, controller and aiming, invert, aim assist, left-handed
 layout, size of the buttons, vibration, hints, volume of music, effects and voices, subtitles, frames per second (120 where the
-display can), resolution, how much is seen and heard of being hurt, and difficulty. All of it, and the panels with instructions, can be used with a controller:
+display can), resolution, how much is seen and heard of being hurt, and difficulty. "Reset all settings" puts them back to how they were at first. All of it, and the panels with instructions, can be used with a controller:
 D-pad or left stick to move and to change a setting, A to choose, B to go back, the shoulder buttons for the next page,
 the right stick to scroll or move the map, Menu to go on playing. What is in the menu and how one moves through it is in
 `engine/game/app`, with tests; `MenuView.mm` only shows it.
@@ -118,6 +134,8 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestFilmReset SECONDS` | so long after the first "Continue" the system's part for sound and films starts again, and the film has to be picked up |
 | `-RageTestHappens call,memory` | what can come between while a level is played, one each time that a thumb was on the stick for a second: `call`, `alarm`, `unplugged`, `plugged`, `memory` (a warning), `plenty` (of memory, a minute later and later still), `scarce` (hardly any left), `controller`; see `watchForThumb` |
 | `-RageTestRings YES` | somebody is calling as the first level starts: the system refuses the sound once, and the game waits in its menu |
+| `-RageTestLoadTakes 6` | every level of a game takes so many seconds longer to load, before it is copied to the GPU |
+| `-RageTestInLoad again,memory` | what comes in the middle of the first load of a level of a game: `again` (the same game once more), `slot`, `new`, `try`, `stuck`, `menu`, `memory` (a warning); see `meddle` |
 | `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |
 | `-RagePadKeys down,accept` | press its keys, one after the other; see `playScript` |
 | `-RageHudScene drive`, `hint`, `walk`, `long`, `gun`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, with one while somebody speaks, with a long message, at a mounted gun, in a conversation, for a job, or to get up again |

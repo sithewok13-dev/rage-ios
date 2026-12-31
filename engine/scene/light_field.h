@@ -41,6 +41,7 @@ public:
     SunMap() = default;
     SunMap(Vec3 toSun, const Aabb& area, uint32_t size);
     void add(Vec3 a, Vec3 b, Vec3 c);  // a triangle that stops light
+    void add(const SunMap& other);     // all that was added to that one, made for the same sun, area and size: for several threads
     // 0 to 1. `softness` is the radius in world units over which it is averaged.
     float visible(Vec3 p, float softness) const;
     bool empty() const { return depth_.empty(); }

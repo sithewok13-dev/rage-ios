@@ -18,7 +18,8 @@ constexpr size_t kMaxQueue = 60000;
 constexpr int kMaxBindDepth = 32;
 // Limits on a saved state, far above what play reaches.
 constexpr int32_t kMaxBuried = 1 << 20;
-constexpr uint16_t kStateVersion = 3;  // 1 had no entities made during play, 2 did not know of the dead that are gone
+constexpr size_t kMaxEvents = 60000;
+constexpr uint16_t kStateVersion = 4;  // 1 had no entities made during play, 2 did not know of the dead that are gone, 3 of events. Written only if there are some
 constexpr size_t kMaxMade = 4096;
 constexpr size_t kMaxEntities = 1u << 20;
 constexpr uint64_t kMaxTick = 1ull << 40;
@@ -150,6 +151,25 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerMutantCaveClasses(*this);
 }
 
+// Whether an event matters to whoever loads before anybody has dealt with it: a reward would never be given. The others
+// are for the ears and eyes, or show in the entities themselves.
+static bool outlasts(Event::Type t) {
+    switch (t) {
+    case Event::Type::Died:
+    case Event::Type::JobChanged:
+    case Event::Type::JobReward:
+    case Event::Type::NoteGiven:
+    case Event::Type::NoteRemoved:
+    case Event::Type::ScriptCall:
+    case Event::Type::LevelTransition:
+    case Event::Type::CinematicStarted:
+    case Event::Type::ItemGiven:
+    case Event::Type::GameStateSet:
+    case Event::Type::Signal: return true;
+    default: return false;
+    }
+}
+
 // What saveState() writes, taken apart.
 struct World::SavedState {
     uint32_t seed = 1;
@@ -174,6 +194,7 @@ struct World::SavedState {
     std::vector<SavedTimer> timers;
     std::vector<std::pair<EntityId, EntityId>> queue;
     std::vector<std::pair<std::string, int32_t>> buried;
+    std::vector<Event> events;  // that nobody has dealt with yet
 
     bool state(StateIo& io, size_t entities);
     bool wasThere(const Entity& e) const {
@@ -184,7 +205,7 @@ struct World::SavedState {
 
 // `entities` counts the ones of the level file; the player's id follows.
 bool World::SavedState::state(StateIo& io, size_t entities) {
-    uint16_t version = kStateVersion;
+    uint16_t version = io.reading() || !events.empty() ? kStateVersion : 3;
     io.io(version);
     if (version < 1 || version > kStateVersion) io.fail();
     io.io(level), io.io(seed), io.io(draws), io.io(tick), io.io(order);
@@ -236,6 +257,14 @@ bool World::SavedState::state(StateIo& io, size_t entities) {
             io.io(group), io.io(n);
             if (n < 0 || n > kMaxBuried) io.fail();
         }
+    }
+    if (version >= 4) {
+        events.resize(io.count(events.size(), 29));
+        for (Event& e : events) {
+            io.enumeration(e.type, Event::Type::Signal);
+            io.io(e.tick), anyId(e.entity), anyId(e.other), io.io(e.text), io.io(e.text2), io.io(e.value);
+        }
+        if (events.size() > kMaxEvents) io.fail();
     }
     if (queue.size() > kMaxQueue || (io.reading() && io.left())) io.fail();
     return !io.failed();
@@ -316,6 +345,8 @@ std::vector<uint8_t> World::saveState() const {
     }
     for (const Activation& a : queue_) s.queue.emplace_back(a.target, a.activator);
     s.buried.assign(buried_.begin(), buried_.end());
+    for (size_t i = 0; i < events_.size() && s.events.size() < kMaxEvents; ++i)
+        if (outlasts(events_[i].type) && (i < repeated_.first || i >= repeated_.second)) s.events.push_back(events_[i]);
     StateIo io;
     s.state(io, mapEntities_);
     return std::move(io.bytes());
@@ -407,7 +438,18 @@ bool World::restore(const SavedState& saved, std::string& problem) {
             if (e.logic) e.logic->resumed(*this, e);
             if (e.script) e.script->resumed(*this, e);
         }
-    if (resume) return true;
+    if (resume) {
+        // What had happened comes first. Some of it has just been said again.
+        const auto again = [&](const Event& e) {
+            const auto same = [&](const Event& o) { return o.type == e.type && o.entity == e.entity && o.other == e.other && o.text == e.text && o.text2 == e.text2; };
+            return (e.entity != kNoEntity && (e.entity < 0 || size_t(e.entity) >= kept.size() || !kept[size_t(e.entity)])) || std::any_of(events_.begin(), events_.end(), same);
+        };
+        std::vector<Event> before = saved.events;
+        before.erase(std::remove_if(before.begin(), before.end(), again), before.end());
+        events_.insert(events_.begin(), before.begin(), before.end());
+        repeated_ = {before.size(), events_.size()};
+        return true;
+    }
     for (size_t i = 0; i < mapEntities_; ++i) {
         Entity& e = entities_[i];
         if (!kept[i] || !e.logic) continue;
@@ -498,7 +540,7 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     layers_.clear();
     timers_ = {};
     queue_.clear();
-    events_.clear();
+    events_.clear(), repeated_ = {};
     rng_.seed(options_.seed);
     draws_ = 0;
     tick_ = saved ? saved->tick : options_.clock;
@@ -1162,6 +1204,16 @@ std::vector<EntityId> World::itemsWith(EntityId id) {
             if (goes(i) && i.id != id && i.present() && (i.className == "idProp_Loot" || !i.fields.text("inventoryDecl").empty()) && holds(i) && std::find(out.begin(), out.end(), i.id) == out.end()) out.push_back(i.id);
     }
     return out;
+}
+
+bool World::takingCounts(EntityId id) {
+    const Entity* const item = get(id);
+    if (!item) return false;
+    if (item->script || item->fields.boolean("triggerTargets")) return true;
+    return std::any_of(touchable_.begin(), touchable_.end(), [&](EntityId t) {
+        const Entity& e = *get(t);
+        return e.className == "idVolume_ItemGroup" && e.present() && e.clip && e.clip->touches(e.origin, e.axis, {item->origin, item->origin});
+    });
 }
 
 void World::itemTaken(EntityId id) {

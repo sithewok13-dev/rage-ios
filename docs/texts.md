@@ -14,6 +14,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 42: about an hour
 - 53: This copy of the game is not complete
 - 55: Or copy what is there now, and the rest later.
+- 57: The main part of the game is missing
+- 58: The zip here has only some of the game's files. If your game is in several zips, put all of them into one folder, and choose that folder. If it is only one, make it again, of the whole folder “RAGE”.
 - 58: missing or only partly there, so you cannot play some places. It is best to repair that first, then check again.
 - 59: Or copy what is there now, and the rest later.
 - 60: The files:
@@ -22,12 +24,15 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 68: Everything in this folder that belongs to the game is on this device.
 - 75: Copy your game?
 - 75: Not enough free space
-- 76: The game is in a zip file, and the app can unpack it.  Unpacked:
+- 76: The game is in a zip file, and the app can unpack it. Unpacked:
 - 77: Everything:
 - 77: . Only the first part:
 - 78: The rest of the game:
 - 78: The game:
 - 79: Free on this device:
+- 85: If the zip is on this iPhone, you can also move it to a drive, and choose the folder there. Then it takes up no space here.
+- 90: Keep the app open, and do not lock the screen. When it is done, you can delete the zip.
+- 93: When it is done, the app does not need the zip anymore, and you can delete it.
 - 81: Please free up
 - 81: for the first part
 - 81: , then check again. Large apps and videos are listed in the Settings app under General,
@@ -48,9 +53,9 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 97: The sewers were an extra part of the game. This copy does not have them. You can play everything else.
 - 103: You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.
 - 104: Put the folder “RAGE” on a USB drive and plug it into this
-- 104: . Then choose it here: open the folder and tap “Open” at the top.
+- 104: . Then choose it here. If you do not see the drive, tap “Browse”. Open the folder and tap “Open” at the top.
 - 105: The app copies 10 to 15 GB, and first says how long that takes.
-- 106: No drive, or a zip? “How do I get the files?” has every way.
+- 106: A zip works too: choose the folder it is in. No drive? See “How do I get the files?”.
 - 115: The game is
 - 115: on this device
 - 115: in this folder
@@ -65,7 +70,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 121: The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.  Wait until that is done, then check again. If it was already done, you can repair the game.
 - 122: What was found:
 - 126: There is a folder for the game on this device, but the game is not in it. It must have the folder “base” inside, with the file “gameresources.resources”.
-- 127: If you are copying it by hand, wait until that is done, then choose “Check again”. Or choose the game's folder on the drive or the computer, and the app copies it.
+- 127: If you are copying it by hand, wait until that is done, then choose “Check again”. If it is in several zips, put all of them here. Or choose the game's folder on the drive or the computer, and the app copies it.
 - 132: check again
 - 132: choose the folder again
 - 133: You need RAGE from 2011 for Windows, for example from Steam.
@@ -76,6 +81,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 141: Copy the whole folder “RAGE” again. Or make a new folder “base” in the Files app, and move all these files into it.
 - 141: Choose the folder around it. If there is none, copy the whole folder “RAGE” from the computer again.
 - 142: is not finished. It is still downloading, or the download stopped too early.  Wait until it is done, then
+- 140: The zip file is not complete
+- 141: The game is not in the zip file
+- 141: The zip file cannot be used
+- 142: The download is not finished
 - 144: is a zip file, but RAGE is not in it.  Make a zip of the whole folder “RAGE”, or copy that folder as it is. The folders “base” and “virtualtextures” must be inside. Then
 - 145: is a zip file, but the app cannot use it:
 - 145: .  Then
@@ -120,7 +129,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 186: anymore. If you do not need
 - 186: either, the app can delete
 - 186: . This cannot be undone.
-- 193: The zip and the unpacked game must fit on this device at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.
+- 190: “…” cannot be used:
+- 191: And … more.
+- 192: If the game is in it, put a good one there first, then check again.
+- 193: The zip and the unpacked game must fit on this device at the same time. Delete what you do not need, then try again. If that is not enough, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.
 - 198: The app cannot reach the folder with the game anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then choose “Try again”.
 - 199: What is already copied stays. If it still does not work, open the folder in the Files app once, or choose it again here.
 - 203: The drive or the computer has not answered for
@@ -163,6 +175,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 318: its files could not be written
 - 357: it could not be opened
 - 361: __MACOSX/
+- 380: it is still downloading, or the download stopped too early
+- 390: it is still in iCloud or another online storage. In the Files app, touch and hold it and choose “Download Now”
 
 **apple/Sources/GameImport.mm**
 
@@ -218,7 +232,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 1115: The game is not here yet
 - 1115: The game is not here yet
 - 1126: To play the story from the start:
-- 1154: Keep the app open. This happens once.
+- 1154: Keep the app open. If it stops, it continues when you open the app again.
 - 1200: Looking at the folder
 - 1200: One moment.
 - 1210: The folder is out of reach
@@ -266,7 +280,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 1381: Delete the zip
 - 1381: Delete the zips
 - 1386: Continue copying your game?
-- 1386: It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.  First connect the drive, or make sure that the computer is awake.
+- 1386: It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.  If the game is on a drive, connect it first. If it is on a computer, make sure that it is awake.
 - 1387: Continue
 - 1388: Not now
 - 1390: Do not ask again
@@ -389,7 +403,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 154: Next question
 - 155: Done
 - 161: Paused: a call, an alarm or Siri
-- 162: Paused: headphones disconnected
+- 162: Paused: headphones or speaker disconnected
 - 163: Paused: controller disconnected
 - 170: Copy a report
 - 172: App version, device, your place in the game, what you did last and the log, but not who you are
@@ -463,6 +477,12 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 306: Graphics
 - 307: Difficulty
 - 310: Controls
+- 220: Next: (what comes next)
+- 356: Reset all settings
+- 356: Back to how they were at first. The difficulty and the game language stay
+- 358: Reset all settings?
+- 358: Controls, sound and graphics go back to how they were at first. Your saved games stay as they are.
+- 358: Reset
 - 314: Look speed
 - 314: By touch
 - 315: Controller look speed
@@ -495,6 +515,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 332: Sound effects
 - 333: Voices
 - 334: Echo
+- 334: In rooms and tunnels
 - 335: Subtitles
 - 343: Game language
 - 344: Voices and text. It changes when the next place is loaded. This menu stays in English
@@ -558,6 +579,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 397: Four minutes. When off, you start at the first settlement.
 - 397: For the story. Enemies do little damage.
 - 397: Right for a first game. You can change it at any time.
+- 397: Right for a first game.
 - 397: Hits hurt much more, and enemies shoot more often.
 - 397: For experts. Every mistake costs you dearly.
 - 398: Help after many deaths
@@ -605,10 +627,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 476: Nothing that happens here is saved. Your saved games stay as they are.
 - 479: Not on this device yet
 - 481: Choose the game's folder
-- 481: On the drive or the computer. Only what is missing is copied. Your saved games stay
+- 481: On the drive or the computer, or the folder with the zip. Only what is missing is copied. Your saved games stay
 - 481: Not now: your game cannot be saved. Try again when things are quiet
 - 483: To copy by hand, open the Files app, then
-- 483: , then the game's folder. Put the files in the same places as on the computer.
+- 483: , then the game's folder. Put the files in the same places as on the computer. A zip goes next to that folder: the app unpacks it.
 - 489: Only part of this file is here. Copy it again
 - 492: Your job leads there
 - 493: The first part of the game
@@ -626,6 +648,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 537: Help
 - 538: Copied
 - 538: Copy it
+- 539: Buttons on the screen
+- 539: Buttons on a controller
 - 539: Something is wrong?
 - 543: Tell us in your own words
 - 546: Send a report
@@ -643,14 +667,12 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 559: Check the files again
 - 561: Credits
 - 562: Files
+- 564: Hot, or the battery runs down fast?
+- 564: In the settings, under Graphics: choose 30 frames per second, and Low for “Visual effects”.
 - 564: Playing with one hand
 - 564: One hand is enough. Easy is the best choice for that.
-- 565: By touch, on foot
+- 565: On foot
 - 566: Left thumb, right thumb
-- 566: Pause button, bag
-- 566: At the top: this menu, your inventory
-- 566: Check mark, cross
-- 566: Accept a job that someone offers you, or decline it
 - 566: Walk, look around. Push the stick all the way forward to run.
 - 567: Crosshair, magnifying glass
 - 567: Fire, aim
@@ -668,7 +690,11 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 573: Next ammo, look closer while aiming, use the last gadget again
 - 633: A mounted gun
 - 633: Look around as on foot. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. The hand lets you leave it.
-- 574: By touch, in a vehicle
+- 566: Check mark, cross
+- 566: Accept a job that someone offers you, or decline it
+- 566: Pause button, bag
+- 566: At the top: this menu, your inventory
+- 574: In a vehicle
 - 575: The stick
 - 575: Forward: drive. Back: brake and reverse. Left and right: steer.
 - 576: Crosshair, two arrows
@@ -679,7 +705,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 578: Use the chosen item, such as a mine or a shield; choose another one
 - 579: First-aid kit, round arrow in a circle
 - 579: Repair, back on the wheels
-- 580: Controller, on foot
+- 580: On foot
 - 581: Left stick, right stick
 - 581: Move, look. Press the left one to run, the right one for a melee attack.
 - 582: [RT], [LT]
@@ -691,7 +717,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 585: Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.
 - 647: A mounted gun
 - 647: [RT] fires, the right stick looks around. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. [Y] lets you leave it.
-- 586: Controller, in a vehicle
+- 586: In a vehicle
 - 587: [RT], [LT]
 - 587: Drive; brake and reverse
 - 588: [A], [B] or [X], [Y]
@@ -702,7 +728,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 590: Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.
 - 590: A bomb car
 - 590: Drive with the left stick. [A] is its boost, [B] or [X] the handbrake. [RT] sets it off.
-- 591: Controller, anywhere
+- 591: Anywhere
 - 592: [Menu], [Options]
 - 592: This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.
 - 592: When someone offers you a job: accept, decline
@@ -742,7 +768,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 22: To use
 - 22: Ammo
 - 22: Parts
-- 22: Recipes
+- 22: Schematics
 - 22: Collector cards
 - 22: Everything else
 - 70: To throw
@@ -766,7 +792,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 9: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
 - 9: 2. Copy the folder that opens, “RAGE”, to the drive. It needs about 23 GB of free space.
 - 9: 3. Plug it in here; a Lightning port needs an adapter with power. “Add your game files”, “Choose the game's folder”.
-- 9: 4. Open “RAGE” on the drive and tap “Open” at the top.
+- 9: 4. If you do not see the drive, tap “Browse”. Open “RAGE” on it and tap “Open” at the top.
 - 9: 5. Keep the app open until the copy is done; it says how long that takes. Then tap “New game”.
 - 9: What you need
 - 10: Nothing leaves this
@@ -785,13 +811,13 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 17: With a drive
 - 17: Copy the folder “RAGE” to a USB drive with about 23 GB of free space, and plug it into this
 - 17: . Most drives work as they are. If this
-- 17: does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”, open the folder “RAGE” on the drive and tap “Open” at the top. The app takes only what it needs.
+- 17: does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”. If you do not see the drive, tap “Browse”. Open the folder “RAGE” on it and tap “Open” at the top. The app takes only what it needs.
 - 17: If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
 - 18: From a shared folder
 - 18: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive.
 - 19: As a zip
-- 19: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: on a drive, choose the folder that the zip is in. Or put the zip into the app's folder: in the Files app, open
-- 19: . Then you need free space for both the zip and the game, up to about 40 GB. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device.
+- 19: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: choose the folder that the zip is in, on a drive or on this iPhone, such as Downloads. If the game is in several zips, put all of them into one folder. Or put them into the app's folder: in the Files app, open
+- 19: . A zip on this iPhone and the game both need free space, up to about 40 GB. When the game is unpacked, you can delete the zip. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device.
 - 20: With a cable
 - 20: Connect this
 - 20: to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this
@@ -824,6 +850,8 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 31: It works for the whole game and its menus: connect it in the Settings app under Bluetooth, and “Help” in the menu explains every button. Only what belongs to iOS is made for touch: choosing the folder, writing a comment and sharing a report. The button that goes back closes these windows.
 - 32: Where to go
 - 32: The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows.
+- 33: When you fall
+- 33: When its defibrillator is ready, your suit can bring you back. Swipe on each side the way its arrow points, again and again: that fills the bar. Then tap once when the light is in the ring. With a controller, push the sticks and pull a trigger. The fuller the bar and the closer the light, the more health you get. If you do nothing, you still get up, but with little health. After that it needs time to recharge.
 - 33: Saving
 - 33: The game saves by itself. You can keep three separate games.
 - 34: Can't get any further?
@@ -1030,11 +1058,11 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 26: Yes
 - 26: No
 - 26: Are the first races easier or harder here?
-- 27: Five Finger Fillet and Strum
-- 27: In the original, what does one mistake cost you?
+- 27: Strum, the banjo game
+- 27: In the original, what does one wrong note cost you?
 - 27: One of a few tries
 - 27: The whole bet
-- 27: In which of the two, and how many rounds are there?
+- 27: How many rounds are there?
 - 28: Picking things up
 - 28: In the original, how do you take ammo and search dead enemies?
 - 28: By walking over them
@@ -1224,8 +1252,16 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 138: Press [LB] to throw a grenade. Use D-pad right to choose what to throw.
 - 139: The inventory button (bag) shows your jobs and what you carry.
 - 139: [Options] shows your jobs and what you carry.
+- 140: You can make things now. Open the inventory (bag) and choose Workbench.
+- 140: You can make things now. Open the inventory ([Options]) and choose Workbench.
+- 140: This lock needs a lock grinder. With its schematic and the parts you can make one: open the inventory (bag) and choose Workbench.
+- 140: This lock needs a lock grinder. With its schematic and the parts you can make one: open the inventory ([Options]) and choose Workbench.
+- 140: Shields and other things for your vehicle can save your life. The throw button (slanted arrow) uses them. Shops sell them.
+- 140: Shields and other things for your vehicle can save your life. D-pad left uses them. Shops sell them.
 - 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
 - 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
+- 142: The game saves by itself when things are quiet. You can also save in the menu: press the pause button (two bars).
+- 142: The game saves by itself when things are quiet. You can also save in the menu.
 - 142: You have wingsticks now. The throw button (slanted arrow) throws one. Shops sell more.
 - 142: You have wingsticks now. [LB] throws one. Shops sell more.
 - 143: You can now use stronger ammo in your pistol. The ammo button (stack) switches between the two kinds.
@@ -1259,20 +1295,21 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 390: There is more for you on the table where the pistol was: ammo and bandages.
 - 409: the Outrigger settlement
 - 410: Get your
-- 410: before the Mayor has the message. After that it is lost.
 - 411: There is still a
 - 411: to earn:
-- 411: . That job is gone once the Mayor has the message.
-- 429: Get your prize from Starky in Wellspring before you leave for Subway Town. After that it is lost.
+- 411:  That job is gone once the Mayor has the message.
+- 429: Get your prize from Starky in Wellspring.
 - 430: Starky in Wellspring still wants to race you, for a ram for your Cuprino. That race is gone once you leave for Subway Town, where the story goes on next.
 - 438: once both generators at the blockade are destroyed.
-- 440: The races and Strum
+- 440: The races and Strum, the banjo game,
 - 440: The races
 - 440: in Subway Town will be closed
 - 440: If you want to win there, do it first.
 - 441: And a collector card in the laboratory of the Resistance will be out of reach.
 - 441: A collector card in the laboratory of the Resistance will be out of reach
 - 453: EMP grenades stop turrets, and you can make them from ordinary grenades.
+- 484: The next fight is hard. Put out a sentry bot there: you have one.
+- 484: The next fight is hard. Bring sentry bots: you have the schematic for them.
 - 475: You carry
 - 475: rounds for the Authority machine gun. A shop here sells one for
 - 475: dollars
@@ -1350,14 +1387,15 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 **engine/game/play/defib_part.cpp**
 
 - 128: Defibrillator
-- 129: Hold with both thumbs, or longer with one
-- 129: Hold both triggers, or one for longer
+- 129: Tap when the light is in the ring
+- 129: Pull a trigger when the light is in the ring
 - 130: Swipe with both thumbs the way the arrows point
 - 130: Push both sticks the way the arrows point
 - 132: Your suit can bring you back.
-- 132: , then hold both.
-- 132: , then hold both triggers.
-- 132: The faster you are, the more health you get.
+- 132: , again and again. That charges it. Then
+- 132: tap
+- 132: pull a trigger
+- 132: when the light is in the ring.
 
 **engine/game/play/gadget_part.cpp**
 
@@ -1749,13 +1787,14 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 415: Not enough money
 - 437: Tombstones
 - 444: pays title
-- 444: Your bet back, plus
+- 444: You get back
 - 445: after 1 roll
 - 445: after 2 rolls
 - 445: after 3 rolls
 - 462: Mutant
 - 469: Each crosshair kills one mutant. Get all four before they reach the sheriff.
 - 472: All four are down. You get
+- 472: All four are down. You get your … back.
 - 473: They got the sheriff. You lost your
 - 474: still coming. Roll
 - 474: of 3.
@@ -1770,7 +1809,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 543: Lost
 - 543: Now
 - 565: Stab above the marked space, and in time. Three strikes in a round and you lose.
-- 568: Round won. The next one is faster and raises it to
+- 568: Round won. The next one is longer and faster, and raises it to
 - 569: You take
 - 570: Three strikes. You lost your bet.
 - 575: Keep playing
@@ -1788,7 +1827,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 673: Listen...
 - 674: Hurry, your turn!
 - 674: Your turn
-- 675: Round won. The next tune is longer and raises it to
+- 675: Round won. The same tune with more notes raises it to
 - 676: You take
 - 677: Too slow. You lost your bet.
 - 677: That was number
@@ -1817,6 +1856,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 245: Hits the card opposite.
 - 246: Hits any card, but vehicles first.
 - 247: Hits all cards of the other side.
+- 247: Sometimes dodges.
 - 264: points for your deck
 - 265: Not enough money
 - 272: Nobody here has any cards.

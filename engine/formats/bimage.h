@@ -70,6 +70,7 @@ bool parseBImage(std::vector<uint8_t> file, BImage& out, std::string* error = nu
 
 // Decodes one level to width * height * 4 bytes of RGBA, converting to plain colour.
 // A8 becomes white with alpha; L8 becomes grey with alpha 255.
+bool canDecodeBImage(const BImage& image, const BImageLevel& level);  // whether the next one will
 bool decodeBImage(const BImage& image, const BImageLevel& level, std::vector<uint8_t>& rgba);
 
 // Colour conversions on RGBA pixels, in place. The first also suits diffuse virtual texture pages.

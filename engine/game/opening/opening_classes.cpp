@@ -11,7 +11,12 @@ using Type = Event::Type;
 
 // idTarget_ShowGui: passes on which screen; whoever shows it fires the targets when it is over.
 class ScreenLogic : public EntityLogic {
-    void activate(World& world, Entity& self, EntityId activator) override { world.emit(Type::Signal, self.id, activator, "show gui", self.fields.text("specialCase")); }
+    void activate(World& world, Entity& self, EntityId activator) override {
+        const std::string which = self.fields.text("specialCase");
+        // One that only explains something, before the first game of cards in Subway Town. Nobody shows it, and the game waits for its end.
+        if (which.empty()) return world.activateTargets(self, activator);
+        world.emit(Type::Signal, self.id, activator, "show gui", which);
+    }
 };
 
 // idTarget_HideShowHands.

@@ -509,6 +509,7 @@ struct Scene {
 
 // Fills submesh bounds that were left invalid. Safe on scenes that do not validate.
 void finalize(Scene& scene);
+void finalize(Mesh& mesh);  // one of them
 // Checks every index, size and range a renderer relies on. On failure `error` says what and where.
 bool validate(const Scene& scene, std::string* error = nullptr);
 // Collision from the visible geometry (skipping Blend materials), for levels that have none.

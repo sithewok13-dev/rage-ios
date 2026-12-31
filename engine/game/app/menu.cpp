@@ -186,7 +186,7 @@ const char* pauseText(Pause why) {
     switch (why) {
     case Pause::None: return "";
     case Pause::Call: return "Paused: a call, an alarm or Siri";
-    case Pause::Headphones: return "Paused: headphones disconnected";
+    case Pause::Headphones: return "Paused: headphones or speaker disconnected";
     case Pause::Controller: return "Paused: controller disconnected";
     }
     return "";
@@ -217,7 +217,7 @@ void Menu::build() {
         title_ = facts_.playing ? (facts_.place.empty() ? "Paused" : facts_.place) : kAppName;
         const int latest = latestSlot(facts_.slots, facts_.lastSlot);
         if (facts_.playing) {
-            add(action("Resume", Do::Resume, pauseText(facts_.paused)));
+            add(action("Resume", Do::Resume, facts_.paused != Pause::None ? pauseText(facts_.paused) : facts_.journal.next.empty() ? "" : "Next: " + facts_.journal.next));
             rows_.back().primary = true;
         } else if (latest >= 0 && facts_.story) {
             MenuRow r = action("Continue", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)] + ", " + facts_.slotDetail[size_t(latest)]);
@@ -350,6 +350,19 @@ void Menu::build() {
         add(opens("Sound and text", MenuPage::Sound));
         add(opens("Graphics", MenuPage::Picture));
         add(opens("Difficulty", MenuPage::Difficulty, facts_.difficulties[size_t(std::clamp(settings_.difficulty, 0, 3))]));
+        {
+            // For somebody who no longer knows what they changed. What belongs to the game rather than to the app stays.
+            const auto usual = [](const Settings& s) {
+                Settings u;
+                u.difficulty = s.difficulty, u.help = s.help, u.opening = s.opening, u.language = s.language;
+                return u;
+            };
+            MenuRow r = action("Reset all settings", Do::Settings, "Back to how they were at first. The difficulty and the game language stay");
+            r.change = [usual](Settings& s, int) { s = usual(s); };
+            r.enabled = settings_ != usual(settings_);
+            r.ask = "Reset all settings?\nControls, sound and graphics go back to how they were at first. Your saved games stay as they are.", r.answer = "Reset";
+            add(std::move(r));
+        }
         break;
     case MenuPage::Controls: {
         title_ = "Controls";
@@ -377,6 +390,7 @@ void Menu::build() {
         volume("Sound effects", &Settings::effects);
         volume("Voices", &Settings::voices);
         volume("Echo", &Settings::echo);
+        rows_.back().detail = "In rooms and tunnels";
         add(toggle("Subtitles", settings_.subtitles, [](Settings& s, bool on) { s.subtitles = on; }));
         // Most copies have only one.
         std::vector<int> there;
@@ -440,7 +454,7 @@ void Menu::build() {
             r.on = i == settings_.difficulty;
             r.change = [i](Settings& s, int step) { if (step == 0) s.difficulty = i; };
             r.command.slot = place.number;
-            if (fresh) r.detail = kSays[i];
+            r.detail = !fresh && i == 1 ? "Right for a first game." : kSays[i];
             if (fresh && facts_.slots[size_t(place.number)].there) r.ask = "Start a new game in " + slotName(place.number) + "?\nThe game there is kept among the earlier saves.", r.answer = "New game";
             add(std::move(r));
         }
@@ -530,9 +544,9 @@ void Menu::build() {
     case MenuPage::NotHere: {
         title_ = "Not on this device yet";
         const bool now = !facts_.campaign || facts_.canSave;
-        add(action("Choose the game's folder", Do::CopyMore, now ? "On the drive or the computer. Only what is missing is copied. Your saved games stay" : "Not now: your game cannot be saved. Try again when things are quiet"));
+        add(action("Choose the game's folder", Do::CopyMore, now ? "On the drive or the computer, or the folder with the zip. Only what is missing is copied. Your saved games stay" : "Not now: your game cannot be saved. Try again when things are quiet"));
         rows_.back().enabled = now, rows_.back().primary = now;
-        add(text("", "To copy by hand, open the Files app, then " + appFolder(facts_.device) + ", then the game's folder. Put the files in the same places as on the computer."));
+        add(text("", "To copy by hand, open the Files app, then " + appFolder(facts_.device) + ", then the game's folder. Put the files in the same places as on the computer. A zip goes next to that folder: the app unpacks it."));
         const auto group = [&](const char* name, const auto& is) {
             bool any = false;
             for (const MenuFacts::Place& p : facts_.notHere) {
@@ -576,7 +590,7 @@ void Menu::build() {
         title_ = page() == MenuPage::Works ? "What works so far" : "Getting started";
         for (const GuidePart& p : page() == MenuPage::Works ? whatWorks() : gettingStarted(facts_.device))
             if (p.text.empty()) add(heading(p.title));
-            else add(text(p.title, p.text));
+            else add(text(p.title, forHand(p.text, settings_.leftHanded)));
         break;
     case MenuPage::Notices:
         title_ = "Notices";
@@ -592,6 +606,8 @@ void Menu::build() {
     case MenuPage::Help: {
         title_ = "Help";
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Copy it"));
+        add(opens("Buttons on the screen", MenuPage::Touch));
+        add(opens("Buttons on a controller", MenuPage::Pad));
         add(heading("Something is wrong?"));
         {
             std::string three;
@@ -617,41 +633,49 @@ void Menu::build() {
         if (!facts_.credits.empty()) add(opens("Credits", MenuPage::Credits));
         add(opens("Notices", MenuPage::Notices));
         if (!facts_.help.empty()) add(text("Files", facts_.help));
-        const auto pad = [&](const char* buttons, const char* what) { add(text(padWords(buttons, facts_.pad), padWords(what, facts_.pad))); };
+        add(text("Hot, or the battery runs down fast?", "In the settings, under Graphics: choose 30 frames per second, and Low for “Visual effects”."));
         add(text("Playing with one hand", "One hand is enough. Easy is the best choice for that."));
-        add(heading("By touch, on foot"));
-        add(text("Pause button, bag", "At the top: this menu, your inventory"));
-        add(text("Check mark, cross", "Accept a job that someone offers you, or decline it"));
-        add(text("Left thumb, right thumb", "Walk, look around. Push the stick all the way forward to run."));
+        break;
+    }
+    case MenuPage::Touch:
+        title_ = "Buttons on the screen";
+        add(heading("On foot"));
+        add(text(forHand("Left thumb, right thumb", settings_.leftHanded), "Walk, look around. Push the stick all the way forward to run."));
         add(text("Crosshair, magnifying glass", "Fire, aim"));
-        add(text("Arrow up, arrow down", "Jump, crouch"));
         add(text("Round arrow, hand", "Reload; use what is in front of you: doors, people, vehicles"));
+        add(text("Arrow up, arrow down", "Jump, crouch"));
         add(text("Two arrows", "Next weapon. Hold it to choose one."));
         add(text("Slanted arrow, two round arrows", "Throw, choose what to throw"));
         add(text("First-aid kit, pointing hand", "Bandage, melee attack"));
         add(text("Stack, plus and minus, tools", "Next ammo, look closer while aiming, use the last gadget again"));
         add(text("A mounted gun", "Look around as on foot. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. The hand lets you leave it."));
-        add(heading("By touch, in a vehicle"));
+        add(text("Check mark, cross", "Accept a job that someone offers you, or decline it"));
+        add(text("Pause button, bag", "At the top: this menu, your inventory"));
+        add(heading("In a vehicle"));
         add(text("The stick", "Forward: drive. Back: brake and reverse. Left and right: steer."));
         add(text("Crosshair, two arrows", "Fire, next weapon, if your vehicle has weapons"));
         add(text("Lightning bolt, exclamation mark, hand", "Boost, handbrake, get out. From the bolt straight to the crosshair: the boost goes on while you fire."));
         add(text("Slanted arrow, two round arrows", "Use the chosen item, such as a mine or a shield; choose another one"));
         add(text("First-aid kit, round arrow in a circle", "Repair, back on the wheels"));
         add(text("A bomb car", "It drives in the same way. The crosshair sets it off."));
-        add(heading("Controller, on foot"));
+        break;
+    case MenuPage::Pad: {
+        title_ = "Buttons on a controller";
+        const auto pad = [&](const char* buttons, const char* what) { add(text(padWords(buttons, facts_.pad), padWords(what, facts_.pad))); };
+        add(heading("On foot"));
         pad("Left stick, right stick", "Move, look. Press the left one to run, the right one for a melee attack.");
         pad("[RT], [LT]", "Fire, aim");
         pad("[A], [B], [X], [Y]", "Jump, crouch, reload, use");
         pad("[RB], [LB]", "Next weapon, throw. Hold [RB] to choose a weapon, something to throw or a gadget, with the D-pad or the right stick.");
         pad("D-pad", "Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.");
         pad("A mounted gun", "[RT] fires, the right stick looks around. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. [Y] lets you leave it.");
-        add(heading("Controller, in a vehicle"));
+        add(heading("In a vehicle"));
         pad("[RT], [LT]", "Drive; brake and reverse");
         pad("[A], [B] or [X], [Y]", "Boost, handbrake, get out");
         pad("[RB], [LB]", "Fire, next weapon");
         pad("D-pad", "Up: back on the wheels. Down: repair. Left, or press the right stick: use the chosen item, such as a mine or a shield. Right: choose another item.");
         pad("A bomb car", "Drive with the left stick. [A] is its boost, [B] or [X] the handbrake. [RT] sets it off.");
-        add(heading("Controller, anywhere"));
+        add(heading("Anywhere"));
         pad("[Menu], [Options]", "This menu, the inventory. In both, [LB] and [RB] switch pages, and the right stick scrolls.");
         pad("[A], [B]", "When someone offers you a job: accept, decline");
         break;

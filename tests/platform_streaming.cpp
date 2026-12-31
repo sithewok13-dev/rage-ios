@@ -24,7 +24,7 @@ namespace {
 
 // Each page is one colour: red tells the level, green and blue the place.
 struct FakePages : VirtualTextureSource {
-    enum Fault { Fine, Missing, Throws, WrongSize, Truncated };
+    enum Fault { Fine, Missing, Throws, NoMemory, WrongSize, Truncated };
     VirtualTextureInfo v;
     std::atomic<size_t> reads{0};
     std::function<Fault(uint32_t, uint32_t, uint32_t)> fault;
@@ -39,6 +39,7 @@ struct FakePages : VirtualTextureSource {
         const Fault f = fault ? fault(level, x, y) : Fine;
         if (f == Missing) return false;
         if (f == Throws) throw std::runtime_error("damaged");
+        if (f == NoMemory) throw std::bad_alloc();
         out = Texture();
         out.width = out.height = f == WrongSize ? 16 : v.pageSize;
         out.srgb = false;
@@ -326,6 +327,24 @@ TEST(streamer_fetches_everything_before_the_first_picture) {
     }
 }
 
+TEST(pages_that_found_no_memory_are_asked_for_again) {
+    std::shared_ptr<FakePages> source;
+    Client c(floorScene(32, 64, &source), size_t(64) << 20);
+    std::atomic<bool> none{true};
+    source->fault = [&none](uint32_t, uint32_t x, uint32_t) { return none && x % 2 ? FakePages::NoMemory : FakePages::Fine; };
+    c.s.setView(above(10, 10, 2));
+    while (c.s.fetch(32)) c.take(64);  // comes to an end all the same
+    c.settle();
+    c.checkTables();
+    const size_t before = c.s.stats().loaded, there = c.s.stats().pagesInUse;
+    CHECK(before > 0 && before < there && c.s.stats().failed == 0);
+    none = false;
+    c.s.setView(above(14, 10, 2));
+    c.settle();
+    c.checkTables();
+    CHECK(c.s.stats().loaded == there && c.s.stats().failed == 0);
+}
+
 TEST(streamer_reads_every_page_once_while_plans_change) {
     std::shared_ptr<FakePages> source;
     Client c(floorScene(32, 64, &source), size_t(64) << 20);
@@ -534,7 +553,10 @@ TEST(streamer_reads_first_what_helps_the_most_pixels) {
     c.settle();
     CHECK(c.levelAt(1, 1) > 1 && c.levelAt(60, 60) > 1);
     std::mutex gate;
-    source->fault = [&](uint32_t, uint32_t, uint32_t) { return std::lock_guard<std::mutex>(gate), FakePages::Fine; };
+    source->fault = [&](uint32_t, uint32_t, uint32_t) {
+        std::lock_guard<std::mutex> open(gate);
+        return FakePages::Fine;
+    };
     std::vector<PageStreamer::Seen> seen;
     for (uint32_t i = 0; i < 100; ++i) seen.push_back({0, 1, 20 + i % 10, 20 + i / 10, 1});
     for (uint32_t i = 0; i < 9; ++i) seen.push_back({0, 0, i % 3, i / 3, 200});

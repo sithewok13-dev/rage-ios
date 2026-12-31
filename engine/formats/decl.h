@@ -29,6 +29,9 @@ public:
 
     // False at a syntax error (unterminated string or comment). At the end returns an End token.
     bool next(DeclToken& token, std::string& error);
+    // Passes over { … } if that comes next, much faster than word by word, and returns where it ends. 0, and nothing is
+    // passed, if something else comes next, if it never ends or if there are comments in it: then next() has to tell.
+    size_t skipBlock();
     int lineAt(size_t offset) const;
 
 private:

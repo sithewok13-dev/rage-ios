@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "engine/core/threads.h"
 #include "engine/render/run_log.h"
 
 namespace rage {
@@ -162,8 +163,6 @@ void PagePlan::build(const Scene& s) {
     std::vector<VirtualTextureInfo> infos;
     for (const auto& t : s.virtualTextures) infos.push_back(t->info());
     std::atomic<size_t> next{0};
-    std::exception_ptr failure;
-    std::mutex lock;
     const auto work = [&] {
         std::unordered_map<uint32_t, Touched> touched;
         std::vector<std::pair<uint32_t, Touched>> pages;
@@ -218,19 +217,7 @@ void PagePlan::build(const Scene& s) {
             }
         }
     };
-    const auto guarded = [&] {
-        try {
-            work();
-        } catch (...) {
-            std::lock_guard<std::mutex> l(lock);
-            failure = std::current_exception();
-        }
-    };
-    std::vector<std::thread> pool;
-    for (unsigned k = 1; k < std::min<size_t>(4, parts.size()); ++k) pool.emplace_back(guarded);
-    guarded();
-    for (std::thread& t : pool) t.join();
-    if (failure) std::rethrow_exception(failure);
+    together(std::min<size_t>(4, parts.size()), work);
     for (Part& part : parts) {
         std::vector<Raw>& list = raw[s.materials[part.submesh->material].virtualTexture];
         list.insert(list.end(), part.list.begin(), part.list.end());
@@ -608,7 +595,13 @@ void PageStreamer::choose() {
     for (;;) {
         planner_.wait(lock, [&] { return stop_ || planWanted_; });
         if (stop_) return;
-        plan(lock);
+        try {
+            plan(lock);
+        } catch (const std::bad_alloc&) {  // the pages stay as they are, until the view changes
+            if (!lock.owns_lock()) lock.lock();
+            planning_ = false;
+            ready_.notify_all();
+        }
         // Whoever moves wants the next one at once, but it would hardly differ.
         const auto rest = std::max(kPlanEvery, std::chrono::milliseconds(int(stats_.planMs * 2)));
         planner_.wait_for(lock, rest, [&] { return stop_ || hurry_; });
@@ -639,10 +632,12 @@ void PageStreamer::readNext(std::unique_lock<std::mutex>& lock) {
     const VirtualTexture& t = textures_[PageKey::texture(page)];
     const VirtualTextureInfo& v = t.info;
     Texture tile, shine;
-    bool ok = false;
+    bool ok = false, noMemory = false;
     try {
         ok = v.shines ? t.source->readPage(PageKey::level(page), PageKey::x(page), PageKey::y(page), tile, shine)
                       : t.source->readPage(PageKey::level(page), PageKey::x(page), PageKey::y(page), tile);
+    } catch (const std::bad_alloc&) {
+        noMemory = true;
     } catch (...) {
     }
     const auto fits = [&](const Texture& x, TextureFormat format, uint32_t size) {
@@ -658,8 +653,13 @@ void PageStreamer::readNext(std::unique_lock<std::mutex>& lock) {
 
     lock.lock();
     ++stats_.read;
-    if (ok) finished_.push_back({page, std::move(tile), std::move(shine)});
-    else busy_.erase(page), failed_.insert(page), ++stats_.failed;
+    try {
+        if (ok) finished_.push_back({page, std::move(tile), std::move(shine)});
+    } catch (const std::bad_alloc&) {
+        ok = false, noMemory = true;
+    }
+    if (!ok) busy_.erase(page);
+    if (!ok && !noMemory) failed_.insert(page), ++stats_.failed;  // for want of memory only the next plan asks again
     ready_.notify_all();
 }
 

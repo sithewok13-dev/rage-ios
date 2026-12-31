@@ -259,7 +259,7 @@ public:
     void step();
     uint64_t tick() const { return tick_; }
     double seconds() const { return double(tick_) / kTicksPerSecond; }
-    std::vector<Event> takeEvents() { return std::exchange(events_, {}); }
+    std::vector<Event> takeEvents() { return repeated_ = {}, std::exchange(events_, {}); }
 
     // ---- Entities.
     // By name, only if it is active. For the rest use entities().
@@ -332,6 +332,8 @@ public:
     void itemTaken(EntityId item);
     // What lies with it in an item group that switches off the layer of what is left as soon as one thing is taken.
     std::vector<EntityId> itemsWith(EntityId item);
+    // Whether itemTaken sets anything off, so that somebody may wait for it.
+    bool takingCounts(EntityId item);
 
     // ---- For entity classes and scripts.
     // Activates an entity later in this step, in the order asked.
@@ -443,6 +445,7 @@ private:
     };
     std::deque<Activation> queue_;
     std::vector<Event> events_;
+    std::pair<size_t, size_t> repeated_{0, 0};  // from and to, of those: loading says them again anyway
     std::mt19937 rng_;
     uint64_t draws_ = 0;  // numbers taken from rng_
     size_t mapEntities_ = 0;  // the ones from the file; the player comes after them, then made_

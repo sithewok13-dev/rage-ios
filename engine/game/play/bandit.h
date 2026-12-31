@@ -40,7 +40,7 @@ enum class MindControl : uint8_t { Led, Rage, None };
 struct BanditMemory {
     Vec3 home, known;  // its post, and where it last knew the player to be
     float homeYaw = 0, limp = 1;
-    bool sent = false, awake = false, hunts = false, drawn = false;
+    bool sent = false, awake = false, hunts = false, drawn = false, guards = false;
     int32_t grenades = 0;
     std::string limping;
     std::vector<uint8_t> armour;
@@ -88,6 +88,18 @@ public:
     void rest() { told_.rests = true; }  // nothing more to come before somebody else tells it something
     void release(Game& game);
     bool ordered() const { return told_.on; }
+    // In the middle of a clip that he was told to play. It may carry him a long way, turn him and set things off as it goes,
+    // so that after loading it has to go on from there and not begin anew. One that leads over things begins again where it began.
+    struct Acting {
+        std::string clip, then, begun;
+        float seconds = 0;
+        bool way = false;
+        Vec3 from;
+        float yaw = 0;
+        void io(StateIo& io);
+    };
+    Acting acting() const;  // no clip: he is not
+    bool actsOn(Game& game, const Acting& a);
     bool unarmed() const { return unarmed_; }  // the weapon is not to be seen, by order
     bool stowed() const { return stowed_; }    // nor before he fights
     void setUnarmed(bool on) { unarmed_ = on; }
@@ -198,6 +210,7 @@ public:
     void shortOut(Game& game);  // an electric pulse
     bool electric() const { return electric_; }  // such a pulse hurts him: machines, and who wears powered armour
     void turnOn(Game& game, EntityId who);
+    void resent(Game& game, EntityId who);  // was hurt by that one, with whom he may have been at peace
     bool dropping() const { return dropping_; }
     const FighterKind* kind() const { return kind_.get(); }
     const Armour& armour() const { return armour_; }
@@ -452,10 +465,13 @@ private:
         std::string clip, then;  // what it plays, and after that
         bool loop = false, played = false;
         bool way = false;        // a clip that carries it over things, see startWay
+        Vec3 from;               // where that began
+        float fromYaw = 0;
         std::string begun;       // the clip of a step that did not wait for its end
         std::string focus;
         bool trigger = false;
     } told_;
+    void listen(Game& game);  // to what he is told from now on
 
     State state_ = State::Idle;
     float inState_ = 0;

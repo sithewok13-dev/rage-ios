@@ -64,7 +64,7 @@ std::vector<Vec4> cutout(const std::vector<uint8_t>& rgba, uint32_t w, uint32_t 
     return cut([&](uint32_t x, uint32_t y) { return rgba[(size_t(y) * w + x) * 4 + 3] >= kCanBeSeen; }, w, h, 32, most, least);
 }
 
-PictureUse::PictureUse(const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h, bool adds) {
+void PictureUse::read(const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h, bool adds) {
     if (!w || !h || rgba.size() / 4 / w < h) return;
     w_ = w, h_ = h;
     seen_.resize(size_t(w) * h);

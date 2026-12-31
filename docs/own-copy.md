@@ -36,6 +36,20 @@ For Windows it builds with MinGW, without CMake (not tried on a real Windows yet
     g++ -std=c++17 -O2 -DNOMINMAX -D_FILE_OFFSET_BITS=64 -static -I. engine/formats/cli/rage_copy.cpp ^
         engine/formats/installation.cpp engine/formats/resources.cpp engine/formats/inflate.cpp engine/formats/game_files.cpp -o rage_copy.exe
 
+## The pictures of menus and maps without the big page file
+
+The card table, the maps and the menus take their pictures from `virtualtextures/_vmtr.pages`, which is large. On a device
+without the room for it, a file of about a hundredth of its size does as well. `rage_pages` makes it from your own copy of
+the game:
+
+    cmake -B build && cmake --build build --target rage_pages
+    build/engine/formats/rage_pages ROOT _vmtr_small.pages
+
+`ROOT` is the folder that holds `base/`. Copy the result to `virtualtextures/_vmtr_small.pages` in the game's folder on
+the device (Files app: On My iPhone > Serenity Now, which is the app, > `Rage`). It is
+read only when `_vmtr.pages` is not there; whoever has that needs nothing else. Without either, the screens work but show no
+pictures. Do not pass the file on: it holds the game's own pictures.
+
 ## Can the phone do it itself?
 
 Yes, as there is nothing to compute. What the choice costs is far below what loading a level costs. What counts is
@@ -52,7 +66,7 @@ from a computer or a drive.
 
 ## What there is in the app
 
-1. In the app, "Choose the game's folder" on the first panel (`GameImport.mm`): the system's folder picker, which reaches
+1. In the app, "Choose the game's folder" on the panel "Add your game files" (`GameImport.mm`): the system's folder picker, which reaches
    drives at the USB-C socket and shared folders, then the sizes, a question, and the copy with what is done and how long it
    still takes. It can be stopped, and goes on later from the file it was at, also after the app ended. The check in
    the simulator opens the picker and copies a made-up game of a few bytes. No test of ours covers a real drive, a shared folder,
@@ -72,6 +86,7 @@ Other editions may have other patches or languages; the tool lists what it finds
 | the whole Steam folder, or a folder around it | found up to two folders further in; only what is needed is copied |
 | only `base/`, or the `.pages` in the wrong folder | says which folder is missing, or which one to move |
 | a zip by Windows, a Mac or anything else, under any name | unpacked by the app (stored or deflate, also beyond 4 GB): from a chosen folder, or from the app's own. There it stays until the player says otherwise: the app asks about every zip, and before it deletes one it reads all that came from it once more. `mp/`, programs and `__MACOSX` are left out |
+| several zips, one of them missing, half downloaded, or still in iCloud | the others are unpacked; the one that cannot be used is named, with why. In the app's own folder only while the game lacks something. Without the main archive the app says that all zips belong in one folder |
 | a zip with a password, or packed in another way; 7z, rar, a disc image, an installer | named, with what to do on the computer |
 | half a file or half a zip | named; copying again goes on from there |
 | files that are only in iCloud or the like | counted, with how to load them in the Files app |
@@ -84,6 +99,7 @@ Other editions may have other patches or languages; the tool lists what it finds
 | the app put away or closed in the middle | goes on where it was; a compressed file starts over |
 | a file deleted later | its places are listed under “Copy more of the game” |
 
-Tried with made-up files, and zips with real ones of up to 5.5 GB on Linux. Not tried: a real iCloud folder, a real demo.
+Tried with made-up files, and zips with real ones of up to 5.5 GB on Linux. On the one real iPhone the game came in as zips, by way
+of the Files app. Not tried: a real drive, a real iCloud folder, a real demo.
 
 The files stay with their owner: neither the tool nor the app sends anything anywhere, and the result must not be passed on.

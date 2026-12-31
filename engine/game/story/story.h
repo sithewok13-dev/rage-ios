@@ -128,6 +128,7 @@ public:
 
     // ---- While playing.
     void handle(const std::vector<Event>& events);  // rewards, gifts, transitions
+    void settle(World& world);  // deals at once with what has happened since the last of these, for whoever leaves
     void step(World& world);  // jobs that are done once the player has the things they ask for
     // The player takes an item from the level: it goes to the store, and out of the world. False, and
     // nothing happens, if it is not for taking (yet): some wait for a job.
@@ -269,6 +270,7 @@ private:
     std::map<std::string, std::vector<uint8_t>> extras_;
     std::vector<uint8_t> resume_;  // the level of a save that was just loaded
     double playSeconds_ = 0;
+    int times_ = 1;  // how often the job that changed last pays
     int here_ = 0;  // ticks since the player came here or the level was loaded; not saved
     std::vector<Notice> notices_;
     std::map<std::string, Interactions> interactions_;  // that were asked for, by decl

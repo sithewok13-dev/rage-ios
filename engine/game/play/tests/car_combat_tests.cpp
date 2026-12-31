@@ -375,9 +375,41 @@ TEST(upgrades_arm_the_vehicle_and_its_guns_find_their_target) {
     CHECK(r.foeOf("foe").state == State::Wreck && r.logged("is a wreck") == 1);
 }
 
+// Over the other gun and back they were loaded at once: a heavy one fired on and on.
+TEST(changing_the_guns_of_a_vehicle_loads_none_of_them) {
+    const auto shots = [](bool changes) {
+        Road r;
+        const std::string upgrade = "inventory/vehicleupgrades/class2/test/";
+        for (const char* w : {"gun", "tube"}) r.files["vehicleupgrade/" + upgrade + w] = std::string("{ edit = { appendDecl = { num = 1; item[0] = \"weapon/vehicle/") + w + "\"; } } }";
+        r.files["vehicleweapon/weapon/vehicle/tube"].replace(0, 10, "{ edit = { reloadInterval = 3000; ");
+        CHECK(r.begin(""));
+        r.board();
+        r.wear("gun"), r.wear("tube");
+        r.game->give("ammo/vehicle/b", 200), r.game->give("ammo/vehicle/m", 200);
+        GameInput next, fire;
+        next.nextWeapon = fire.fire = true;
+        r.run(0.1, next), r.run(0.1);
+        CHECK(r.game->hud().vehicleAmmo == 200);
+        bool reloads = false;
+        for (int i = 0; i < 40; ++i) {
+            r.run(0.1, fire);
+            reloads |= r.game->hud().vehicleReloading;
+            for (int n = 0; n < 2; ++n) r.run(0.05, changes ? next : GameInput()), r.run(0.05);
+        }
+        CHECK(reloads);
+        return 200 - r.game->inventory().count("ammo/vehicle/m");
+    };
+    const int patient = shots(false), changing = shots(true);
+    CHECK(patient >= 8);
+    CHECK(changing >= 4 && changing <= patient + 1);
+}
+
 TEST(a_job_counts_the_wrecks_of_its_vehicles) {
     Road r;
     r.files["job/jobs/road"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; count = 2; } } } }";
+    // The other pays for each, also when the first is enough to go back with.
+    r.files["job/jobs/bounty"] = "{ edit = { jobType = \"JOBTYPE_REPEATING\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/proof\"; } } } }";
+    r.files["entitydef/vehicle/class2/foe"] = "{ edit = { health = 600; playerRewardsForKilling = { num = 1; item[0] = { reward = \"inventory/proof\"; job = \"jobs/bounty\"; } } } }";
     CHECK(r.begin(Road::enemy("a", 6000, 0) + Road::enemy("b", 6000, 3000) +
                   entity("sender", "idTarget_DynamicVehicleAiController",
                          "firstVehicles = { num = 2; item[0] = \"a\"; item[1] = \"b\"; } numNormalVehicles = 2; dynamicJob = \"jobs/road\";") +
@@ -387,6 +419,8 @@ TEST(a_job_counts_the_wrecks_of_its_vehicles) {
     r.game->world().activate(r.game->world().find("alarm")->id, r.game->world().player());
     r.run(3);
     CHECK(r.foeOf("a").state == State::Driving && r.foeOf("b").state == State::Driving);
+    r.game->world().applyJob("jobs/bounty", JobState::Accepted);
+    int wrecks = 0;
     ProjectileDef bang;
     bang.name = "test", bang.blast = 5000, bang.blastRadius = 500;
     for (const char* who : {"a", "b"}) {
@@ -394,6 +428,8 @@ TEST(a_job_counts_the_wrecks_of_its_vehicles) {
         r.game->explode(bang, r.foeOf(who).at + Vec3{0, 0, 60}, r.game->world().player());
         r.run(0.2);
         CHECK(r.foeOf(who).state == State::Wreck);
+        CHECK(r.game->inventory().count("inventory/proof") == ++wrecks);
+        r.game->world().applyJob("jobs/bounty", JobState::ReadyToTurnIn);
     }
     CHECK(r.game->world().jobs().state("jobs/road") == JobState::Completed);
 }
@@ -666,6 +702,9 @@ TEST(a_shield_keeps_everything_off_the_vehicle_for_a_while) {
     const float whole = r.cars().hull().health;
     r.use();
     CHECK(r.game->hud().throwables == 1 && r.logged("used vehicle/quickuse/shield") == 1);
+    r.run(1);
+    r.use();  // it is still up: another would be for nothing
+    CHECK(r.game->hud().throwables == 1 && r.logged("used vehicle/quickuse/shield") == 1 && !r.game->hud().text.empty());
     r.game->hurtPlayer(300, {500, 0, 50}, kNoEntity);
     CHECK(r.cars().hull().health == whole && r.game->hud().health == 100);
     r.run(11);
@@ -733,7 +772,13 @@ TEST(a_gun_flies_along_and_shoots) {
     r.use();
     r.run(4);
     CHECK(r.foeOf("near").health < before - 60);
-    CHECK(r.logged("used vehicle/quickuse/hoverturret") == 1);
+    r.story->give("vehicle/quickuse/hoverturret", 1);
+    r.run(0.1);
+    r.use();
+    CHECK(r.logged("used vehicle/quickuse/hoverturret") == 1);  // it would take the place of the one that is there
+    r.run(26);
+    r.use();
+    CHECK(r.logged("used vehicle/quickuse/hoverturret") == 2);
 }
 
 TEST(what_a_vehicle_carries_can_be_chosen) {

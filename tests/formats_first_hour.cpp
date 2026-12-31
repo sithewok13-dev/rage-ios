@@ -310,7 +310,21 @@ TEST(letters_places_and_promises_are_noticed) {
     // A Mac and an iPhone up to iOS 16 leave a small file in the place of one that is in iCloud.
     CHECK(notLoaded(f.path.string()).files == 0);
     f.put("RAGE/Base/.streamed.resources.icloud", "x"), f.put("RAGE/Virtualtextures/.pit.pages.icloud", "x"), f.put("RAGE/.readme.txt.icloud", "x"), f.put("RAGE/mp/base/.streamed.resources.icloud", "x");
-    CHECK(notLoaded(f.path.string()).files == 2 && notLoaded("/no such folder").files == 0);
+    CHECK(notLoaded(f.path.string()).files == 2 && notLoaded(f.path.string()).zips == 0 && notLoaded("/no such folder").files == 0);
+    f.put("RAGE/.holiday.zip.icloud", "x");
+    CHECK(notLoaded(f.path.string()).files == 3 && notLoaded(f.path.string()).zips == 1);
+}
+
+TEST(zips_of_no_use_are_named_beside_the_good_one) {
+    const Folder f;
+    const std::string good = makeZip({{"RAGE/base/gameresources.resources", "text"}}, By::Windows), zip = f.put("one.zip", good);
+    f.put("two.zip", good.substr(0, good.size() - 10)), f.put(".three.zip.icloud", "x"), f.put("four.zip.download/four.zip", good), f.put("five.zip.crdownload", "PK");
+    f.put("letters.zip", makeZip({{"a.txt", "hello"}}, By::Windows)), f.put("._one.zip", "x"), f.put("six.zip/readme.txt", "x"), f.put("seven.txt", "x");
+    std::vector<UselessZip> useless;
+    CHECK(findGameZips(f.path.string(), &useless) == std::vector<std::string>{zip} && useless.size() == 4);
+    if (useless.size() != 4) return;
+    CHECK(useless[0].name == "five.zip" && useless[1].name == "four.zip" && useless[1].why.find("still downloading") != std::string::npos);
+    CHECK(useless[2].name == "three.zip" && useless[2].why.find("iCloud") != std::string::npos && useless[3].name == "two.zip" && useless[3].why.find("not complete") != std::string::npos);
 }
 
 TEST(a_copy_by_hand_is_waited_for) {

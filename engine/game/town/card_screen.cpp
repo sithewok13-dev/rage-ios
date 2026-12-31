@@ -245,6 +245,7 @@ private:
         else if (c.attack == CardDef::Attack::Across) s = "Hits the card opposite.";
         else if (c.attack == CardDef::Attack::Choose) s = "Hits any card, but vehicles first.";
         else if (c.attack == CardDef::Attack::All) s = "Hits all cards of the other side.";
+        if (c.special == CardDef::Special::Dodge) s += "\nSometimes dodges.";
         if (const std::string note = words(c.note); !note.empty()) s += (s.empty() ? "" : "\n") + note;
         return s;
     }
@@ -312,7 +313,8 @@ private:
         }
         const Box side{body.x + left + 14, body.y, body.w - left - 14, body.h - kFoot - kGap};
         p.widgets.push_back(surface("about", side));
-        p.widgets.push_back(textAt("chapter", {side.x + 16, side.y + 12, side.w - 32, side.h - 24}, words("#str_swf_cardgame_tut_" + std::to_string(rule_)), 16, 0, Tone::Plain, -1, 14));
+        // The first is the longest, and does not fit in larger letters on the smallest phones.
+        p.widgets.push_back(textAt("chapter", {side.x + 16, side.y + 12, side.w - 32, side.h - 24}, words("#str_swf_cardgame_tut_" + std::to_string(rule_)), side.h < 200 ? 13 : 16, 0, Tone::Plain, -1, 14));
         p.widgets.push_back(buttonAt("back", {side.x, body.bottom() - kFoot, side.w, kFoot}, "Back", "B", true, Tone::Dim));
         return finish(std::move(p), "rule 0");
     }

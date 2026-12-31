@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "engine/core/bc_decode.h"
+#include "engine/core/threads.h"
 #include "engine/formats/vt.h"
 #include "engine/render/etc2.h"
 
@@ -95,27 +96,22 @@ void halve(const uint8_t* src, uint32_t w, uint8_t* dst) {
 
 }  // namespace
 
-bool parallelFor(size_t n, const std::function<bool(size_t, unsigned)>& fn) {
+bool parallelFor(size_t n, const std::function<bool(size_t, unsigned)>& fn, unsigned most) {
     std::atomic<size_t> next{0};
     std::atomic<bool> stop{false};
-    std::exception_ptr failure;
-    std::mutex mutex;
-    auto work = [&](unsigned worker) {
+    std::atomic<unsigned> workers{0};
+    const auto work = [&] {
+        const unsigned worker = workers++;
         try {
             for (size_t i; !stop && (i = next++) < n;)
                 if (!fn(i, worker)) stop = true;
         } catch (...) {
-            std::lock_guard<std::mutex> lock(mutex);
-            if (!failure) failure = std::current_exception();
             stop = true;
+            throw;
         }
     };
-    const size_t count = std::min<size_t>({n, kMaxWorkers, std::max(1u, std::thread::hardware_concurrency())});
-    std::vector<std::thread> threads;
-    for (unsigned i = 1; i < count; ++i) threads.emplace_back(work, i);
-    work(0);
-    for (std::thread& t : threads) t.join();
-    if (failure) std::rethrow_exception(failure);
+    const size_t count = std::min<size_t>({n, most, kMaxWorkers, std::max(1u, std::thread::hardware_concurrency())});
+    together(count, work);
     return !stop;
 }
 
@@ -127,9 +123,20 @@ Texture compressTexture(const Texture& in, bool alpha, BlockFormats formats) {
     t.width = in.width, t.height = in.height;
     t.format = etc ? (alpha ? TextureFormat::ETC2A : TextureFormat::ETC2) : alpha ? TextureFormat::BC3 : TextureFormat::BC1;
     t.data.resize(layoutMips(t, uint32_t(in.mips.size())));
-    for (size_t l = 0; l < t.mips.size(); ++l)
-        compressBlocks(in.data.data() + in.mips[l].offset, t.mips[l].width, t.mips[l].height, t.format,
-                       t.data.data() + t.mips[l].offset);
+    // The picture of a sky is so large that a TexturePacker does nothing else meanwhile: strip by strip, then, on three threads,
+    // as whoever loads the level goes on.
+    constexpr uint32_t kStrip = 64;
+    for (size_t l = 0; l < t.mips.size(); ++l) {
+        const uint32_t w = t.mips[l].width, h = t.mips[l].height;
+        const uint8_t* from = in.data.data() + in.mips[l].offset;
+        uint8_t* to = t.data.data() + t.mips[l].offset;
+        const size_t rowOfBlocks = t.mips[l].size / ((h + 3) / 4);
+        parallelFor((h + kStrip - 1) / kStrip, [&](size_t i, unsigned) {
+            const uint32_t y = uint32_t(i) * kStrip;
+            compressBlocks(from + size_t(y) * w * 4, w, std::min(kStrip, h - y), t.format, to + y / 4 * rowOfBlocks);
+            return true;
+        }, size_t(w) * h >= size_t(1) << 21 ? 3 : 1);
+    }
     return t;
 }
 

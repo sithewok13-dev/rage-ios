@@ -55,6 +55,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
 constexpr float kFarOff = 24;
+constexpr float kNear = 400;  // what may be used at all
 constexpr float kBeforeRungs = 6;
 constexpr float kEdge = 60, kDeep = 300;  // no waking up so close to such a fall
 constexpr float kMostCover = 2.5f;  // pictures full of smoke and blood from explosions and hits, on top of each other
@@ -684,9 +685,12 @@ void Game::stepWedged(float wish) {
     const Aabb gap = w.search.reached();
     Vec3 best;
     float least = FLT_MAX;
-    for (int i = 0; i < 24; ++i) {
+    NavScratch search;
+    // First what no invisible wall is before; he may have got in there past the end of one. Then only where the way goes on.
+    for (int i = 0; i < 48 && (i != 24 || (least == FLT_MAX && guide_.known())); ++i) {
+        const bool past = i >= 24;
         const float a = float(i % 8) * kPi / 4;
-        const NavHit floor = assets_.nav.nearest(here + Vec3{std::cos(a), std::sin(a), 0} * float(60 + 60 * (i / 8)), 120);
+        const NavHit floor = assets_.nav.nearest(here + Vec3{std::cos(a), std::sin(a), 0} * float(60 + 60 * (i % 24 / 8)), 120);
         if (!floor) continue;
         const Vec3 to = floor.position + Vec3{0, 0, 2};
         const float far = length(to - here);
@@ -695,7 +699,9 @@ void Game::stepWedged(float wish) {
         TraceHit hit;
         if (same || far >= least || std::fabs(to.z - here.z) > 130 || solid.deepest(tuning_.capsule, to, 1, c)) continue;
         const Vec3 over{here.x, here.y, std::max(here.z, to.z) + 60};
-        if (solids_->trace(here + Vec3{0, 0, 40}, over, kContentsSolid, hit) || solids_->trace(over, {to.x, to.y, over.z}, kContentsSolid | kContentsPlayerClip, hit)) continue;
+        if (solids_->trace(here + Vec3{0, 0, 40}, over, kContentsSolid, hit) || solids_->trace(over, {to.x, to.y, over.z}, past ? kContentsSolid : kContentsSolid | kContentsPlayerClip, hit)) continue;
+        NavPath path;
+        if (past && (!assets_.nav.findPath(to, wayForPlace_, NavOptions(), search, path) || !path.complete)) continue;
         best = to, least = far;
     }
     if (least == FLT_MAX) {
@@ -1192,8 +1198,16 @@ bool Game::cutsOff(const Entity& mover) const {
     return false;
 }
 
+void Game::riseClock(double seconds, const GameInput& in) {
+    riseTime_ += seconds;
+    const int down = in.riseHold ? 2 : in.riseHalf ? 1 : 0;
+    if (rising_ && down > riseDown_ && riseTap_ < 0) riseTap_ = riseTime_;
+    riseDown_ = down;
+}
+
 void Game::update(float dt, const GameInput& input) {
     if (!world_) return;
+    riseClock(std::clamp(dt, 0.0f, 0.1f), input);
     float pace = pace_ * slowed_;
     if (dt > 0) rest_ += std::min(dt, 0.1f) * pace;
     // A display at the same rate as the game must not alternate between no step and two because of small errors. In slow
@@ -1221,7 +1235,7 @@ void Game::update(float dt, const GameInput& input) {
     }
     while (rest_ >= kFull) {
         rest_ -= kStep;
-        step(in);
+        updating_ = true, step(in), updating_ = false;
         in.yaw = in.pitch = 0;
         // Slow motion that begins in the middle of a long picture.
         if (const float now = pace_ * slowed_; now != pace) rest_ *= now / pace, pace = now;
@@ -1231,6 +1245,7 @@ void Game::update(float dt, const GameInput& input) {
 
 void Game::step(const GameInput& input) {
     if (!world_) return;
+    if (!updating_) riseClock(kStep / slowed_, input);
     GameInput in = input;
     if (bound_) in = {}, in.yaw = input.yaw, in.pitch = input.pitch;
     ahead_ = 1;
@@ -1376,7 +1391,7 @@ void Game::step(const GameInput& input) {
         if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
     };
     // Also who has fallen: back on his feet he would be below, and the lift gone.
-    if (!driving()) carStood_.known = false;
+    if (!driving() || !playerAlive()) carStood_.known = false;  // whoever wakes up does so somewhere else
     else if (carStands()) carStood_ = {car_->vehicle.position(), car_->vehicle.yaw(), true};
     if (motion_.grounded && !driving() && !seat_ && ride_.empty()) {
         const size_t others = stands.size();
@@ -1814,7 +1829,9 @@ void Game::useThings(const GameInput& in) {
     EntityId shut = kNoEntity;
     float shutBest = 0;
     for (const Entity& e : world_->entities()) {
-        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;  // nearly all of them
+        if (!e.present()) continue;
+        // Nearly all of them. A few stand far from where they are hung up.
+        if (lengthSq(e.origin - middle) > kNear * kNear && (e.className != "idMover" || lengthSq(gripOf(e) - middle) > kNear * kNear)) continue;
         const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
         const char* const other = door || line ? nullptr : world_->promptOf(e);
         if (!door && !line && !other) continue;
@@ -1855,6 +1872,24 @@ void Game::useThings(const GameInput& in) {
         return;
     }
     if (pressed && useTarget_ != kNoEntity) world_->use(useTarget_, world_->player());
+}
+
+std::string Game::keepsFrom(Vec3 feet, const Entity& e) const {
+    const Vec3 eye = feet + Vec3{0, 0, eyeHeight_}, middle = feet + Vec3{0, 0, 40};
+    if (!e.fields.text("inventoryDecl").empty()) {
+        constexpr float kArm = 120, kClutter = 50, kCounter = 100;  // as in useStory
+        const Vec3 d = e.origin - middle, f = e.origin - eye;
+        if (d.x * d.x + d.y * d.y < kTakeRadius * kTakeRadius && std::fabs(d.z) < 75) return {};
+        if (f.x * f.x + f.y * f.y > kArm * kArm || std::fabs(f.z) > 100) return "far";
+        return canReach(eye, e.origin + Vec3{0, 0, 4}, e.id, kClutter, kCounter) ? "" : "behind something";
+    }
+    const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
+    const bool box = std::count(containers_.begin(), containers_.end(), e.id) > 0;
+    const Vec3 there = box && e.clipBounds.valid() ? e.clipBounds.center() : gripOf(e), d = there - eye;
+    const float reach = door ? kReach : box ? 100 : kTalkReach;
+    if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) return "far";
+    if (!box && !door && !line && e.className != "idMover" && lengthSq(e.origin - middle) > kNear * kNear) return "far from its own origin";
+    return canReach(eye, there, e.id, door || line || box ? 30 : kInSurface) ? "" : "behind something";
 }
 
 // Not through walls, nor through what the mission has yet to take away.
@@ -2454,6 +2489,8 @@ void Game::handle(const Event& e) {
             hurt_ = 1;
             sinceHurt_ = 0;
             feelHit(e);
+        } else if (Bandit* const b = banditAt(e.entity)) {
+            b->resent(*this, e.other);
         }
         break;
     case Event::Type::Died:
@@ -2865,11 +2902,11 @@ HudState Game::hud() const {
     const float arrives = options_.story ? clampf((kBlack + kArrives - float(ticks_ - uint64_t(options_.clock) * kTicksPerSecond) * kStep) / kArrives, 0, 1) : 0;
     h.fade = director_ ? view().fade : std::max(fade_, arrives);
     h.dead = !playerAlive();
-    h.seated = seated();
+    h.seated = seated(), h.hangs = riding();
     h.complete = phase_ == Phase::Complete;
     h.kills = kills_;
     const auto name = [&](const std::string& item) { return itemName(item); };
-    h.weapon = name(inventory_.heldName()), h.fists = gun_.def().melee, h.rumble = gun_.def().rumble, h.weapons = int(inventory_.weapons().size());
+    h.weapon = name(inventory_.heldName()), h.fists = gun_.def().melee, h.aims = gun_.def().zoomFov > 0 && !climbing_, h.rumble = gun_.def().rumble, h.weapons = int(inventory_.weapons().size());
     h.ammo = h.fists ? "" : name(gun_.def().ammo);
     if (const std::string t = inventory_.throwable(); !t.empty()) h.throwable = name(t).empty() ? t : name(t), h.throwables = inventory_.count(t);
     h.money = inventory_.count("inventory/currency/currency_unit");

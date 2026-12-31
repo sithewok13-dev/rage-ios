@@ -262,7 +262,7 @@ jobs:
             cmp "$docs/Rage/$f" "stand-in/$f"
           done
           if grep -E "pit|part$|exe|bik" copied.txt; then exit 1; fi
-          apple/scripts/upright.sh screenshots/{folder-picker,folder-wrong,copy-offer,copied,touch-*,mission-controls,driving-controls,conversation,offer,defibrillator,defibrillator-hold}.png
+          apple/scripts/upright.sh screenshots/{folder-picker,folder-wrong,copy-offer,copied,touch-*,mission-controls,driving-controls,conversation,offer,defibrillator,defibrillator-light}.png
       - name: The arrows of the defibrillator on an iPad
         run: |
           mkdir -p ipad
@@ -325,6 +325,7 @@ jobs:
             -only-testing:RageUITests/RageUITests/testRaceAfterRace \
             -only-testing:RageUITests/RageUITests/testTellingUsWhatWentWrong \
             -only-testing:RageUITests/RageUITests/testGoingOnAfterASuddenEnd \
+            -only-testing:RageUITests/RageUITests/testWhileALevelLoads \
             -only-testing:RageUITests/RageUITests/testSaveOfANewerVersion \
             -only-testing:RageUITests/RageUITests/testTryingInTheMadeUpGame \
             -only-testing:RageUITests/RageUITests/testWelcomeToAStranger > "$device.log" 2>&1 ||

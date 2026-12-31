@@ -24,7 +24,7 @@ const std::vector<Question>& questions() {
         {"armor", "Your car's armor", "In the original, does it come back by itself after a fight in the wasteland?", {"Yes, by itself", "No, only by repairs", kForgot}, "How long does that take?", {"RAGE_STAT_VEHICLE_KILLS"}},
         {"ramming", "Ramming", "How many rams does it take to wreck a bandit's car, compared with the original?", {"Fewer", "The same", "More", kForgot}, "And how much can your own car take?", {"RAGE_STAT_VEHICLE_KILLS"}},
         {"races", "Races", "In the original, when you are far ahead, do the others catch up?", {"Yes", "No", kForgot}, "Are the first races easier or harder here?", {"met/race", "won/*"}},
-        {"mistakes", "Five Finger Fillet and Strum", "In the original, what does one mistake cost you?", {"One of a few tries", "The whole bet", kForgot}, "In which of the two, and how many rounds are there?", {"met/fillet", "met/strum", "table/fillet", "table/strum"}},
+        {"mistakes", "Strum, the banjo game", "In the original, what does one wrong note cost you?", {"One of a few tries", "The whole bet", kForgot}, "How many rounds are there?", {"met/strum", "table/strum"}},
         {"picking", "Picking things up", "In the original, how do you take ammo and search dead enemies?", {"By walking over them", "With a button", kForgot}, "Which way do you like better?", {"met/loot"}},
     };
     return kQuestions;

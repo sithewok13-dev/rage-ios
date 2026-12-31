@@ -60,7 +60,7 @@ static NSURL* inside(NSURL* folder) {
     return found;
 }
 
-+ (NSString*)insteadOfTheGame {
++ (NSArray<NSString*>*)insteadOfTheGame {
     // Zips of ours are told about by themselves.
     std::vector<std::string> besides;
     for (NSURL* pack in [self packs]) besides.push_back(pack.lastPathComponent.lowercaseString.UTF8String ?: "");
@@ -70,7 +70,9 @@ static NSURL* inside(NSURL* folder) {
     if (what.kind == rage::WrongFolder::Kind::Nothing) what = rage::whatIsInstead([self documents].fileSystemRepresentation, besides);
     if (what.kind == rage::WrongFolder::Kind::Nothing) return nil;
     rage::runlog::line("Instead of the game: %s", rage::nameOf(what.kind));
-    return [NSString stringWithUTF8String:rage::app::wrongFolderText(what, true).c_str()];
+    NSString* const title = [NSString stringWithUTF8String:rage::app::notHereTitle(what).c_str()];
+    NSString* const text = [NSString stringWithUTF8String:rage::app::wrongFolderText(what, true).c_str()];
+    return title && text ? @[ title, text ] : nil;  // the name of somebody's file may be written in any way
 }
 
 static NSString* const kUnpacked = @"RageUnpackedZips";
@@ -123,6 +125,12 @@ static BOOL isNamedAsOurs(NSURL* zip) { return [zip.lastPathComponent.lowercaseS
         return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
     }];
     return packs;
+}
+
++ (NSString*)uselessZips {
+    std::vector<rage::UselessZip> useless;
+    rage::findGameZips([self documents].fileSystemRepresentation, &useless);
+    return useless.empty() ? nil : [NSString stringWithUTF8String:rage::app::uselessZipsText(useless).c_str()];
 }
 
 + (NSArray<NSURL*>*)spareZips {

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "engine/audio/sound_emitters.h"
+#include "engine/core/memory.h"
 #include "tests/check.h"
 #include "tests/formats_data.h"
 
@@ -168,6 +169,7 @@ struct FakeSource : SoundSource {
         ++reads;
         const auto it = clips.find(std::string(name));
         if (it == clips.end()) return error = "none", false;
+        if (name == "huge") throw std::bad_alloc();
         clip = it->second;
         return true;
     }
@@ -940,6 +942,11 @@ TEST(library_cache_and_missing_recordings) {
     const auto missing = library.request("gone");
     library.waitForLoads();
     CHECK(missing->state() == SoundSample::State::Failed && library.lastError() == "gone: none");
+    // One that there is no memory for is one sound less, also in a thread of its own.
+    source->clips["huge"] = sine(1, 1, 0.1);
+    const auto huge = library.request("huge");
+    library.waitForLoads();
+    CHECK(huge->state() == SoundSample::State::Failed && library.lastError() == std::string("huge: ") + kNoMemory);
     // Without its thread it goes on as before once something is asked for.
     source->clips["late"] = sine(1, 1, 0.1);
     for (int i = 0; i < 2; ++i) library.rest();

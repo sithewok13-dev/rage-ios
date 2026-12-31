@@ -119,7 +119,7 @@ GameInput Monkey::thumbs(float dt) {
     // He came in by a door, and stands before it: it would be in and out all the time.
     if (in.use && played_ < came_ + 45 && transitionAt(g.world(), g.playerFeet(), g.yaw()) != kNoEntity) in.use = false;
     if (g.rising()) in.riseLeft = uint8_t(pick(5)), in.riseRight = uint8_t(pick(5));
-    if (const HudState h = g.rising() ? g.hud() : HudState(); h.rise.on && chance(0.7f)) in.riseLeft = h.rise.left, in.riseRight = h.rise.right, in.riseHold = h.rise.holding;
+    if (const HudState h = g.rising() ? g.hud() : HudState(); h.rise.on && chance(0.7f)) in.riseLeft = h.rise.left, in.riseRight = h.rise.right, in.riseHold = h.rise.aiming && chance(0.1f);
     return in;
 }
 

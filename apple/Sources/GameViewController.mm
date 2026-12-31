@@ -230,6 +230,8 @@ struct SavingTo {
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
+    NSString* _uselessZips;  // those in the app's folder that cannot be used, while the game is not complete
+    uint64_t _uselessState;  // of the folder, when they were seen
     NSArray<NSURL*>* _spareZips;  // what was in them is unpacked, and they take room
     size_t _othersInZips;         // files in them that are not of the game
     GameImport* _lookedAt;       // the folder that the panel is about, as long as that asks for something
@@ -245,6 +247,12 @@ struct SavingTo {
     NSString* _pagesSeen;              // what the simulator's GPU reads out of them
     CFTimeInterval _warned;            // when the system wanted memory back
     float _happensIn;
+    double _loadTakes;                 // so many seconds longer, for the check in the simulator
+    std::vector<std::string> _inLoad;  // what comes in the middle of the first one, see meddle
+    dispatch_semaphore_t _meddled;     // which waits until that is over
+    NSString* _meddledWith;            // what has come of it
+    int _loadsBegun;
+    BOOL _loadedAway;                  // the last one was over while the app was not in front
     int _loadsLeft, _loadsWait;           // see loadAgain
     NSMutableArray<NSNumber*>* _loads;    // MB in use after each
     GCVirtualController* _virtualPad;
@@ -254,7 +262,7 @@ struct SavingTo {
     CFTimeInterval _checkedAt;   // when the last look at the whole folder began
     int _checks;                 // of the whole folder, that are not over: they may unpack for minutes
     std::string _filesTold;      // to the log
-    BOOL _withoutZips;  // since the app was opened: one of them cannot be used
+    uint64_t _withoutZips;  // how the folder was when the player went on without one that cannot be used; a new one counts again
     __weak GCController* _padInUse;  // the one that was used last, as there may be several
     BOOL _awake;  // the screen is kept on, see updateSleep
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass, _blasts, _air;
@@ -376,7 +384,10 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
     for (NSString* what in [[args stringForKey:@"RageTestHappens"] componentsSeparatedByString:@","]) _happens.push_back(what.UTF8String);
-    _happened = @"";
+    _happened = _meddledWith = @"";
+    _loadTakes = std::clamp([args doubleForKey:@"RageTestLoadTakes"], 0.0, 60.0);
+    for (NSString* what in [[args stringForKey:@"RageTestInLoad"] componentsSeparatedByString:@","]) _inLoad.push_back(what.UTF8String);
+    if (!_inLoad.empty()) _meddled = dispatch_semaphore_create(0);
     _loadsLeft = int([args integerForKey:@"RageTestLoads"]), _loads = [NSMutableArray array];
     for (NSString* key in [[args stringForKey:@"RagePadKeys"] componentsSeparatedByString:@","]) _script.push_back(key.UTF8String);
     _scriptWait = 2;
@@ -426,7 +437,7 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
         } else if ([scene isEqualToString:@"rise"]) {
             _preview.dead = true, _preview.health = 0, _preview.prompt.clear(), _preview.way = false;
             _preview.title = "Defibrillator", _preview.text = "Swipe with both thumbs the way the arrows point", _preview.textPad = "Push both sticks the way the arrows point";
-            _preview.rise.on = _preview.rise.arrows = true, _preview.rise.left = 1, _preview.rise.right = 2, _preview.rise.pairs = 1, _preview.rise.time = 0.7f;
+            _preview.rise.on = _preview.rise.arrows = true, _preview.rise.left = 1, _preview.rise.right = 2, _preview.rise.charge = 0.4f, _preview.rise.time = 0.7f;
         } else if ([scene isEqualToString:@"talk"]) {
             _preview.title.clear(), _preview.text.clear();
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
@@ -1071,12 +1082,14 @@ static uint64_t ownState(uint64_t* bytes) {
         _slot = latest;
     }
     const std::string saveFile = app::slotFile([self saveFolder], _slot);
-    const BOOL withoutZips = _withoutZips;
+    const uint64_t wentOnAt = _withoutZips;
     const std::string language = [self language];
     dispatch_async(_loader, ^{
         // What changes from here on may not be seen below, so it is looked at again.
         const uint64_t before = ownState(nullptr);
+        const BOOL withoutZips = wentOnAt && wentOnAt == before;
         if (NSString* problem = withoutZips ? nil : [self unpackPacks]) {
+            const uint64_t after = ownState(nullptr);  // the others are unpacked by now
             dispatch_async(dispatch_get_main_queue(), ^{
                 --self->_checks;
                 self->_watch = FolderWatch(before);
@@ -1087,7 +1100,7 @@ static uint64_t ownState(uint64_t* bytes) {
                 [self->_panel addButton:@"Continue without it" primary:NO action:^{
                     GameViewController* me = weak;
                     if (!me) return;
-                    me->_withoutZips = YES;
+                    me->_withoutZips = after;
                     [me checkFolder];
                 }];
                 [self->_panel addButton:@"Explore the test level" primary:NO action:^{ [weak playTestLevel]; }];
@@ -1097,6 +1110,7 @@ static uint64_t ownState(uint64_t* bytes) {
         const uint64_t state = ownState(nullptr);
         NSURL* folder = [GameFolder find];
         NSArray<NSURL*>* const spare = [GameFolder spareZips];
+        NSString* const useless = withoutZips ? nil : [GameFolder uselessZips];
         size_t others = 0;
         for (NSURL* zip in spare) others += [GameFolder othersIn:zip];
         std::string note;
@@ -1134,7 +1148,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // The one for consoles may have files of the same names.
         if (levels.empty() && registry->hasReaders() && (!folder || rage::findInstallation(folder.fileSystemRepresentation).empty() ||
                                                          rage::whatIsInstead(folder.fileSystemRepresentation).kind == rage::WrongFolder::Kind::Console))
-            if (NSString* instead = [GameFolder insteadOfTheGame]) problem = instead, problemTitle = @"The game is not here yet";
+            if (NSArray<NSString*>* const instead = [GameFolder insteadOfTheGame]) problemTitle = instead[0], problem = instead[1];
         std::array<std::string, app::Settings::kDifficulties> names;
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());
@@ -1152,6 +1166,7 @@ static uint64_t ownState(uint64_t* bytes) {
             self->_storyProblem = storyProblem;
             self->_notHere = notHere;
             self->_languages = here.languages;
+            self->_uselessZips = notHere.empty() ? nil : useless, self->_uselessState = state;  // with nothing missing it does not matter
             self->_spareZips = spare, self->_othersInZips = others;
             self->_difficultyNames = names;
             [self showFolderPanel:problem titled:problemTitle checks:self->_checks waits:0];
@@ -1166,7 +1181,7 @@ static uint64_t ownState(uint64_t* bytes) {
     NSArray<NSURL*>* packs = [GameFolder packs];
     for (NSUInteger i = 0; i < packs.count; ++i) {
         NSString* title = [NSString stringWithFormat:@"Unpacking %lu of %lu", (unsigned long)i + 1, (unsigned long)packs.count];
-        NSString* note = @"Keep the app open. This happens once.";
+        NSString* note = @"Keep the app open. If it stops, it continues when you open the app again.";
         dispatch_async(dispatch_get_main_queue(), ^{
             [self showLoading];
             [self->_loadingView showTitle:title note:note fraction:0];
@@ -1242,7 +1257,7 @@ static uint64_t ownState(uint64_t* bytes) {
             facts.all = copy.all, facts.first = copy.first, facts.room = copy.room, facts.bytesPerSecond = copy.speed, facts.languages = copy.languages;
             for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
             for (NSString* f in copy.partly) facts.partly.push_back(f.UTF8String);
-            facts.files = copy.files, facts.device = deviceWord(), facts.zip = copy.zip, facts.noPictures = copy.noPictures, facts.stray = copy.stray;
+            facts.files = copy.files, facts.device = deviceWord(), facts.zip = copy.zip, facts.noPictures = copy.noPictures, facts.stray = copy.stray, facts.useless = copy.useless;
             if (const size_t left = [Diagnostics bytesFree]) facts.memory = left + [Diagnostics bytesInUse];
             const app::CopyOffer offer = app::copyOffer(facts);
             [me showPanel:str(offer.title) body:str(offer.body)];
@@ -1380,6 +1395,18 @@ static uint64_t ownState(uint64_t* bytes) {
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"RageTestStuck"]) return [self offerWayOutTo:"Name of a Level" lost:2000];
     if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) return [self showNotHere:"game/wasteland2/pit" file:file.UTF8String];
     BOOL readable = !_levels.empty();
+    if (NSString* const useless = readable ? _uselessZips : nil) {
+        [self showPanel:@"The game is not complete" body:useless];
+        [_panel addButton:@"Check again" primary:YES action:^{ [weak checkFolder]; }];
+        [_panel addButton:@"Continue without it" primary:NO action:^{
+            GameViewController* me = weak;
+            if (!me) return;
+            me->_withoutZips = me->_uselessState;
+            [me checkFolder];
+        }];
+        [_panel lastButtonGoesBack];
+        return;
+    }
     if (NSArray<NSURL*>* const zips = readable && _spareZips.count ? _spareZips : nil) {
         unsigned long long bytes = 0;
         for (NSURL* zip in zips) {
@@ -1398,7 +1425,7 @@ static uint64_t ownState(uint64_t* bytes) {
     }
     if (!_copyLater)
         if (GameImport* copy = [GameImport unfinished]) {
-            [self showPanel:@"Continue copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.\n\nFirst connect the drive, or make sure that the computer is awake."];
+            [self showPanel:@"Continue copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.\n\nIf the game is on a drive, connect it first. If it is on a computer, make sure that it is awake."];
             [_panel addButton:@"Continue" primary:YES action:^{ [weak offerCopy:copy]; }];
             [_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
             [_panel lastButtonGoesBack];
@@ -1781,6 +1808,29 @@ static uint64_t ownState(uint64_t* bytes) {
         play.pretend(what);
     }
     _happened = what;
+}
+
+// What nobody can press while a level loads, as nothing of it is shown, but two presses at once or a controller could ask for.
+// None of it may do anything: no second load, no other slot, nothing in front of the bar.
+- (void)meddle {
+    if (_inLoad.empty()) return;
+    const std::string what = _inLoad.front();
+    _inLoad.erase(_inLoad.begin());
+    const int slot = _slot, other = _slot == 0 ? 1 : 0, begun = _loadsBegun;
+    const auto campaign = _campaign;
+    const BOOL loads = _loading;
+    if (what == "again") [self continueCampaign:slot earlier:-1];
+    else if (what == "slot") [self continueCampaign:other earlier:-1];
+    else if (what == "new") [self newCampaign:other];
+    else if (what == "try") [self tryOut:"show"];
+    else if (what == "stuck") [self backToEntrance:0 of:slot];
+    else if (what == "menu") [self openMenu];
+    else if (what == "memory") [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];
+    const BOOL same = loads && _loading && _loadsBegun == begun && _slot == slot && _campaign == campaign && !_loadingView.hidden && _panel.hidden && _menuView.hidden && _film.hidden;
+    _meddledWith = [_meddledWith stringByAppendingFormat:@"%@%@%@", _meddledWith.length ? @"," : @"", @(what.c_str()), same ? @"" : loads ? @" CHANGED SOMETHING" : @" CAME TOO LATE"];
+    if (_inLoad.empty()) return void(dispatch_semaphore_signal(_meddled));
+    __weak GameViewController* weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{ [weak meddle]; });
 }
 
 // The simulator does not say how much memory is free, so nothing would ever come back. Half a second passes for a minute.
@@ -2254,6 +2304,11 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)loadLevel:(const LevelRegistry::Entry*)entry campaign:(std::shared_ptr<game::Campaign>)campaign then:(void (^)(void))done {
     if (_loading) return;
     _loading = YES;
+    _loadedAway = NO;
+    // The checks mean the levels of a game, not the room behind the menu, which comes first at every start.
+    if (campaign) ++_loadsBegun;
+    const double longer = campaign ? _loadTakes : 0;
+    dispatch_semaphore_t const meddled = campaign && !_inLoad.empty() ? _meddled : nil;
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self tellRun:_report.end()];
     runlog::forgetPeak();  // what is loaded now counts for the new level
@@ -2289,6 +2344,10 @@ static uint64_t ownState(uint64_t* bytes) {
             if (self->_loading) [self->_loadingView setPart:part done:done];
         });
     };
+    if (meddled) {
+        __weak GameViewController* weak = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ [weak meddle]; });
+    }
     dispatch_async(_loader, ^{
         runlog::guardThread();
         auto level = std::make_shared<Level>();
@@ -2333,6 +2392,9 @@ static uint64_t ownState(uint64_t* bytes) {
                 if (ok) runlog::line("Loading took: %s", scene.loadTimes.c_str());
                 if (!ok) level->play.reset();  // here, as it may have to wait for a thread of its own
             }
+            // Here, so that the app may be away when the GPU has its turn.
+            if (longer > 0) std::this_thread::sleep_for(std::chrono::duration<double>(longer));
+            if (meddled) dispatch_semaphore_wait(meddled, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC));
             if (ok) {
                 runlog::phase("Loading: copying to the GPU");
                 tell(Part::Graphics, 0);
@@ -2354,7 +2416,7 @@ static uint64_t ownState(uint64_t* bytes) {
         }, error);
         if (!ok) level->play.reset(), level->gpu.reset();
         dispatch_async(dispatch_get_main_queue(), ^{
-            self->_loading = NO;
+            self->_loading = NO, self->_loadedAway = self->_view.paused;
             std::string why = error;
             [self->_loadingView finish];
             if (level->play) level->play->apply(self->_settings);
@@ -2633,7 +2695,10 @@ static uint64_t ownState(uint64_t* bytes) {
     if (g.accept || g.decline) _preview.offer = false;
     if (game::HudState::Rise& r = _preview.rise; r.on) {
         r.leftDone |= g.riseLeft == r.left, r.rightDone |= g.riseRight == r.right;
-        if (r.arrows && r.leftDone && r.rightDone) r.arrows = false, r.holding = true, r.hold = 0.4f, _preview.text = "Hold with both thumbs, or longer with one", _preview.textPad = "Hold both triggers, or one for longer";
+        if (r.arrows && r.leftDone && r.rightDone) {
+            r.arrows = false, r.aiming = true, r.charge = 0.8f, r.light = 0.35f, r.mark = 0.7f;
+            _preview.text = "Tap when the light is in the ring", _preview.textPad = "Pull a trigger when the light is in the ring";
+        }
     }
     _previewBefore = g;
     MoveInput in;
@@ -2836,6 +2901,7 @@ static uint64_t ownState(uint64_t* bytes) {
             _haptics.reset();
         }
         if (!_settings.hints) hud.hintTitle.clear(), hud.hintTouch.clear(), hud.hintPad.clear();
+        else if (_settings.leftHanded) hud.hintTouch = app::forHand(std::move(hud.hintTouch), true);
         if (!_settings.subtitles) hud.subtitle.clear(), hud.speaker.clear();
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
@@ -3012,6 +3078,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // What was asked for, what the system says, and what may be in the way of going dark.
         @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
         @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_usingPad) ],
+        @"meddled" : _meddledWith ?: @"", @"loadsBegun" : @(_loadsBegun), @"loadedAway" : @(_loadedAway), @"slot" : @(_slot),
         @"way" : [self wayUp], @"loads" : _loads ?: @[],
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],

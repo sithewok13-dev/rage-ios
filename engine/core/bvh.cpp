@@ -1,6 +1,6 @@
 #include "engine/core/bvh.h"
 
-#include <numeric>
+#include <algorithm>
 
 namespace rage {
 
@@ -9,8 +9,17 @@ void TriangleBvh::build(std::vector<Vec3> vertices, std::vector<uint32_t> indice
     nodes_.clear();
     indices_.clear();
 
-    std::vector<Aabb> boxes;
-    std::vector<uint32_t> source;
+    // Moved about themselves, not numbers of them: each half is read from one end to the other, again and again.
+    struct Item {
+        Aabb box;
+        uint32_t source;
+    };
+    std::vector<Item> items;
+    struct Bounds {
+        Aabb box, centers;
+        void add(const Aabb& b) { box.add(b), centers.add(b.center()); }
+        void add(const Bounds& b) { box.add(b.box), centers.add(b.centers); }
+    } all;
     for (size_t i = 0; i + 2 < indices.size(); i += 3) {
         uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];
         size_t n = vertices_.size();
@@ -20,20 +29,18 @@ void TriangleBvh::build(std::vector<Vec3> vertices, std::vector<uint32_t> indice
         if (!(lengthSq(cross(vb - va, vc - va)) > 0)) continue;
         Aabb box;
         box.add(va), box.add(vb), box.add(vc);
-        boxes.push_back(box);
-        source.push_back(uint32_t(i));
+        items.push_back({box, uint32_t(i)});
+        all.add(box);
     }
-    if (boxes.empty()) return;
-
-    std::vector<uint32_t> order(boxes.size());
-    std::iota(order.begin(), order.end(), 0u);
+    if (items.empty()) return;
 
     struct Work {
         uint32_t node, first, count;
         int depth;
+        Bounds bounds;
     };
-    std::vector<Work> work{{0, 0, uint32_t(boxes.size()), 0}};
-    nodes_.reserve(boxes.size());
+    std::vector<Work> work{{0, 0, uint32_t(items.size()), 0, all}};
+    nodes_.reserve(items.size());
     nodes_.emplace_back();
     constexpr int kBins = 12;
     constexpr uint32_t kLeaf = 4;
@@ -41,12 +48,8 @@ void TriangleBvh::build(std::vector<Vec3> vertices, std::vector<uint32_t> indice
     while (!work.empty()) {
         Work w = work.back();
         work.pop_back();
-        Aabb box, centers;
-        for (uint32_t i = w.first; i < w.first + w.count; ++i) {
-            box.add(boxes[order[i]]);
-            centers.add(boxes[order[i]].center());
-        }
-        nodes_[w.node].box = box;
+        const Aabb& centers = w.bounds.centers;
+        nodes_[w.node].box = w.bounds.box;
         auto leaf = [&] { nodes_[w.node].first = w.first, nodes_[w.node].count = w.count; };
         if (w.count <= kLeaf || w.depth >= kMaxDepth - 2) {
             leaf();
@@ -56,21 +59,20 @@ void TriangleBvh::build(std::vector<Vec3> vertices, std::vector<uint32_t> indice
         Vec3 size = centers.max - centers.min;
         int axis = size.x > size.y ? (size.x > size.z ? 0 : 2) : (size.y > size.z ? 1 : 2);
         uint32_t mid = w.first + w.count / 2;
-        auto begin = order.begin() + w.first, end = begin + w.count;
+        const auto begin = items.begin() + w.first, end = begin + w.count;
+        Bounds sides[2];
         bool split = false;
         // Past half the depth limit fall back to median splits, which bound the depth.
         if (size[axis] > 0 && w.depth < kMaxDepth / 2) {
             struct Bin {
-                Aabb box;
+                Bounds bounds;
                 uint32_t count = 0;
             } bins[kBins];
             float scale = kBins / size[axis];
-            auto binOf = [&](uint32_t t) {
-                return std::min(kBins - 1, int((boxes[t].center()[axis] - centers.min[axis]) * scale));
-            };
+            auto binOf = [&](Vec3 center) { return std::min(kBins - 1, int((center[axis] - centers.min[axis]) * scale)); };
             for (auto it = begin; it != end; ++it) {
-                Bin& b = bins[binOf(*it)];
-                b.box.add(boxes[*it]);
+                Bin& b = bins[binOf(it->box.center())];
+                b.bounds.add(it->box);
                 ++b.count;
             }
             auto area = [](const Aabb& b) {
@@ -78,42 +80,46 @@ void TriangleBvh::build(std::vector<Vec3> vertices, std::vector<uint32_t> indice
                 return b.valid() ? d.x * d.y + d.y * d.z + d.z * d.x : 0.0f;
             };
             float rightCost[kBins] = {};
-            Bin acc;
+            struct {
+                Aabb box;
+                uint32_t count = 0;
+            } acc;
             for (int i = kBins - 1; i > 0; --i) {
-                acc.box.add(bins[i].box), acc.count += bins[i].count;
+                acc.box.add(bins[i].bounds.box), acc.count += bins[i].count;
                 rightCost[i] = area(acc.box) * acc.count;
             }
-            acc = Bin();
+            acc = {};
             float best = FLT_MAX;
             int bestBin = -1;
             for (int i = 0; i < kBins - 1; ++i) {
-                acc.box.add(bins[i].box), acc.count += bins[i].count;
+                acc.box.add(bins[i].bounds.box), acc.count += bins[i].count;
                 float cost = area(acc.box) * acc.count + rightCost[i + 1];
                 if (acc.count && acc.count < w.count && cost < best) best = cost, bestBin = i;
             }
             if (bestBin >= 0) {
-                auto it = std::partition(begin, end, [&](uint32_t t) { return binOf(t) <= bestBin; });
-                mid = uint32_t(it - order.begin());
+                auto it = std::partition(begin, end, [&](const Item& t) { return binOf(t.box.center()) <= bestBin; });
+                mid = uint32_t(it - items.begin());
+                for (int i = 0; i < kBins; ++i)
+                    if (bins[i].count) sides[i > bestBin].add(bins[i].bounds);
                 split = true;
             }
         }
         if (!split) {
-            std::nth_element(begin, order.begin() + mid, end, [&](uint32_t a, uint32_t b) {
-                return boxes[a].center()[axis] < boxes[b].center()[axis];
-            });
+            std::nth_element(begin, items.begin() + mid, end, [&](const Item& a, const Item& b) { return a.box.center()[axis] < b.box.center()[axis]; });
+            for (uint32_t i = 0; i < w.count; ++i) sides[w.first + i >= mid].add(begin[i].box);
         }
         uint32_t child = uint32_t(nodes_.size());
         nodes_.emplace_back();
         nodes_.emplace_back();
         nodes_[w.node].first = child;
         nodes_[w.node].count = 0;
-        work.push_back({child, w.first, mid - w.first, w.depth + 1});
-        work.push_back({child + 1, mid, w.first + w.count - mid, w.depth + 1});
+        work.push_back({child, w.first, mid - w.first, w.depth + 1, sides[0]});
+        work.push_back({child + 1, mid, w.first + w.count - mid, w.depth + 1, sides[1]});
     }
 
-    indices_.resize(order.size() * 3);
-    for (size_t i = 0; i < order.size(); ++i)
-        for (int k = 0; k < 3; ++k) indices_[i * 3 + k] = indices[source[order[i]] + k];
+    indices_.resize(items.size() * 3);
+    for (size_t i = 0; i < items.size(); ++i)
+        for (int k = 0; k < 3; ++k) indices_[i * 3 + k] = indices[items[i].source + k];
     nodes_.shrink_to_fit(), vertices_.shrink_to_fit();
 }
 

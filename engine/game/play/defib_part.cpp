@@ -1,11 +1,15 @@
 // The defibrillator of the player's suit. Whoever falls while it is charged has some seconds to get up again where he
-// lies: the thumbs follow a few pairs of arrows, then both hold on. The better it goes the more health he gets, and
-// whoever stands close gets the shock. Without a charge, too late, or after what the data excludes it is a death like any.
+// lies: each thumb follows its own arrows, which charges it, and then he taps when a light is on its mark. The more charge
+// and the better the aim, the more health he gets, and whoever stands close gets the shock. Without a charge, or after what
+// the data excludes, it is a death like any; once it has begun he gets up in any case.
 //
-// From the data: how long it takes to charge, the damage of the shock and its reach, the upgrades, the sounds, and what
-// it is no help against (ignoreDefib). That there are arrows first and both hands after is as in the original; how
-// many, how long they stay and how much health comes back for it are guesses.
+// From the data: how long it takes to recharge, the damage of the shock and its reach, the upgrades, the sounds, and what
+// it is no help against (ignoreDefib). From the original's own screen for it (swf/defib): all the numbers under "its rules".
+// There a stick is pushed and then its trigger is pulled, and at last both triggers at once; here a swipe is enough for the
+// first and any thumb for the last, as there is nothing to feel on glass, and some have one hand only. How long he waits
+// before it begins, how slow all else goes and how he is spared afterwards are guesses.
 #include <algorithm>
+#include <cmath>
 
 #include "engine/game/play/bandit.h"
 #include "engine/game/play/part.h"
@@ -16,15 +20,23 @@ namespace {
 constexpr float kSlow = 0.35f;                      // how fast all else goes on meanwhile
 constexpr float kSecond = 1.0f / kTicksPerSecond / kSlow;  // of the player's time, in each step
 constexpr float kFull = 100;                        // of the charge that one time takes
-constexpr float kFall = 0.7f, kFirstFall = 3.0f;    // until the arrows come; the first time there is something to read
-constexpr float kArrows = 8, kHolding = 4;          // seconds for each part; the sound that goes with it lasts ten
-constexpr float kHold = 0.9f;                       // both hands down for so long; whoever has only one: twice that
-constexpr int kPairs = 3;
-constexpr float kQuick = 2.5f;                      // whoever needs no longer gets all of the health
-constexpr float kLeast = 0.25f, kForError = 0.12f;  // of the health: at least, and less for each wrong way
+constexpr float kFall = 0.7f, kFirstFall = 8.0f;    // until the arrows come; the first time there is something to read, and a swipe ends that
+// Its rules.
+constexpr float kArrows = 8;                        // seconds for charging, or until it is full
+constexpr float kRight = 0.08f, kWrong = 0.04f;     // of a full charge: what a right way adds and a wrong one takes
+constexpr float kIdle = 2;                          // whoever adds nothing for so long loses as much as by a wrong one
+constexpr float kPlaces = 50, kPace = 60;           // the light goes to and fro over so many, so many a second
+constexpr float kNear = 5, kFar = 25;               // so many beside the mark: all of the charge, most of it, and beyond half
+constexpr float kMost = 0.75f, kHalf = 0.5f;
+constexpr float kWaits = 2, kFades = 0.6f;          // then the charge goes, so much a second
+constexpr float kLeast = 0.1f;                      // of the health
+
+constexpr float kReady = 0.4f;                      // the last swipe is no tap yet
+constexpr float kFlash = 0.18f, kWrongFor = 0.4f;   // how long a right and a wrong way are to be seen
 constexpr float kPeace = 1.5f;                      // on his feet again, nobody hits him for a moment
 constexpr float kShocked = 3;                       // how long those who live through it are out of it
 constexpr uint64_t kBeat = 1ull << 55;  // owner of its sound
+constexpr const char* kRightSound = "ui/defib/select";
 constexpr const char* kUsed = "engine/defib_used";  // kept with the campaign, as nothing there means a full one
 constexpr const char* kKnown = "engine/defib_known";
 
@@ -62,9 +74,8 @@ class DefibPart : public GamePart {
         enter(Stage::Fall, known ? kFall : kFirstFall);
         first_ = !known, known_ = true;
         if (g.story()) g.story()->setGameState(kKnown, 1);
-        pair_ = errors_ = 0, taken_ = hold_ = 0, wrong_ = 0;
-        before_[0] = before_[1] = 0;
-        ways(g);
+        charge_ = 0, idle_ = 0;
+        for (int i = 0; i < 2; ++i) before_[i] = way_[i] = 0, good_[i] = wrong_[i] = 0, turn(g, i);
         g.rising(true, kSlow);
         g.sound(beep_, g.playerEye(), kBeat);  // it goes on by itself
         g.log("defibrillator: begins");
@@ -81,33 +92,36 @@ class DefibPart : public GamePart {
             return;
         }
         if (g.playerAlive()) return end(g);  // somebody else brought him back
-        left_ -= kSecond, wrong_ = std::max(0.0f, wrong_ - kSecond);
+        left_ -= kSecond;
+        for (float* t : {&good_[0], &good_[1], &wrong_[0], &wrong_[1]}) *t = std::max(0.0f, *t - kSecond);
         const uint8_t now[2] = {in.riseLeft, in.riseRight};
         switch (stage_) {
         case Stage::None: break;
         case Stage::Fall:
-            if (left_ <= 0) enter(Stage::Arrows, kArrows);
+            if (left_ <= 0 || (whole_ - left_ > kFall && (now[0] || now[1]))) enter(Stage::Arrows, kArrows);
             break;
         case Stage::Arrows:
-            taken_ += kSecond;
+            idle_ += kSecond;
             for (int i = 0; i < 2; ++i) {
                 // A stick has to come back before it counts again.
-                if (now[i] == 0 || now[i] == before_[i] || done_[i]) continue;
-                if (now[i] == way_[i]) done_[i] = true;
-                else ++errors_, wrong_ = 0.4f;
+                if (now[i] == 0 || now[i] == before_[i]) continue;
+                if (now[i] == way_[i]) add(kRight), idle_ = 0, good_[i] = kFlash, wrong_[i] = 0, turn(g, i), g.sound(kRightSound, g.playerEye());
+                else add(-kWrong), wrong_[i] = kWrongFor;
             }
-            if (done_[0] && done_[1]) {
-                if (++pair_ >= kPairs) enter(Stage::Hold, kHolding);
-                else ways(g);
-            } else if (left_ <= 0) {
-                miss(g);
+            if (idle_ > kIdle) add(-kWrong), idle_ = 0;
+            if (left_ <= 0 && charge_ <= 0) return rise(g, kLeast);  // nothing to aim for
+            if (charge_ >= 1 || left_ <= 0) {
+                enter(Stage::Aim, 1);
+                began_ = g.riseTime(), g.takeRiseTap();
+                mark_ = float(1 + g.rng()() % uint32_t(kPlaces));
             }
             break;
-        case Stage::Hold:
-            hold_ = in.riseHold ? hold_ + kSecond : in.riseHalf ? hold_ + kSecond / 2 : std::max(0.0f, hold_ - 2 * kSecond);
-            if (hold_ >= kHold) rise(g);
-            else if (left_ <= 0) miss(g);
+        case Stage::Aim: {
+            const float tap = float(g.takeRiseTap() - began_), time = float(g.riseTime() - began_);
+            if (tap >= kReady) fire(g, tap);
+            else if (chargeAt(time) <= 0) fire(g, time);  // he waited for too long
             break;
+        }
         }
         before_[0] = now[0], before_[1] = now[1];
     }
@@ -121,19 +135,20 @@ class DefibPart : public GamePart {
         h.defib = h.defibs > 0 ? 1 : clampf((most_ - used_) / kFull, 0, 1);
         if (stage_ == Stage::None || g.playerAlive()) return;
         HudState::Rise& r = h.rise;
-        r.on = true, r.arrows = stage_ == Stage::Arrows, r.holding = stage_ == Stage::Hold;
-        r.left = way_[0], r.right = way_[1], r.leftDone = done_[0], r.rightDone = done_[1], r.wrong = wrong_ > 0;
-        r.pair = pair_, r.pairs = kPairs;
-        r.time = clampf(left_ / whole_, 0, 1), r.hold = clampf(hold_ / kHold, 0, 1);
+        const float time = float(g.riseTime() - began_);
+        r.on = true, r.arrows = stage_ == Stage::Arrows, r.aiming = stage_ == Stage::Aim;
+        r.left = way_[0], r.right = way_[1], r.leftDone = good_[0] > 0, r.rightDone = good_[1] > 0, r.leftWrong = wrong_[0] > 0, r.rightWrong = wrong_[1] > 0;
+        r.time = clampf(left_ / whole_, 0, 1), r.charge = r.aiming ? chargeAt(time) : charge_;
+        if (r.aiming) r.light = lightAt(time) / kPlaces, r.mark = mark_ / kPlaces;
         h.title = "Defibrillator";
-        if (stage_ == Stage::Hold) h.text = "Hold with both thumbs, or longer with one", h.textPad = "Hold both triggers, or one for longer";
+        if (stage_ == Stage::Aim) h.text = "Tap when the light is in the ring", h.textPad = "Pull a trigger when the light is in the ring";
         else h.text = "Swipe with both thumbs the way the arrows point", h.textPad = "Push both sticks the way the arrows point";
         if (stage_ == Stage::Fall && first_) {
-            for (std::string* t : {&h.text, &h.textPad}) *t = "Your suit can bring you back. " + *t + (t == &h.text ? ", then hold both." : ", then hold both triggers.") + " The faster you are, the more health you get.";
+            for (std::string* t : {&h.text, &h.textPad}) *t = "Your suit can bring you back. " + *t + ", again and again. That charges it. Then " + (t == &h.text ? "tap" : "pull a trigger") + " when the light is in the ring.";
         }
     }
 
-    enum class Stage : uint8_t { None, Fall, Arrows, Hold };
+    enum class Stage : uint8_t { None, Fall, Arrows, Aim };
 
     void enter(Stage s, float seconds) { stage_ = s, left_ = whole_ = seconds; }
     void end(Game& g) {
@@ -141,13 +156,24 @@ class DefibPart : public GamePart {
         g.silence(kBeat);
         g.rising(false, 1);
     }
-    void miss(Game& g) {
-        g.log("defibrillator: too late");
-        end(g);
+    void add(float share) { charge_ = clampf(charge_ + share, 0, 1); }
+
+    // Never the same way again: his thumb is there already.
+    void turn(Game& g, int side) {
+        const uint8_t was = way_[side];
+        while (way_[side] == was) way_[side] = uint8_t(1 + g.rng()() % 4);
     }
 
-    void ways(Game& g) {
-        for (int i = 0; i < 2; ++i) way_[i] = uint8_t(1 + g.rng()() % 4), done_[i] = false;
+    // So many seconds after the light began.
+    static float lightAt(float time) {
+        const float way = std::fmod(std::max(0.0f, time) * kPace, 2 * kPlaces);
+        return way > kPlaces ? 2 * kPlaces - way : way;
+    }
+    float chargeAt(float time) const { return std::max(0.0f, charge_ - std::max(0.0f, time - kWaits) * kFades); }
+
+    void fire(Game& g, float time) {
+        const float off = std::fabs(lightAt(time) - mark_);
+        rise(g, std::max(kLeast, chargeAt(time) * (off <= kNear ? 1 : off < kFar ? kMost : kHalf)));
     }
 
     // What he has by now.
@@ -177,9 +203,7 @@ class DefibPart : public GamePart {
         return true;
     }
 
-    void rise(Game& g) {
-        const float late = clampf((taken_ - kQuick) / (kArrows - kQuick), 0, 1);
-        const float share = std::max(kLeast, 1 - (1 - kLeast) * late - kForError * float(errors_));
+    void rise(Game& g, float share) {
         used_ += kFull;
         if (g.story()) g.story()->setGameState(kUsed, int(std::ceil(used_)));
         end(g);
@@ -204,10 +228,10 @@ class DefibPart : public GamePart {
     uint32_t ticks_ = 0;
     std::string beep_, zap_;
     Stage stage_ = Stage::None;
-    float left_ = 0, whole_ = 1, taken_ = 0, hold_ = 0, wrong_ = 0;
-    int pair_ = 0, errors_ = 0;
+    float left_ = 0, whole_ = 1, charge_ = 0, idle_ = 0, mark_ = 0;
+    double began_ = 0;  // when the light did
     uint8_t way_[2] = {}, before_[2] = {};
-    bool done_[2] = {};
+    float good_[2] = {}, wrong_[2] = {};
 };
 
 }  // namespace
