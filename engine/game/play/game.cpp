@@ -670,9 +670,12 @@ void Game::stepWedged(float wish) {
     const Aabb gap = w.search.reached();
     Vec3 best;
     float least = FLT_MAX;
-    for (int i = 0; i < 24; ++i) {
+    NavScratch search;
+    // First what no invisible wall is before; he may have got in there past the end of one. Then only where the way goes on.
+    for (int i = 0; i < 48 && (i != 24 || (least == FLT_MAX && guide_.known())); ++i) {
+        const bool past = i >= 24;
         const float a = float(i % 8) * kPi / 4;
-        const NavHit floor = assets_.nav.nearest(here + Vec3{std::cos(a), std::sin(a), 0} * float(60 + 60 * (i / 8)), 120);
+        const NavHit floor = assets_.nav.nearest(here + Vec3{std::cos(a), std::sin(a), 0} * float(60 + 60 * (i % 24 / 8)), 120);
         if (!floor) continue;
         const Vec3 to = floor.position + Vec3{0, 0, 2};
         const float far = length(to - here);
@@ -681,7 +684,9 @@ void Game::stepWedged(float wish) {
         TraceHit hit;
         if (same || far >= least || std::fabs(to.z - here.z) > 130 || solid.deepest(tuning_.capsule, to, 1, c)) continue;
         const Vec3 over{here.x, here.y, std::max(here.z, to.z) + 60};
-        if (solids_->trace(here + Vec3{0, 0, 40}, over, kContentsSolid, hit) || solids_->trace(over, {to.x, to.y, over.z}, kContentsSolid | kContentsPlayerClip, hit)) continue;
+        if (solids_->trace(here + Vec3{0, 0, 40}, over, kContentsSolid, hit) || solids_->trace(over, {to.x, to.y, over.z}, past ? kContentsSolid : kContentsSolid | kContentsPlayerClip, hit)) continue;
+        NavPath path;
+        if (past && (!assets_.nav.findPath(to, wayForPlace_, NavOptions(), search, path) || !path.complete)) continue;
         best = to, least = far;
     }
     if (least == FLT_MAX) {
