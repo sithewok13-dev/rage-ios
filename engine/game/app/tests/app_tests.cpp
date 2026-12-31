@@ -1580,6 +1580,10 @@ TEST(touch_buttons_fit_for_both_hands) {
     CHECK_NEAR(l.scale, 1, 1e-6);
     CHECK_NEAR(l.button[int(TouchButton::Fire)].middle.x, 956 - 62 - 14 - 58, 1e-3);
     CHECK_NEAR(l.button[int(TouchButton::Fire)].middle.y, 440 - 21 - 14 - 108, 1e-3);
+    // The texts below have all of the room up to the buttons, not only half of the screen.
+    CHECK(l.textTo > 580 && layTouch({956, 440, 62, 0, 62, 21}, 1, true, 60).textFrom < 376);
+    const TouchLayout s = layTouch({667, 375, 0, 0, 0, 0}, 1, false, 60);
+    CHECK(s.textTo - s.textFrom > 205);
 }
 
 TEST(health_and_ammo_stay_where_they_were_if_there_is_room) {
