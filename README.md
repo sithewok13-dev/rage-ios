@@ -1,8 +1,13 @@
 # Serenity Now
 
 Serenity Now is an app for iPhone and iPad that plays RAGE, the game from 2011, from your own copy of it. The engine is written
-new, in C++17 and Metal. This repository has no files of the game, and the app comes without it: you need the version for
+new, in C++17 and Metal. This repository has no files of the game (only a few screenshots), and the app comes without it: you need the version for
 Windows, for example from Steam. Not RAGE 2.
+
+![A buggy on a dirt road in the wasteland, with the ruined city ahead](docs/screenshots/2-wasteland.jpg)
+
+Pictures from the engine running on a computer, so without the touch buttons. The game and its art are id Software's.
+More of them are in [docs/screenshots](docs/screenshots).
 
 - **What works, and what does not:** the story from the start to the end, with its side jobs, races, shops and small games, by
   touch or with a controller. A program that plays by itself has finished it; perhaps nobody has done so by hand yet. It was
