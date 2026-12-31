@@ -1777,13 +1777,14 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 415: Not enough money
 - 437: Tombstones
 - 444: pays title
-- 444: Your bet back, plus
+- 444: You get back
 - 445: after 1 roll
 - 445: after 2 rolls
 - 445: after 3 rolls
 - 462: Mutant
 - 469: Each crosshair kills one mutant. Get all four before they reach the sheriff.
 - 472: All four are down. You get
+- 472: All four are down. You get your … back.
 - 473: They got the sheriff. You lost your
 - 474: still coming. Roll
 - 474: of 3.
