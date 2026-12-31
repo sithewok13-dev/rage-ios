@@ -138,6 +138,8 @@ const char* kUsage =
     "                 of them, a line each, for heard.py; not together with --asks\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --phone        the sound as for the loudspeaker of a phone, not for headphones\n"
+    "  --jumps        what jumps on the way where a shape for another distance is taken: drawn twice at every 12th step, and saved\n"
+    "                 as jump_*a.png and b.png if it is much\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
     "  --brightness B as in the settings: 0.7 to 1.5, usually 1\n"
@@ -1504,6 +1506,7 @@ public:
                 inFilm = false;
             }
         }
+        if (jumps > 0 && steps % jumps == 0) measureJumps();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
             std::snprintf(name, sizeof name, "film_%04d", filmed++);
@@ -1589,7 +1592,7 @@ public:
         p.time = time;
         p.dynamic = &frame;
         p.quality = quality, p.quality.calm = calm, p.quality.brightness = brightness, p.quality.focus = focus;
-        p.decoded = &decoded;
+        p.decoded = &decoded, p.chosenFrom = chosenFrom;
         if (hideBehindWalls) p.walls = &walls, walls.wake();
         const PageStreamer::View view = streamingView(p);
         DynamicDraws draws;
@@ -1649,6 +1652,49 @@ public:
         }
         return renderSoftware(scene, p, nullptr, pages.get());
     }
+
+    // The same moment drawn twice: with the shapes for the distance chosen from here, and from where the eye was the last
+    // time. What differs is what jumps on the way, and nothing else.
+    void measureJumps() {
+        const GameView v = game->picture();
+        const Vec3 was = lastChosen;
+        lastChosen = v.eye;
+        const float way = length(v.eye - was);
+        if (way < 0.01f || way > 1500 || game->hud().fade > 0) return;
+        game->draw(frame), frame.viewModel.clear(), frame.sprites.clear();
+        RenderStats r;
+        const bool walls = hideBehindWalls;
+        hideBehindWalls = false;
+        const Image now = paint(v, frame, time(), 640, 360, r);
+        chosenFrom = &was;
+        const Image before = paint(v, frame, time(), 640, 360, r);
+        chosenFrom = nullptr, hideBehindWalls = walls;
+        constexpr uint32_t kCell = 16;
+        size_t all = 0, most = 0;
+        uint32_t x = 0, y = 0;
+        for (uint32_t cy = 0; cy + kCell <= 360; cy += kCell)
+            for (uint32_t cx = 0; cx < 640; cx += kCell) {
+                size_t n = 0;
+                for (uint32_t j = cy; j < cy + kCell; ++j)
+                    for (uint32_t i = cx; i < cx + kCell; ++i) {
+                        const uint8_t *a = now.pixel(i, j), *b = before.pixel(i, j);
+                        n += std::abs(a[0] * 54 + a[1] * 183 + a[2] * 19 - b[0] * 54 - b[1] * 183 - b[2] * 19) >= 24 * 256;
+                    }
+                all += n;
+                if (n > most) most = n, x = cx + kCell / 2, y = cy + kCell / 2;
+            }
+        if (!all) return;
+        const float share = float(all) / (640 * 360) * 100;
+        std::printf("%8.2f  jump %.3f %% of the picture, most at %u,%u %.0f %%, on %.0f units of way, from %.0f,%.0f,%.0f yaw %.1f, before %.0f,%.0f,%.0f\n", time(), double(share), x, y, double(most) / (kCell * kCell) * 100, double(way),
+                    double(v.eye.x), double(v.eye.y), double(v.eye.z), double(v.yaw * 180 / kPi), double(was.x), double(was.y), double(was.z));
+        if (most < kCell * kCell / 4 && share < 0.3f) return;
+        char name[48];
+        std::snprintf(name, sizeof name, "jump_%06.0f_", time() * 100);
+        writePng(out + "/" + name + "a.png", before), writePng(out + "/" + name + "b.png", now);
+    }
+    int jumps = 0;
+    Vec3 lastChosen;
+    const Vec3* chosenFrom = nullptr;
 
     void flicker(const std::string& name, double seconds) {
         GameView v = game->picture();
@@ -2186,6 +2232,7 @@ int main(int argc, char** argv) {
         else if (o == "--stages") s.stages = std::make_unique<Stages>();
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
+        else if (o == "--jumps") s.jumps = 12;
         else if (o == "--calm") s.calm = true;
         else if (o == "--brightness") s.brightness = float(std::atof(next()));
         else if (o == "--warm") s.warm = std::clamp(std::atoi(next()), 0, 6);
@@ -2224,7 +2271,7 @@ int main(int argc, char** argv) {
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
-    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || loads;
+    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || s.jumps || loads;
 #ifdef __linux__
     for (int k = 3; k < i; ++k) {
         const std::string o = argv[k];

@@ -33,6 +33,7 @@ struct RenderParams {
     const DynamicFrame* dynamic = nullptr;
     std::map<uint32_t, std::shared_ptr<const void>>* decoded = nullptr;  // keeps the textures of this scene for the next picture
     float minSize = kMinDrawSize;
+    const Vec3* chosenFrom = nullptr;  // from where the shapes for the distance are chosen; null: the eye
     Occluders* walls = nullptr;  // built for the scene; null: what they hide is drawn too
     float time = 0;  // seconds, for water
     const Look* look = nullptr;  // null: the one of the place where the eye is
