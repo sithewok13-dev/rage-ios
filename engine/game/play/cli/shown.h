@@ -4,18 +4,28 @@
 #pragma once
 #include <algorithm>
 #include <cstdio>
+#include <set>
 #include <string>
 
+#include "engine/game/app/pad_names.h"
 #include "engine/game/play/game.h"
 
 namespace rage::game {
 
 class Shown {
 public:
-    void step(Game& game, const std::string& place) {
+    // `pad`: as somebody with a controller reads it, and whether any of it speaks of the glass.
+    void step(Game& game, const std::string& place, bool pad = false) {
         constexpr float kStep = 1.0f / 60, kHurtLately = 3;
         if (place != place_) finish(), place_ = place, objective_ = way_ = prompt_ = "-", nearest_ = meters_ = 1e9f;
-        const HudState h = game.hud();
+        HudState h = game.hud();
+        if (pad) {
+            h.hintTouch = app::padWords(h.hintPad, app::PadKind::Xbox);
+            if (!h.textPad.empty()) h.text = h.textPad;
+            for (const std::string* t : {&h.title, &h.text, &h.hintTouch, &h.prompt, &h.offerText, &h.objective})
+                for (const char* const word : {"[", "tap ", "Tap ", "wipe", "thumb", "(bag)", "(hand)", "(crosshair)", "arrow)", "finger", "button (", "screen"})
+                    if (t->find(word) != std::string::npos && glass_.insert(*t).second) std::printf("SHOWN %7.0f %6.0f         OF THE GLASS: %s\n", double(all_), double(here_), t->c_str());
+        }
         all_ += kStep, here_ += kStep;
         fight_ = h.wayWaits || h.hurt > 0.3f ? kHurtLately : std::max(0.0f, fight_ - kStep);
         const bool free = game.phase() == Game::Phase::Playing && game.playerAlive() && !game.screen() && !h.film && !h.offer;
@@ -67,6 +77,7 @@ private:
     }
 
     std::string place_, objective_, way_, prompt_, over_, hint_, offer_, nearFor_;
+    std::set<std::string> glass_;
     float all_ = 0, here_ = 0, fight_ = 0, hintFor_ = 0, lost_ = 0, stays_ = 0, nearest_ = 1e9f, meters_ = 1e9f, last_ = 0;
     Vec3 at_;
 };

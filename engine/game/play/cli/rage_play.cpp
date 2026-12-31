@@ -57,6 +57,7 @@
 #include "engine/game/play/cli/gun_table.h"
 #include "engine/game/play/cli/race_life.h"
 #include "engine/game/play/cli/car_stranger.h"
+#include "engine/game/play/cli/made_up_pad.h"
 #include "engine/game/play/cli/shown.h"
 #include "engine/game/play/cli/stranger.h"
 #include "engine/game/play/credits.h"
@@ -174,6 +175,7 @@ const char* kUsage =
     "                 stands (still while he shoots, and never hides), empties (each magazine at whoever he sees), nodefib,\n"
     "                 doors (his only save is that of the way in: whoever falls begins the level again; needs --save),\n"
     "                 nofists (does not strike when nothing is left to fire), newcomer (does not know that a great enemy has weak spots)\n"
+    "  --pad          the bot has nothing but a controller, see made_up_pad.h; with --shown the texts are those for it\n"
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --shuts-within FAR  with --falls-behind: how near that is, 1500 units if not given; a script may shut a door far behind him\n"
@@ -596,6 +598,8 @@ public:
     bool ledger = false, companyToo = false;
     Company company;
     std::optional<Shown> shown;
+    std::optional<MadeUpPad> pad;
+    const Screen* reached = nullptr;
     Deeds deeds;            // over all runs with the same file, or of this run
     std::string deedsFile;
     void account() {
@@ -1442,6 +1446,14 @@ public:
         const bool alive = game->playerAlive();
         const double before = time();
         if (oneThumb) in = thumb.step(in, game->driving(), game->climbing(), 1.0f / kTicksPerSecond);
+        if (pad) {
+            in = pad->step(in, *game, 1.0f / kTicksPerSecond);
+            if (Screen* const open = game->screen(); open != reached) {
+                reached = open;
+                if (open)
+                    for (const std::string& id : outOfReach(*open, {874, 402})) std::printf("%8.2f  NOT WITH A CONTROLLER: %s\n", time(), id.c_str());
+            }
+        }
         falls.before(*game);
         if (sums) {
             for (const float v : {in.forward, in.right, in.yaw, in.pitch, in.throttle}) pressed = hashBytes(&v, sizeof v, pressed);
@@ -1481,7 +1493,7 @@ public:
         flush();
         if (log) falls.after(*game);
         if (watcher) watcher->step(*game);
-        if (shown) shown->step(*game, campaign ? campaign->map() : level);
+        if (shown) shown->step(*game, campaign ? campaign->map() : level, pad.has_value());
         if (asks && steps % 7 == 0) askAll();
         if (collects > 0 && log && steps % 150 == 0) cardWays();
         if (ledger && steps % 6 == 0) account();
@@ -2306,6 +2318,7 @@ int main(int argc, char** argv) {
         else if (o == "--files") s.files = true;
         else if (o == "--doings") s.doingsToo = true;
         else if (o == "--shown") s.shown.emplace();
+        else if (o == "--pad") s.pad.emplace();
         else if (o == "--wary") s.wary = true;
         else if (o == "--habit") s.habits.insert(next());
         else if (o == "--able" || o == "--careful") s.able = true;
@@ -2967,6 +2980,11 @@ int main(int argc, char** argv) {
             const Gun& gun = s.game->gun();
             const float slow = std::max(0.01f, 1 + (gun.zoomTurn() - 1) * gun.zoom());  // as aiming makes turning
             in.yaw = std::remainder(yaw, 2 * kPi) / slow, in.pitch = pitch / slow;
+            // A stick needs its time for it.
+            if (s.pad) {
+                const float toYaw = s.game->yaw() + yaw, toPitch = s.game->pitch() + pitch;
+                for (int i = 0; i < 240 && std::fabs(std::remainder(toYaw - s.game->yaw(), 2 * kPi)) + std::fabs(toPitch - s.game->pitch()) > 0.01f; ++i) s.step(in), in.yaw = std::remainder(toYaw - s.game->yaw(), 2 * kPi) / slow, in.pitch = (toPitch - s.game->pitch()) / slow;
+            }
             s.step(in);
         } else if (c == "fire") {
             for (int n = int(number(1)); n > 0; --n) press(&GameInput::fire), run(0.12f, {});
