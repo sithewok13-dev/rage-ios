@@ -453,6 +453,46 @@ TEST(an_engineer_builds_sturdier_ones) {
     CHECK(stands());
 }
 
+TEST(what_an_engineer_built_stays_so_when_it_is_hit_and_saved) {
+    for (const bool engineer : {true, false}) {
+        Yard r;
+        r.files["inventoryitem/deployable/turret"] = "{ edit = { maxCount = 9; entityDef = \"prop/turret\"; boostEntityDef = \"prop/better\"; } }";
+        r.files["entitydef/prop/better"] = "{ class = \"idTurret\"; edit = { health = 900; } }";
+        r.files["playerarmor/playerarmor/fitter"] = "{ edit = { engineerBoost = true; } }";
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        r.game->give("deployable/turret", 1);
+        if (engineer) r.game->give("playerarmor/fitter", 1);
+        r.run(0.3);
+        CHECK(r.game->useItem("deployable/turret"));
+        r.run(0.2);
+        const auto hit = [&](float with) {
+            CHECK(r.game->targets().size() == 1);
+            if (r.game->targets().empty()) return;
+            Target& t = *r.game->targets().back();
+            r.game->strikeTarget(t, {with, kHarmHealth}, t.middle(), {1, 0, 0}, kNoEntity);
+            r.run(0.1);
+        };
+        hit(engineer ? 860 : 30);  // now less is left of it than a plain one has
+        for (int i = 0; i < 2; ++i) {
+            r.game->store();
+            const std::vector<uint8_t> bytes = story.save(r.game->world());
+            std::string error;
+            CHECK(story.load(bytes, error) && r.start("", o));
+            r.run(0.1);
+        }
+        CHECK(r.game->targets().size() == 1);
+        // 40 are left of either.
+        hit(39);
+        CHECK(r.logged("lost deployable/turret") == 0);
+        hit(5);
+        CHECK(r.logged("lost deployable/turret") == 1);
+    }
+}
+
 TEST(a_bot_strikes_who_is_close_and_leaps_at_who_is_not_far) {
     for (const bool strikes : {true, false}) {
         Yard r;

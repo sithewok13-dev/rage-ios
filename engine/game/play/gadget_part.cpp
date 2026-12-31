@@ -212,7 +212,7 @@ public:
             const GadgetDef* def = find(g, s.item);
             if (!def || (def->kind != Kind::Turret && def->kind != Kind::Bot)) continue;
             Placed& p = put(g, *def, s.feet, s.yaw);
-            if (s.health > def->health) improve(p);
+            if (s.better || s.health > def->health) improve(p);  // earlier versions told it by the health alone
             p.health = std::min(s.health, p.def.health), p.sentry.wake(), p.playing.clear(), p.shown = 10;
         }
         for (std::string* const s : {&owed_, &wasOut_})
@@ -326,19 +326,23 @@ public:
     }
 
     void state(StateIo& io) override {
-        uint8_t layout = 1;
+        const auto better = [](const Placed& p) { return p.dead < 0 && !p.def.engineerEntity.empty() && p.def.entity == p.def.engineerEntity; };
+        uint8_t layout = std::any_of(placed_.begin(), placed_.end(), [&](const auto& p) { return better(*p); }) ? 2 : 1;
         io.io(layout);
-        if (layout != 1) return io.fail();
+        if (layout < 1 || layout > 2) return io.fail();
         std::string owed = io.reading() || story_ ? std::string() : out();
         io.io(chosen_), io.io(owed), io.io(boost_), io.io(boostLeft_);
         std::vector<Saved> all;
         for (const auto& p : placed_)
-            if (p->dead < 0) all.push_back({p->def.item, p->motion.feet, p->bot() ? p->facing : p->yaw, p->health});
+            if (p->dead < 0) all.push_back({p->def.item, p->motion.feet, p->bot() ? p->facing : p->yaw, p->health, better(*p)});
         uint32_t n = uint32_t(all.size());
         io.io(n);
         if (n > kMostSentries) return io.fail(), forget();
         all.resize(n);
-        for (Saved& s : all) io.io(s.item), io.io(s.feet.x), io.io(s.feet.y), io.io(s.feet.z), io.io(s.yaw), io.io(s.health);
+        for (Saved& s : all) {
+            io.io(s.item), io.io(s.feet.x), io.io(s.feet.y), io.io(s.feet.z), io.io(s.yaw), io.io(s.health);
+            if (layout > 1) io.io(s.better);
+        }
         if (io.failed()) return forget();
         if (!io.reading()) {
             if (!story_) return;
@@ -357,6 +361,7 @@ private:
         std::string item;
         Vec3 feet;
         float yaw = 0, health = 1;
+        bool better = false;  // built by an engineer
     };
     static constexpr const char* kWithHim = "gadgets with him";
     std::string out() const { return remote_ ? remote_->def.item : wasOut_.empty() ? owed_ : wasOut_; }
