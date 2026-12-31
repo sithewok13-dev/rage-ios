@@ -44,6 +44,7 @@ struct BanditTraits {
     float punchPush = 0, kickPush = 0;            // and how they throw whom they meet
 
     float loseAfter = 9, searches = 0;            // seconds without seeing the enemy until it searches, and that it does so; 0: a few places
+    float resents = 0;                            // how much his opinion of somebody he is at peace with drops when that one hurts him
     bool minds = false;                           // goes to look at a dead comrade
     struct Line {
         std::string voiceOver, sound;             // one of the two

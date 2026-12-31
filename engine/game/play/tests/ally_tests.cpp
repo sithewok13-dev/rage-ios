@@ -60,6 +60,29 @@ TEST(a_settler_with_a_gun_is_no_enemy) {
     CHECK(!r.bandit("pal").threatens());
 }
 
+TEST(somebody_at_peace_minds_being_shot_if_he_is_the_sort) {
+    const std::string peace = "faction = { myFaction = \"faction/bandits/calm\"; } aiEditable = { behaviors = { decl = \"b/";
+    for (const bool minds : {true, false}) {
+        AllyRig r;
+        r.files["faction/faction/bandits/calm"] = "{ edit = { parentFaction = \"faction/bandits\"; relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_NEUTRAL\"; } } } } }";
+        r.files["faction/faction/player"] = "{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/bandits\"; attitude = \"ATTITUDE_HATE\"; } } } } }";
+        r.files["aibehavior/b/minds"] = "{ edit = { neutralAttitudeAdjust = -0.5; } }";
+        r.files["aibehavior/b/bears"] = "{ edit = { neutralAttitudeAdjust = 0; } }";
+        const auto calm = [&](const char* name, int y) { return entity(name, "idAI2", at(400, y, 0) + facing(-1, 0) + peace + (minds ? "minds" : "bears") + "\"; } }\nhealth = 4000;" + carries("weapon/rifle")); };
+        CHECK(r.start(calm("one", 0) + calm("two", 300)));
+        r.run(4);
+        const auto player = [&] { return r.game->world().get(r.game->world().player())->actor->health; };
+        const float before = player();
+        CHECK(r.bandit("one").friendly() && r.bandit("one").quarry() && player() == before);
+        r.shoot(r.bandit("one").feet() + Vec3{0, 0, 45});
+        r.run(5);
+        CHECK(r.health("one") < 4000);
+        CHECK(r.bandit("one").friendly() == !minds && r.logged("resents one") == minds);
+        CHECK((player() < before) == minds);
+        CHECK(r.bandit("two").friendly() && !r.logged("resents two"));
+    }
+}
+
 TEST(friend_and_enemy_fight_each_other) {
     // Behind a wall, so that the player has no part in it.
     AllyRig r;

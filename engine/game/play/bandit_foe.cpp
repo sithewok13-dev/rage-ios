@@ -150,6 +150,18 @@ void Bandit::turnOn(Game& game, EntityId who) {
     enter(game, State::Notice);
 }
 
+// Somebody at peace with whoever hurts him: some bear it, others have an enemy from then on. Only he himself, and any
+// drop at all is enough, since nothing lies between being at peace and not.
+void Bandit::resent(Game& game, EntityId who) {
+    const Entity* other = game.world().get(who);
+    if (traits_.resents <= 0 || dead() || who == entity_ || !other || !other->actor || game.sides().attitude(game.world(), entity_, who) != Attitude::Neutral) return;
+    Side now = game.sides().side(game.world(), entity_);
+    now.own.insert(now.own.begin(), {game.sides().side(game.world(), who).faction, Attitude::Despise});
+    game.sides().swap(entity_, now);
+    game.log("resents " + game.world().get(entity_)->name);
+    foeWait_ = 0;
+}
+
 // Whether something along this way meets the one it fights.
 bool Bandit::meets(Game& game, Vec3 from, Vec3 to, float width, float* along, const HitBox** box) {
     if (foe_.spot) return false;

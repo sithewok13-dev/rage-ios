@@ -210,6 +210,7 @@ public:
     void shortOut(Game& game);  // an electric pulse
     bool electric() const { return electric_; }  // such a pulse hurts him: machines, and who wears powered armour
     void turnOn(Game& game, EntityId who);
+    void resent(Game& game, EntityId who);  // was hurt by that one, with whom he may have been at peace
     bool dropping() const { return dropping_; }
     const FighterKind* kind() const { return kind_.get(); }
     const Armour& armour() const { return armour_; }
