@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <string>
@@ -27,7 +28,11 @@ public:
         const HudState h = g.hud();
         if (g.screen()) return play_.hold(), GameInput();
         // It goes for a moment, every so often, and the game stands still meanwhile: all that he held is let go.
-        if (goesEvery > 0 && (since_ += dt) > goesEvery) since_ = 0, ++went, play_.hold();
+        // Not in the very step in which he presses once for a talk or a screen: he would press again, the bot does not.
+        if (goesEvery > 0 && (since_ += dt) > goesEvery) {
+            if (want.use || want.accept || want.decline) std::printf("  the controller goes a step later: something is pressed\n");
+            else since_ = 0, ++went, play_.hold();
+        }
         app::Pad p;
         app::PadScene s;
         s.inUse = true, s.offer = g.people() && g.people()->offer(), s.driving = g.driving(), s.remote = h.remote, s.seated = h.seated, s.scoped = h.scope;
