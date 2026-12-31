@@ -189,8 +189,8 @@ void VehicleSpec::weigh(float volume) {
 }
 
 void VehicleSpec::setBoost(int level) {
-    // The data only numbers them. That the second lasts twice as long is known; three times for the third is a guess.
-    const auto times = [](int l) { return l < 2 ? 1.0f : l == 2 ? 2.0f : 3.0f; };
+    // The data only numbers them, but calls the second a double and the third a quadruple one.
+    const auto times = [](int l) { return l < 2 ? 1.0f : l == 2 ? 2.0f : 4.0f; };
     boostSeconds *= times(level) / times(boostLevel);
     boostLevel = level;
 }

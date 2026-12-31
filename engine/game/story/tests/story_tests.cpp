@@ -1676,6 +1676,64 @@ TEST(a_job_for_somebody_else_is_not_paid_here) {
     }
 }
 
+// They leave when a letter is delivered elsewhere, but not from under a job that somebody has taken from them.
+TEST(a_settlement_waits_for_whoever_has_a_job_of_theirs) {
+    const std::string letter = "jobs/wasteland1/hagar/dans_message";
+    for (const std::string job : {"jobs/wasteland1/outrigger/repair_radio_tower", "jobs/wasteland1/outrigger/signaling_the_guard_tower"})
+        for (const JobState far : {JobState::None, JobState::Accepted, JobState::ReadyToTurnIn, JobState::Completed}) {
+            Rig r;
+            r.files["job/" + letter] = "{ edit = { jobLayerInfo = { acceptLayers = { num = 1; item[0] = \"lay/job/outrigger/l1\"; } completeLayers = { num = 1; item[0] = \"lay/job/outrigger/l2\"; }"
+                                       " completeLayersRemove = { num = 1; item[0] = \"lay/job/outrigger/l1\"; } } } }";
+            r.files["job/" + job] = "{ edit = { } }";
+            r.story.newGame("town", "spot_a");
+            CHECK(r.enter());
+            const auto on = [&](const char* name) {
+                const std::vector<std::string> l = r.story.worldOptions().layers.value_or(std::vector<std::string>());
+                return std::find(l.begin(), l.end(), name) != l.end();
+            };
+            r.world->applyJob(letter, JobState::Accepted);
+            if (far != JobState::None) r.world->applyJob(job, far);
+            r.steps(2), r.story.goTo("town", "spot_a"), r.story.leave(*r.world);
+            CHECK(on("lay/job/outrigger/l1") && !on("lay/job/outrigger/l2"));
+            CHECK(r.enter());
+            r.world->applyJob(letter, JobState::Completed);
+            r.steps(2), r.story.goTo("town", "spot_a"), r.story.leave(*r.world);
+            const bool open = far == JobState::Accepted || far == JobState::ReadyToTurnIn;
+            CHECK(on("lay/job/outrigger/l1") == open && on("lay/job/outrigger/l2") == !open);
+            // Done late, they are gone the next time.
+            CHECK(r.enter());
+            r.world->applyJob(job, JobState::Completed);
+            r.steps(2), r.story.goTo("town", "spot_a"), r.story.leave(*r.world);
+            CHECK(!on("lay/job/outrigger/l1") && on("lay/job/outrigger/l2"));
+        }
+}
+
+// Offered only for a time; but what was won in that time is paid afterwards as well.
+TEST(who_was_in_time_is_paid_late) {
+    for (const char* type : {"JOBTYPE_OPTIONAL", "JOBTYPE_REQUIRED"}) {
+        Rig r;
+        r.files["job/jobs/race"] = std::string("{ edit = { jobType = \"") + type + "\"; } }";
+        r.files["job/jobs/away"] = "{ edit = { } }";
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        Interactions all;
+        Interaction i;
+        i.name = "race", i.job = "jobs/race", i.offerVo = "vo/offer", i.completeVo = "vo/paid";
+        Interaction::Condition gone;
+        gone.kind = Interaction::Condition::Kind::Job, gone.decl = "jobs/away";
+        i.expired = {gone};
+        all.list = {i};
+        markElsewhere(all, r.decls, "#ann");
+        JobLog& jobs = r.world->jobs();
+        const auto what = [&] { return chooseTalk(all, jobs, r.story.query(), {}).what; };
+        CHECK(what() == TalkChoice::What::Offer);
+        r.world->applyJob("jobs/away", JobState::Completed);
+        CHECK(what() == TalkChoice::What::Nothing);
+        r.world->applyJob("jobs/race", JobState::ReadyToTurnIn);
+        CHECK((what() == TalkChoice::What::Complete) == (std::string(type) == "JOBTYPE_OPTIONAL"));
+    }
+}
+
 int main() { return check::runAll(); }
 
 TEST(who_listens_to_the_whole_room_hears_the_player_from_afar) {

@@ -138,6 +138,19 @@ void Story::applyLayers(const std::vector<JobChange>& changes) {
         for (const JobReward& r : c.rewards) reward(r.kind, r.decl, r.count, false);
 }
 
+// The people of the first settlement leave once a letter is delivered elsewhere, and with them goes what two jobs of
+// theirs need. Whoever has taken one of those finds them there until it is done; later the settlement is as it was meant.
+static void keepSettlement(const JobLog& jobs, std::vector<std::string>& layers) {
+    const char *const kPeople = "lay/job/outrigger/l1", *const kLater = "lay/job/outrigger/l2";
+    if (jobs.state("jobs/wasteland1/hagar/dans_message") != JobState::Completed) return;
+    const auto open = [&](const char* job) { return jobs.state(job) == JobState::Accepted || jobs.state(job) == JobState::ReadyToTurnIn; };
+    const bool stay = open("jobs/wasteland1/outrigger/repair_radio_tower") || open("jobs/wasteland1/outrigger/signaling_the_guard_tower");
+    const auto is = [&](const char* name) { return [name](const std::string& l) { return sameName(l, name); }; };
+    layers.erase(std::remove_if(layers.begin(), layers.end(), is(stay ? kLater : kPeople)), layers.end());
+    const char* const on = stay ? kPeople : kLater;
+    if (std::none_of(layers.begin(), layers.end(), is(on))) layers.push_back(on);
+}
+
 WorldOptions Story::worldOptions() const {
     WorldOptions o;
     if (!resume_.empty()) {
@@ -148,6 +161,7 @@ WorldOptions Story::worldOptions() const {
     }
     if (trip_) o.layers = std::vector<std::string>(trip_->layers.begin(), trip_->layers.end());
     else if (!layers_.empty()) o.layers = std::vector<std::string>(layers_.begin(), layers_.end());
+    if (o.layers && !trip_) keepSettlement(jobs_, *o.layers);
     // The number only has to differ from visit to visit.
     o.seed = uint32_t(hashBytes(map_.data(), map_.size())) ^ uint32_t(playSeconds_ * kTicksPerSecond);
     return o;
