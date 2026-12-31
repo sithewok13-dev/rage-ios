@@ -628,14 +628,14 @@ TEST(streamer_gives_the_room_of_past_views_to_this_one) {
 TEST(feedback_looks_at_every_row_and_column) {
     std::vector<int> all(kFeedbackScale * kFeedbackScale);
     for (uint32_t from = 0; from < kFeedbackTurns; from += kFeedbackRows) {
-    std::vector<int> rows(kFeedbackScale), columns(kFeedbackScale);
-    for (uint32_t i = from; i < from + kFeedbackRows; ++i) {
-        const Vec2 o = feedbackOffset(i);
-        ++all.at(size_t((o.y + 0.5f) * float(kFeedbackScale)) * kFeedbackScale + size_t((o.x + 0.5f) * float(kFeedbackScale)));
-        CHECK(std::fabs(o.x) < 0.5f && std::fabs(o.y) < 0.5f && feedbackOffset(i + kFeedbackTurns).x == o.x);
-        ++columns.at(size_t((o.x + 0.5f) * float(kFeedbackScale))), ++rows.at(size_t((o.y + 0.5f) * float(kFeedbackScale)));
-    }
-    for (uint32_t i = 0; i < kFeedbackScale; ++i) CHECK(rows[i] == 1 && columns[i] == 1);
+        std::vector<int> rows(kFeedbackScale), columns(kFeedbackScale);
+        for (uint32_t i = from; i < from + kFeedbackRows; ++i) {
+            const Vec2 o = feedbackOffset(i);
+            ++all.at(size_t((o.y + 0.5f) * float(kFeedbackScale)) * kFeedbackScale + size_t((o.x + 0.5f) * float(kFeedbackScale)));
+            CHECK(std::fabs(o.x) < 0.5f && std::fabs(o.y) < 0.5f && feedbackOffset(i + kFeedbackTurns).x == o.x);
+            ++columns.at(size_t((o.x + 0.5f) * float(kFeedbackScale))), ++rows.at(size_t((o.y + 0.5f) * float(kFeedbackScale)));
+        }
+        for (uint32_t i = 0; i < kFeedbackScale; ++i) CHECK(rows[i] == 1 && columns[i] == 1);
     }
     for (const int n : all) CHECK(n == 1);
 }
@@ -690,7 +690,8 @@ TEST(short_of_room_the_most_pixels_get_sharp) {
 TEST(standing_still_ends_in_the_same_picture) {
     // More than there is room for, down to the horizon; by several ways to the same place.
     const float size = 512;
-    for (const auto& [width, height] : {std::pair<uint32_t, uint32_t>{1334, 750}, {2868, 1320}}) {
+    for (const auto& picture : {std::pair<uint32_t, uint32_t>{1334, 750}, {2868, 1320}}) {
+        const uint32_t width = picture.first, height = picture.second;
         Client c(floorScene(256, size), 1500 * 32 * 32 * 4);
         uint32_t turn = 0;
         const auto stand = [&](const Standing& at, int reports, bool all) {
