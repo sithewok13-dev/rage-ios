@@ -9,6 +9,8 @@ const std::vector<News>& news() {
          {
              "Enemies go on with what they are doing until they see you or a fight begins: over a hundred of them.",
              "\"Reduce flashing\" catches everything on walls and lamps that blinks fast. It missed some lamps and signs.",
+             "Less work for the processor: about a fifth less in each step of the game.",
+             "Ammo and health keep clear of large buttons, and Help tells about guns that stand there.",
          }},
         {2056,
          "December 31, 2026",
