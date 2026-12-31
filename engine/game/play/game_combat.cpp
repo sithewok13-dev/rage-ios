@@ -513,7 +513,7 @@ void Game::useWeapons(const GameInput& in) {
                     const float away = length(end - eye) * (bodyOn(eye, end, body, world_->player()) ? body.fraction : 1);
                     dir = forwardFromAngles(yaw_, clampf(pitch_ + std::min(radians(10), def.gravity * away / (2 * def.speed * def.speed)), -1.5f, 1.5f));
                 }
-                launch(def, world_->player(), from, dir * def.speed, target, atHead);
+                launch(def, world_->player(), from, dir * def.speed, target, atHead, def.kind == ProjectileDef::Kind::Wingstick);
                 log("threw " + throwing_);
             }
         }
@@ -729,10 +729,12 @@ void Game::fireGun() {
         const Vec3 far = eye + way * 3000;
         const Vec3 to = solids_->trace(eye, far, kShotContents, wall) ? wall.position : far;
         const Vec3 aim = length(to - eye) > 120 ? normalize(to - from, way) : way;
-        launch(def, world_->player(), from, aim * def.speed, w.locks && lock_ >= 1 ? lockOn_ : kNoEntity);
+        launch(def, world_->player(), from, aim * def.speed, w.locks && lock_ >= 1 ? lockOn_ : kNoEntity, false, true);
         return;
     }
+    const uint32_t before = struck_;
     const Vec3 end = fireRays(w, eye, dir, spread);
+    ++aim_.shots, aim_.hits += struck_ != before;
     if (w.shine == WeaponDef::Shine::Plasma) {
         tracer(side + dir * 40, end, {0.35f, 0.75f, 1, 0.9f}, 5);
         glow(end - dir * 4, 26, {0.35f, 0.75f, 1, 0.9f}, 0.16f);
@@ -788,6 +790,7 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
             if (b.get() != who) b->missed(*this, eye, at);
         if (n == 0) first = at;
         if (part) {
+            ++struck_;
             part->struck(*this, at, way, w.damage * damageAt(w, length(at - eye)), world_->player());
             continue;
         }
@@ -843,7 +846,8 @@ bool Game::shootAtPlayer(const WeaponDef& w, Vec3 from, Vec3 dir, EntityId by) {
 
 // ---- What flies.
 
-void Game::launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target, bool atHead) {
+void Game::launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target, bool atHead, bool counts) {
+    aim_.shots += counts;
     if (fliesNow_) {
         if (launched_.size() < 64) launched_.emplace_back(def, thrower, from, velocity, target, atHead);
         return;
@@ -851,7 +855,9 @@ void Game::launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 ve
     if (flying_.size() >= 48)
         // Old bolts in the walls make room.
         if (const auto old = std::find_if(flying_.begin(), flying_.end(), [](const Projectile& p) { return p.stuck() && !p.def().delayed; }); old != flying_.end()) flying_.erase(old);
-    if (flying_.size() < 64) flying_.emplace_back(def, thrower, from, velocity, target, atHead);
+    if (flying_.size() >= 64) return;
+    flying_.emplace_back(def, thrower, from, velocity, target, atHead);
+    if (counts) flying_.back().counts();
 }
 
 Bandit* Game::banditAt(EntityId id) {
@@ -863,7 +869,7 @@ bool Game::strikeThings(Vec3 a, Vec3 b, float damage, const std::string& decl, E
     // Their shapes are coarse, and what one sees of them may stick out a little.
     const Vec3 way = normalize(b - a);
     if (!world_->strikeAlong(a, b + way * 10, {damage, decl, by})) return false;
-    if (by == world_->player()) hitMark_ = 1, killMark_ = false;
+    if (by == world_->player()) hitMark_ = 1, killMark_ = false, ++struck_;
     if (options_.trace) log("struck something for " + std::to_string(int(damage)));
     return true;
 }
@@ -924,6 +930,7 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
         harm.damage *= playerDamage_;
         hitMark_ = 1;
         killMark_ = false;
+        ++struck_;
         const Entity* e = world_->get(what.entity());
         log("hit " + (e ? e->name : "a machine") + " for " + std::to_string(int(harm.damage)));
     }
@@ -957,6 +964,7 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     if (by == world_->player()) {
         hitMark_ = 1;
         killMark_ = false;
+        ++struck_;
         log("hit " + world_->get(who.entity())->name + " " + (where ? where->damageGroup : "body") + " for " + std::to_string(int(damage)));
     }
     who.turnOn(*this, by);
