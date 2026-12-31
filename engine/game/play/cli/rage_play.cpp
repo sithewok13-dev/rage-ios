@@ -160,6 +160,7 @@ const char* kUsage =
     "  --wary         with --person: takes cover at half of the health, heals at 40 and waits until it is well\n"
     "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --shuts-within FAR  with --falls-behind: how near that is, 1500 units if not given; a script may shut a door far behind him\n"
+    "  --shuts-after SECONDS  with --falls-behind: how soon he falls, 3 if not given; where he wakes up may hang on it\n"
     "  --keep-shuts FOLDER  with --falls-behind: a save each from before that fall and from after it, to go on from\n"
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
@@ -1025,15 +1026,13 @@ public:
     // place. Whatever that is, he must get on from there.
     bool fallsBehind = false;
     float shutsWithin = 1500;   // see --shuts-within
+    double shutsAfter = 3;      // see --shuts-after
     std::string shutSaves;      // see --keep-shuts
     size_t shutSaved = 0;
     void keepShut(const char* when) {
         if (shutSaves.empty() || !campaign) return;
-        const std::string name = shutSaves + "/" + std::to_string(++shutSaved) + "_" + shutBy + "_" + when + ".save";
-        const std::vector<uint8_t> packed = campaign->pack(*game);
-        std::FILE* const f = std::fopen(name.c_str(), "wb");
-        if (!f || std::fwrite(packed.data(), 1, packed.size(), f) != packed.size()) std::printf("FAILED to write %s\n", name.c_str()), ++broken;
-        if (f) std::fclose(f);
+        const std::string name = shutSaves + "/" + assets.map.substr(assets.map.rfind('/') + 1) + "_" + std::to_string(++shutSaved) + "_" + shutBy + "_" + when + ".save";
+        if (std::string error; !writeSaveFile(name, campaign->pack(*game), error)) std::printf("FAILED to keep a save: %s\n", error.c_str()), ++broken;
     }
     double robbed = 0;  // seconds, see --robbed
     std::map<std::string, std::set<std::string>> shutOnce;  // by level
@@ -1053,8 +1052,11 @@ public:
         const auto shuts = [&](EntityId id, Vec3 at) {
             now.insert(id);
             const Entity* const e = w.get(id);
-            if (!e || shutIn != &w || shutNow.count(id) || !shutBy.empty() || shutOut.count(assets.map) || length(at - game->playerFeet()) > shutsWithin || !shutOnce[assets.map].insert(e->name).second) return;
-            shutBy = e->name, shutWhen = time() + 3, shutFalls = 0;
+            if (!e || shutIn != &w || shutNow.count(id) || shutOut.count(assets.map) || length(at - game->playerFeet()) > shutsWithin || shutOnce[assets.map].count(e->name)) return;
+            // What shuts while he falls for another is told, not taken for tried.
+            if (!shutBy.empty()) return void(std::printf("%8.2f  %s shut as well, he falls for %s\n", time(), e->name.c_str(), shutBy.c_str()));
+            shutOnce[assets.map].insert(e->name);
+            shutBy = e->name, shutWhen = time() + shutsAfter, shutFalls = 0;
         };
         for (const Aabb& b : game->solids().obstacles(Mover::Player))
             if (const EntityId id = game->solids().ownerOf(b); id != kNoEntity) shuts(id, (b.min + b.max) * 0.5f);
@@ -2084,6 +2086,7 @@ int main(int argc, char** argv) {
         else if (o == "--ledger") s.ledger = true;
         else if (o == "--falls-behind") s.fallsBehind = true;
         else if (o == "--shuts-within" && i + 1 < argc) s.shutsWithin = float(std::atof(argv[++i]));
+        else if (o == "--shuts-after" && i + 1 < argc) s.shutsAfter = std::max(0.0, std::atof(argv[++i]));
         else if (o == "--keep-shuts" && i + 1 < argc) s.shutSaves = argv[++i];
         else if (o == "--robbed") s.robbed = std::max(1.0, std::atof(next()));
         else if (o == "--deeds") {
