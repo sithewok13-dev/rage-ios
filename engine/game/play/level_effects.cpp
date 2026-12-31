@@ -48,6 +48,9 @@ void valuesOf(const std::string& text, const std::string& key, std::set<std::str
 // The one at a joint belongs to somebody, see drone.cpp.
 bool showsModel(const FxPart& p) { return p.model.size() > 4 && p.model.compare(p.model.size() - 4, 4, ".lwo") == 0 && p.tags.empty(); }
 
+// Only what stays. The flash of an explosion is made elsewhere.
+bool showsFlare(const FxPart& p) { return !p.flare.empty() && p.looping && p.tags.empty(); }
+
 void axesOf(const Axis& a, Vec3 (&out)[3]) { out[0] = a.x, out[1] = a.y, out[2] = a.z; }
 
 struct Emitter {
@@ -213,7 +216,7 @@ class EffectsPart : public GamePart {
         return std::min(over, 600.0);
     }
     // How long what was made is still seen once nothing new is.
-    static float lingers(const Running& r) { return r.particle ? longest(*r.particle) : showsModel(r.what()) ? r.what().fadeOut : 0; }
+    static float lingers(const Running& r) { return r.particle ? longest(*r.particle) : showsModel(r.what()) || showsFlare(r.what()) ? r.what().fadeOut : 0; }
     static float longest(const ParticleDef& d) {
         float most = 0;
         for (const ParticleStage& s : d.stages) most = std::max({most, s.life.at(0, 0), s.life.at(0, 1)});
@@ -251,6 +254,13 @@ class EffectsPart : public GamePart {
             if (r.what().onScreen && r.age < r.until && (r.what().distance < 0 || lengthSq(r.at - eye) < r.what().distance * r.what().distance)) g.senses().wet(r.what().particle);
         }
         running_.erase(std::remove_if(running_.begin(), running_.end(), [](const Running& r) { return r.age > r.gone; }), running_.end());
+        g.effectFlares.clear();
+        for (const Running& r : running_) {
+            if (!r.begun || !showsFlare(r.what())) continue;
+            const Entity* e = g.world().get(r.id);
+            const bool follows = e && r.what().follows;
+            if (const float there = share(r, 0); there > 0 && (!e || e->present())) g.effectFlares.push_back({r.id, &r.what(), (follows ? e->origin : r.at) + (follows ? e->axis : r.axis).toWorld(r.what().offset), there});
+        }
         if (g.ticks() % 6 == 0) {
             inside_ = kNoEntity;
             const Vec3 feet = g.playerFeet();
@@ -373,6 +383,13 @@ class EffectsPart : public GamePart {
         }
     }
 
+    // How much of it is there, as it comes and goes.
+    static float share(const Running& r, float late) {
+        const FxPart& p = r.what();
+        const float age = r.age + late, in = p.fadeIn > 0 ? clampf(age / p.fadeIn, 0, 1) : 1;
+        return in * (age <= r.until ? 1 : p.fadeOut > 0 ? clampf(1 - (age - r.until) / p.fadeOut, 0, 1) : 0);
+    }
+
     // A model that is part of an effect, such as the globe over a projector.
     void figure(Game& g, const Running& r, float late, DynamicFrame& frame) {
         const FxPart& p = r.what();
@@ -383,15 +400,15 @@ class EffectsPart : public GamePart {
         const Vec3 at = follows ? e->origin : r.at;
         const Axis axis = follows ? e->axis : r.axis;
         if (lengthSq(at - g.view().eye) > kNearest * kNearest * 4) return;
-        const float age = r.age + late, in = p.fadeIn > 0 ? clampf(age / p.fadeIn, 0, 1) : 1, out = age <= r.until ? 1 : p.fadeOut > 0 ? clampf(1 - (age - r.until) / p.fadeOut, 0, 1) : 0;
-        if (!(in * out > 0)) return;
+        const float there = share(r, late);
+        if (!(there > 0)) return;
         const Axis turn = Axis::fromAngles(p.turn.x, p.turn.y, p.turn.z);
         const float size = (p.size > 0 ? p.size : 1) * r.large;
         const Vec3 rows[4] = {axis.toWorld(turn.x) * size, axis.toWorld(turn.y) * size, axis.toWorld(turn.z) * size, at + axis.toWorld(p.offset)};
         Mat4 m;
         for (int i = 0; i < 4; ++i) m.m[i * 4] = rows[i].x, m.m[i * 4 + 1] = rows[i].y, m.m[i * 4 + 2] = rows[i].z;
         Vec4 tint = p.color;
-        tint.w *= in * out;
+        tint.w *= there;
         frame.add(mesh->second, m).tint = tint;
     }
 
@@ -482,6 +499,8 @@ void findLevelEffects(const GameData& game, DeclLibrary& decls, const std::strin
             if (const std::string s = lowerName(e->text("fxEffect")); !s.empty()) own.insert(s);
             if (const std::string s = lowerName(e->text("particleSystem")); !s.empty()) kinds.insert(s);
         }
+    std::set<std::string> flares;
+    valuesOf(entities, "declFlare", flares);
     const auto add = [&](const std::string& name, bool all) {
         const auto fx = effects.fx(name);
         if (!fx) return;
@@ -493,12 +512,11 @@ void findLevelEffects(const GameData& game, DeclLibrary& decls, const std::strin
             else if (!p.particle.empty()) kinds.insert(p.particle);
             if (!p.mark.empty()) particles.addMark(p.mark);
             if (showsModel(p)) effects.models.insert(p.model);
+            if (all && showsFlare(p)) flares.insert(p.flare);
         }
     };
     for (const std::string& name : own) add(name, true);
     for (const std::string& name : things) add(name, false);
-    std::set<std::string> flares;
-    valuesOf(entities, "declFlare", flares);
     for (const std::string& name : flares) {
         FlareDef def;
         const Field* d = decls.find("flare", name);

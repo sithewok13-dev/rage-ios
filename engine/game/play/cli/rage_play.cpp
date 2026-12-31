@@ -136,6 +136,7 @@ const char* kUsage =
     "  --heard FILE   what became of each sound that was asked for, how well words could be understood and what the picture showed\n"
     "                 of them, a line each, for heard.py; not together with --asks\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
+    "  --phone        the sound as for the loudspeaker of a phone, not for headphones\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
     "  --brightness B as in the settings: 0.7 to 1.5, usually 1\n"
@@ -473,6 +474,7 @@ public:
     uint32_t width = 960, height = 540;
     GameOptions options;
     float filmEvery = 0, echo = 1;
+    bool phone = false;
     bool hideBehindWalls = true, checkWalls = false;
     RenderQuality quality;
     size_t memory = 0;  // see LoadOptions::memoryBudget
@@ -835,7 +837,7 @@ public:
             sound = std::make_unique<GameSound>(assets);
             if (heard) heard->begin(*sound, assets.map);
             if (!table.empty()) sound->system().setReport(&fates[assets.map]);
-            sound->system().setEcho(echo), apply(), sound->begin(*game), room = kNoEntity;
+            sound->system().setEcho(echo), sound->system().setSmallSpeaker(phone), apply(), sound->begin(*game), room = kNoEntity;
         }
         flush();
         return true;
@@ -2153,6 +2155,7 @@ int main(int argc, char** argv) {
             if (!s.heard->open()) return std::fprintf(stderr, "could not write %s\n", path), 1;
         }
         else if (o == "--subtitles") s.told = std::fopen(next(), "w");
+        else if (o == "--phone") s.phone = true;
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }

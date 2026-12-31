@@ -17,6 +17,9 @@ constexpr float kTaskFrom = -20, kMostForTask = 15;  // the same for words that 
 constexpr float kBesideShouts = 3;   // dB less of all while enemies shout and nobody speaks, or the limiter presses everything down
 constexpr float kSpeakerWall = 0.35f; // how much of a wall there is for a loudspeaker of the level (a hall has more than one) and for an order
 constexpr float kShoutsYield = 0.5f; // the share of that by which enemies' voices are turned down; all of it beside words that say what is to be done
+// Heard from a phone. A guess by measurement over two whole games: of the words near by 11 in 100 are under the rest above
+// 400 Hz, which is about all that it gives; 3 dB more leave half of them. Bass is no matter: the limiter works for the shots.
+constexpr float kSmallSpeakerDb = 3;
 constexpr float kOpenHz = 20000;
 constexpr float kOnePlace = 48;
 constexpr int kOcclusionTestsPerUpdate = 4;
@@ -206,8 +209,10 @@ VoiceParams SoundSystem::voiceParams(const Instance& s) const {
     const bool yields = s.parms.group != SoundGroup::Voice && s.parms.group != SoundGroup::Interface;
     const float yield = yields || s.shout ? decibelsToGain(yields ? yieldDb_ : shoutsDb_) : 1, level = s.level * yield;
     p.send *= yield;
+    // Not where it is decided what gives way, which would then give way less.
+    const float words = smallSpeaker_ && s.parms.group == SoundGroup::Voice && !s.shout ? decibelsToGain(kSmallSpeakerDb) : 1;
     for (int c = 0; c < 2; ++c)
-        for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * level;
+        for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * level * words;
     return p;
 }
 

@@ -117,6 +117,16 @@ private:
     float nearest_ = 1, hidden_ = 0;
 };
 
+// To find out which pages are seen a renderer draws a small picture, 1/kFeedbackScale as wide and high. Each of its pixels looks
+// at another place in turn, so that every row and every column of the large one is looked at: a page of ground far away may be
+// a single row high. Where, in small pixels from the middle.
+constexpr uint32_t kFeedbackScale = 8, kFeedbackTurns = 8;
+inline Vec2 feedbackOffset(uint32_t turn) {
+    constexpr uint8_t kRows[kFeedbackTurns] = {0, 4, 2, 6, 1, 5, 3, 7};
+    const uint32_t row = kRows[turn % kFeedbackTurns], column = row * 3 % kFeedbackTurns;
+    return {(float(column) + 0.5f) / float(kFeedbackTurns) - 0.5f, (float(row) + 0.5f) / float(kFeedbackTurns) - 0.5f};
+}
+
 class PageStreamer {
 public:
     // The scene may be released afterwards; the streamer holds on to the sources. Pools take up at
@@ -235,6 +245,9 @@ private:
     std::vector<std::vector<uint64_t>> reports_;     // from addFeedback(), for the next plan
     std::unordered_map<uint64_t, uint32_t> seen_;    // number of the last report that had it; only for plan()
     uint32_t report_ = 0;                            // likewise
+    std::vector<uint64_t> evicted_;                  // by take() while a plan is made
+    bool crowded_ = false;                           // there was no room for all that was on screen
+    uint32_t sinceCrowded_ = 0;                      // reports since then
     std::vector<Slots> slots_;     // by pool
     std::vector<uint64_t> queue_;  // pages to read, most important last; some may have been read since
     struct Finished {

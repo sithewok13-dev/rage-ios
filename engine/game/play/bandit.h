@@ -407,7 +407,7 @@ private:
     Vec3 barrel_;
     std::vector<EntityId> patrol_;
     std::string group_;
-    bool alertAtOnce_ = false, returns_ = true;
+    bool alertAtOnce_ = false, returns_ = true, ifRoused_ = false;
     std::string cameBy_;  // the way in that his own list names
     bool huntsOn_ = false;  // did so when the game was saved, and will again
     bool sent_ = false;  // after the player, by the mission; does not give up for good

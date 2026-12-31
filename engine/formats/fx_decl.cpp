@@ -51,7 +51,7 @@ void readPart(const Words& w, FxPart& p) {
     else if (key == "distance") p.distance = number(w, 1);
     else if (key == "sound") p.sound = named(w);
     else if (key == "model") p.model = named(w);
-    else if (key == "flare") p.flare = named(w);
+    else if (key == "flare") p.flare = named(w), p.flareFrom = number(w, 6), p.flareTo = number(w, 7);
     else if (key == "trailspacing") p.spacing = number(w, 1) > 0 ? clampf(number(w, 1), 4, 10000) : 0;
     else if (key == "decal") p.mark = named(w), p.markSize = clampf(number(w, 3), 0, 10000);
     else if (key == "environment") p.environment = named(w), p.reach = number(w, 2);
