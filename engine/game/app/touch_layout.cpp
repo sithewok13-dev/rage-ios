@@ -70,7 +70,7 @@ TouchShown touchShown(const game::HudState& hud) {
     };
     using B = TouchButton;
     // While he steers a bomb car the trigger sets it off.
-    const bool foot = !hud.rise.on && !hud.driving && !hud.offer && !hud.film && !hud.remote, gun = foot && !hud.fists;
+    const bool foot = !hud.rise.on && !hud.driving && !hud.offer && !hud.film && !hud.remote && !hud.hangs, gun = foot && !hud.fists;
     const bool stands = foot && !hud.seated;
     const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;
     set({B::Fire}, foot || armed || (hud.remote && !hud.film));

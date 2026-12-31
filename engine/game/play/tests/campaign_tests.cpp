@@ -2233,8 +2233,9 @@ TEST(who_leaves_on_a_zipline_can_take_it_again) {
     const Vec3 from = t.game().playerFeet();
     GameInput use;
     use.use = true;
+    CHECK(!t.game().hud().hangs);
     t.rig.run(0.1, use);
-    CHECK(t.game().riding());
+    CHECK(t.game().riding() && t.game().hud().hangs && t.game().hud().prompt.empty());
     t.rig.run(1);
     CHECK(t.game().riding() && length(t.game().playerFeet() - from) > 100 && t.game().canLeave() && !t.game().calm());
     CHECK(t.reload());

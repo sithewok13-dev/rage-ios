@@ -1672,6 +1672,8 @@ TEST(what_is_on_the_glass_in_each_state) {
     CHECK(count(touchShown(other)) == 1);  // to skip it
     other = foot, other.rise.on = true;
     CHECK(count(touchShown(other)) == 0);
+    other = foot, other.hangs = true, other.prompt.clear();  // on a zipline
+    CHECK(count(touchShown(other)) == 0);
 }
 
 TEST(small_buttons_are_as_large_as_a_fingertip) {

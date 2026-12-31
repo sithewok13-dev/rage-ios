@@ -2865,7 +2865,7 @@ HudState Game::hud() const {
     const float arrives = options_.story ? clampf((kBlack + kArrives - float(ticks_ - uint64_t(options_.clock) * kTicksPerSecond) * kStep) / kArrives, 0, 1) : 0;
     h.fade = director_ ? view().fade : std::max(fade_, arrives);
     h.dead = !playerAlive();
-    h.seated = seated();
+    h.seated = seated(), h.hangs = riding();
     h.complete = phase_ == Phase::Complete;
     h.kills = kills_;
     const auto name = [&](const std::string& item) { return itemName(item); };

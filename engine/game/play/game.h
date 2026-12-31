@@ -162,6 +162,7 @@ struct HudState {
     int gadgets = 0;
     float stronger = 0;          // seconds that the player still hits harder
     bool seated = false;         // he sits at a mounted gun or the like, where he cannot jump, crouch or put anything up
+    bool hangs = false;          // from a zipline, by both hands: nothing else can be done until its end
     bool remote = false;         // he steers something from afar: `fire` sets it off, `speed` and `boost` are its own
     bool remoteBoost = false, remoteHandbrake = false;  // it has them
     float signal = 1;            // of the picture from there; 0: lost
