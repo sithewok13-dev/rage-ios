@@ -1296,6 +1296,31 @@ TEST(save_files) {
     for (size_t n = 0; n < file.size(); ++n) CHECK(!unpackSave({file.begin(), file.begin() + long(n)}, got, error));
 }
 
+// Those after the first count as well, and are paid at once.
+TEST(a_bounty_pays_for_every_one) {
+    for (const bool again : {true, false}) {
+        Rig r;
+        r.files["job/jobs/bounty"] = std::string("{ edit = { jobType = \"") + (again ? "JOBTYPE_REPEATING" : "JOBTYPE_OPTIONAL") +
+            "\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/proof\"; removeInventory = true; } }"
+            " rewards = { num = 2; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/currency/coin\"; count = 10; } item[1] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/picture\"; } } } }";
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        for (const int n : {3, 1}) {
+            const int before = r.story.count("inventory/currency/coin"), left = r.story.count("inventory/proof");
+            r.world->applyJob("jobs/bounty", JobState::Accepted);
+            r.story.give("inventory/proof", n);
+            r.steps(20);
+            CHECK(r.story.jobs().state("jobs/bounty") == JobState::ReadyToTurnIn);
+            r.world->applyJob("jobs/bounty", JobState::Completed);
+            r.steps(5);
+            CHECK(r.story.count("inventory/currency/coin") - before == (again ? 10 * n : 10));
+            CHECK(r.story.count("inventory/proof") == (again ? 0 : left + n - 1));
+            if (!again) break;
+        }
+        CHECK(r.story.count("inventory/picture") == (again ? 2 : 1));
+    }
+}
+
 TEST(starting_further_on) {
     Rig r;
     r.files["job/jobs/first"] =

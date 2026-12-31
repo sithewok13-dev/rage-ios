@@ -109,6 +109,7 @@ void Story::startAt(const std::string& map, const std::string& spot, const std::
 
 // What a job asked for stays with whoever asked, once it is over, and so does what it lent if it is lost.
 void Story::handOver(const std::string& name) {
+    times_ = 1;
     const JobState state = jobs_.state(name);
     const Field* job = state == JobState::Completed || state == JobState::Failed ? decls_.find("job", name) : nullptr;
     if (!job) return;
@@ -119,8 +120,12 @@ void Story::handOver(const std::string& name) {
         return;
     }
     for (const Field* c : job->list("edit.completion"))
-        if (const std::string item = c->text("inventoryDecl"); c->boolean("removeInventory") && !item.empty())
-            give(item, -std::min(count(item), std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))));
+        if (const std::string item = c->text("inventoryDecl"); c->boolean("removeInventory") && !item.empty()) {
+            const int each = std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)));
+            // A bounty pays for every one: all that there is goes at once.
+            if (job->text("edit.jobType") == "JOBTYPE_REPEATING") times_ = std::max(1, count(item) / each);
+            give(item, -std::min(count(item), each * times_));
+        }
 }
 
 // As World::applyJob does it, for when there is no level.
@@ -478,7 +483,7 @@ void Story::raceOver(const std::string& race, int place, World* world) {
 
 void Story::handle(const std::vector<Event>& events) {
     for (const Event& e : events) switch (e.type) {
-            case Event::Type::JobReward: reward(e.text, e.text2, int(e.value), true); break;
+            case Event::Type::JobReward: reward(e.text, e.text2, int(e.value) * (e.entity == kNoEntity && lowerName(e.text2).rfind("inventory/currency/", 0) == 0 ? times_ : 1), true); break;
             case Event::Type::ItemGiven: reward("JOBREWARD_ITEM", e.text, int(e.value), true); break;
             case Event::Type::GameStateSet: setGameState(e.text, int(e.value)); break;
             case Event::Type::LevelTransition:

@@ -407,6 +407,9 @@ TEST(changing_the_guns_of_a_vehicle_loads_none_of_them) {
 TEST(a_job_counts_the_wrecks_of_its_vehicles) {
     Road r;
     r.files["job/jobs/road"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; count = 2; } } } }";
+    // The other pays for each, also when the first is enough to go back with.
+    r.files["job/jobs/bounty"] = "{ edit = { jobType = \"JOBTYPE_REPEATING\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/proof\"; } } } }";
+    r.files["entitydef/vehicle/class2/foe"] = "{ edit = { health = 600; playerRewardsForKilling = { num = 1; item[0] = { reward = \"inventory/proof\"; job = \"jobs/bounty\"; } } } }";
     CHECK(r.begin(Road::enemy("a", 6000, 0) + Road::enemy("b", 6000, 3000) +
                   entity("sender", "idTarget_DynamicVehicleAiController",
                          "firstVehicles = { num = 2; item[0] = \"a\"; item[1] = \"b\"; } numNormalVehicles = 2; dynamicJob = \"jobs/road\";") +
@@ -416,6 +419,8 @@ TEST(a_job_counts_the_wrecks_of_its_vehicles) {
     r.game->world().activate(r.game->world().find("alarm")->id, r.game->world().player());
     r.run(3);
     CHECK(r.foeOf("a").state == State::Driving && r.foeOf("b").state == State::Driving);
+    r.game->world().applyJob("jobs/bounty", JobState::Accepted);
+    int wrecks = 0;
     ProjectileDef bang;
     bang.name = "test", bang.blast = 5000, bang.blastRadius = 500;
     for (const char* who : {"a", "b"}) {
@@ -423,6 +428,8 @@ TEST(a_job_counts_the_wrecks_of_its_vehicles) {
         r.game->explode(bang, r.foeOf(who).at + Vec3{0, 0, 60}, r.game->world().player());
         r.run(0.2);
         CHECK(r.foeOf(who).state == State::Wreck);
+        CHECK(r.game->inventory().count("inventory/proof") == ++wrecks);
+        r.game->world().applyJob("jobs/bounty", JobState::ReadyToTurnIn);
     }
     CHECK(r.game->world().jobs().state("jobs/road") == JobState::Completed);
 }
