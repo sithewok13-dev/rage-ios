@@ -3051,7 +3051,8 @@ static uint64_t ownState(uint64_t* bytes) {
                                                _view.drawableSize.width, _view.drawableSize.height, double([self pictureScale]) * 100,
                                                s.drawCalls, double(s.triangles) / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting,
                                                double(s.poolBytes) / 1e6];
-    else if (!_settings.showFrameRate) _hud.text = @"";
+    // The tests read the status from this label, and without a text it is not there for them.
+    else if (!_settings.showFrameRate && !_writeStatus) _hud.text = @"";
     else if ([self playing]) _hud.text = [NSString stringWithFormat:@"%.0f fps", _fps];
     if (_savedTime > 0 && CACurrentMediaTime() - _savedTime < 2.5) _hud.text = [_hud.text stringByAppendingString:@"\nSaved"];
     std::string error = _renderer->lastGpuError();

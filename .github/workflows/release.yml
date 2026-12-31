@@ -1,0 +1,35 @@
+name: Release
+
+# A tag "v..." with a message "run: NUMBER" makes a draft of a release from the app file that run made and tested.
+# Nothing is built here, and nobody sees the draft before it is published by hand.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  draft:
+    name: Draft of the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: The app file of the run that the tag names
+        run: |
+          object=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)
+          run=$(gh api "repos/$GH_REPO/git/tags/$object" --jq .message | sed -n 's/^run: \([0-9][0-9]*\)$/\1/p')
+          test -n "$run"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq .conclusion)" = success
+          gh run download "$run" --name Rage-unsigned-ipa --dir app
+          mv app/Rage-unsigned.ipa SerenityNow-unsigned.ipa
+          unzip -tq SerenityNow-unsigned.ipa
+          sha256sum SerenityNow-unsigned.ipa
+      - name: The draft
+        run: gh release create "$TAG" SerenityNow-unsigned.ipa --draft --prerelease --title "Serenity Now (alpha)" --notes-file docs/release-notes.md --verify-tag
