@@ -44,7 +44,14 @@ struct BanditMemory {
     int32_t grenades = 0;
     std::string limping;
     std::vector<uint8_t> armour;
-    void io(StateIo& io);
+    // In the middle of a way that clips lead: into the level, over something, or down from the sky.
+    enum class On : uint8_t { Floor, Entrance, Gate, Leap, Drop };
+    On on = On::Floor;
+    bool told = true;               // false: from a save of before there was this
+    std::vector<std::string> clips;
+    Vec3 from, to;                  // of all of it
+    float fromYaw = 0;
+    void io(StateIo& io, bool ways);
 };
 
 class Bandit {
@@ -163,6 +170,7 @@ public:
     bool searched = false;  // the player took what the body had
     BanditMemory memory();
     // `goesOn`: a save of this very moment, not a level that the player had left.
+    bool goesOnWay(Game& game, const BanditMemory& m);
     void recall(Game& game, const BanditMemory& m, bool goesOn);
     std::string facts() const;  // what a save or a second visit may change about it, for rage_play
 
@@ -520,6 +528,8 @@ private:
         int traversal = -1;
         bool comes = false;      // into the level, from where it was sent
         State after = State::Chase;
+        Vec3 from, to;           // of all of it
+        float fromYaw = 0;
         Vec3 place, off, miss;   // where the clips alone would have it, and what is added at the start and by the end
         float yaw = 0, turn = 0; // the same for the direction
         float length = 0, gone = 0, time = 0;

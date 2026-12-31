@@ -415,6 +415,70 @@ TEST(who_is_coming_in_as_the_player_falls_gets_in) {
     }
 }
 
+// The game is saved while they are on their way in: in the middle of a pipe is no way on foot.
+TEST(who_is_coming_in_as_the_game_is_saved_gets_in_after_loading) {
+    for (const bool gate : {false, true}) {
+        const auto begin = [&](MutantRig& r) {
+            r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+            r.clip("over/up", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+            return r.start(entity("way", "idInfoTraversal", at(-700, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classB = true;\n") +
+                           r.mutant("m", {-710, 0, 0}, gate ? "movement = { useTraversalClassB = true; } spawnSettings = { initialState = \"AIOVERRIDE_FORCE_MOVE_TO_TRAVERSAL\"; }"
+                                                            : "spawnSettings = { initialState = \"AIOVERRIDE_PLAY_ENTRANCE_ANIMATION\"; entranceAnim = \"ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64\"; }", 1));
+        };
+        MutantRig r({{{-600, -900, 0}, {-560, 900, 400}}}), s({{{-600, -900, 0}, {-560, 900, 400}}});
+        CHECK(begin(r) && begin(s));
+        r.send("m");
+        r.run(0.4);
+        const Bandit::State on = gate ? Bandit::State::Traverse : Bandit::State::Enter;
+        CHECK(r.bandit("m").state() == on);
+        BanditMemory kept = r.bandit("m").memory();
+        StateIo out;
+        kept.io(out, true);
+        StateIo in(out.bytes());
+        BanditMemory read;
+        read.io(in, true);
+        CHECK(!in.failed() && !in.left());
+        s.game->world().setHidden(s.bandit("m").entity(), false);
+        s.bandit("m").recall(*s.game, read, true);
+        CHECK(s.bandit("m").state() == on);
+        s.run(2);
+        CHECK(s.bandit("m").feet().x > -560 && s.bandit("m").fighting());
+        // What a damaged save may say.
+        read.clips = {"no/such"};
+        s.bandit("m").recall(*s.game, read, true);
+        s.run(0.1);
+        CHECK(s.bandit("m").feet().x > -560);
+        // From before the ways were kept.
+        StateIo old;
+        kept.io(old, false);
+        StateIo older(old.bytes());
+        read.io(older, false);
+        CHECK(!older.failed() && !older.left() && !read.told);
+    }
+}
+
+TEST(who_is_in_the_air_as_the_game_is_saved_comes_down_after_loading) {
+    MutantRig r, s;
+    BanditMemory kept;
+    for (MutantRig* m : {&r, &s}) {
+        for (const char* weapon : {"", "claws/", "dual/", "melee/"}) {
+            m->clip(std::string(weapon) + "combat/drop_cycle", 10, [](float) { return Vec3{}; });
+            m->clip(std::string(weapon) + "combat/drop_toground", 20, [](float t) { return Vec3{0, 0, -280 * t}; });
+        }
+        CHECK(m->start(m->mutant("m", {-300, 0, 0}, "", 1)));
+    }
+    r.send("m");
+    CHECK(r.bandit("m").dropFrom(*r.game, {-300, 0, 1500}));
+    r.run(1);
+    kept = r.bandit("m").memory();
+    CHECK(r.bandit("m").dropping() && kept.on == BanditMemory::On::Drop && kept.from.z < 1450 && kept.from.z > 100);
+    s.bandit("m").recall(*s.game, kept, true);
+    CHECK(s.bandit("m").dropping() && s.bandit("m").feet().z > 100);
+    s.run(6);
+    CHECK(!s.bandit("m").dropping() && s.bandit("m").fighting());
+    CHECK_NEAR(s.bandit("m").feet().z, 0, 2);
+}
+
 TEST(an_entrance_ends_on_the_floor_of_the_paths_and_not_below_it) {
     MutantRig r({{{0, -600, 120}, {1200, 600, 128}}});  // a walkway above the ground
     twoFloors(r, "none");
