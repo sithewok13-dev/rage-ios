@@ -375,6 +375,35 @@ TEST(upgrades_arm_the_vehicle_and_its_guns_find_their_target) {
     CHECK(r.foeOf("foe").state == State::Wreck && r.logged("is a wreck") == 1);
 }
 
+// Over the other gun and back they were loaded at once: a heavy one fired on and on.
+TEST(changing_the_guns_of_a_vehicle_loads_none_of_them) {
+    const auto shots = [](bool changes) {
+        Road r;
+        const std::string upgrade = "inventory/vehicleupgrades/class2/test/";
+        for (const char* w : {"gun", "tube"}) r.files["vehicleupgrade/" + upgrade + w] = std::string("{ edit = { appendDecl = { num = 1; item[0] = \"weapon/vehicle/") + w + "\"; } } }";
+        r.files["vehicleweapon/weapon/vehicle/tube"].replace(0, 10, "{ edit = { reloadInterval = 3000; ");
+        CHECK(r.begin(""));
+        r.board();
+        r.wear("gun"), r.wear("tube");
+        r.game->give("ammo/vehicle/b", 200), r.game->give("ammo/vehicle/m", 200);
+        GameInput next, fire;
+        next.nextWeapon = fire.fire = true;
+        r.run(0.1, next), r.run(0.1);
+        CHECK(r.game->hud().vehicleAmmo == 200);
+        bool reloads = false;
+        for (int i = 0; i < 40; ++i) {
+            r.run(0.1, fire);
+            reloads |= r.game->hud().vehicleReloading;
+            for (int n = 0; n < 2; ++n) r.run(0.05, changes ? next : GameInput()), r.run(0.05);
+        }
+        CHECK(reloads);
+        return 200 - r.game->inventory().count("ammo/vehicle/m");
+    };
+    const int patient = shots(false), changing = shots(true);
+    CHECK(patient >= 8);
+    CHECK(changing >= 4 && changing <= patient + 1);
+}
+
 TEST(a_job_counts_the_wrecks_of_its_vehicles) {
     Road r;
     r.files["job/jobs/road"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; count = 2; } } } }";
