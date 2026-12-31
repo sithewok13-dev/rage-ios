@@ -1703,6 +1703,29 @@ TEST(a_vehicle_in_a_deadly_pit_comes_back_at_once) {
     }
 }
 
+// Back at the road after he was shot, the vehicle hangs in the air for a moment: a save from then is not from where he fell.
+TEST(who_wakes_up_in_the_vehicle_is_not_saved_where_he_fell) {
+    Trip t;
+    t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {5000, 5000, 0}}}));
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    Vehicle& v = t.game().car()->vehicle;
+    t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+    t.press(&GameInput::use);
+    t.rig.run(1);
+    CHECK(t.game().driving() && v.moveTo({-6000, 0, 0}, 0));
+    t.rig.run(1);
+    t.game().world().damage(t.game().world().player(), 1000000, kNoEntity);
+    t.rig.run(0.3);
+    CHECK(!t.game().playerAlive());
+    t.game().respawn();
+    v.put({axisAngle({0, 0, 1}, 0), {-3000, 0, 90}});
+    for (int i = 0; i < 120 && !(t.game().driving() && t.game().canLeave()); ++i) t.rig.run(1 / 60.0);
+    CHECK(t.game().driving() && t.game().canLeave());
+    CHECK(t.reload());
+    CHECK(t.game().car() && std::fabs(t.game().car()->vehicle.position().x + 3000) < 400);
+}
+
 // The only way leads through what kills him, as over the shaft of a lift that is gone: in the end he comes back behind it.
 TEST(whoever_dies_again_and_again_on_the_only_way_comes_back_behind_it) {
     for (const bool there : {true, false}) {
