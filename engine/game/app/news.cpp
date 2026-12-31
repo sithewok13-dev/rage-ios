@@ -8,6 +8,7 @@ const std::vector<News>& news() {
          "December 31, 2026",
          {
              "Put the app away while the captain blows up the lift door in the prison: the story goes on now.",
+             "Teague in Subway Town plays cards with you, and shows you the rules before the first game.",
              "The arrow at Mutant Bash TV does not get lost when you put the app away between the rounds.",
          }},
         {2102,
