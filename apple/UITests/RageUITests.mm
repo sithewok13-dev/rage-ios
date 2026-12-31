@@ -1134,7 +1134,6 @@ static const NSTimeInterval kPatience = 90;
     [self checkStanding:@"after the controller"];
 }
 
-<<<<<<< HEAD
 // The seconds while a level loads, made longer: the app is ended in the first of all, everything asks for something at once in
 // the next, it is put away in the third and comes back when that is over, and it is ended once more with a game to go on with.
 - (void)testWhileALevelLoads {
@@ -1212,10 +1211,7 @@ static const NSTimeInterval kPatience = 90;
     [files removeItemAtPath:own error:nil];
 }
 
-// Getting up again: an arrow for each thumb, and then both hold on.
-=======
 // Getting up again: an arrow for each thumb, and then a light to tap at.
->>>>>>> c0da6fab
 - (void)testDefibrillator {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"rise" ]];
     XCUIElement* message = _app.staticTexts[@"message"];
