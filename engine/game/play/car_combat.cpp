@@ -19,6 +19,8 @@ constexpr uint64_t kGunSound = (1ull << 42) + (1ull << 40);
 // Chosen by feel; the data has nothing for these.
 constexpr float kAimHelp = 16 * kPi / 180, kRocketHelp = 28 * kPi / 180, kGunReach = 5200, kRocketReach = 9000;
 constexpr float kPitchHelp = 14 * kPi / 180;               // his weapons go this much farther up and down than their decls say
+constexpr float kNumberFrom = 6000;                        // so near an enemy's number is shown,
+constexpr size_t kNumbers = 4;                             // of so many
 constexpr float kWarnFrom = 6000;                          // so near a rocket is heard to follow
 constexpr float kWarnRings = 0.32f;                        // seconds after the last one: a beep is that long, and none is cut
 constexpr float kMissileTurn = 2.6f;                       // radians per second
@@ -316,6 +318,7 @@ public:
         h.vehicleHealth = hull_.health + hull_.armour(), h.vehicleMaxHealth = hull_.maxHealth + hull_.fullArmour();
         if (racing_) h.repairs = arms_.repairs;
         else for (const char* r : kRepairs) h.repairs += g.inventory().count(r);
+        if (!racing_) numbers(g, h);
         const VehicleWeaponDef* w = guns_.main();
         if (!w) return;
         h.vehicleWeapons = int(guns_.slots.size());
@@ -324,6 +327,20 @@ public:
         h.vehicleAmmo = racing_ ? arms_.rounds : g.inventory().count(w->ammo);
         h.vehicleReloading = guns_.trigger.reloadLeft() > 0;
         h.vehicleLock = !w->missile || target_ == kNoEntity ? 0 : w->lockSeconds > 0 ? clampf(lock_ / w->lockSeconds, 0, 1) : 1;
+    }
+    // How dangerous those are who are after him, over their roofs.
+    void numbers(const Game& g, HudState& h) const {
+        const GameView v = g.view();
+        std::vector<std::pair<float, const Rider*>> near;
+        for (const std::unique_ptr<Rider>& r : riders_)
+            if (const float d = length(r->car.vehicle.position() - v.eye); r->state == Foe::State::Driving && r->fights() && r->unseen < 1 && r->brain.orders().rating > 0 && d < kNumberFrom) near.emplace_back(d, r.get());
+        std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t i = 0; i < near.size() && i < kNumbers; ++i) {
+            const Vec3 d = near[i].second->car.vehicle.middle() + Vec3{0, 0, 70} - v.eye;
+            const float yaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
+            const float pitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - v.pitch;
+            if (std::fabs(yaw) < 1.2f && std::fabs(pitch) < 1.2f) h.rivals.push_back({yaw, pitch, near[i].second->brain.orders().rating});
+        }
     }
     bool fighting() override {
         // One that circles outside while the player sits indoors must not keep him from saving for good.

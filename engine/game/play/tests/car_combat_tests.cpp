@@ -409,6 +409,22 @@ TEST(missiles_of_somebody_on_foot_follow_vehicles_and_are_the_worse_for_them) {
     CHECK_NEAR(left[1], 300, 1e-2);
 }
 
+TEST(the_vehicles_that_are_after_him_have_their_number) {
+    Road r;
+    CHECK(r.begin(Road::enemy("foe", 3000, 200, "vehicleRating = 4;", "startActive = false;")));
+    r.board();
+    CHECK(r.game->hud().rivals.empty());
+    CHECK(r.cars().start(*r.game, "foe"));
+    bool seen = false;
+    for (int i = 0; i < 600 && !seen; ++i) {
+        r.run(1 / 60.0);
+        const HudState h = r.game->hud();
+        seen = !h.rivals.empty();
+        CHECK(!seen || (h.rivals.size() == 1 && h.rivals[0].rating == 4 && std::fabs(h.rivals[0].yaw) < 1.2f));
+    }
+    CHECK(seen);
+}
+
 // Over the other gun and back they were loaded at once: a heavy one fired on and on.
 TEST(changing_the_guns_of_a_vehicle_loads_none_of_them) {
     const auto shots = [](bool changes) {

@@ -89,6 +89,7 @@ bool readVehicleOrders(DeclLibrary& decls, const Field& fields, VehicleOrders& o
     out.damageScale = number(*s, "difficultyLevel.damageScale", out.damageScale, 0, 10);
     out.damageTakenScale = number(*s, "difficultyLevel.damageTakenScale", out.damageTakenScale, 0, 100);
     out.takesDamage = s->boolean("takesDamage", true);
+    out.rating = int(number(*s, "vehicleRating", 0, 0, 9));
     out.speedLimit = number(*s, "control.speedLimit", 0, 0, 500) * kMilesPerHour;
     // Waves are how often its whole group may come; -1: for ever. Those that are to come back only once or never say so, and
     // most that say nothing have times of their own: they come for ever.

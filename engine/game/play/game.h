@@ -188,6 +188,11 @@ struct HudState {
     bool vehicleReloading = false;
     float vehicleLock = 0;       // 1: the next rocket follows its target
     int repairs = 0;             // GameInput::heal uses one
+    struct Rival {               // a vehicle that is after him: its number is shown above it
+        float yaw = 0, pitch = 0;  // as lockYaw and lockPitch
+        int rating = 0;          // how dangerous it is, 1 to 4
+    };
+    std::vector<Rival> rivals;   // the nearest first
     // In a race.
     struct Race {
         bool on = false, over = false, wrongWay = false;
