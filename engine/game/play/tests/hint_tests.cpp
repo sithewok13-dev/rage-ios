@@ -344,7 +344,7 @@ TEST(who_can_have_sentry_bots_hears_of_them_before_the_fight_in_the_vault) {
         CHECK(r.shown().empty());
         r.take();
         r.run(1);
-        const char* const text[] = {"", "The next fight is hard. Bring sentry bots: you have the plan for them.", "The next fight is hard. Put out a sentry bot there: you have one.", ""};
+        const char* const text[] = {"", "The next fight is hard. Bring sentry bots: you have the schematic for them.", "The next fight is hard. Put out a sentry bot there: you have one.", ""};
         CHECK(r.shown() == text[kind]);
         r.run(20);
         CHECK(r.shown().empty() && r.logged("hint own/plaza_bots") == (*text[kind] ? 1 : 0));  // once
@@ -476,10 +476,10 @@ TEST(who_faces_a_lock_hears_how_to_make_what_it_takes) {
         r.run(1);
         r.tell("lock");
         r.run(0.2);
-        CHECK((r.shown() == "A word.") == (bag == 0));
+        CHECK((r.shown().find("With its schematic and the parts") != std::string::npos) == (bag == 0));
         CHECK((r.shown().find("You still need Title.") != std::string::npos) == (bag == 1));
-        CHECK((r.shown().find("open the inventory (bag)") != std::string::npos) == (bag == 2));
-        CHECK((r.game->hud().hintPad.find("[Options]") != std::string::npos) == (bag == 2));
+        CHECK((r.shown().find("open the inventory (bag)") != std::string::npos) == (bag != 1));
+        CHECK((r.game->hud().hintPad.find("[Options]") != std::string::npos) == (bag != 1));
     }
 }
 
@@ -537,7 +537,7 @@ TEST(who_goes_to_the_blockade_hears_once_what_it_closes) {
         if (!song) deeds.add("RAGE_STAT_MINIGAME_TWITCH_HARDEST_SONG_COMPLETE");
         if (kind != 2) r.take();
         r.run(8);
-        CHECK((r.shown().find("Strum in Subway Town will be closed") == 0) == song && (r.shown().find("collector card") != std::string::npos) == card);
+        CHECK((r.shown().find("Strum, the banjo game, in Subway Town will be closed") == 0) == song && (r.shown().find("collector card") != std::string::npos) == card);
         r.run(20);
         CHECK(r.shown().empty() && r.logged("hint own/last_call/blockade") == (song || card ? 1 : 0));
     }

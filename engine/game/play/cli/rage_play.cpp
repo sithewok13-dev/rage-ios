@@ -56,6 +56,7 @@
 #include "engine/game/play/cli/gun_table.h"
 #include "engine/game/play/cli/race_life.h"
 #include "engine/game/play/cli/car_stranger.h"
+#include "engine/game/play/cli/shown.h"
 #include "engine/game/play/cli/stranger.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
@@ -161,6 +162,7 @@ const char* kUsage =
     "  --gadgets      the bot puts out sentry bots and turrets in a fight, and makes more of them from the parts it finds\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
     "  --knows-shields  the bot goes round who has a shield, or throws what bursts, before it has learnt that by falling\n"
+    "  --shown        every text that comes over the picture, whether that was in a fight, and how long there was no arrow; see shown.h\n"
     "  --doings       tells what a report from the app would tell of what the player does\n"
     "  --person       the bot plays as slowly and unsteadily as somebody on a phone (guesses, see person.h), with the\n"
     "                 aim assist of the app; it is --able and --thrifty then, and gets up badly\n"
@@ -589,6 +591,7 @@ public:
     std::map<std::string, Flow> flows;
     std::string flowsOf;
     bool ledger = false;
+    std::optional<Shown> shown;
     Deeds deeds;            // over all runs with the same file, or of this run
     std::string deedsFile;
     void account() {
@@ -1472,6 +1475,7 @@ public:
         flush();
         if (log) falls.after(*game);
         if (watcher) watcher->step(*game);
+        if (shown) shown->step(*game, campaign ? campaign->map() : level);
         if (asks && steps % 7 == 0) askAll();
         if (collects > 0 && log && steps % 150 == 0) cardWays();
         if (ledger && steps % 6 == 0) account();
@@ -2247,6 +2251,7 @@ int main(int argc, char** argv) {
         }
         else if (o == "--files") s.files = true;
         else if (o == "--doings") s.doingsToo = true;
+        else if (o == "--shown") s.shown.emplace();
         else if (o == "--wary") s.wary = true;
         else if (o == "--habit") s.habits.insert(next());
         else if (o == "--able" || o == "--careful") s.able = true;
