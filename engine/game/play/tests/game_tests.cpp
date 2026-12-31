@@ -168,6 +168,25 @@ TEST(doors_and_props_block_until_they_move) {
     CHECK(r.game->playerFeet().x < -220);
 }
 
+// It is a step up to it, but it is much too narrow to stand on: he would tremble up there and slip off again.
+TEST(nobody_steps_up_on_a_rib_of_a_shut_door) {
+    const std::vector<Box> leaf{{{100, -30, 0}, {110, 30, 200}}, {{99, -30, 8}, {100, 30, 16}}}, frame{{{100, -30, 0}, {120, 30, 15}}, {{100, -30, 120}, {120, 30, 200}}}, flat{{{60, -30, 0}, {200, 30, 15}}};
+    for (const auto* const shape : {&leaf, &frame, &flat}) {
+        Rig r({{{100, -500, 0}, {110, -30, 200}}, {{100, 30, 0}, {110, 500, 200}}});
+        CHECK(r.start(entity("door", "idDoor_Animated", at(0, 0, 0))));
+        World& w = r.game->world();
+        r.game->solids().add(w, w.find("door")->id, makeShape(boxes(*shape)), {}, Axis());
+        for (const float yaw : {0.0f, 0.2f, -0.6f}) {
+            if (yaw != 0 && shape != &leaf) continue;  // he would walk past it
+            r.game->placePlayer({shape == &flat ? 20.0f : 60.0f, 0, 1}, yaw);
+            float up = 0;
+            for (int i = 0; i < 120; ++i) r.run(1.0 / 60, forward()), up = std::max(up, r.game->playerFeet().z);
+            CHECK(shape == &leaf ? up < 2 && r.game->playerFeet().x < 100 : up > 14);
+            CHECK((r.game->playerFeet().x > 130) == (shape != &leaf));
+        }
+    }
+}
+
 // The nearest room is on the other side of a thin wall, and that is none.
 TEST(what_appears_around_somebody_does_not_put_him_through_a_wall) {
     Rig r({{{-500, 18, 0}, {500, 20, 200}}, {{-500, -200, 0}, {500, -18, 200}}});

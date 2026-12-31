@@ -13,6 +13,8 @@ public:
     virtual bool deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const = 0;
     // Whether something within `reach` can be stood on; see hasWalkableSupport.
     virtual bool support(const Capsule& c, Vec3 feet, float reach, float minZ) const = 0;
+    // Whether what holds him there only stands out from the side of something that is no floor, such as a rib of a door.
+    virtual bool jutsOut(const Capsule&, Vec3, float, float) const { return false; }
 };
 
 class BvhQuery : public SolidQuery {

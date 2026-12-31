@@ -104,8 +104,10 @@ public:
         Query(const LevelSolids& s, Mover mover, EntityId self, bool clips = true, bool bodies = true) : s_(s), mover_(mover), self_(self), clips_(clips), bodies_(bodies) {}
         bool deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const override;
         bool support(const Capsule& c, Vec3 feet, float reach, float minZ) const override;
+        bool jutsOut(const Capsule& c, Vec3 feet, float reach, float minZ) const override;
 
     private:
+        bool supportBut(const Capsule& c, Vec3 feet, float reach, float minZ, bool sides) const;
         const LevelSolids& s_;
         Mover mover_;
         EntityId self_;
@@ -199,6 +201,7 @@ private:
         bool present = false, blocksPaths = false, solid = true, moves = false, still = false, seeksEnds = false, piece = false, changed = false, deck = false, rests = false, stays = false;
         bool pushes = false;  // takes along who is in its way; others go through him
         bool crushes = false;  // and hurts who cannot give way
+        bool door = false;     // or a part of one
         bool moved = false;  // in the last step, from here:
         Vec3 oldOrigin;
         Axis oldAxis;

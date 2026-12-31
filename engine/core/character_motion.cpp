@@ -56,8 +56,15 @@ void CharacterMotion::step(float dt, Vec3 wish, float jumpSpeed, const MotionTun
             bool hit = false;
             Vec3 landed = sweepVertical(world, t.capsule, over, -(over.z - start.z) - 0.01f * t.stepHeight, &hit);
             if (hit && dot(landed - start, dir) > dot(next - start, dir) + 0.01f * want &&
-                world.support(t.capsule, landed, 0.02f * t.capsule.radius, t.minGroundZ))
-                next = landed;
+                world.support(t.capsule, landed, 0.02f * t.capsule.radius, t.minGroundZ)) {
+                // Up on a rib of a shut door there is no room to stand: he would tremble there and slip off again.
+                // A threshold is another matter, as the way goes on behind it.
+                const auto goesOn = [&] {
+                    const float further = 0.8f * t.capsule.radius;
+                    return dot(slideCapsule(world, t.capsule, raised, dir * further, true, t.minGroundZ, nullptr) - raised, dir) > 0.7f * further;
+                };
+                if (!world.jutsOut(t.capsule, landed, 0.02f * t.capsule.radius, t.minGroundZ) || goesOn()) next = landed;
+            }
         }
     }
     // Stay glued to the floor going down steps and ramps.
