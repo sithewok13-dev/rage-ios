@@ -158,21 +158,27 @@ static bool sendsTo(World& world, const Entity& orders, const Aabb& place) {
     return false;
 }
 
-// Who points at whom, the other way round. That only changes when something new comes into the level.
+// Who points at whom, the other way round. That only changes when something new comes into the level. In a fight that is
+// often, and to read it all again takes long: only what is new is added, unless what was there is no longer the same.
 void Openers::know(const World& world) const {
-    if (known_ == &world && count_ == world.entities().size()) return;
-    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), things_.clear(), boxes_.clear(), losses_.clear(), spawns_.clear(), named_.clear();
-    std::unordered_set<std::string_view, NameHash, SameName> parts;
-    std::array<bool, 256> begins{};  // hardly anything that is written in a level begins like one of them
-    for (const EntityId id : world.ofClass("idDynamicEntity"))
-        if (const std::string& name = world.entities()[size_t(id)].name; !name.empty()) parts.insert(name), begins[uint8_t(std::tolower(uint8_t(name[0])))] = begins[uint8_t(std::toupper(uint8_t(name[0])))] = true;
+    const std::deque<Entity>& all = world.entities();
+    if (known_ == &world && count_ == all.size()) return;
+    bool more = known_ == &world && count_ < all.size();
+    // The targets of what a layer brings are only there from then on. And a part of the level may have been named before.
+    for (size_t i = 0; more && i < all.size(); ++i) more = i < count_ ? all[i].targets.size() == pointsAt_[i] : all[i].className != "idDynamicEntity";
+    if (!more) known_ = &world, count_ = 0, pointsAt_.clear(), parts_.clear(), begins_ = {}, by_.clear(), calls_.clear(), things_.clear(), boxes_.clear(), losses_.clear(), spawns_.clear(), grouped_.clear(), named_.clear();
+    if (!more)
+        for (const EntityId id : world.ofClass("idDynamicEntity"))
+            if (const std::string& name = all[size_t(id)].name; !name.empty()) parts_.insert(name), begins_[uint8_t(std::tolower(uint8_t(name[0])))] = begins_[uint8_t(std::toupper(uint8_t(name[0])))] = true;
     const std::function<void(const Field&, const std::string&)> look = [&](const Field& f, const std::string& self) {
         for (const Field& c : f.children)
             if (c.block) look(c, self);
-            else if (!c.value.empty() && begins[uint8_t(c.value[0])] && !sameName(c.value, self) && parts.count(c.value)) named_.insert(lowerName(c.value));
+            else if (!c.value.empty() && begins_[uint8_t(c.value[0])] && !sameName(c.value, self) && parts_.count(c.value)) named_.insert(lowerName(c.value));
     };
-    for (const Entity& e : world.entities()) {
-        if (!parts.empty()) look(e.fields, e.name);
+    for (; count_ < all.size(); ++count_) {
+        const Entity& e = all[count_];
+        pointsAt_.push_back(e.targets.size());
+        if (!parts_.empty()) look(e.fields, e.name);
         if (const std::string t = e.fields.text("inventoryDecl"); !t.empty()) things_[lowerName(t)].push_back(e.id);
         if (const std::string t = e.fields.text("scriptObject.s_InventoryItem"); !t.empty()) boxes_[lowerName(t)].push_back(e.id);
         if (e.className == "idEncounterGroupMgr")
@@ -189,7 +195,8 @@ void Openers::know(const World& world) const {
                 add(*g, "triggers");
                 for (const Field* stage : g->list("combatStages")) add(*stage, "stageTriggers");
             }
-        if (e.className == "idTarget_Spawn") spawns_.push_back(e.id);
+        if (const std::string group = e.fields.text("aiEditable.groupName"); !group.empty()) grouped_.push_back({e.id, lowerName(group)});
+        if (const std::string group = e.className == "idTarget_Spawn" ? e.fields.text("spawnEditable.groupName") : ""; !group.empty()) spawns_.push_back({e.id, lowerName(group)});
         for (const std::string& t : e.targets) by_[lowerName(t)].push_back(e.id);
         for (const std::string& t : orderedTriggers(e)) by_[lowerName(t)].push_back(e.id);
         if (const std::string t = e.className == "idGuiEntity" ? e.fields.text("target") : ""; !t.empty()) by_[lowerName(t)].push_back(e.id);  // a console
@@ -261,12 +268,11 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
     // And what comes once so many of a group are dead.
     std::unordered_map<std::string, std::vector<EntityId>> members;
     if (!losses_.empty()) {
-        for (const Entity& e : world.entities())
-            if (const std::string group = e.active && e.actor && e.actor->kind == ActorKind::Ai ? e.fields.text("aiEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
+        for (const auto& [id, group] : grouped_)
+            if (const Entity& e = world.entities()[size_t(id)]; e.active && e.actor && e.actor->kind == ActorKind::Ai) members[group].push_back(id);
         // Those yet to come count by what makes them.
-        for (const EntityId id : spawns_)
-            if (const Entity& e = world.entities()[size_t(id)]; e.active)
-                if (const std::string group = e.fields.text("spawnEditable.groupName"); !group.empty()) members[lowerName(group)].push_back(id);
+        for (const auto& [id, group] : spawns_)
+            if (world.entities()[size_t(id)].active) members[group].push_back(id);
     }
     for (const Losses& l : losses_) {
         const auto m = members.find(l.group);

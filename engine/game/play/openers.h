@@ -3,6 +3,7 @@
 // when enough of its group have, up to a trigger that waits for the player, a switch to use, a core to shoot, something
 // that has to be shot to pieces or taken, or somebody who has to die.
 #pragma once
+#include <array>
 #include <map>
 #include <string>
 #include <set>
@@ -67,6 +68,9 @@ private:
     mutable std::unordered_set<std::string> named_;              // of the parts of the level, by anything else
     mutable const World* known_ = nullptr;
     mutable size_t count_ = 0;
+    mutable std::vector<size_t> pointsAt_;              // how many targets each of those had
+    mutable std::unordered_set<std::string, NameHash, SameName> parts_;  // of the level
+    mutable std::array<bool, 256> begins_{};            // hardly anything that is written in a level begins like one of them
     // What a group sets off once so many of it are dead, or only so many still alive.
     struct Losses {
         EntityId manager;
@@ -75,7 +79,7 @@ private:
         int count;
     };
     mutable std::vector<Losses> losses_;
-    mutable std::vector<EntityId> spawns_;  // what makes the members of groups
+    mutable std::vector<std::pair<EntityId, std::string>> spawns_, grouped_;  // what makes the members of groups, and who is in one
     mutable std::unordered_map<std::string, std::vector<EntityId>> by_, calls_;  // who has it for a target, and who calls it
     mutable ByName things_, boxes_;  // in lower case
 };
