@@ -7,6 +7,7 @@ namespace rage {
 namespace {
 
 constexpr float kPad = 1.0f;  // stored bounds are rounded and sometimes a little small
+constexpr float kPadWithin = 2.0f;  // the same for where a stretch of the segment ends, which is rounded as well
 
 struct Segment {
     Vec3 a, d;
@@ -65,12 +66,40 @@ bool clip(const Segment& s, const Bounds& box, float t1) {
     return true;
 }
 
+// A node and the stretch of the segment, 0..1, that is within it; the latter only where any hit will do. By its two ends alone
+// a long slanting segment touches every node that lies between them. That is left so where the hit itself is asked for: of
+// two faces back to back the first one counts, and which one that is depends on the nodes gone through before.
+template <class T, bool kAny>
+struct Stretch {
+    T node;
+    Stretch() = default;
+    Stretch(T n, float, float) : node(n) {}
+    float from() const { return 0; }
+    float to() const { return 1; }
+};
+template <class T>
+struct Stretch<T, true> {
+    T node;
+    float t0, t1;
+    Stretch() = default;
+    Stretch(T n, float a, float b) : node(n), t0(a), t1(b) {}
+    float from() const { return t0; }
+    float to() const { return t1; }
+};
+
 // Visits the children of a node that the segment touches.
-template <class Fn>
-void split(const Segment& s, int axis, float dist, Fn&& visit) {
-    const float a = s.a[axis], b = a + s.d[axis] * s.hit->fraction;
-    if (std::max(a, b) >= dist - kPad) visit(0);
-    if (std::min(a, b) <= dist + kPad) visit(1);
+template <bool kAny, class Fn>
+void split(const Segment& s, int axis, float dist, float from, float to, Fn&& visit) {
+    const float a = s.a[axis], b = a + s.d[axis] * s.hit->fraction, per = s.per[axis];
+    const bool within = kAny && !s.flat[axis], up = per > 0;
+    if (std::max(a, b) >= dist - kPad) {
+        const float at = within ? (dist - kPadWithin - a) * per : 0, t0 = within && up ? std::max(from, at) : from, t1 = within && !up ? std::min(to, at) : to;
+        if (!within || t0 <= t1) visit(0, t0, t1);
+    }
+    if (std::min(a, b) <= dist + kPad) {
+        const float at = within ? (dist + kPadWithin - a) * per : 0, t0 = within && !up ? std::max(from, at) : from, t1 = within && up ? std::min(to, at) : to;
+        if (!within || t0 <= t1) visit(1, t0, t1);
+    }
 }
 
 void tracePolygon(const BcmChunk& c, const BcmPolygon& p, Segment& s) {
@@ -109,46 +138,51 @@ void tracePolygon(const BcmChunk& c, const BcmPolygon& p, Segment& s) {
     s.hit->surfaceType = m.surfaceType;
 }
 
-void traceChunk(const BcmChunk& c, Segment& s) {
+template <bool kAny>
+void traceChunk(const BcmChunk& c, Segment& s, float from, float to) {
     bool relevant = false;
     for (const BcmMaterial& m : c.materials) relevant |= (m.contents & s.contents) != 0;
     if (!relevant || c.nodes.empty()) return;
-    Pending<uint16_t> stack;
-    stack.push(0);
+    Pending<Stretch<uint16_t, kAny>> stack;
+    stack.push({0, from, to});
     // A sound tree has each node once; the limit stops loops in a damaged one.
     for (size_t visits = 0; !stack.empty() && visits < c.nodes.size() && !s.done(); ++visits) {
-        const BcmNode& n = c.nodes[stack.pop()];
+        const Stretch<uint16_t, kAny> now = stack.pop();
+        const BcmNode& n = c.nodes[now.node];
         for (unsigned i = 0; i < n.numPolygons && !s.done(); ++i) {
             const BcmPolygon& p = c.polygons[c.refs[size_t(n.firstRef) + i]];
             if (c.materials[p.material].contents & s.contents) tracePolygon(c, p, s);
         }
-        if (n.axis >= 0) split(s, n.axis, n.dist, [&](int side) { stack.push(n.child[side]); });
+        if (n.axis >= 0) split<kAny>(s, n.axis, n.dist, now.from(), now.to(), [&](int side, float t0, float t1) { stack.push({n.child[side], t0, t1}); });
     }
 }
 
-bool trace(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, bool any, TraceHit& hit, float nearer = 1) {
+template <bool kAny>
+bool trace(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, float nearer = 1) {
     hit = TraceHit{};
     hit.fraction = nearer;
     hit.position = b;
     if (!isFinite(a) || !isFinite(b)) return false;
-    Segment s(a, b - a, contents, any, &hit);
-    auto chunk = [&](size_t i) {
-        if (i < world.chunks.size() && clip(s, world.chunks[i].bounds, hit.fraction)) traceChunk(world.chunks[i], s);
+    Segment s(a, b - a, contents, kAny, &hit);
+    auto chunk = [&](size_t i, float from, float to) {
+        if (i < world.chunks.size() && clip(s, world.chunks[i].bounds, hit.fraction)) traceChunk<kAny>(world.chunks[i], s, from, to);
     };
     if (world.tree.empty()) {
-        for (size_t i = 0; i < world.chunks.size() && !s.done(); ++i) chunk(i);
+        for (size_t i = 0; i < world.chunks.size() && !s.done(); ++i) chunk(i, 0, 1);
     } else {
-        Pending<int32_t> nodes;
-        nodes.push(0);
+        Pending<Stretch<int32_t, kAny>> nodes;
+        nodes.push({0, 0, 1});
         for (size_t visits = 0; !nodes.empty() && visits <= 2 * world.tree.size() && !s.done(); ++visits) {
-            const int32_t n = nodes.pop();
+            const Stretch<int32_t, kAny> now = nodes.pop();
+            const int32_t n = now.node;
+            const float from = now.from(), to = now.to();
             if (n < 0) {
-                chunk(size_t(-1 - int64_t(n)));
+                chunk(size_t(-1 - int64_t(n)), from, to);
                 continue;
             }
             const BcmTreeNode& node = world.tree[size_t(n)];
-            if (node.axis == BcmTreeNode::kBoth) nodes.push(node.child[0]), nodes.push(node.child[1]);
-            else split(s, int(node.axis), node.dist, [&](int side) { nodes.push(node.child[side]); });
+            if (node.axis == BcmTreeNode::kBoth) nodes.push({node.child[0], from, to}), nodes.push({node.child[1], from, to});
+            else split<kAny>(s, int(node.axis), node.dist, from, to, [&](int side, float t0, float t1) { nodes.push({node.child[side], t0, t1}); });
         }
     }
     if (s.found) hit.position = a + s.d * hit.fraction;
@@ -158,11 +192,11 @@ bool trace(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, bool any, T
 }  // namespace
 
 bool traceSegment(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit) {
-    return trace(world, a, b, contents, false, hit);
+    return trace<false>(world, a, b, contents, hit);
 }
 
 bool traceSegment(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, float nearer) {
-    return trace(world, a, b, contents, false, hit, nearer);
+    return trace<false>(world, a, b, contents, hit, nearer);
 }
 
 // Nodes and polygons are gone through in the order in which trace() does, as of two at the same distance the first counts.
@@ -223,7 +257,7 @@ bool traceSegment(const NearPolygons& world, Vec3 a, Vec3 b, uint32_t contents, 
 
 bool lineOfSight(const BcmModel& world, Vec3 eye, Vec3 target, uint32_t contents) {
     TraceHit hit;
-    return !trace(world, eye, target, contents, true, hit);
+    return !trace<true>(world, eye, target, contents, hit);
 }
 
 }  // namespace rage

@@ -161,6 +161,8 @@ public:
     Standing askew(EntityId entity, bool straight = false) const;  // or one that does not
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
+    // Whether trace() would find anything. Costs much less where the way is long.
+    bool blocked(Vec3 a, Vec3 b, uint32_t contents) const;
     bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there
     // Whether one of these stands between, whatever else does too.
     bool between(Vec3 a, Vec3 b, const std::function<bool(EntityId)>& which) const;

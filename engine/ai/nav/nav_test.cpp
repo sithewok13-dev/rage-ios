@@ -1,5 +1,7 @@
 // Tests on made-up data only.
+#include <algorithm>
 #include <cstring>
+#include <functional>
 #include <random>
 
 #include "engine/ai/nav/nav_mesh.h"
@@ -406,4 +408,78 @@ TEST(trace_boxes) {
         if (some) CHECK(h.fraction == g.fraction && h.position.x == g.position.x && h.normal.x == g.normal.x);
     }
     CHECK(!traceSegment(w, {NAN, 0, 0}, {1, 0, 0}, kContentsSolid, h));
+}
+
+// Whether anything is in the way is searched for along less than the hit itself: only where the segment is, not in all
+// between its ends. That must give the same.
+TEST(sight_is_blocked_where_something_is_hit) {
+    std::mt19937 rng(11);
+    const auto r = [&](int n) { return float(int(rng() % unsigned(n)) - n / 2); };
+    struct Thing {
+        Vec3 lo, hi;
+        size_t first;  // of its six faces
+    };
+    std::vector<Thing> things;
+    BcmModel apart, whole;  // a chunk for each box, below a tree; and all in one, below its nodes
+    BcmChunk all;
+    for (int i = 0; i < 150; ++i) {
+        const Vec3 lo{r(2000), r(2000), r(400)}, hi = lo + Vec3{20 + float(rng() % 90), 20 + float(rng() % 90), 20 + float(rng() % 90)};
+        const BcmChunk c = boxChunk(lo, hi, i % 5 ? kContentsSolid | kContentsOpaque : uint32_t(kContentsShotClip));
+        apart.chunks.push_back(c);
+        things.push_back({lo, hi, all.polygons.size()});
+        const auto v = uint16_t(all.vertices.size()), e = uint16_t(all.edges.size()), k = uint16_t(all.edgeRefs.size()), m = uint16_t(all.materials.size());
+        all.vertices.insert(all.vertices.end(), c.vertices.begin(), c.vertices.end());
+        for (const BcmEdge& d : c.edges) all.edges.push_back({{uint16_t(d.v[0] + v), uint16_t(d.v[1] + v)}});
+        for (const uint16_t d : c.edgeRefs) all.edgeRefs.push_back(uint16_t(d + e));
+        for (BcmPolygon p : c.polygons) p.firstEdge = uint16_t(p.firstEdge + k), p.material = decltype(p.material)(m), all.polygons.push_back(p);
+        all.materials.push_back(c.materials[0]);
+    }
+    for (int i = 0; i < 3; ++i) all.bounds.min[i] = -1200, all.bounds.max[i] = 1200;
+    // Halves along x, y and z in turn; what lies on both sides is in both.
+    const std::function<uint16_t(std::vector<size_t>, int)> nodes = [&](std::vector<size_t> in, int depth) {
+        const size_t at = all.nodes.size();
+        all.nodes.emplace_back();
+        if (in.size() < 3 || depth > 9) {
+            all.nodes[at].firstRef = uint16_t(all.refs.size()), all.nodes[at].numPolygons = uint16_t(in.size() * 6);
+            for (const size_t t : in)
+                for (size_t f = 0; f < 6; ++f) all.refs.push_back(uint16_t(things[t].first + f));
+            return uint16_t(at);
+        }
+        const int axis = depth % 3;
+        std::vector<float> mids;
+        for (const size_t t : in) mids.push_back((things[t].lo[axis] + things[t].hi[axis]) / 2);
+        std::sort(mids.begin(), mids.end());
+        const float dist = mids[mids.size() / 2];
+        std::vector<size_t> sides[2];
+        for (const size_t t : in) {
+            if (things[t].hi[axis] >= dist) sides[0].push_back(t);
+            if (things[t].lo[axis] <= dist) sides[1].push_back(t);
+        }
+        const uint16_t a = nodes(sides[0], depth + 1), b = nodes(sides[1], depth + 1);
+        all.nodes[at].axis = axis, all.nodes[at].dist = dist, all.nodes[at].child[0] = a, all.nodes[at].child[1] = b;
+        return uint16_t(at);
+    };
+    std::vector<size_t> every;
+    for (size_t i = 0; i < things.size(); ++i) every.push_back(i);
+    nodes(every, 0);
+    CHECK(all.nodes.size() > 60);
+    whole.chunks.push_back(all);
+    int blocked = 0;
+    for (int i = 0; i < 6000; ++i) {
+        const Vec3 a{r(2400), r(2400), r(500)};
+        Vec3 b{r(2400), r(2400), r(500)};
+        if (i % 7 == 0) b.x = a.x;
+        if (i % 11 == 0) b.y = a.y, b.z = a.z;
+        if (i % 13 == 0) b = a + (b - a) * 0.02f;
+        if (i % 17 == 0) b = a;
+        for (const uint32_t what : {uint32_t(kSightContents), uint32_t(kShotContents)}) {
+            TraceHit h, g;
+            const bool hit = traceSegment(apart, a, b, what, h);
+            CHECK(hit == traceSegment(whole, a, b, what, g));
+            CHECK(hit == !lineOfSight(whole, a, b, what));
+            CHECK(hit == !lineOfSight(apart, a, b, what));
+            blocked += hit;
+        }
+    }
+    CHECK(blocked > 2000 && blocked < 10000);
 }
