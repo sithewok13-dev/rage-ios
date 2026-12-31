@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <mutex>
 #include <thread>
 #include <tuple>
@@ -26,6 +27,14 @@ struct Edge {
     uint32_t triangle;   // * 4 + side
 };
 
+// `work` on so many threads at once, this one among them.
+void together(unsigned threads, const std::function<void()>& work) {
+    std::vector<std::thread> pool;
+    for (unsigned k = 1; k < threads; ++k) pool.emplace_back(work);
+    work();
+    for (std::thread& t : pool) t.join();
+}
+
 }  // namespace
 
 void Occluders::build(const Scene& s, const DrawList& list, float leastArea, size_t most, unsigned threads) {
@@ -43,54 +52,90 @@ void Occluders::build(const Scene& s, const DrawList& list, float leastArea, siz
     };
     // How many there are of each size, in steps of a quarter more.
     constexpr size_t kSizes = 64;
+    const std::vector<DrawItem>& items = list.items();
     size_t sizes[kSizes] = {}, all = 0;
-    for (const DrawItem& d : list.items()) {
-        if (!use(d)) continue;
-        Vec3 p[3];
-        for (uint32_t k = 0; k + 2 < d.indexCount; k += 3)
-            if (const float area = points(d, k, p); area >= least && std::isfinite(area)) ++sizes[std::min(kSizes - 1, size_t(std::log(area / least) / std::log(1.25f)))], ++all;
-    }
+    std::atomic<size_t> next{0};
+    std::mutex lock;
+    together(threads, [&] {
+        size_t mine[kSizes] = {};
+        for (size_t n; (n = next++) < items.size();) {
+            const DrawItem& d = items[n];
+            if (!use(d)) continue;
+            Vec3 p[3];
+            for (uint32_t k = 0; k + 2 < d.indexCount; k += 3)
+                if (const float area = points(d, k, p); area >= least && std::isfinite(area)) ++mine[std::min(kSizes - 1, size_t(std::log(area / least) / std::log(1.25f)))];
+        }
+        std::lock_guard<std::mutex> l(lock);
+        for (size_t i = 0; i < kSizes; ++i) sizes[i] += mine[i], all += mine[i];
+    });
     // Land as wide as that is open, and there is nothing much to hide behind.
     if (all > kWideLand) most /= 3;
     for (size_t i = 0; i < kSizes && all > most; ++i) all -= sizes[i], least *= 1.25f;
-    vertices_.reserve(all), triangles_.reserve(all);
-    std::vector<uint32_t> known;  // by vertex of the mesh; the number in the group plus one
-    std::vector<uint32_t> used;
-    for (const DrawItem& d : list.items()) {
-        if (!use(d)) continue;
-        const Mesh& mesh = s.meshes[d.mesh];
-        if (known.size() < mesh.vertices.size()) known.resize(mesh.vertices.size());
-        Group g;
-        const auto begin = [&] {
-            for (uint32_t v : used) known[v] = 0;
-            used.clear();
-            g = {{}, d.bounds, uint32_t(triangles_.size()), 0, uint32_t(vertices_.size()), 0, d.nearDistance, d.drawDistance, s.materials[d.material].twoSided};
-        };
-        const auto end = [&] {
-            g.count = uint32_t(triangles_.size()) - g.first, g.vertexCount = uint32_t(vertices_.size()) - g.firstVertex;
-            if (g.count) groups_.push_back(g);
-        };
-        begin();
-        for (uint32_t k = 0; k + 2 < d.indexCount; k += 3) {
-            uint32_t v[3];
-            for (uint32_t c = 0; c < 3; ++c) v[c] = mesh.indices[d.firstIndex + k + c];
-            Vec3 p[3];
-            const float area = points(d, k, p);
-            if (!(area >= least) || !std::isfinite(area)) continue;
-            if (d.mirrored) std::swap(v[1], v[2]), std::swap(p[1], p[2]);
-            if (used.size() + 3 > kMostInGroup || triangles_.size() - g.first >= kMostInGroup) end(), begin();
-            Triangle t{{}, {kOpen, kOpen, kOpen}};
-            for (size_t c = 0; c < 3; ++c) {
-                if (!known[v[c]]) {
-                    vertices_.push_back(p[c]), used.push_back(v[c]), g.bounds.add(p[c]);
-                    known[v[c]] = uint32_t(used.size());
+    // No group goes on from one draw to the next, so each run of them is worked on by itself and they are put together in order.
+    constexpr size_t kRun = 100000;  // indices
+    struct Run {
+        size_t first, last;  // of items
+        std::vector<Vec3> vertices;
+        std::vector<Triangle> triangles;
+        std::vector<Group> groups;
+    };
+    std::vector<Run> runs;
+    for (size_t i = 0, held = kRun; i < items.size(); ++i) {
+        if (held >= kRun) held = 0, runs.push_back({i, i, {}, {}, {}});
+        runs.back().last = i + 1, held += items[i].indexCount;
+    }
+    next = 0;
+    together(threads, [&] {
+        std::vector<uint32_t> known;  // by vertex of the mesh; the number in the group plus one
+        std::vector<uint32_t> used;
+        for (size_t n; (n = next++) < runs.size();) {
+            auto& [first, last, vertices, triangles, groups] = runs[n];
+            for (size_t i = first; i < last; ++i) {
+                const DrawItem& d = items[i];
+                if (!use(d)) continue;
+                const Mesh& mesh = s.meshes[d.mesh];
+                if (known.size() < mesh.vertices.size()) known.resize(mesh.vertices.size());
+                Group g;
+                const auto begin = [&, &vertices = vertices, &triangles = triangles] {
+                    for (uint32_t v : used) known[v] = 0;
+                    used.clear();
+                    g = {{}, d.bounds, uint32_t(triangles.size()), 0, uint32_t(vertices.size()), 0, d.nearDistance, d.drawDistance, s.materials[d.material].twoSided};
+                };
+                const auto end = [&, &vertices = vertices, &triangles = triangles, &groups = groups] {
+                    g.count = uint32_t(triangles.size()) - g.first, g.vertexCount = uint32_t(vertices.size()) - g.firstVertex;
+                    if (g.count) groups.push_back(g);
+                };
+                begin();
+                for (uint32_t k = 0; k + 2 < d.indexCount; k += 3) {
+                    uint32_t v[3];
+                    for (uint32_t c = 0; c < 3; ++c) v[c] = mesh.indices[d.firstIndex + k + c];
+                    Vec3 p[3];
+                    const float area = points(d, k, p);
+                    if (!(area >= least) || !std::isfinite(area)) continue;
+                    if (d.mirrored) std::swap(v[1], v[2]), std::swap(p[1], p[2]);
+                    if (used.size() + 3 > kMostInGroup || triangles.size() - g.first >= kMostInGroup) end(), begin();
+                    Triangle t{{}, {kOpen, kOpen, kOpen}};
+                    for (size_t c = 0; c < 3; ++c) {
+                        if (!known[v[c]]) {
+                            vertices.push_back(p[c]), used.push_back(v[c]), g.bounds.add(p[c]);
+                            known[v[c]] = uint32_t(used.size());
+                        }
+                        t.v[c] = uint16_t(known[v[c]] - 1);
+                    }
+                    triangles.push_back(t);
                 }
-                t.v[c] = uint16_t(known[v[c]] - 1);
+                end();
+                begin();
             }
-            triangles_.push_back(t);
         }
-        end();
-        begin();
+    });
+    size_t corners = 0, groups = 0;
+    for (const Run& r : runs) corners += r.vertices.size(), groups += r.groups.size();
+    vertices_.reserve(corners), triangles_.reserve(all), groups_.reserve(groups);
+    for (Run& r : runs) {
+        for (Group& g : r.groups) g.first += uint32_t(triangles_.size()), g.firstVertex += uint32_t(vertices_.size()), groups_.push_back(g);
+        vertices_.insert(vertices_.end(), r.vertices.begin(), r.vertices.end()), triangles_.insert(triangles_.end(), r.triangles.begin(), r.triangles.end());
+        r = Run{};
     }
     vertices_.shrink_to_fit(), triangles_.shrink_to_fit(), groups_.shrink_to_fit();
 
@@ -113,11 +158,10 @@ void Occluders::build(const Scene& s, const DrawList& list, float leastArea, siz
         return false;
     };
     std::vector<Edge> left;
-    std::atomic<uint32_t> next{0};
-    std::mutex lock;
-    const auto work = [&] {
+    next = 0;
+    together(threads, [&] {
         std::vector<Edge> edges, alone;
-        for (uint32_t n; (n = next++) < groups_.size();) {
+        for (size_t n; (n = next++) < groups_.size();) {
             const Group& g = groups_[n];
             edges.clear();
             for (uint32_t t = g.first; t < g.first + g.count; ++t)
@@ -128,11 +172,7 @@ void Occluders::build(const Scene& s, const DrawList& list, float leastArea, siz
         }
         std::lock_guard<std::mutex> l(lock);
         left.insert(left.end(), alone.begin(), alone.end());
-    };
-    std::vector<std::thread> pool;
-    for (unsigned k = 1; k < threads; ++k) pool.emplace_back(work);
-    work();
-    for (std::thread& t : pool) t.join();
+    });
     std::sort(left.begin(), left.end(), before);
     const auto normal = [&](uint32_t triangle) {
         const Group& g = *(std::upper_bound(groups_.begin(), groups_.end(), triangle, [](uint32_t t, const Group& of) { return t < of.first; }) - 1);
