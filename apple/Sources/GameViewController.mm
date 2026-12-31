@@ -247,6 +247,12 @@ struct SavingTo {
     NSString* _pagesSeen;              // what the simulator's GPU reads out of them
     CFTimeInterval _warned;            // when the system wanted memory back
     float _happensIn;
+    double _loadTakes;                 // so many seconds longer, for the check in the simulator
+    std::vector<std::string> _inLoad;  // what comes in the middle of the first one, see meddle
+    dispatch_semaphore_t _meddled;     // which waits until that is over
+    NSString* _meddledWith;            // what has come of it
+    int _loadsBegun;
+    BOOL _loadedAway;                  // the last one was over while the app was not in front
     int _loadsLeft, _loadsWait;           // see loadAgain
     NSMutableArray<NSNumber*>* _loads;    // MB in use after each
     GCVirtualController* _virtualPad;
@@ -378,7 +384,10 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
     for (NSString* what in [[args stringForKey:@"RageTestHappens"] componentsSeparatedByString:@","]) _happens.push_back(what.UTF8String);
-    _happened = @"";
+    _happened = _meddledWith = @"";
+    _loadTakes = std::clamp([args doubleForKey:@"RageTestLoadTakes"], 0.0, 60.0);
+    for (NSString* what in [[args stringForKey:@"RageTestInLoad"] componentsSeparatedByString:@","]) _inLoad.push_back(what.UTF8String);
+    if (!_inLoad.empty()) _meddled = dispatch_semaphore_create(0);
     _loadsLeft = int([args integerForKey:@"RageTestLoads"]), _loads = [NSMutableArray array];
     for (NSString* key in [[args stringForKey:@"RagePadKeys"] componentsSeparatedByString:@","]) _script.push_back(key.UTF8String);
     _scriptWait = 2;
@@ -1801,6 +1810,29 @@ static uint64_t ownState(uint64_t* bytes) {
     _happened = what;
 }
 
+// What nobody can press while a level loads, as nothing of it is shown, but two presses at once or a controller could ask for.
+// None of it may do anything: no second load, no other slot, nothing in front of the bar.
+- (void)meddle {
+    if (_inLoad.empty()) return;
+    const std::string what = _inLoad.front();
+    _inLoad.erase(_inLoad.begin());
+    const int slot = _slot, other = _slot == 0 ? 1 : 0, begun = _loadsBegun;
+    const auto campaign = _campaign;
+    const BOOL loads = _loading;
+    if (what == "again") [self continueCampaign:slot earlier:-1];
+    else if (what == "slot") [self continueCampaign:other earlier:-1];
+    else if (what == "new") [self newCampaign:other];
+    else if (what == "try") [self tryOut:"show"];
+    else if (what == "stuck") [self backToEntrance:0 of:slot];
+    else if (what == "menu") [self openMenu];
+    else if (what == "memory") [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:UIApplication.sharedApplication];
+    const BOOL same = loads && _loading && _loadsBegun == begun && _slot == slot && _campaign == campaign && !_loadingView.hidden && _panel.hidden && _menuView.hidden && _film.hidden;
+    _meddledWith = [_meddledWith stringByAppendingFormat:@"%s%s%s", _meddledWith.length ? "," : "", what.c_str(), same ? "" : loads ? " CHANGED SOMETHING" : " CAME TOO LATE"];
+    if (_inLoad.empty()) return void(dispatch_semaphore_signal(_meddled));
+    __weak GameViewController* weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{ [weak meddle]; });
+}
+
 // The simulator does not say how much memory is free, so nothing would ever come back. Half a second passes for a minute.
 - (void)pretendPlenty:(int)minutes {
     [self takePagesBack:SIZE_MAX / 2 at:CACurrentMediaTime() + 60 * minutes];
@@ -2272,6 +2304,9 @@ static uint64_t ownState(uint64_t* bytes) {
 - (void)loadLevel:(const LevelRegistry::Entry*)entry campaign:(std::shared_ptr<game::Campaign>)campaign then:(void (^)(void))done {
     if (_loading) return;
     _loading = YES;
+    ++_loadsBegun, _loadedAway = NO;
+    const double longer = _loadTakes;
+    dispatch_semaphore_t const meddled = _inLoad.empty() ? nil : _meddled;
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self tellRun:_report.end()];
     runlog::forgetPeak();  // what is loaded now counts for the new level
@@ -2307,6 +2342,10 @@ static uint64_t ownState(uint64_t* bytes) {
             if (self->_loading) [self->_loadingView setPart:part done:done];
         });
     };
+    if (meddled) {
+        __weak GameViewController* weak = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ [weak meddle]; });
+    }
     dispatch_async(_loader, ^{
         runlog::guardThread();
         auto level = std::make_shared<Level>();
@@ -2351,6 +2390,9 @@ static uint64_t ownState(uint64_t* bytes) {
                 if (ok) runlog::line("Loading took: %s", scene.loadTimes.c_str());
                 if (!ok) level->play.reset();  // here, as it may have to wait for a thread of its own
             }
+            // Here, so that the app may be away when the GPU has its turn.
+            if (longer > 0) std::this_thread::sleep_for(std::chrono::duration<double>(longer));
+            if (meddled) dispatch_semaphore_wait(meddled, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC));
             if (ok) {
                 runlog::phase("Loading: copying to the GPU");
                 tell(Part::Graphics, 0);
@@ -2372,7 +2414,7 @@ static uint64_t ownState(uint64_t* bytes) {
         }, error);
         if (!ok) level->play.reset(), level->gpu.reset();
         dispatch_async(dispatch_get_main_queue(), ^{
-            self->_loading = NO;
+            self->_loading = NO, self->_loadedAway = self->_view.paused;
             std::string why = error;
             [self->_loadingView finish];
             if (level->play) level->play->apply(self->_settings);
@@ -3031,6 +3073,7 @@ static uint64_t ownState(uint64_t* bytes) {
         // What was asked for, what the system says, and what may be in the way of going dark.
         @"awake" : @(_awake), @"systemAwake" : @(UIApplication.sharedApplication.idleTimerDisabled),
         @"busy" : @[ @(_loading), @(_copying), @(_checks), @(_panelBlocksPlay), @(_usingPad) ],
+        @"meddled" : _meddledWith ?: @"", @"loadsBegun" : @(_loadsBegun), @"loadedAway" : @(_loadedAway), @"slot" : @(_slot),
         @"way" : [self wayUp], @"loads" : _loads ?: @[],
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],

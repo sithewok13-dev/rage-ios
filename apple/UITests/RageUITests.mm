@@ -1134,6 +1134,82 @@ static const NSTimeInterval kPatience = 90;
     [self checkStanding:@"after the controller"];
 }
 
+// The seconds while a level loads, made longer: the app is ended in the first of all, everything asks for something at once in
+// the next, it is put away in the third and comes back when that is over, and it is ended once more with a game to go on with.
+- (void)testWhileALevelLoads {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    XCTSkipIf(!game, @"without the made up game");
+    NSFileManager* const files = NSFileManager.defaultManager;
+    NSString* const own = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    XCTAssertTrue([files createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil]);
+    NSString* const first = [own stringByAppendingPathComponent:@"Rage saved game.dat"];
+    NSString* const second = [own stringByAppendingPathComponent:@"Rage saved game 2.dat"];
+    const auto start = [&](NSArray* more) {
+        [self launch:[@[ @"-RageTestGame", game, @"-RageTestDocuments", own, @"-RageSettings", @"opening 0" ] arrayByAddingObjectsFromArray:more]];
+    };
+    const auto begin = [&] {
+        [self pressAway:[self rowOf:@"New game"]];
+        [self pressAway:[self rowOf:@"Slot 1"]];
+        [self pressAway:[self rowOf:@"Gentle"]];
+    };
+    XCUIElement* (^const bar)(void) = ^{ return self->_app.staticTexts[@"loading"]; };
+
+    // Ended while the very first place loads: there is nothing yet to go on with, and nothing that looks like it.
+    start(@[ @"-RageTestLoadTakes", @"60" ]);
+    begin();
+    XCTAssertTrue([bar() waitForExistenceWithTimeout:kPatience]);
+    [_app terminate];
+    XCTAssertFalse([files fileExistsAtPath:first]);
+
+    start(@[ @"-RageTestLoadTakes", @"6", @"-RageTestInLoad", @"again,slot,new,try,stuck,menu,memory" ]);
+    [self rowOf:@"New game"];
+    XCTAssertFalse([_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Continue'"]].firstMatch.exists);
+    begin();
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    NSDictionary* s = [self status];
+    XCTAssertEqualObjects(s[@"meddled"], @"again,slot,new,try,stuck,menu,memory");
+    [self note:[NSString stringWithFormat:@"loading: ended in the middle of it, the app says of that: %@", s[@"lastEnd"]]];
+    XCTAssertEqualObjects(s[@"loadsBegun"], @1);
+    XCTAssertEqualObjects(s[@"slot"], @0);
+    XCTAssertEqualObjects(s[@"gpuError"], @"");
+    XCTAssertFalse([files fileExistsAtPath:second]);
+    NSString* const level = s[@"level"];
+
+    // Put away while the next one loads, until long after that is over.
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Try something"]];
+    [self pressAway:[self rowOf:@"Mutant Bash TV"]];
+    [self goHome];
+    [NSThread sleepForTimeInterval:9];
+    [_app activate];
+    XCUIElement* const resume = _app.buttons[@"Resume"];
+    XCTAssertTrue([resume waitForExistenceWithTimeout:kPatience], @"nobody is ready the moment the app comes back");
+    s = [self status];
+    [self note:[NSString stringWithFormat:@"loading: the app was put away, and the level came %@", [s[@"loadedAway"] boolValue] ? @"while it was away" : @"before that or after"]];
+    XCTAssertFalse([s[@"sounding"] boolValue] || [s[@"playing"] boolValue], @"%@", s);
+    [self pressAway:resume];
+    [self waitFor:@"tried" toBe:@"show"];
+    [self checkStanding:@"after a load that ended while the app was away"];
+    XCTAssertEqualObjects([self status][@"gpuError"], @"");
+
+    // Ended on the way back to the game of one's own: that is as it was.
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Back to my game"]];
+    XCTAssertTrue([bar() waitForExistenceWithTimeout:kPatience]);
+    [_app terminate];
+    XCTAssertTrue([files fileExistsAtPath:first]);
+    start(@[]);
+    [self pressAway:[self rowOf:@"Continue"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];  // without a question before
+    s = [self status];
+    XCTAssertEqualObjects(s[@"level"], level);
+    XCTAssertEqualObjects(s[@"slot"], @0);
+    XCTAssertFalse([files fileExistsAtPath:second]);
+    [files removeItemAtPath:own error:nil];
+}
+
 // Getting up again: an arrow for each thumb, and then both hold on.
 - (void)testDefibrillator {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"rise" ]];
