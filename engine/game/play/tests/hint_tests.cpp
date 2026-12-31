@@ -107,12 +107,26 @@ TEST(hints_wait_for_their_moment_and_some_are_left_out) {
     r.run(1);
     r.tell("car"), r.tell("nothing"), r.tell("save");
     r.run(1);
-    CHECK(r.shown().empty());  // he walks
+    CHECK(r.shown().empty());  // he walks, and without a campaign nothing is saved
     r.tell("page");
     r.run(0.2);
     CHECK(r.shown() == "A word." && r.game->hud().hintTitle == "Title");
     r.run(60);
     CHECK(r.shown().empty() && r.logged("hint lesson/car") == 0);
+}
+
+TEST(who_plays_the_story_hears_that_it_saves_by_itself) {
+    School r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    CHECK(r.start(entity("save", "idTarget_TutorialGui", at(0, 0, 0) + "declTutorial = \"wl1/ghost/save\";\n"), o));
+    r.walk();
+    r.run(1);
+    r.tell("save");
+    r.run(0.2);
+    CHECK(r.shown().find("saves by itself") != std::string::npos && r.game->hud().hintPad.find("pause button") == std::string::npos);
 }
 
 TEST(a_campaign_remembers_its_hints) {

@@ -1235,6 +1235,8 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 139: [Options] shows your jobs and what you carry.
 - 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
 - 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
+- 142: The game saves by itself when things are quiet. You can also save in the menu: press the pause button (two bars).
+- 142: The game saves by itself when things are quiet. You can also save in the menu.
 - 142: You have wingsticks now. The throw button (slanted arrow) throws one. Shops sell more.
 - 142: You have wingsticks now. [LB] throws one. Shops sell more.
 - 143: You can now use stronger ammo in your pistol. The ammo button (stack) switches between the two kinds.
