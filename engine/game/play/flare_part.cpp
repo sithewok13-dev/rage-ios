@@ -102,9 +102,8 @@ class FlarePart : public GamePart {
             const Vec3 d = to(l, *e, eye);
             const float away = length(d);
             if ((!l.sun && away > reach(l)) || away < 1 || dot(d, ahead) < 0.3f * away) continue;
-            TraceHit hit;
             const float clear = l.clear * (l.effect && dot(e->origin - l.at, d) < -0.1f * length(e->origin - l.at) * away ? kHoused : 1);
-            l.seen = away < clear * 1.5f || !g.solids().trace(eye, eye + d * (1 - clear / away), kHides, hit);
+            l.seen = away < clear * 1.5f || !g.solids().blocked(eye, eye + d * (1 - clear / away), kHides);
             l.seen = l.seen && !somebodyBefore(g, eye, d);
             ++tried, l.since = 0;
         }

@@ -516,10 +516,7 @@ void Game::stepStory(const GameInput& in) {
     Listener who;
     who.feet = motion_.feet, who.eye = playerEye(), who.yaw = yaw_;
     // Some stand in what only keeps the enemies from seeing them; that is no wall.
-    who.sees = [this](Vec3 a, Vec3 b) {
-        TraceHit hit;
-        return solids_->sees(a, b) || !solids_->trace(a, b, kContentsSolid | kShotContents, hit);
-    };
+    who.sees = [this](Vec3 a, Vec3 b) { return solids_->sees(a, b) || !solids_->blocked(a, b, kContentsSolid | kShotContents); };
     if (people_) {
         people_->step(*world_, who);
         const bool answered = in.accept || in.decline;

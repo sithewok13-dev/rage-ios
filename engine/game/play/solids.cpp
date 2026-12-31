@@ -874,21 +874,17 @@ bool LevelSolids::between(Vec3 a, Vec3 b, const std::function<bool(EntityId)>& w
     return false;
 }
 
-bool LevelSolids::shootsPast(Vec3 a, Vec3 b) const {
-    TraceHit hit;
-    return !trace(a, b, kShotContents, hit);
-}
+bool LevelSolids::shootsPast(Vec3 a, Vec3 b) const { return !blocked(a, b, kShotContents); }
 
-bool LevelSolids::sees(Vec3 a, Vec3 b) const {
-    if (!lineOfSight(world_.model(), a, b)) return false;
-    TraceHit hit;
+bool LevelSolids::sees(Vec3 a, Vec3 b) const { return !blocked(a, b, kSightContents); }
+
+bool LevelSolids::blocked(Vec3 a, Vec3 b, uint32_t contents) const {
+    if (!lineOfSight(world_.model(), a, b, contents)) return true;
     Aabb box;
     box.add(a), box.add(b);
     for (const Item& i : items_)
-        if (i.present && i.solid && i.box.overlaps(box) &&
-            traceSegment(i.shape->model, i.axis.toLocal(a - i.origin), i.axis.toLocal(b - i.origin), kSightContents, hit))
-            return false;
-    return true;
+        if (i.present && i.solid && i.box.overlaps(box) && !lineOfSight(i.shape->model, i.axis.toLocal(a - i.origin), i.axis.toLocal(b - i.origin), contents)) return true;
+    return false;
 }
 
 }  // namespace rage::game
