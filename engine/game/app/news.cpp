@@ -7,10 +7,11 @@ const std::vector<News>& news() {
         {0,
          "December 31, 2026",
          {
+             "A save made while an enemy was still climbing in no longer stops the story. Such saves go on again.",
+             "What people hold and what cars carry points the right way: brooms, jackhammers, rockets, exhausts.",
              "Enemies go on with what they are doing until they see you or a fight begins: over a hundred of them.",
              "\"Reduce flashing\" catches everything on walls and lamps that blinks fast. It missed some lamps and signs.",
-             "Less work for the processor: about a fifth less in each step of the game.",
-             "Ammo and health keep clear of large buttons, and Help tells about guns that stand there.",
+             "About a fifth less work in each step. Ammo and health keep clear of large buttons.",
          }},
         {2056,
          "December 31, 2026",

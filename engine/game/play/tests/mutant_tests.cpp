@@ -230,6 +230,26 @@ TEST(who_squats_in_a_scene_is_aimed_at_where_he_is) {
     CHECK(r.bandit("digs").hitBy(r.game->playerEye(), at + (at - r.game->playerEye()), hit));
 }
 
+// Without any list of his own: the place he is put to says what he does there, and only that one.
+TEST(who_is_put_to_a_place_does_what_is_done_there) {
+    MutantRig r;
+    HitBox trunk;
+    trunk.joint = int(std::find(r.body->model.skeleton.names.begin(), r.body->model.skeleton.names.end(), "hips") - r.body->model.skeleton.names.begin());
+    trunk.box = {{-8, -8, -8}, {8, 8, 8}}, trunk.damageGroup = "torso_low";
+    r.body->hitBoxes.push_back(trunk);
+    r.clip("set/squats", 30, [](float) { return Vec3{}; });
+    const auto place = [](const char* name, Vec3 where, const char* node) {
+        return entity(name, "idActionNode", at(where.x, where.y, where.z) + "anims = { num = 2; item[0] = { animWebNode = \"" + node + "\"; } item[1] = { animWebNode = \"web/body/set/other\"; } }");
+    };
+    const auto put = [](const char* to) { return "} " + target(to) + "rest = { "; };
+    CHECK(r.start(r.mutant("digs", {600, 0, 0}, put("here"), 1) + r.mutant("far", {600, 400, 0}, put("there"), 1) + r.mutant("lost", {600, 800, 0}, put("nowhere"), 1) +
+                  place("here", {600, 10, 0}, "web/body/set:squats") + place("there", {900, 400, 0}, "web/body/set/squats") + place("nowhere", {600, 800, 0}, "web/body/set/unknown")));
+    r.run(0.5);
+    const auto height = [&](const char* who) { return r.bandit(who).chest().z - r.bandit(who).feet().z; };
+    CHECK(std::fabs(height("digs") - 45) < 1 && !r.bandit("digs").ordered());
+    CHECK(height("far") > 50 && height("lost") > 50);
+}
+
 // A shot meets the same whether every step is drawn, as in the app, or none, or somebody asks in the middle of one.
 TEST(where_a_body_is_does_not_depend_on_who_looks) {
     std::vector<Vec3> places[3];
@@ -393,6 +413,96 @@ TEST(who_is_coming_in_as_the_player_falls_gets_in) {
         r.game->respawn();
         CHECK(m.feet().x > -560);
     }
+}
+
+// The game is saved while they are on their way in: in the middle of a pipe is no way on foot.
+TEST(who_is_coming_in_as_the_game_is_saved_gets_in_after_loading) {
+    for (const bool gate : {false, true}) {
+        const auto begin = [&](MutantRig& r) {
+            r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+            r.clip("over/up", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+            return r.start(entity("way", "idInfoTraversal", at(-700, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classB = true;\n") +
+                           r.mutant("m", {-710, 0, 0}, gate ? "movement = { useTraversalClassB = true; } spawnSettings = { initialState = \"AIOVERRIDE_FORCE_MOVE_TO_TRAVERSAL\"; }"
+                                                            : "spawnSettings = { initialState = \"AIOVERRIDE_PLAY_ENTRANCE_ANIMATION\"; entranceAnim = \"ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64\"; }", 1));
+        };
+        MutantRig r({{{-600, -900, 0}, {-560, 900, 400}}}), s({{{-600, -900, 0}, {-560, 900, 400}}});
+        CHECK(begin(r) && begin(s));
+        r.send("m");
+        r.run(0.4);
+        const Bandit::State on = gate ? Bandit::State::Traverse : Bandit::State::Enter;
+        CHECK(r.bandit("m").state() == on);
+        BanditMemory kept = r.bandit("m").memory();
+        StateIo out;
+        kept.io(out, 3);
+        StateIo in(out.bytes());
+        BanditMemory read;
+        read.io(in, 3);
+        CHECK(!in.failed() && !in.left());
+        s.game->world().setHidden(s.bandit("m").entity(), false);
+        s.bandit("m").recall(*s.game, read, true);
+        CHECK(s.bandit("m").state() == on);
+        s.run(2);
+        CHECK(s.bandit("m").feet().x > -560 && s.bandit("m").fighting());
+        // What a damaged save may say.
+        read.clips = {"no/such"};
+        s.bandit("m").recall(*s.game, read, true);
+        s.run(0.1);
+        CHECK(s.bandit("m").feet().x > -560);
+        // From before the ways were kept.
+        StateIo old;
+        kept.io(old, 1);
+        StateIo older(old.bytes());
+        read.io(older, 1);
+        CHECK(!older.failed() && !older.left() && !read.told);
+        StateIo second;
+        kept.io(second, 2);
+        StateIo again(second.bytes());
+        read.io(again, 2);
+        CHECK(!again.failed() && !again.left() && read.told && read.on == kept.on && read.clips == kept.clips);
+    }
+}
+
+// A gate that he has yet to walk to: he is shut in but for that.
+TEST(who_is_told_how_to_come_in_still_knows_after_loading) {
+    for (const bool old : {false, true}) {
+        MutantRig r({{{-600, -900, 0}, {-560, 900, 400}}}), s({{{-600, -900, 0}, {-560, 900, 400}}});
+        for (MutantRig* m : {&r, &s}) {
+            m->clip("over/up", 40, [](float t) { return Vec3{200 * t, 0, 0}; });
+            CHECK(m->start(entity("way", "idInfoTraversal", at(-700, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classB = true;\n") +
+                           m->mutant("m", {-1000, 0, 0}, "movement = { useTraversalClassB = true; } spawnSettings = { initialState = \"AIOVERRIDE_FORCE_MOVE_TO_TRAVERSAL\"; }", 1)));
+        }
+        r.send("m");
+        r.run(0.2);
+        BanditMemory kept = r.bandit("m").memory();
+        CHECK(kept.on == BanditMemory::On::ToGate);
+        if (old) kept.on = BanditMemory::On::Floor, kept.told = false;
+        s.game->world().setHidden(s.bandit("m").entity(), false);
+        s.bandit("m").recall(*s.game, kept, true);
+        s.run(8);
+        CHECK(old || s.bandit("m").feet().x > -560);
+    }
+}
+
+TEST(who_is_in_the_air_as_the_game_is_saved_comes_down_after_loading) {
+    MutantRig r, s;
+    BanditMemory kept;
+    for (MutantRig* m : {&r, &s}) {
+        for (const char* weapon : {"", "claws/", "dual/", "melee/"}) {
+            m->clip(std::string(weapon) + "combat/drop_cycle", 10, [](float) { return Vec3{}; });
+            m->clip(std::string(weapon) + "combat/drop_toground", 20, [](float t) { return Vec3{0, 0, -280 * t}; });
+        }
+        CHECK(m->start(m->mutant("m", {-300, 0, 0}, "", 1)));
+    }
+    r.send("m");
+    CHECK(r.bandit("m").dropFrom(*r.game, {-300, 0, 1500}));
+    r.run(1);
+    kept = r.bandit("m").memory();
+    CHECK(r.bandit("m").dropping() && kept.on == BanditMemory::On::Drop && kept.from.z < 1450 && kept.from.z > 100);
+    s.bandit("m").recall(*s.game, kept, true);
+    CHECK(s.bandit("m").dropping() && s.bandit("m").feet().z > 100);
+    s.run(6);
+    CHECK(!s.bandit("m").dropping() && s.bandit("m").fighting());
+    CHECK_NEAR(s.bandit("m").feet().z, 0, 2);
 }
 
 TEST(an_entrance_ends_on_the_floor_of_the_paths_and_not_below_it) {

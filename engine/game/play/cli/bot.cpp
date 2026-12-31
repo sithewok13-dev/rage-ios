@@ -1053,7 +1053,9 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         const auto burstsHere = [&](float radius) {
             const Vec3 eye = game_.playerEye(), way = d * std::min(1.0f, 1.3f * radius / std::max(1.0f, length(d)));
             const float far = length(way), level = std::cos(game_.pitch()) * far;
-            return length(d) < 1.3f * radius || !game_.solids().shootsPast(eye, eye + way) || !game_.solids().shootsPast(eye, eye + Vec3{std::cos(game_.yaw()) * level, std::sin(game_.yaw()) * level, std::sin(game_.pitch()) * far});
+            // Whom no step back leads away from is shot at from nearer in the end.
+            const bool cornered = onlyLauncher() && std::fmod(backs_, 12.0f) > 9;
+            return length(d) < (cornered ? 0.7f : 1.3f) * radius || !game_.solids().shootsPast(eye, eye + way) || !game_.solids().shootsPast(eye, eye + Vec3{std::cos(game_.yaw()) * level, std::sin(game_.yaw()) * level, std::sin(game_.pitch()) * far});
         };
         if (ProjectileDef what; !gun.hitscan && readProjectile(*game_.assets().decls, gun.projectile, what) && what.blast > 0 && burstsHere(what.blastRadius)) {
             in.fire = false;

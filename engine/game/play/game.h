@@ -417,6 +417,7 @@ public:
     std::vector<OpenJob> openJobs() const;
     // Returns how many were taken. `quiet`: without a message and a sound.
     int give(const std::string& item, int count = 1, bool quiet = false);
+    bool throwsHarm() const;  // he has something to throw that does anything to those who are there
     bool lastMagazine();  // for whoever has nothing left to shoot or to throw, and a gun: false for anybody else
     bool readArm(const std::string& weapon, WeaponDef& out, const std::string& ammo, Upgraded* upgraded = nullptr) const;  // with the player's upgrades of it
     bool spend(const std::string& item, int count);  // false if there are not enough

@@ -85,6 +85,24 @@ TEST(orders_that_a_fight_may_end_last_until_there_is_one) {
     }
 }
 
+// A layer of the level brings him while nobody is to see him yet: what he does unseen he would not do again.
+TEST(who_comes_hidden_begins_his_list_when_he_is_shown) {
+    for (const bool hidden : {true, false}) {
+        Rig r;
+        std::string man = guard({kStubborn, {"Wait", {number(500)}}, kOpen, {"Wait", {number(-1)}}}, hidden ? "flags = { hide = true; }\n" : "");
+        man.insert(man.find('{') + 1, "\nlayers { \"later\" }");
+        CHECK(r.start(man + kGate));
+        r.game->world().changeLayers({}, {"later"});
+        r.run(2);
+        const Entity* const e = r.game->world().find("guard");
+        CHECK(e && e->present() != hidden && r.logged("gate_opens") == (hidden ? 0 : 1));
+        if (!hidden || !e) continue;
+        r.game->world().setHidden(e->id, false);
+        r.run(2);
+        CHECK(r.bandit("guard").ordered() && r.logged("gate_opens") == 1);
+    }
+}
+
 // Allowed to fight first and told whom afterwards, without seeing anybody: a robot let down behind the player's back.
 TEST(told_of_an_enemy_he_goes_for_him) {
     Rig r({{{180, -300, 0}, {200, 300, 300}}});
@@ -223,6 +241,45 @@ TEST(a_player_in_the_way_does_not_keep_somebody_from_where_a_clip_leads) {
         r.run(1, walk);
         CHECK(length(r.game->playerFeet() - was) > 60);
         CHECK(r.logged("gate_opens") == 1);
+    }
+}
+
+// Over a rail or up to a roof by order: from the middle of that no order leads on.
+TEST(a_leap_by_order_is_made_after_loading) {
+    std::map<std::string, std::shared_ptr<const AnimClip>> clips{{"body/go", makeClip("go", 60, {}, {300, 0, 0}, {}, true)}};
+    for (const bool waits : {false, true}) {
+        Rig r, s;
+        const auto m = std::make_shared<CharacterModel>();
+        m->def = "test/man.md6", m->meshName = m->def, m->mesh = 7;
+        Skeleton& bones = m->model.skeleton;
+        bones.names = {"origin", "body"}, bones.parents = {-1, 0};
+        bones.bind.resize(2), bones.inverseBind.resize(2);
+        const Step go{"StartAnim", {text("web/body/go"), "", ""}}, wait{"WaitForTraversalAnim", {text("web/body/go")}};
+        const std::vector<Step> steps = waits ? std::vector<Step>{kStubborn, go, wait, kOpen, {"Wait", {number(-1)}}} : std::vector<Step>{kStubborn, wait, kOpen, {"Wait", {number(-1)}}};
+        for (Rig* one : {&r, &s}) {
+            one->assets.models[m->def] = m;
+            one->assets.anims = [&clips](const Md6Def&, const std::string& alias, size_t) {
+                const auto it = clips.find(alias);
+                return it == clips.end() ? nullptr : it->second;
+            };
+            CHECK(one->start(guard(steps, "renderModelInfo = { model = \"test/man.md6\"; }\n") + kGate));
+        }
+        const float from = r.bandit("guard").feet().x;
+        r.run(1);
+        CHECK(from - r.bandit("guard").feet().x > 50 && from - r.bandit("guard").feet().x < 250);
+        for (const char* name : {"fighters", "orders"}) {
+            StateIo out;
+            r.game->part(name)->state(out);
+            StateIo in(out.bytes());
+            s.game->part(name)->state(in);
+            CHECK(!in.failed());
+        }
+        for (const char* name : {"fighters", "orders"}) s.game->part(name)->begin(*s.game);
+        s.run(1);
+        CHECK(s.logged("gate_opens") == 0);
+        s.run(2);
+        CHECK(from - s.bandit("guard").feet().x > 290 && from - s.bandit("guard").feet().x < 310);
+        CHECK(s.logged("gate_opens") == 1 && s.bandit("guard").ordered());
     }
 }
 

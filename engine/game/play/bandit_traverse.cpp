@@ -77,7 +77,7 @@ bool Bandit::startWay(Game& game, State as, std::vector<std::string> clips, Vec3
     if (const Vec3 at = end + way.miss; onSunk(game, at, ground)) way.miss.z += ground.position.z + 0.5f - at.z;
     way.after = fighting() || as == State::Enter ? State::Chase : State::Idle;
     way.off = motion_.feet - from, way.turn = std::remainder(yaw_ - yaw, 2 * kPi);
-    way.place = from, way.yaw = yaw;
+    way.place = way.from = from, way.yaw = way.fromYaw = yaw, way.to = end + way.miss;
     enter(game, as);
     way_ = std::move(way);
     motion_.velocity = {}, motion_.stepOffset = 0;

@@ -33,6 +33,7 @@ public:
     // For a blast the damage is what is left of it at middle(). Kinds without kHarmHealth are for it to judge.
     virtual void struck(Game& game, const Harm& harm, Vec3 at, Vec3 direction, EntityId by) = 0;
     virtual bool hostile() const { return true; }  // worth helping the player's aim
+    virtual bool electric() const { return false; }  // a pulse against machines does something to it
     virtual const char* calledOut() const { return nullptr; }  // what enemies shout that see it: a line of their voices
     virtual bool ofPlayer() const { return false; }  // fights for the player by itself, so that enemies turn on it
 };

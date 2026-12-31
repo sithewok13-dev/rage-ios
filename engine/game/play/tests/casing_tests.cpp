@@ -56,7 +56,7 @@ TEST(empty_cases_leave_by_the_port_of_the_gun) {
         std::string error;
         CHECK(parseMd6Def(text, m->model.def, error));
         m->def = m->model.def.name = name, m->mesh = mesh;
-        m->model.skeleton.names.emplace_back("origin"), m->model.skeleton.parents.push_back(-1), m->model.skeleton.bind.push_back({{}, {}, {1, 1, 1}}), m->model.skeleton.inverseBind.emplace_back();
+        m->model.skeleton.names.push_back("origin"), m->model.skeleton.parents.push_back(-1), m->model.skeleton.bind.push_back({{}, {}, {1, 1, 1}}), m->model.skeleton.inverseBind.emplace_back();
         r.assets.models[name] = m;
     };
     model("player/fp_hands.md6", 5, "{\nprops {\nprop \"weapons/spitter.md6\" {\ntag \"RightHand\" {\ntrans ( 20 -5 -5 )\nrot ( 0 0 0 1 )\nparent \"origin\"\n}\n}\n}\n}");
