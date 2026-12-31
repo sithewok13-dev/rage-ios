@@ -482,7 +482,9 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([_app.staticTexts[@"message"] waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-long-buttons"];
     [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Bandage", @"Next weapon", @"Throw Grenades", @"Choose what to throw", @"Next ammo", @"Melee attack", @"Use Sentry Turret" ]];
-    for (NSString* text in @[ @"message", @"speech", @"prompt" ]) [self checkClear:_app.staticTexts[text]];
+    for (NSString* text in @[ @"message", @"speech", @"prompt", @"gear", @"ammo" ]) [self checkClear:_app.staticTexts[text]];
+    XCTAssertGreaterThan(CGRectGetMinY(_app.staticTexts[@"prompt"].frame), CGRectGetMaxY(_app.staticTexts[@"speech"].frame));
+    XCTAssertGreaterThanOrEqual(CGRectGetMinY(_app.staticTexts[@"gear"].frame), CGRectGetMaxY(_app.staticTexts[@"prompt"].frame));
     // At a gun that stands there nobody jumps or crouches.
     [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"gun" ]]];
     XCTAssertTrue([_app.buttons[@"Use"] waitForExistenceWithTimeout:kPatience]);
