@@ -87,6 +87,7 @@ struct Mixer::Voice {
     float pauseLevel = 1;
     float now[2][2] = {}, sendNow = 0;
     float filter[2][2] = {};
+    float open = -1;  // the low pass as it is now: share of the way to the next sample, 1 is off; -1 before the first chunk
     float input[2][kInput];  // unpacked frames; the kernel reads kTaps of them
     int filled = 0;
     int endAt = -1;          // index in input where a clip that does not loop ends
@@ -111,6 +112,7 @@ void Mixer::Voice::begin() {
             now[c][e] = gain[c][e].load(std::memory_order_relaxed);
             filter[c][e] = 0;
         }
+    open = -1;
     sendNow = send.load(std::memory_order_relaxed);
     std::memset(input, 0, sizeof input);
     filled = kBefore;  // silence before the first frame
@@ -160,6 +162,13 @@ void Mixer::Voice::refill() {
             for (int i = 1; i < std::min(filled, kSmooth); ++i) usual = std::max(usual, std::fabs(at[-i] - at[-i - 1]));
             if (std::fabs(step) > 0.02f && std::fabs(step) > 2 * usual)
                 for (int i = 0; i < std::min(n, kSmooth); ++i) at[i] += step * (1 - (float(i) + 0.5f) / float(std::min(n, kSmooth)));
+        }
+        if (!wrapped && next == startFrame && std::fabs(at[0]) > 0.02f) {
+            // Others begin in the middle of a wave. The hit at the start of a shot is not that: it has steps like it in itself.
+            float usual = 0;
+            for (int i = 1; i < n; ++i) usual = std::max(usual, std::fabs(at[i] - at[i - 1]));
+            if (std::fabs(at[0]) > 5 * usual)
+                for (int i = 0; i < std::min(n, kSmooth); ++i) at[i] *= (float(i) + 0.5f) / float(std::min(n, kSmooth));
         }
         if (!loop && next + count >= stop && std::fabs(at[n - 1]) > 0.02f)
             for (int i = 0; i < std::min(n, kSmooth); ++i) at[n - 1 - i] *= (float(i) + 0.5f) / float(std::min(n, kSmooth));
@@ -304,9 +313,13 @@ void Mixer::addVoice(Voice& v) {
         v.position += step;
     }
 
+    // The low pass glides like the loudness: set at once, a sound let out from behind a wall would jump.
     const float hz = v.lowPassHz.load(std::memory_order_relaxed);
-    if (hz > 0 && hz < 0.45f * float(rate_)) {
-        const float a = 1 - std::exp(float(-2 * kPiD) * hz / float(rate_));
+    const float open = hz > 0 && hz < 0.45f * float(rate_) ? 1 - std::exp(float(-2 * kPiD) * hz / float(rate_)) : 1;
+    v.open = v.open < 0 ? open : v.open + (open - v.open) * smoothing_;
+    if (open == 1 && v.open > 0.99f) v.open = 1;
+    if (v.open < 1) {
+        const float a = v.open;
         for (uint32_t c = 0; c < channels; ++c) {
             float s0 = v.filter[c][0], s1 = v.filter[c][1];
             for (float& x : dry[c]) {

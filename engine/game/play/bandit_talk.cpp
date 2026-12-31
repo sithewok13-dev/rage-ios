@@ -45,6 +45,14 @@ const Entity* Bandit::spot(Game& game) const {
     return nullptr;
 }
 
+// A line that belongs to a clip. What a friend says is meant for the player.
+void Bandit::saysByClip(Game& game, const std::string& voiceOver) {
+    if (!friendly_) return game.voice(voiceOver, eye(), uint64_t(entity_));
+    const Entity* self = game.world().get(entity_);
+    const float length = game.tell(voiceOver, eye(), uint64_t(entity_), false, self ? self->fields.text("npcName", self->fields.text("subtitleName")) : "");
+    speaking_ = game.seconds() + double(length > 0 ? length : 2), speakingPriority_ = 1000;
+}
+
 bool Bandit::say(Game& game, const char* event, float chance, bool where) {
     const auto line = traits_.lines.find(event);
     if (line == traits_.lines.end()) return false;

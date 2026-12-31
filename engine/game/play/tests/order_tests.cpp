@@ -357,3 +357,17 @@ TEST(whom_the_level_sends_no_wall_for_characters_holds) {
         CHECK(r.logged("gate_opens") == int(what == kContentsMonsterClip));
     }
 }
+
+// While he does as he is told he is not one of those who fire: that would take the turn of somebody else.
+TEST(whoever_is_ordered_away_from_his_gun_gives_up_his_turn) {
+    Rig r;
+    GameOptions o;
+    o.damageToPlayer = 0.01f;
+    CHECK(r.start(entity("guard", "idAI2", at(400, 0, 0) + facing(-1, 0) + "health = 100; " + carries("weapon/pistol")) + entity("hold", "idTarget_ActionScript", list({kStubborn, {"Wait", {number(60000)}}}) + "targets = { num = 1; item[0] = \"guard\"; }"), o));
+    Bandit& b = r.bandit("guard");
+    for (int i = 0; i < 600 && !b.firing(); ++i) r.run(1 / 60.0);
+    CHECK(b.firing());
+    r.game->world().activate(r.game->world().find("hold")->id, r.game->world().player());
+    r.run(2);
+    CHECK(b.ordered() && !b.firing());
+}

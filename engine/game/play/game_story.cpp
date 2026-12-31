@@ -429,12 +429,15 @@ std::optional<Vec3> Game::stoodLast() const {
 
 bool Game::calm() const {
     if (unsettled(false)) return false;
-    if (options_.story && options_.story->settled()) return true;
+    return (options_.story && options_.story->settled()) || !fights();
+}
+
+bool Game::fights() const {
     for (const auto& p : parts_)
-        if (p->fighting()) return false;
+        if (p->fighting()) return true;
     for (const std::unique_ptr<Bandit>& b : bandits_)
-        if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return false;
-    return true;
+        if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return true;
+    return false;
 }
 
 bool Game::takeSaveWish() {
@@ -3094,7 +3097,7 @@ bool Game::drive(const GameInput& in) {
     prompt_.clear();
     solids_->near(c.vehicle.position(), 500, c.ground.placed);
     DriveInput d = driveFromStick({clampf(in.right, -1, 1), clampf(in.forward, -1, 1)});
-    if (in.throttle != 0) d.throttle = clampf(in.throttle, -1, 1), d.steer = clampf(in.right, -1, 1);
+    if (in.triggers || in.throttle != 0) d.throttle = clampf(in.throttle, -1, 1), d.steer = clampf(in.right, -1, 1);
     d.engine = true, d.boost = in.boost, d.handbrake = in.handbrake;
     d.recover = in.recover && !recoverHeld_;
     recoverHeld_ = in.recover;

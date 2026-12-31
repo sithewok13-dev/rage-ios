@@ -919,7 +919,7 @@ TEST(town_lock_grinder) {
     t.run(0.2);
     CHECK(t.game->hud().prompt == "Grind the lock open");
     t.use();
-    CHECK(!t.game->hud().text.empty());
+    CHECK(!t.game->hud().text.empty() && t.game->hud().text.find("(bag)") == std::string::npos);  // it is the same for a controller
     t.run(3);
     CHECK(doorOf(t.game->world().find("door"))->locked());
     t.game->give("inventory/lockgrinder", 1, true);

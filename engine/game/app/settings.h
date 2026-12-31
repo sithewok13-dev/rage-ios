@@ -42,7 +42,7 @@ struct Settings {
     int framesPerSecond = 60;  // 30, 60 or 120
     Picture picture = Picture::Automatic;
     Detail detail = Detail::High;  // of smoke, fire, shadows and colours: RenderQuality::of
-    bool showFrameRate = true;
+    bool showFrameRate = false;
     float senses = 1;        // 0..1: what a player sees and hears of being hurt and of blasts; 0: only a mark for where a hit came from
     bool shaking = true;     // of the picture, by blasts and blows
     Calm calm = Calm::Automatic;  // lamps, shots and blasts flash less; automatic: as the system is set

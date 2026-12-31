@@ -221,6 +221,11 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         }
     }
     becomeKind(game, e);
+    if (const People* p = game.people(); p && model_ && !e.fields.text("npcName").empty()) {
+        std::vector<std::shared_ptr<const AnimClip>> shapes;
+        for (const std::string& s : p->mouthShapes()) shapes.push_back(clip(game, s));
+        mouth_.take(model_->model.skeleton, std::move(shapes));
+    }
     friendly_ = !game.hostile(e.id, game.world().player());
     quarry_ = quarryOf(game);
     foe_.id = friendly_ ? kNoEntity : game.world().player();
@@ -1349,6 +1354,8 @@ void Bandit::events(Game& game) {
         } else if (told_.on && e->type == "ae_equipItem" && !e->parameters.empty()) {
             // Tools hang at the hip; what they fight with, at the shoulder.
             if (e->parameters[0].second == "holster_shoulder") unarmed_ = false;
+        } else if (e->type == "ae_voiceOver" && !e->parameters.empty()) {
+            saysByClip(game, e->parameters[0].second);
         } else if (e->type == "ae_soundItem" && !e->parameters.empty()) {
             hum(game, e->type);
             game.sound(e->parameters[0].second, chest(), uint64_t(entity_), "item");
@@ -1362,6 +1369,11 @@ void Bandit::events(Game& game) {
 }
 
 void Bandit::step(Game& game, float dt) {
+    if (!mouth_.empty() && game.people()) {
+        const bool spoke = !lips_.empty();
+        lips_ = dead() ? std::vector<MouthShape>() : game.people()->mouthOf(entity_);
+        if (spoke || !lips_.empty()) posed_ = false;
+    }
     // Only what one sees. In a second to and from that, or whoever falls would go dark all at once.
     const float light = !friendly_ && !dead() ? 1.0f : 0.0f;
     foeLight_ = foeLight_ < 0 ? light : foeLight_ + clampf(light - foeLight_, -dt, dt);
@@ -1386,6 +1398,7 @@ void Bandit::step(Game& game, float dt) {
     if (held(game, dt)) return;
     inState_ += dt;
     voiceWait_ -= dt;
+    firing_ = std::max(0.0f, firing_ - dt);  // under orders of the level, too: others wait for their turn
     throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, answers_ -= dt, diveWait_ -= dt, shunWait_ -= dt;
     wish_ = {};
     const Entity* self = game.world().get(entity_);
@@ -1586,6 +1599,7 @@ void Bandit::pose() {
         pain_->sample(painFrame_, skeleton, twitch);
         addPose(pose_, twitch, 1);
     }
+    if (!lips_.empty()) mouth_.apply(skeleton, lips_, pose_);
     const float up = now.up;
     if (!now.dead && std::fabs(up) > 0.01f && !model_->aim.empty())
         turnJoints(skeleton, pose_, model_->aim, axisAngle({0, 1, 0}, -up));

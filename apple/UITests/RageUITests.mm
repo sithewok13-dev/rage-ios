@@ -573,6 +573,7 @@ static const NSTimeInterval kPatience = 90;
     [self press:_app.buttons[@"Back"] for:_app.buttons[@"Notices"]];
     [self lookAtTheNotices:@"look-notices"];
     [self lookAtLargeText];
+    [self lookAtARoundsCard];
     [self lookWithAController];
 }
 
@@ -597,6 +598,22 @@ static const NSTimeInterval kPatience = 90;
     XCUIElement *const hint = _app.staticTexts[@"hint"], *const speech = _app.staticTexts[@"speech"];
     XCTAssertFalse(CGRectIntersectsRect(CGRectInset(hint.frame, -8, -8), speech.frame));
     [self checkClear:speech];
+}
+
+- (void)lookAtARoundsCard {
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"round" ]];
+    XCUIElement* const on = _app.buttons[@"go"];
+    XCTAssertTrue([on waitForExistenceWithTimeout:kPatience] && on.isHittable);
+    [self screenshot:@"look-round"];
+    CGFloat above = 0;
+    for (int i = 0; i < 7; ++i) {
+        XCUIElement *const name = _app.staticTexts[[NSString stringWithFormat:@"fact %d", i]], *const value = _app.staticTexts[[NSString stringWithFormat:@"fact %d value", i]];
+        XCTAssertTrue(name.exists && value.exists, @"line %d", i);
+        XCTAssertGreaterThanOrEqual(CGRectGetMinY(value.frame), above - 1);
+        above = CGRectGetMaxY(value.frame);
+    }
+    XCTAssertLessThanOrEqual(above, CGRectGetMinY(on.frame));
+    [self pressAway:on];
 }
 
 - (void)lookAtLargeText {
@@ -1208,6 +1225,19 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertEqualObjects(s[@"level"], level);
     XCTAssertEqualObjects(s[@"slot"], @0);
     XCTAssertFalse([files fileExistsAtPath:second]);
+
+    // The controller in use goes while it loads: the level comes, and waits.
+    start(@[ @"-RageTestLoadTakes", @"8", @"-RageTestInLoad", @"controller" ]);
+    [self pressAway:[self rowOf:@"Continue"]];
+    XCUIElement* const waits = _app.buttons[@"Resume"];  // of the app that runs now
+    XCUIElement* const last = _app.buttons[@"Last save"];  // it asks if that is long ago
+    [self within:kPatience comes:^BOOL { return waits.exists || last.exists; }];
+    if (last.exists) [self pressAway:last];
+    XCTAssertTrue([waits waitForExistenceWithTimeout:kPatience], @"the controller went while loading");
+    XCTAssertEqualObjects([self status][@"pausedBy"], @"Paused: controller disconnected");
+    [NSThread sleepForTimeInterval:1.5];  // it takes no press at once
+    if (waits.exists) [self pressAway:waits];
+    [self checkStanding:@"after the controller went while loading"];
     [files removeItemAtPath:own error:nil];
 }
 

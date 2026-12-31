@@ -111,6 +111,28 @@ float MenuLayout::readOn(int row, float now, bool down) const {
     return down ? std::max(now, std::min(now + step, b.bottom() - list.h)) : std::min(now, std::max(now - step, b.y));
 }
 
+bool MenuLayout::seen(int row, float now) const {
+    if (row < 0 || row >= int(rows.size())) return false;
+    const MenuBox& b = rows[size_t(row)].box;
+    const float part = std::min(16.0f, b.h / 2);
+    return b.bottom() - part >= now && b.y + part <= now + list.h;
+}
+
+float MenuLayout::byKey(Menu& menu, bool down, float now) const {
+    if (const float to = readOn(menu.focus(), now, down); std::fabs(to - now) > 0.5f) return to;
+    Menu next = menu;
+    next.key(down ? MenuKey::Down : MenuKey::Up);
+    if (next.focus() != menu.focus()) {
+        const float to = scrollTo(next.focus(), now);
+        // More lies between the two than the window shows: that is read first.
+        if (down ? to > now + list.h : to < now - list.h) return now + (down ? list.h : -list.h) * 0.85f;
+        menu = std::move(next);
+        return to;
+    }
+    // Nothing more to stand on that way, but perhaps to read.
+    return clampf(now + (down ? 80.0f : -80.0f), 0, std::max(0.0f, listHeight - list.h));
+}
+
 float MapView::least() const { return std::max(1e-3f, std::min(window_.x / map_.x, window_.y / map_.y)); }
 
 void MapView::show(Vec2 mapSize, Vec2 window, Vec2 middle) {

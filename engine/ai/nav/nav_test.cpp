@@ -324,6 +324,9 @@ TEST(nav_obstacles) {
     CHECK(!m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
     CHECK(!m.walkStraight({20, 100, 0}, {380, 100, 0}, o).reached);
     CHECK(m.walkStraight({20, 100, 0}, {380, 100, 0}).reached);
+    // Nor for whoever stands close before it, who gets away from it.
+    CHECK(!m.findPath({190, 100, 0}, {380, 100, 0}, o, s, p));
+    CHECK(m.findPath({190, 100, 0}, {20, 100, 0}, o, s, p));
     o.throughObstacle = 30;  // it opens sooner or later
     CHECK(m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p) && p.seconds > 30 && p.seconds < 70);
     o.throughObstacle = 0;

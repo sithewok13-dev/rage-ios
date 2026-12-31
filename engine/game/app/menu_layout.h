@@ -34,6 +34,9 @@ struct MenuLayout {
     // One step on in the row with the focus where that is higher than the window; `now` when its end can be seen. Without it a
     // controller would go past what is in between.
     float readOn(int row, float now, bool down) const;
+    bool seen(int row, float now) const;  // some of it
+    // One press up or down: reads on, or moves the focus, and gives where to scroll. Nothing in between is jumped over.
+    float byKey(Menu& menu, bool down, float now) const;
 };
 
 // How high a text gets in a width, in a size of letters.
