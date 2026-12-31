@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <future>
 #include <set>
+#include <utility>
 
 #include "engine/formats/rage_level.h"
 #include "engine/formats/level.h"
@@ -347,12 +348,19 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     // Beside the rest, as they take long and nothing needs them before the roads do.
     std::string solidsError;
     double solidsTook = 0;
-    std::future<bool> solids = std::async(std::launch::async, [&] {
+    const auto paths = std::make_shared<GameAssets::PathWork>();
+    std::shared_future<bool> solids = std::async(std::launch::async, [&] {
         const bool ok = loadSolidWorld(*game, map, out.solids, solidsError, out.entities);
         solidsTook = secondsSince(begun);
         return ok;
     });
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
+    // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
+    std::shared_future<std::vector<NavMesh::Join>> stairs;
+    if (out.entities.find("idTownGarageCamera") != std::string::npos && !out.nav.empty())
+        stairs = std::async(std::launch::async, [solids, &nav = std::as_const(out.nav), &world = std::as_const(out.solids), &stop = paths->stop] {
+            return solids.get() ? findStairs(nav, world, &stop) : std::vector<NavMesh::Join>();
+        });
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     addParticles(*game, *out.decls, out.particles);
     loadSenses(*game, *out.decls, out.senses);
@@ -847,19 +855,15 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             const NavHit a = out.nav.nearest(places[low], kDeck), b = out.nav.nearest(places[high], kDeck);
             if (a && b) rides.push_back({a.area, b.area, a.position, b.position});
         }
-    {
-        // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
-        const bool stairs = out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty();
-        auto work = std::make_shared<GameAssets::PathWork>();
-        work->done = std::async(std::launch::async, [stairs, rides, doors, &nav = out.nav, &world = out.solids, &stop = work->stop] {
-            const Clock::time_point from = Clock::now();
-            if (stairs) nav.join(findStairs(nav, world, &stop));
-            nav.join(rides);
-            nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
-            return secondsSince(from);
-        });
-        out.paths_ = std::move(work);
-    }
+    if (!out.roads.empty()) paths->stop = true, stairs = {};
+    paths->done = std::async(std::launch::async, [stairs, rides, doors, &nav = out.nav] {
+        const Clock::time_point from = Clock::now();
+        if (stairs.valid()) nav.join(stairs.get());
+        nav.join(rides);
+        nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
+        return secondsSince(from);
+    });
+    out.paths_ = paths;
     out.loadTimes = timeOf("things of the game", secondsSince(begun)) + ", " + timeOf("solids", solidsTook) + " beside them, " + timeOf("waited", solidsWaited) + " for those";
     if (!out.model(kHands)) return error = map + ": the player's hands could not be read", false;
     return true;
