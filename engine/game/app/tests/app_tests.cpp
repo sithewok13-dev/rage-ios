@@ -888,6 +888,10 @@ TEST(other_ways_to_bring_the_game_are_told_in_words) {
     o = copyOffer(f);
     CHECK(!o.everything && o.title == "Not enough free space" && o.body.find("free up 14.3 GB more") != std::string::npos);
     CHECK(o.body.find("move it to a drive") != std::string::npos);
+    CHECK(o.body.find("in a zip file") != std::string::npos && o.body.find("“Recently Deleted”") != std::string::npos);
+    f.zips = 3, f.room = 60'000'000'000;
+    CHECK(copyOffer(f).body.find("in 3 zip files") != std::string::npos && copyOffer(f).body.find("delete the zips") != std::string::npos);
+    f.zips = 1;
     // One of several, or one beside them that is of no use.
     f.room = 60'000'000'000, f.missing = {"base/gameresources.resources"};
     o = copyOffer(f);

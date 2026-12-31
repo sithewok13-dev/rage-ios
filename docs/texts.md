@@ -24,7 +24,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 68: Everything in this folder that belongs to the game is on this device.
 - 75: Copy your game?
 - 75: Not enough free space
-- 76: The game is in a zip file, and the app can unpack it. Unpacked:
+- 83: The game is in a zip file, and the app can unpack it. / The game is in 2 zip files, and the app can unpack them. Unpacked:
 - 77: Everything:
 - 77: . Only the first part:
 - 78: The rest of the game:
@@ -32,11 +32,11 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 79: Free on this device:
 - 85: If the zip is on this iPhone, you can also move it to a drive, and choose the folder there. Then it takes up no space here.
 - 90: Keep the app open, and do not lock the screen. When it is done, you can delete the zip.
-- 93: When it is done, the app does not need the zip anymore, and you can delete it.
+- 99: When it is done, you can delete the zip in the Files app. / When it is done, you can delete the zips in the Files app.
 - 81: Please free up
 - 81: for the first part
 - 81: , then check again. Large apps and videos are listed in the Settings app under General,
-- 81: Storage.
+- 88: Storage. What you delete in the Files app takes up space until you delete it under “Recently Deleted” there too.
 - 85: With everything you can play the story to the end.
 - 85: There is not enough space for everything, but the first part is enough to begin with.
 - 86: With only the first part, the story stops after the first wasteland, about two thirds of the way through. The towns, side jobs, and races of the second one are missing too. You can copy the rest later and go on from there.
@@ -55,7 +55,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 104: Put the folder “RAGE” on a USB drive and plug it into this
 - 104: . Then choose it here. If you do not see the drive, tap “Browse”. Open the folder and tap “Open” at the top.
 - 105: The app copies 10 to 15 GB, and first says how long that takes.
-- 106: A zip works too: choose the folder it is in. No drive? See “How do I get the files?”.
+- 106: A zip works too. Do not unpack it: choose the folder it is in. No drive? See “How do I get the files?”.
 - 115: The game is
 - 115: on this device
 - 115: in this folder
@@ -791,10 +791,16 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 9: From Steam on Windows, with a USB drive
 - 9: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
 - 9: 2. Copy the folder that opens, “RAGE”, to the drive. It needs about 23 GB of free space.
-- 9: 3. Plug it in here; a Lightning port needs an adapter with power. “Add your game files”, “Choose the game's folder”.
+- 9: 3. Plug it in here; a Lightning port needs an adapter with power. In this app, tap “Add your game files”, then “Choose the game's folder”.
 - 9: 4. If you do not see the drive, tap “Browse”. Open “RAGE” on it and tap “Open” at the top.
 - 9: 5. Keep the app open until the copy is done; it says how long that takes. Then tap “New game”.
-- 9: What you need
+- 16: With a zip that is already on this
+- 17: 1. Do not tap the zip in the Files app: that unpacks it there, and takes up the space twice.
+- 18: 2. In this app, tap “Add your game files”, then “Choose the game's folder”.
+- 19: 3. You cannot choose the zip itself. Open the folder that it is in, such as Downloads, and tap “Open” at the top.
+- 20: 4. Tap “Unpack it”, and keep the app open until it is done. Then tap “New game”.
+- 21: 5. Now you can delete the zip in the Files app. Delete it under “Recently Deleted” there too, or it still takes up space.
+- 22: What you need
 - 10: Nothing leaves this
 - 10: The app never sends anything by itself, and it does not need the internet.
 - 11: Your own copy of RAGE
@@ -814,7 +820,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 17: does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”. If you do not see the drive, tap “Browse”. Open the folder “RAGE” on it and tap “Open” at the top. The app takes only what it needs.
 - 17: If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
 - 18: From a shared folder
-- 18: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive.
+- 18: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. Type the address of the computer, then the name and the password that you use on it. After that, choose the folder here, the same way as on a drive. It takes longer than a drive, and is harder to set up.
 - 19: As a zip
 - 19: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: choose the folder that the zip is in, on a drive or on this iPhone, such as Downloads. If the game is in several zips, put all of them into one folder. Or put them into the app's folder: in the Files app, open
 - 19: . A zip on this iPhone and the game both need free space, up to about 40 GB. When the game is unpacked, you can delete the zip. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device.

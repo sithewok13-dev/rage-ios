@@ -21,6 +21,7 @@
 @property(nonatomic, readonly) NSArray<NSString*>* missing;  // files that the folder does not have; empty at best
 @property(nonatomic, readonly) NSArray<NSString*>* partly;   // of those, the ones that are there, but not to their end
 @property(nonatomic, readonly) BOOL zip;                      // it is packed, and has to be unpacked all at once
+@property(nonatomic, readonly) NSUInteger zips;               // in so many
 @property(nonatomic, readonly) std::vector<rage::UselessZip> useless;  // beside those that can be unpacked
 @property(nonatomic, readonly) BOOL noPictures;               // not one of the files with pictures is there
 @property(nonatomic, readonly) std::string stray;             // the folder where they are instead
