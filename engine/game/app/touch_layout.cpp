@@ -75,7 +75,8 @@ TouchShown touchShown(const game::HudState& hud) {
     const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;
     set({B::Fire}, foot || armed || (hud.remote && !hud.film));
     set({B::Jump, B::Crouch}, stands);
-    set({B::Aim, B::Reload, B::Melee}, gun);
+    set({B::Reload, B::Melee}, gun);
+    set({B::Aim}, gun && hud.aims);
     set({B::Use}, !hud.offer && !hud.rise.on && !hud.prompt.empty());
     set({B::Heal}, drives ? hud.repairs > 0 && hud.vehicleHealth < hud.vehicleMaxHealth : foot && hud.bandages > 0 && hud.health < hud.maxHealth);
     set({B::Weapon}, drives ? hud.vehicleWeapons > 1 : foot && hud.weapons > 1);

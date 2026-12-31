@@ -146,6 +146,7 @@ struct HudState {
     Vec3 foeAt;                  // here
     std::string weapon, ammo;    // names to show
     bool fists = false;          // nothing to load
+    bool aims = true;            // one can look down the sights now: not of the pulse cannon, which has none, nor on a ladder
     WeaponDef::Rumble rumble;    // of its shots
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
@@ -322,6 +323,7 @@ public:
     bool handsDown() const;     // some part says so
     // From 0, raised, to 1, out of sight: nobody holds his fists or a gun in the face of somebody friendly.
     float handsLowered() const { return lowered_; }
+    const std::string& handsDo() const { return handsAlias_; }  // the animation they are in
     bool handsRest() const { return handsAlias_ == "rest"; }  // bare fists, with nobody to use them on
     void markHit(bool killed);  // the player's shot hit something that is not a bandit
     // Others that only stand there, as on the lift of a garage.

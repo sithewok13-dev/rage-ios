@@ -2869,7 +2869,7 @@ HudState Game::hud() const {
     h.complete = phase_ == Phase::Complete;
     h.kills = kills_;
     const auto name = [&](const std::string& item) { return itemName(item); };
-    h.weapon = name(inventory_.heldName()), h.fists = gun_.def().melee, h.rumble = gun_.def().rumble, h.weapons = int(inventory_.weapons().size());
+    h.weapon = name(inventory_.heldName()), h.fists = gun_.def().melee, h.aims = gun_.def().zoomFov > 0 && !climbing_, h.rumble = gun_.def().rumble, h.weapons = int(inventory_.weapons().size());
     h.ammo = h.fists ? "" : name(gun_.def().ammo);
     if (const std::string t = inventory_.throwable(); !t.empty()) h.throwable = name(t).empty() ? t : name(t), h.throwables = inventory_.count(t);
     h.money = inventory_.count("inventory/currency/currency_unit");
