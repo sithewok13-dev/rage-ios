@@ -36,6 +36,18 @@ public:
         return hit && !hit.entry->file.empty();
     }
 
+    std::string sampleOfTrack(std::string_view track) const override {
+        std::string sample = sampleOfVoiceTrack(track), name = lowered(track), error;
+        std::vector<uint8_t> bytes;
+        std::string text;
+        if (sample.empty() || hasSample(sample) || readDecl("sound", sample.substr(6, sample.size() - 10), text)) return sample;
+        const GameData::Hit hit = game_.find("voicetrack", name);
+        if (!hit || !game_.read(hit, bytes, error)) return sample;
+        std::string said = sampleInVoiceTrack(bytes, language_);
+        if (said.empty()) said = sampleInVoiceTrack(bytes, "english");
+        return said.empty() ? sample : said;
+    }
+
     double seconds(std::string_view name) const override {
         const GameData::Hit hit = game_.find("sample", name);
         std::vector<uint8_t> bytes;
@@ -141,7 +153,7 @@ std::vector<std::string> SoundLibrary::voiceOverSamples(std::string_view name) {
     if (!source_->readDecl("voiceover", lowered(name), text) || !decl.parse(std::move(text), error)) return out;
     if (const DeclNode* tracks = decl.body().find("edit.tracks"))
         for (const DeclNode& n : tracks->children) {
-            std::string sample = sampleOfVoiceTrack(n.value());
+            std::string sample = source_->sampleOfTrack(n.value());
             if (!sample.empty() && find(sample)) out.push_back(std::move(sample));
         }
     return out;
@@ -261,6 +273,40 @@ size_t SoundLibrary::bytesLoaded() const {
 std::string SoundLibrary::lastError() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return error_;
+}
+
+std::string SoundSource::sampleOfTrack(std::string_view track) const { return sampleOfVoiceTrack(track); }
+
+// Only as far as the name of the recording; all of it is read by game/story/voice_line.cpp.
+std::string sampleInVoiceTrack(const std::vector<uint8_t>& file, std::string_view language) {
+    const auto big = [&](size_t at) { return size_t(file[at]) << 24 | size_t(file[at + 1]) << 16 | size_t(file[at + 2]) << 8 | file[at + 3]; };
+    const auto is = [&](size_t at, const char* tag) { return file.size() >= 4 && at <= file.size() - 4 && file[at] == 0x1f && std::equal(tag, tag + 3, file.begin() + std::ptrdiff_t(at) + 1); };
+    if (!is(0, "VTR") || file.size() < 8) return {};
+    const size_t count = big(4);
+    size_t at = 0, end = 0;
+    for (size_t i = 0; i < count && end == 0; ++i) {
+        const size_t entry = 8 + 24 * i;
+        if (file.size() < entry + 24) return {};
+        const std::string_view name(reinterpret_cast<const char*>(file.data() + entry), 16);
+        if (name.substr(0, name.find('\0')) != language) continue;
+        const size_t size = big(entry + 16);
+        at = big(entry + 20);
+        if (at > file.size() || size > file.size() - at) return {};
+        end = at + size;
+    }
+    if (end == 0 || !is(at, "RTV")) return {};
+    at += 8;
+    // Three texts, the last of them that name; eight bytes of something else before it.
+    std::string text;
+    for (int i = 0; i < 3; ++i) {
+        if (i == 2) at += 8;
+        if (at > end || end - at < 4) return {};
+        const size_t n = file[at] | size_t(file[at + 1]) << 8 | size_t(file[at + 2]) << 16 | size_t(file[at + 3]) << 24;
+        at += 4;
+        if (n > end - at) return {};
+        text.assign(reinterpret_cast<const char*>(file.data() + at), n), at += n;
+    }
+    return text.empty() ? text : "sound/" + text + ".wav";
 }
 
 std::string sampleOfVoiceTrack(std::string_view track) {
