@@ -184,7 +184,8 @@ const char* kUsage =
     "  --shuts-after SECONDS  with --falls-behind: how soon he falls, 3 if not given; where he wakes up may hang on it\n"
     "  --keep-shuts FOLDER  with --falls-behind: a save each from before that fall and from after it, to go on from\n"
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
-    "  --company      for each level: how those on the player's side fare in a fight, and whom of the others he has to look for\n"
+    "  --company      for each level: how those on the player's side fare in a fight, whom of the others he has to look for,\n"
+    "                 and how long he has no round for any gun\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
     "  --faults       tells of enemies who slide, stand in a wall, shoot through closed things and the like\n"
@@ -1506,6 +1507,7 @@ public:
         if (collects > 0 && log && steps % 150 == 0) cardWays();
         if (ledger && steps % 6 == 0) account();
         if (companyToo) company.step(*game, in, campaign ? campaign->map() : level);
+        if (companyToo && bot) company.rounds(*game, bot->armed(), [&] { Vec3 at; return bot->rounds({}, at); });
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (fallsBehind && steps % 30 == 0) fallBehind();
         if (robbed > 0 && steps % size_t(robbed * kTicksPerSecond) == 0 && game->playerAlive() && !game->driving() && !game->screen()) game->emptyBag();
@@ -2518,12 +2520,12 @@ int main(int argc, char** argv) {
     };
     // The clock of the game stands still on the way out and behind some screens.
     const auto before = [&](double end) { return s.time() < end && !s.begins && !s.game->leaving() && !(s.game->screen() && s.game->screen()->pauses()); };
-    auto gather = [&](float within, float seconds) {
+    auto gather = [&](float within, float seconds, double each = 8) {
         const double end = s.time() + double(seconds);
         std::vector<Vec3> leave;
         Vec3 at;
         while (before(end) && s.bot->find(within, leave, at)) {
-            const double patience = s.time() + 8;
+            const double patience = s.time() + each;
             Vec3 now = at;
             while (before(std::min(end, patience)) && length(now - at) < 5 && s.game->playerAlive()) {
                 s.step(s.bot->toward(at));
@@ -5833,6 +5835,8 @@ int main(int argc, char** argv) {
             float postYaw = s.game->yaw();
             double postFrom = s.time();
             bool byCar = false;
+            double bodiesFrom = 0;
+            std::vector<EntityId> struck;
             const double end = s.time() + double(number(300));
             run(0.6f, {});
             const auto close = [&] {
@@ -5889,14 +5893,24 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 if (!h.way) break;
-                if (Vec3 lies; !s.game->driving() && !s.bot->armed() && (!s.bot->nearest(true) || s.game->wayMan()) && s.bot->rounds(noRounds, lies)) {
+                if (Vec3 lies; !s.game->driving() && !s.bot->armed() && (!s.bot->nearest(true) || s.game->wayMan()) && (s.bot->rounds(noRounds, lies) || (s.game->wayMan() && s.bot->rounds(noRounds, lies, 10000)))) {
                     // Without a round left one looks about for some first, seen or not if the way ends at somebody who has to be shot.
-                    for (const double until = std::min(end, s.time() + 25); before(until) && s.game->playerAlive() && !s.bot->armed() && length(lies - s.game->playerFeet()) > 1;) {
+                    for (const double until = std::min(end, s.time() + (s.game->wayMan() ? 60 : 25)); before(until) && s.game->playerAlive() && !s.bot->armed() && length(lies - s.game->playerFeet()) > 1;) {
                         const Vec3 d = lies - s.game->playerFeet();
                         s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->toward(lies, false) : s.bot->reach(lies));
                         if (!s.bot->lies(lies)) break;
                     }
                     noRounds.push_back(lies);
+                } else if (!s.game->driving() && !s.bot->armed() && s.game->wayMan() && s.time() > bodiesFrom && s.bot->find(4000, {}, lies)) {
+                    // None lie about: those he has not searched yet may have some on them.
+                    gather(4000, 120, 30), bodiesFrom = s.time() + 20;
+                } else if (const Bandit* b = !s.game->driving() && !s.bot->armed() && s.game->wayMan() ? s.bot->toStrike(s.game->wayMan(), struck) : nullptr) {
+                    // Nor there: with his fists at one of the others, who has some.
+                    const EntityId id = b->entity();
+                    s.game->selectWeapon("weapon/fists");
+                    for (const double until = std::min(end, s.time() + 45); before(until) && s.game->playerAlive() && !s.bot->armed() && (b = s.game->banditAt(id)) && !b->dead();) s.step(s.bot->toward(b->feet()));
+                    struck.push_back(id), bodiesFrom = 0;
+                    if (struck.size() > 12) struck.clear();
                 } else if (!s.game->driving() && s.bot->carried()) {
                     run(0.1f, {});
                 } else if (s.game->driving()) {

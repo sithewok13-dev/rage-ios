@@ -1,5 +1,6 @@
 // What rage_play --company counts in each level: how those on the player's side fare in a fight, and whom of the others the
-// player has to look for once it is quiet. One line for each, for counting; nothing of it changes the game.
+// player has to look for once it is quiet, and how long he has no round for any gun. One line for each, for counting; nothing of it
+// changes the game.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -104,8 +105,30 @@ public:
         }
     }
 
+    // He has not one round for whatever gun: how long, how long of it with somebody after him, and what he has instead.
+    // `lies` tells whether there are some that he could walk to.
+    template <class Lies>
+    void rounds(Game& g, bool any, Lies lies) {
+        const double now = g.seconds();
+        if (now < dryLast_) endDry(dryLast_, dryThrows_, 0);
+        dryLast_ = now;
+        const bool dry = !any && g.playerAlive() && g.phase() == Game::Phase::Playing && !g.driving();
+        if (dry && dryFrom_ < 0) dryFrom_ = now, dryWith_ = 0, dryFound_ = false;
+        if (dry && steps_ % kEvery == 0)
+            for (const auto& b : g.bandits())
+                if (!b->dead() && !b->friendly() && b->fighting()) {
+                    dryWith_ += kSpan;
+                    break;
+                }
+        if (dry && now - dryFrom_ > kDry && !dryFound_) dryFound_ = true, dryLies_ = lies();
+        if (dry) dryThrows_ = g.hud().throwables;
+        if (dry || dryFrom_ < 0) return;
+        endDry(now, g.hud().throwables, g.inventory().count("inventory/currency/currency_unit"));
+    }
+
     // The level is over.
     void end() {
+        endDry(dryLast_, dryThrows_, 0);
         for (const auto& [id, f] : friends_)
             std::printf("  COMPANY friend %s %s%s%s: up %.0f s, danger %.0f, sees it %.0f, idle then %.0f, fires %.0f, cover %.0f, stuck %.0f at (%.0f %.0f %.0f), in the line %.1f of %.0f, hurt %.0f, furthest %.0f, went %.0f, %s\n", level_.c_str(), f.name.c_str(), f.quarry ? " quarry" : "",
                         f.unhurt ? " unhurt" : "", f.up, f.danger, f.sees, f.idle, f.fires, f.cover, f.stuck, double(f.stuckAt.x), double(f.stuckAt.y), double(f.stuckAt.z), f.inLine, f.playerFires, double(f.hurt), double(f.furthest), double(length(f.last - f.first)), f.dead ? "DEAD" : "alive");
@@ -118,8 +141,15 @@ public:
     }
 
 private:
+    void endDry(double now, int throws, int money) {
+        if (dryFrom_ >= 0 && now - dryFrom_ > kDry)
+            std::printf("%8.2f  COMPANY dry in %s for %.0f s, %.0f of them with somebody after him; after %.0f s rounds to walk to: %s; %d to throw, %d of money\n", now, level_.c_str(), now - dryFrom_, dryWith_, kDry, dryLies_ ? "yes" : "no", throws, money);
+        dryFrom_ = -1;
+    }
+
     static constexpr int kEvery = 6;
     static constexpr double kSpan = double(kEvery) / kTicksPerSecond, kLong = 60;
+    static constexpr double kDry = 10;
     static constexpr float kNear = 1500;
     struct Friend {
         std::string name;
@@ -142,6 +172,9 @@ private:
     float health_ = 0;
     int steps_ = 0;
     bool fired_ = false;
+    double dryFrom_ = -1, dryLast_ = 0, dryWith_ = 0;
+    bool dryFound_ = false, dryLies_ = false;
+    int dryThrows_ = 0;
 };
 
 }  // namespace rage::game
