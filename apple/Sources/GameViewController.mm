@@ -415,6 +415,11 @@ static NSString* const kSpeeds = @"RageSpeeds";  // the lines of RunReport::leve
             _preview.text = "The game tells of a new job in as many words as this. It takes all of the lines there are.\n\nWhere to go first is said here, and whom to ask for there. Then comes what to look out for on the way, and what to bring back. Of all this only whole sentences are shown, as many as there is room for. The last one would tell who waits for it.";
             _preview.prompt = "Take something that has quite a long name";
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
+        } else if ([scene isEqualToString:@"gun"]) {
+            // At a gun that stands there: it is all he has in his hands.
+            _preview.title.clear(), _preview.text.clear();
+            _preview.seated = _preview.fists = true, _preview.weapon = "Overheated", _preview.ammo.clear(), _preview.weapons = _preview.ammoKinds = _preview.clip = _preview.reserve = 0;
+            _preview.throwable.clear(), _preview.throwables = _preview.throwableKinds = 0, _preview.heat = 0.8f, _preview.prompt = "Leave the gun";
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";

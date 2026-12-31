@@ -36,7 +36,10 @@ NS_ASSUME_NONNULL_BEGIN
 // YES while another app plays music; the game should then leave out its own.
 @property(nonatomic, readonly) BOOL otherAudioPlaying;
 
-// Called on the main thread when running or otherAudioPlaying may have changed. Pass
+// YES while the device plays through its own loudspeaker, NO with headphones, a car or a television.
+@property(nonatomic, readonly) BOOL ownSpeaker;
+
+// Called on the main thread when running, otherAudioPlaying or ownSpeaker may have changed. Pass
 // !output.running on to SoundSystem::setSuspended and mute the music group for otherAudioPlaying.
 @property(nonatomic, copy, nullable) void (^onChange)(void);
 

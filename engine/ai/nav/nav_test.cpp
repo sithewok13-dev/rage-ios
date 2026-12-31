@@ -399,6 +399,11 @@ TEST(trace_boxes) {
         TraceHit g;
         CHECK(traceSegment(w, a, b, kShotContents, h) == traceSegment(flat, a, b, kShotContents, g));
         CHECK_NEAR(h.fraction, g.fraction, 1e-5);
+        // Up to a limit it is the same hit or none.
+        const float nearer = float(rng() % 1000) / 1000;
+        const bool all = traceSegment(w, a, b, kShotContents, g), some = traceSegment(w, a, b, kShotContents, h, nearer);
+        CHECK(some == (all && g.fraction < nearer));
+        if (some) CHECK(h.fraction == g.fraction && h.position.x == g.position.x && h.normal.x == g.normal.x);
     }
     CHECK(!traceSegment(w, {NAN, 0, 0}, {1, 0, 0}, kContentsSolid, h));
 }

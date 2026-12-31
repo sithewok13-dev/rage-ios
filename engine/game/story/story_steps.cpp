@@ -159,6 +159,9 @@ bool startAtStep(Story& story, DeclLibrary& decls, const std::string& name) {
         return s;
     };
     if (state("infiltratethepowerplant") != JobState::None && state("starkys_challenge2") != JobState::Completed) layers.insert("lay/job/subway/subway_starky");
+    // The Sheriff's jobs are as good as before the doctor's: their lists have his bridge still up, and who has been over it finds it down.
+    if (std::any_of(jobs.begin(), jobs.end(), [](const auto& j) { return j.first == "jobs/wasteland1/hidden/kvasir_entrance_open" && j.second == JobState::Completed; }) && layers.erase("lay/job/kvasir/closed"))
+        layers.insert("lay/job/kvasir/open");
     story.startAt(all[last].map, all[last].spot, jobs, layers);
     for (size_t i = 0; i <= last; ++i)
         for (const auto& [item, n] : all[i].items)

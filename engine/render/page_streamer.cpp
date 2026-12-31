@@ -20,7 +20,8 @@ constexpr float kMostNeed = 3;            // at level 0; where even that is coar
 constexpr float kHiddenDensity = 0.5f;    // texels per metre. Levels give surfaces nobody should see 1 or 2 texels
 constexpr float kHiddenNeed = 1.01f;
 constexpr float kSeenNeed = 64;           // for a page reported by addFeedback
-constexpr uint32_t kRemember = 10;        // reports for which a page stays important
+constexpr uint32_t kFresh = kFeedbackTurns;  // reports for which a page that was seen comes before others
+constexpr uint32_t kRemember = kFresh + 2;   // and for which it is important at all
 constexpr int64_t kMaxCells = 1 << 16;    // pages one triangle may touch
 
 uint32_t spread(uint32_t v) {
@@ -471,6 +472,8 @@ void PageStreamer::addFeedback(const std::vector<Seen>& pages) {
         reports_.push_back(std::move(keys));
         // Without a plan nobody would clear them away.
         if (reports_.size() > kRemember) reports_.erase(reports_.begin());
+        // Views of a moment ago took the room of this one. They are forgotten by now.
+        if (crowded_ && ++sinceCrowded_ >= kRemember) missing = true;
         planWanted_ |= missing;
     }
     if (missing) planner_.notify_one();
@@ -485,6 +488,7 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     const std::vector<PagePlan::Dynamic> dynamic = dynamic_;
     std::vector<std::vector<uint64_t>> reports, slots;
     reports.swap(reports_);
+    evicted_.clear();
     for (const Slots& s : slots_) slots.push_back(s.page);
     const PageSet failed = failed_;
     lock.unlock();
@@ -505,19 +509,18 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     // Pages on screen, and through them their parents, come before all others.
     PageSet onScreen(seen_.size() * 2);
     std::vector<PagePlan::Page> first;
-    for (auto it = seen_.begin(); it != seen_.end();) {
-        if (report_ - it->second >= kRemember) {
-            it = seen_.erase(it);
-            continue;
+    for (auto it = seen_.begin(); it != seen_.end();) it = report_ - it->second >= kRemember ? seen_.erase(it) : std::next(it);
+    // The latest first, so that a parent gets the value of the most important page under it.
+    for (const bool fresh : {true, false})
+        for (const auto& [page, when] : seen_) {
+            if ((report_ - when < kFresh) != fresh) continue;
+            for (uint64_t key = page;; key = PageKey::parent(key)) {
+                if (!onScreen.insert(key)) break;
+                const float n = (fresh ? kSeenNeed : kSeenNeed / 2) * float(1u << PageKey::level(key));
+                if (!failed.has(key)) first.push_back({key, n, n});  // when it is on screen, its parent stands in for it
+                if (PageKey::level(key) + 1 >= textures_[PageKey::texture(key)].info.levels) break;
+            }
         }
-        for (uint64_t key = it->first;; key = PageKey::parent(key)) {
-            if (!onScreen.insert(key)) break;
-            const float n = kSeenNeed * float(1u << PageKey::level(key));
-            if (!failed.has(key)) first.push_back({key, n, n});  // when it is on screen, its parent stands in for it
-            if (PageKey::level(key) + 1 >= textures_[PageKey::texture(key)].info.levels) break;
-        }
-        ++it;
-    }
     std::vector<std::vector<PagePlan::Page>> chosen(pools_.size());
     for (const PagePlan::Page& p : first) chosen[textures_[PageKey::texture(p.key)].pool].push_back(p);
     // Without this, pages of about equal value would replace each other at every step. What the viewer is
@@ -535,11 +538,13 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     for (const PagePool& p : pools_) room.push_back(p.capacity);
     PageSet wanted(stats_.capacity);
     size_t chosenPages = 0, missing = 0;
+    bool crowded = false;
     for (size_t p = 0; p < chosen.size(); ++p) {
         std::vector<PagePlan::Page>& c = chosen[p];
         if (c.size() > room[p]) {
             std::nth_element(c.begin(), c.begin() + std::ptrdiff_t(room[p]), c.end(), more);
             sharpness = std::max(sharpness, c[room[p]].load);
+            crowded |= std::any_of(c.begin() + std::ptrdiff_t(room[p]), c.end(), [&](const PagePlan::Page& q) { return onScreen.has(q.key); });
             c.resize(room[p]);
         }
         chosenPages += c.size();
@@ -569,6 +574,11 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     lock.lock();
     std::swap(wanted_, wanted), std::swap(onScreen_, onScreen);
     queue_.swap(queue);
+    // Of the pages that were there when this began, take() may have replaced some that the plan before had no use for.
+    for (uint64_t page : evicted_)
+        if (wanted_.has(page) && !slotOf_.count(page)) queue_.push_back(page), missing += onScreen_.has(page);
+    evicted_.clear();
+    crowded_ = crowded, sinceCrowded_ = 0;
     for (size_t p = 0; p < slots_.size(); ++p) slots_[p].available.swap(available[p]);
     stats_.wanted = chosenPages, stats_.missing = missing;
     stats_.sharpness = sharpness;
@@ -699,6 +709,7 @@ void PageStreamer::take(size_t most, std::vector<Upload>& uploads, std::vector<T
             const uint32_t slot = s.available.back();
             s.available.pop_back();
             if (s.page[slot] != kNoKey) {
+                if (planning_) evicted_.push_back(s.page[slot]);
                 slotOf_.erase(s.page[slot]);
                 setEntry(s.page[slot], kNone, changes);
                 --stats_.loaded;

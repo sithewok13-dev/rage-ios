@@ -103,6 +103,14 @@ BOOL wasUnplugged(NSDictionary* info) {
     return AVAudioSession.sharedInstance.secondaryAudioShouldBeSilencedHint;
 }
 
+- (void)lookAtRoute {
+    BOOL own = NO;
+    for (AVAudioSessionPortDescription* port in AVAudioSession.sharedInstance.currentRoute.outputs)
+        if ([port.portType isEqualToString:AVAudioSessionPortBuiltInSpeaker]) own = YES;
+    if (own != _ownSpeaker) rage::runlog::line("Sound: %s", own ? "from the device's own loudspeaker" : "from something else than the device's own loudspeaker");
+    _ownSpeaker = own;
+}
+
 - (void)start {
     _wanted = YES;
     // Somebody goes on playing. Not every interruption is said to have ended; if this one has not, the device says so.
@@ -222,6 +230,7 @@ BOOL wasUnplugged(NSDictionary* info) {
         _nextLook = CACurrentMediaTime() + (_failures > 5 ? 5 : _failures ? 1 : double(4 << std::min<NSUInteger>(_stalls, 3)));  // wireless ones take their time
         _rendered = _mixer->rendered();
     }
+    [self lookAtRoute];
     if (_onChange) _onChange();
 }
 
@@ -290,6 +299,11 @@ BOOL wasUnplugged(NSDictionary* info) {
 
 // What a changed device means for the engine comes to configurationChanged.
 - (void)routeChanged:(NSNotification*)note {
+    // Not every change of it changes the engine too.
+    [self onMain:^(AudioOutput* output) {
+        [output lookAtRoute];
+        if (output->_onChange) output->_onChange();
+    }];
     NSNumber* why = note.userInfo[AVAudioSessionRouteChangeReasonKey];
     if (why.unsignedIntegerValue != AVAudioSessionRouteChangeReasonOldDeviceUnavailable) return;
     [self onMain:^(AudioOutput* output) {

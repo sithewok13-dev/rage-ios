@@ -89,6 +89,8 @@ public:
 private:
     float above_ = 0, down_ = 0, downYaw_ = 0, downFrom_ = 0;  // seconds right over it; left of walking off there, and which way
     bool takesLauncher(GameInput& in, const Bandit& who);  // true if it reaches for one
+    bool onlyLauncher() const, emptyGuns() const, stepsBack(GameInput& in);
+    float backs_ = 0;
     bool drawsLauncher(GameInput& in, float away);
     // What feeds guns with power: broken, they are off for good. It is shot at as a gun is.
     struct Core : Target {

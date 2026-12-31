@@ -91,6 +91,8 @@ public:
     // Of everything but the interface, music and what is marked SSF_NO_EFFECTS, in decibels: the player is dazed.
     void setWorldVolume(float db) { worldDb_ = db; }
     void setMasterVolume(float gain) { mixer_.setMasterGain(gain); }
+    // It is heard from the loudspeaker of a phone, not with headphones: words are a little louder than all else.
+    void setSmallSpeaker(bool small) { smallSpeaker_ = small; }
     // How much rooms echo, 0..1; 0 is off and costs nothing.
     void setEcho(float level) { mixer_.setEchoLevel(level); }
     // Pauses everything but interface sounds and music.
@@ -226,6 +228,7 @@ private:
     float shoutsDb_ = 0; // and what enemies shout
     SoundHandle lastHandle_ = 0;
     bool paused_ = false, suspended_ = false;
+    bool smallSpeaker_ = false;
     Stats stats_;
     std::map<std::string, Fate>* report_ = nullptr;
     std::function<void(const Life&)> witness_;

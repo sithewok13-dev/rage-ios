@@ -12,6 +12,96 @@ static NSString* text(const std::string& s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
 }
 
+// Over sand and clouds white letters need something dark round them. It is shaped like the letters, so it hides little of
+// the game, and it is made only when they change, and once for each text.
+@interface HudText : UILabel
+- (void)takeHalo;
+- (void)updateHalo;
+@end
+
+constexpr CGFloat kHaloScale = 1.5;  // pixels a point: it is soft
+
+@implementation HudText {
+    CALayer* _halo;
+    NSString* _haloText;
+    UIFont* _haloFont;
+    CGSize _haloSize;
+}
+
+- (void)takeHalo {
+    self.shadowColor = nil;
+    _halo = [CALayer layer];
+    [self.superview.layer insertSublayer:_halo below:self.layer];
+}
+
+// Empties itself as well when memory is short.
++ (NSCache<NSString*, UIImage*>*)halos {
+    static NSCache<NSString*, UIImage*>* all;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        all = [NSCache new];
+        all.countLimit = 200, all.totalCostLimit = 4 << 20;
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:nil usingBlock:^(NSNotification*) { [all removeAllObjects]; }];
+    });
+    return all;
+}
+
+- (void)updateHalo {
+    if (!_halo) return;
+    constexpr CGFloat kReach = 5;
+    const CGRect f = self.frame, all = CGRectInset(f, -kReach, -kReach);
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    if (!CGRectEqualToRect(_halo.frame, all)) _halo.frame = all;
+    if (![(self.text ?: @"") isEqualToString:_haloText] || ![self.font isEqual:_haloFont] || !CGSizeEqualToSize(f.size, _haloSize)) {
+        _haloText = [self.text copy] ?: @"", _haloFont = self.font, _haloSize = f.size;
+        _halo.contents = _haloText.length && f.size.width > 0 && f.size.height > 0 ? (__bridge id)[self haloOf:all.size reach:kReach].CGImage : nil;
+    }
+    [CATransaction commit];
+}
+
+- (UIImage*)haloOf:(CGSize)size reach:(CGFloat)reach {
+    NSString* shape = _haloText;
+    // A clock runs in tenths. All digits are as wide as an 8, and the edge of that does for them. In large ones it would show.
+    if (self.font.pointSize < 22) shape = [shape stringByReplacingOccurrencesOfString:@"[0-9]" withString:@"8" options:NSRegularExpressionSearch range:NSMakeRange(0, shape.length)];
+    // Each label has its own weight and place for the lines.
+    NSString* const key = [NSString stringWithFormat:@"%@ %g %g %g %@", self.accessibilityIdentifier, double(self.font.pointSize), double(size.width), double(size.height), shape];
+    NSCache<NSString*, UIImage*>* const made = [HudText halos];
+    if (UIImage* const image = [made objectForKey:key]) return image;
+    UIImage* const image = [self haloOf:size reach:reach shape:shape];
+    [made setObject:image forKey:key cost:NSUInteger(size.width * size.height * kHaloScale * kHaloScale * 4)];
+    return image;
+}
+
+- (UIImage*)haloOf:(CGSize)size reach:(CGFloat)reach shape:(NSString*)shape {
+    UIGraphicsImageRendererFormat* const format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = kHaloScale, format.opaque = NO, format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer* const renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    // As this one would draw it.
+    UILabel* const pen = [[UILabel alloc] initWithFrame:self.bounds];
+    pen.font = self.font, pen.textColor = UIColor.whiteColor, pen.textAlignment = self.textAlignment, pen.numberOfLines = self.numberOfLines;
+    pen.adjustsFontSizeToFitWidth = self.adjustsFontSizeToFitWidth, pen.minimumScaleFactor = self.minimumScaleFactor;
+    pen.text = shape;
+    UIImage* const letters = [renderer imageWithActions:^(UIGraphicsImageRendererContext* c) {
+        CGContextTranslateCTM(c.CGContext, reach, reach);
+        [pen drawTextInRect:pen.bounds];
+    }];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext*) {
+        [letters drawAtPoint:CGPointZero];
+        // The letters all round themselves, fainter farther out.
+        static const struct { CGFloat radius; int count; CGFloat strength; } kRings[] = {{1.2, 8, 0.35}, {2.4, 8, 0.25}, {3.8, 12, 0.12}};
+        for (const auto& ring : kRings)
+            for (int i = 0; i < ring.count; ++i) {
+                const CGFloat turn = 2 * M_PI * i / ring.count;
+                [letters drawAtPoint:CGPointMake(ring.radius * std::cos(turn), ring.radius * std::sin(turn)) blendMode:kCGBlendModeNormal alpha:ring.strength];
+            }
+        [UIColor.blackColor setFill];
+        UIRectFillUsingBlendMode(CGRectMake(0, 0, size.width, size.height), kCGBlendModeSourceIn);
+    }];
+}
+
+@end
+
 @implementation GameHudView {
     CAShapeLayer* _tube;   // what a scope leaves dark, and its lines
     CAShapeLayer* _lines;
@@ -42,6 +132,7 @@ static NSString* text(const std::string& s) {
     rage::app::TouchLayout _buttons;
     rage::app::TouchShown _shownButtons;
     UILabel* _speech;
+    NSArray<HudText*>* _overGame;  // the texts with nothing behind them but the game
     UILabel* _distance;
     CAShapeLayer* _arrow;
     CAShapeLayer* _rise[2];  // the ways for the thumbs, or where they hold on
@@ -137,12 +228,14 @@ static NSString* text(const std::string& s) {
             [_offer addSubview:l];
         }
         for (UILabel* l in @[ _objective, _prompt, _title, _message, _gear, _speech, _distance ]) l.textAlignment = NSTextAlignmentCenter;
+        _overGame = @[ (HudText*)_health, (HudText*)_ammo, (HudText*)_objective, (HudText*)_prompt, (HudText*)_title, (HudText*)_message, (HudText*)_gear, (HudText*)_speech, (HudText*)_distance ];
+        for (HudText* l in _overGame) [l takeHalo];
     }
     return self;
 }
 
 - (UILabel*)label:(CGFloat)size weight:(UIFontWeight)weight name:(NSString*)name {
-    UILabel* l = [UILabel new];
+    UILabel* l = [HudText new];
     l.font = [UIFont monospacedDigitSystemFontOfSize:size weight:weight];
     l.textColor = UIColor.whiteColor;
     l.shadowColor = [UIColor colorWithWhite:0 alpha:0.85];
@@ -448,7 +541,7 @@ static CGPathRef risePath(bool arrow) {
     if (hud.fists || hud.film) count = @"";
     if (hud.driving && !hud.film) count = text(rage::app::speedText(hud.speed, _miles));
     put(_ammo, count);
-    _ammo.textColor = hud.clip == 0 && !hud.reloading && !hud.driving ? UIColor.systemRedColor : UIColor.whiteColor;
+    _ammo.textColor = hud.clip == 0 && !hud.reloading && !hud.driving ? [UIColor colorWithRed:1 green:0.43 blue:0.37 alpha:1] : UIColor.whiteColor;  // the usual red is too dark for sand
     NSMutableArray<NSString*>* gear = [NSMutableArray array];
     if (hud.film) {
         // nothing: a cinematic has the picture to itself
@@ -514,6 +607,7 @@ static CGPathRef risePath(bool arrow) {
     if (!_hint.hidden && x < CGRectGetMaxX(_hint.frame) && x + said > CGRectGetMinX(_hint.frame)) y = std::max(y, CGRectGetMaxY(_hint.frame) + 6);
     // No higher than its lines, as there may be buttons right below.
     [self place:_speech at:CGRectMake(x, y, said, 0) most:most up:NO];
+    for (HudText* l in _overGame) [l updateHalo];
 }
 
 @end

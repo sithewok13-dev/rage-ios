@@ -799,8 +799,7 @@ bool LevelSolids::trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, Entity
 bool LevelSolids::traceItem(const Item& i, Vec3 a, Vec3 b, const Aabb& box, uint32_t contents, bool found, TraceHit& hit) {
     if (!i.present || !i.solid || !i.box.overlaps(box)) return false;
     TraceHit h;
-    if (!traceSegment(i.shape->model, i.axis.toLocal(a - i.origin), i.axis.toLocal(b - i.origin), contents, h)) return false;
-    if (found && h.fraction >= hit.fraction) return false;
+    if (!traceSegment(i.shape->model, i.axis.toLocal(a - i.origin), i.axis.toLocal(b - i.origin), contents, h, found ? hit.fraction : 1)) return false;
     h.position = a + (b - a) * h.fraction;
     h.normal = i.axis.toWorld(h.normal);
     hit = h;

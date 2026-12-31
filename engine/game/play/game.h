@@ -559,6 +559,14 @@ public:
     void setCalm(bool on) { calm_ = on; }    // shots and blasts hardly flash, see CalmGlow
     const SunMap* sun() const { return assets_.light && !assets_.light->sun.empty() ? &assets_.light->sun : nullptr; }
     bool lessFlashing() const { return calm_; }
+    // Flares that are part of effects, said anew in every step by level_effects.cpp for flare_part.cpp.
+    struct EffectFlare {
+        EntityId id;
+        const FxPart* part;
+        Vec3 at;
+        float share;  // 0..1, as it comes and goes
+    };
+    std::vector<EffectFlare> effectFlares;
     // Something that flashes goes off: how large it may be, since what follows at once may not flash as much.
     float goesOff();
     void setTears(bool on) { tears_ = on; }  // whether bodies come apart, see gore_part.cpp
@@ -986,6 +994,10 @@ private:
     } shutIn_;
     bool olderDoors_ = false;  // this level was saved when one still walked through locked doors
     void stepShutIn(float wish);
+    // What a search for whether he is caught may trace in this step: nothing in those in which the arrow looks for its way, which
+    // take long enough. Not less in the others, for in a wide hall he would wait much longer to be let out.
+    bool arrowLooks() const { return ticks_ % 30 == 1; }
+    int tracesNow() const { return arrowLooks() ? 0 : kTracesPerStep; }
     // Outdoors on a ledge or in a hollow that nothing leads up from, and below it only what kills: back to the road.
     struct Ledge {
         Vec3 at;

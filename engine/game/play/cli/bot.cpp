@@ -761,6 +761,26 @@ void Bot::learns() {
     if (knowsShields) game_.log("test player knows about shields");
 }
 
+bool Bot::emptyGuns() const {
+    const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+    WeaponDef d;
+    return std::none_of(all.begin(), all.end(), [&](const Inventory::Weapon& w) { return left(w) > 0 && readWeapon(*game_.assets().decls, w.name, d) && !d.melee; });
+}
+
+// A newcomer who has nothing else to shoot takes a rocket for anybody, from far enough away.
+bool Bot::onlyLauncher() const {
+    int rounds = 0;
+    const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+    WeaponDef d;
+    return habits.newcomer && launcher(rounds) >= 0 && rounds > 0 && std::none_of(all.begin(), all.end(), [&](const Inventory::Weapon& w) { return left(w) > 0 && readWeapon(*game_.assets().decls, w.name, d) && d.hitscan && !d.melee; });
+}
+
+bool Bot::stepsBack(GameInput& in) {
+    backs_ += kStep;
+    in.forward = -1, in.right = std::fmod(backs_, 6.0f) < 3 ? 0.7f : -0.7f;  // along a wall, one way and the other
+    return true;
+}
+
 // A launcher is the thing for a shield, and for somebody big, from where its blast does not reach him.
 bool Bot::takesLauncher(GameInput& in, const Bandit& who) {
     const float away = length(who.feet() - game_.playerFeet());
@@ -774,6 +794,7 @@ bool Bot::takesLauncher(GameInput& in, const Bandit& who) {
         const int bursts = launcher(rounds), gun = bursts >= 0 && game_.inventory().weapons()[size_t(bursts)].name == game_.inventory().heldName() ? strongest(0) : -1;
         if (gun >= 0) return in.weapon = gun, change_ = 1.5f, true;
     }
+    if (!shield && !big && onlyLauncher()) return away <= 1500 && (drawsLauncher(in, away) || stepsBack(in));
     return (shield || big) && away <= (shield ? 1200 : 1500) && drawsLauncher(in, away);
 }
 
@@ -969,7 +990,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     seek_ -= kStep;
     if (able && fight && hides(in)) return keepOut(in, hot), in;
     // Without rounds it is better to keep going.
-    Bandit* enemy = fight && hud.clip + hud.reserve > 0 ? nearest(true) : nullptr;
+    Bandit* enemy = fight && (hud.clip + hud.reserve > 0 || (able && habits.newcomer && hud.throwables > 0 && emptyGuns())) ? nearest(true) : nullptr;
+    if (enemy && hud.clip + hud.reserve <= 0 && enemy->feet().z - feet.z <= 100) enemy = nullptr;  // that one he can strike
     // With nothing left to fire it hits whoever stands before it.
     if (const Bandit* close = able && fight && !enemy && hud.clip + hud.reserve <= 0 ? nearest(true) : nullptr; close && length(close->feet() - feet) < 95) {
         const Vec3 d = close->chest() - game_.playerEye();
@@ -1016,7 +1038,10 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         const bool core = gun == &core_;
         // Those he made for the turrets he keeps for them.
         if ((gun ? core || gun->entity() != kNoEntity : enemy->electric() && !savesEmps) && game_.inventory().count(kEmpGrenade) > 0) game_.selectThrowable(kEmpGrenade);
-        if (able && hud.throwables > 0 && throw_ <= 0 && watching_ > 0.3f && off < 0.05f && length(d) > 180 && length(d) < 900 && mayThrowAt(enemy)) return in.aim = false, in.throwItem = true, throw_ = person_ ? person_->throwsEvery : 2.5f, in;
+        // With no round left, whoever stands out of reach above him gets what can be thrown, from some way off.
+        const bool throwsAll = able && habits.newcomer && enemy && hud.throwables > 0 && enemy->feet().z - game_.playerFeet().z > 100 && emptyGuns();
+        if (throwsAll && length(d) < 350) return stepsBack(in), in.fire = false, in;
+        if (able && hud.throwables > 0 && throw_ <= 0 && watching_ > 0.3f && off < 0.05f && length(d) > 180 && length(d) < 900 && (mayThrowAt(enemy) || throwsAll)) return in.aim = false, in.throwItem = true, throw_ = person_ ? person_->throwsEvery : 2.5f, in;
         if (able && game_.gun().def().automatic) {
             // Half a second at a time, so that the kick does not carry it away.
             const float wide = std::max(person_ ? person_->fires : 0.04f, 14 / std::max(60.0f, length(d)));
@@ -1032,6 +1057,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         };
         if (ProjectileDef what; !gun.hitscan && readProjectile(*game_.assets().decls, gun.projectile, what) && what.blast > 0 && burstsHere(what.blastRadius)) {
             in.fire = false;
+            if (able && onlyLauncher()) return stepsBack(in), in;
             if (change_ <= 0 && hud.ammoKinds > 1) in.nextAmmo = true, change_ = 1.5f;
             else if (change_ <= 0 && !habits.firstGun) in.nextWeapon = true, change_ = 1.5f;
         }
