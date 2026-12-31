@@ -719,7 +719,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         const float whole = clampf(c.w * a[5], 0, 1), alpha = whole * left(t, depth[at], float(w));
                         // Below 0: a filter, see filterFragment() in Shaders.metal.
                         const Vec3 one{1, 1, 1}, light = finish(Vec3{c.x * a[2], c.y * a[3], c.z * a[4]}, float(w), std::max(a[6], 0.0f), false);
-                        color[at] = a[6] < -0.5f ? vmin(color[at] * (Vec3{c.x * a[2], c.y * a[3], c.z * a[4]} * alpha + one * (1 - alpha)), one)
+                        const Vec3 stays = Vec3{c.x * a[2], c.y * a[3], c.z * a[4]} * alpha + one * (1 - alpha);
+                        color[at] = a[6] < -0.5f ? vmin(color[at] * stays + finish({}, float(w), 0, false) * vmax(one - stays, {}), one)
                                                : vmin(color[at] * (1 - alpha * (1 - a[6])) + light * alpha, one);  // as in 8 bits per channel
                         shineAt(at, a[6] < -0.5f ? 0 : alpha * (1 - a[6]), {c.x * a[2], c.y * a[3], c.z * a[4]}, whole, t.glare, float(w), false);
                         continue;
