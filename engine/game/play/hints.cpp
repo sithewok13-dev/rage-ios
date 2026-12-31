@@ -145,6 +145,12 @@ const struct {
     {"new/fps/bandage", "Press the bandage button (first-aid kit) to use a bandage.", "Press D-pad up to use a bandage."},
     {"new/fps/grenade", "Press the throw button (slanted arrow) to throw a grenade. Use the small button next to it to choose what to throw.", "Press [LB] to throw a grenade. Use D-pad right to choose what to throw."},
     {"new/dossier", "The inventory button (bag) shows your jobs and what you carry.", "[Options] shows your jobs and what you carry."},
+    // The data has other names for these menus.
+    {"wl1/outrigger/recipie", "You can make things now. Open the inventory (bag) and choose Workbench.", "You can make things now. Open the inventory ([Options]) and choose Workbench."},
+    {"lock_grinder", "This lock needs a lock grinder. With its schematic and the parts you can make one: open the inventory (bag) and choose Workbench.",
+     "This lock needs a lock grinder. With its schematic and the parts you can make one: open the inventory ([Options]) and choose Workbench."},
+    {"wl1/hagar/veh_quick", "Shields and other things for your vehicle can save your life. The throw button (slanted arrow) uses them. Shops sell them.",
+     "Shields and other things for your vehicle can save your life. D-pad left uses them. Shops sell them."},
     // Here nothing has to be pressed for it.
     {"wl1/ghost/loot", "Walk over dead enemies to search them. They carry ammo, money and things to sell.", "Walk over dead enemies to search them. They carry ammo, money and things to sell."},
     {kSaveHint, "The game saves by itself when things are quiet. You can also save in the menu: press the pause button (two bars).", "The game saves by itself when things are quiet. You can also save in the menu."},
@@ -448,7 +454,7 @@ private:
             if (!race && !song && !card) return;
             const std::string when = " once both generators at the blockade are destroyed.";
             h.name = kLastCall + std::string("blockade");
-            if (race || song) h.touch = std::string(race && song ? "The races and Strum" : race ? "The races" : "Strum") + " in Subway Town will be closed" + when + " If you want to win there, do it first.";
+            if (race || song) h.touch = std::string(race && song ? "The races and Strum, the banjo game," : race ? "The races" : "Strum, the banjo game,") + " in Subway Town will be closed" + when + " If you want to win there, do it first.";
             if (card) h.touch += race || song ? " And a collector card in the laboratory of the Resistance will be out of reach." : "A collector card in the laboratory of the Resistance will be out of reach" + when;
         }
         h.pad = h.touch;
@@ -481,7 +487,7 @@ private:
         }
         Hint h;
         h.name = kBotHint, h.walking = true, h.seconds = 12;
-        h.touch = h.pad = has ? "The next fight is hard. Put out a sentry bot there: you have one." : "The next fight is hard. Bring sentry bots: you have the plan for them.";
+        h.touch = h.pad = has ? "The next fight is hard. Put out a sentry bot there: you have one." : "The next fight is hard. Bring sentry bots: you have the schematic for them.";
         want(g, std::move(h));
     }
 
