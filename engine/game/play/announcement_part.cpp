@@ -150,7 +150,6 @@ private:
             game.sound(std::move(c));
         }
     }
-    static float square(float v) { return v * v; }
 
     std::vector<Manager> all_;
     std::set<std::string> heard_;  // managers whose first line has been said

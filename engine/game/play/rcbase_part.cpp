@@ -332,8 +332,6 @@ private:
 
 }  // namespace
 
-void wishRcBase(const std::string&, const Field& fields, DeclLibrary&, AssetWishes& out) { out.models.insert(lowerName(fields.text("renderModelInfo.model"))); }
-
 std::unique_ptr<GamePart> makeRcBasePart() { return std::make_unique<RcBasePart>(); }
 
 }  // namespace rage::game

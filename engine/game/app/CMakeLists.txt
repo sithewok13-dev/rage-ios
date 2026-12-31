@@ -1,6 +1,11 @@
 # What surrounds the game in the app, without a word about UIKit: settings, menu, saved games, map. See menu.h.
 file(GLOB RAGE_APP_SOURCES CONFIGURE_DEPENDS *.cpp *.h)
-add_library(rage_app STATIC ${RAGE_APP_SOURCES})
+# The notices of others are in one place, for readers of the repository and for the app's own page.
+set(NOTICES_FILE ${PROJECT_SOURCE_DIR}/THIRD_PARTY.md)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NOTICES_FILE}")
+file(READ ${NOTICES_FILE} RAGE_NOTICES)
+configure_file(notices.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/notices_file.cpp @ONLY)
+add_library(rage_app STATIC ${RAGE_APP_SOURCES} ${CMAKE_CURRENT_BINARY_DIR}/notices_file.cpp)
 target_link_libraries(rage_app PUBLIC rage_game rage_formats)
 rage_warnings(rage_app)
 

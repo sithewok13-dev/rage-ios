@@ -1,6 +1,7 @@
 // The parts of the app around the game: settings, menu, saved games, touch layout, haptics.
 #include <unistd.h>
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -18,6 +19,7 @@
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
 #include "engine/game/app/news.h"
+#include "engine/game/app/notices.h"
 #include "engine/game/app/loading.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/menu_facts.h"
@@ -178,19 +180,19 @@ TEST(settings_mean_something) {
 TEST(difficulty_reaches_the_enemies) {
     rig::Rig r;
     r.files["aibehavior/some"] =
-        "{ edit = { takeCoverBehaviors = { minWaitInCoverTime = { setting = { setting[0] = 2500; setting[1] = 1000; } } maxWaitInCoverTime = { setting = { setting[2] = 3000; setting[3] = 2500; } } }"
-        " maxThrowError = { setting = { setting[0] = 192; setting[1] = 192; setting[2] = 128; setting[3] = 64; } } } }";
+        "{ edit = { takeCoverBehaviors = { minWaitInCoverTime = { setting = { setting[0] = 1700; setting[1] = 900; } } maxWaitInCoverTime = { setting = { setting[2] = 4100; setting[3] = 3300; } } }"
+        " maxThrowError = { setting = { setting[0] = 210; setting[1] = 170; setting[2] = 90; setting[3] = 35; } } } }";
     game::Field edit;
     Decl decl;
     std::string error;
     CHECK(decl.parse("{ aiEditable = { behaviors = { decl = \"some\"; } } }", error));
     edit = game::fieldsFrom(&decl.body());
     const auto at = [&](int skill) { return game::readTraits(*r.assets.decls, edit, "pistol", skill); };
-    CHECK_NEAR(at(0).hideMin, 2.5, 1e-4);
-    CHECK_NEAR(at(1).hideMin, 1, 1e-4);
-    CHECK_NEAR(at(3).hideMax, 2.5, 1e-4);
-    CHECK_NEAR(at(0).throwError, 192, 1e-3);
-    CHECK_NEAR(at(3).throwError, 64, 1e-3);
+    CHECK_NEAR(at(0).hideMin, 1.7, 1e-4);
+    CHECK_NEAR(at(1).hideMin, 0.9, 1e-4);
+    CHECK_NEAR(at(3).hideMax, 3.3, 1e-4);
+    CHECK_NEAR(at(0).throwError, 210, 1e-3);
+    CHECK_NEAR(at(3).throwError, 35, 1e-3);
 }
 
 TEST(difficulty_changes_while_playing) {
@@ -223,20 +225,20 @@ TEST(three_games_next_to_each_other) {
     game::Campaign c;
     std::string error;
     SaveSlots slots = readSlots(folder.path);
-    CHECK(latestSlot(slots) == -1 && freeSlot(slots) == 0);
+    CHECK(latestSlot(slots) == -1);
     // One that an earlier version of the app has saved.
     c.open(rig.assets.decls, folder.path + "/Rage saved game.dat");
     c.story().give("thing/first", 1);
     CHECK(c.write(c.story().save(1000), error));
     slots = readSlots(folder.path);
-    CHECK(slots[0].good && slots[0].info.savedAt == 1000 && !slots[1].there && latestSlot(slots) == 0 && freeSlot(slots) == 1);
+    CHECK(slots[0].good && slots[0].info.savedAt == 1000 && !slots[1].there && latestSlot(slots) == 0);
     // Another game in the third.
     c.setSaveFile(slotFile(folder.path, 2));
     c.newGame();
     c.story().give("thing/third", 3);
     CHECK(c.write(c.story().save(2000), error));
     slots = readSlots(folder.path);
-    CHECK(latestSlot(slots) == 2 && slots[0].good && slots[2].good && freeSlot(slots) == 1);
+    CHECK(latestSlot(slots) == 2 && slots[0].good && slots[2].good);
     // Each is still itself.
     c.setSaveFile(slotFile(folder.path, 0));
     CHECK(c.resume(error) && c.story().count("thing/first") == 1 && c.story().count("thing/third") == 0);
@@ -245,7 +247,7 @@ TEST(three_games_next_to_each_other) {
     // One that cannot be read is told, not taken for empty, and put aside when something else is saved there.
     std::ofstream(slotFile(folder.path, 1)) << "nonsense";
     slots = readSlots(folder.path);
-    CHECK(slots[1].there && !slots[1].good && !slots[1].problem.empty() && freeSlot(slots) == -1 && latestSlot(slots) == 2);
+    CHECK(slots[1].there && !slots[1].good && !slots[1].problem.empty() && latestSlot(slots) == 2);
     c.setSaveFile(slotFile(folder.path, 1));
     CHECK(!c.resume(error) && c.write(c.story().save(3000), error));
     CHECK(std::filesystem::exists(folder.path + "/Rage saved game 2 (old).dat") && latestSlot(readSlots(folder.path)) == 1);
@@ -1086,6 +1088,43 @@ TEST(a_display_that_can_do_more_offers_more) {
     CHECK(m.rows()[size_t(find(m, "Frames per second"))].value == "120");
 }
 
+// Who passes on the app has to pass on these notices with it.
+TEST(notices_of_others_are_in_the_app) {
+    const auto words = [](std::string_view s) {
+        std::string all = " ";
+        for (const char c : s)
+            if (std::isalnum(uint8_t(c))) all += char(std::tolower(uint8_t(c)));
+            else if (all.back() != ' ') all += ' ';
+        return all;
+    };
+    const auto read = [](const char* name) {
+        std::ifstream in(std::string(RAGE_SOURCE_DIR) + "/" + name);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    CHECK(!read("THIRD_PARTY.md").empty() && noticesFile() == read("THIRD_PARTY.md"));
+    MenuFacts f = playing();
+    Menu m;
+    m.open(f, {}, MenuPage::Help);
+    press(m, "Notices");
+    CHECK(m.page() == MenuPage::Notices && m.title() == "Notices" && !m.rows()[0].focusable());
+    std::string page;
+    for (const MenuRow& r : m.rows()) {
+        CHECK(!r.title.empty() && r.title.size() < 1000 && r.title[0] != '#');
+        page += r.title + "\n";
+    }
+    const std::string said = words(page);
+    // As the sources have them, from the first word to the last.
+    const auto has = [&](const std::string& source, const char* from, const char* to) {
+        const size_t i = source.find(from), n = i == source.npos ? i : source.find(to, i);
+        CHECK(n != source.npos && n > i + 1000);
+        return n != source.npos && said.find(words(source.substr(i, n - i))) != said.npos;
+    };
+    CHECK(has(read("engine/formats/vt.cpp"), "Copyright (c) Microsoft", "#include"));
+    CHECK(has(read("engine/render/preview/third_party/stb_image_write.h"), "Copyright (c) 2017", "-----"));
+    for (const char* who : {"id Software", "Bethesda Softworks", "ZeniMax Media", "Microsoft", "none of them endorses it", "trademark of its owner", "your own copy"}) CHECK(page.find(who) != page.npos);
+    CHECK(page.find("This file") == page.npos);
+}
+
 TEST(news_are_short_and_told_once) {
     CHECK(!news().empty() && !newsKey().empty());
     for (size_t i = 0; i < news().size(); ++i) {
@@ -1326,7 +1365,7 @@ TEST(something_can_be_tried_beside_the_game) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Works, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Works, MenuPage::Notices, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
         f.tryOuts = {{"A race", "Three laps", ""}, {"A show", "Rounds", "virtualtextures/show.pages"}};

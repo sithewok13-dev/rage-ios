@@ -1,5 +1,5 @@
 // The curves that tuning data refers to by name: `table` decls such as
-//   { spline clamp min 18 max 38 left 0 right 1 {0:0, 0.03:0.94, 1:0} }
+//   { spline clamp min 5 max 20 left 0 right 3 {0:0, 0.4:0.8, 1:1} }
 // left..right is the range of the input and min..max that of the output. The points are pairs of fractions of
 // these ranges, or just outputs at even distances.
 #pragma once

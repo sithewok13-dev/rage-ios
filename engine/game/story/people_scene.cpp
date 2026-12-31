@@ -373,27 +373,12 @@ void People::keep(const Entity& e, const std::function<void(Kept&)>& change) {
     story_.extras()[keptAs_] = std::move(io.bytes());
 }
 
-std::string People::clipOfNode(std::string name, const std::string& usual) {
-    std::replace(name.begin(), name.end(), ':', '/');
-    std::string webName, node;
-    std::shared_ptr<const AnimWeb> w;
-    if (splitWebNode(name, webName, node)) w = web(webName);
-    else node = name;
-    int n = w ? w->find(node) : -1;
-    if (n < 0 && (w = web(usual))) n = w->find(node);
-    return n < 0 ? std::string() : w->node(n).clip;
-}
-
 void People::sendTo(EntityId person, const std::string& node) {
     Person* const p = find(person);
     const int n = p ? p->nodeNamed(*this, node) : -1;
     if (n < 0) return;
     p->accent_ = -1, p->gesturing_ = false;
     p->setIdle(n), p->go(n);
-}
-
-bool People::announcing(EntityId speaker) const {
-    return std::any_of(voices_.begin(), voices_.end(), [&](const Voice& v) { return v.entity == speaker; });
 }
 
 void People::announce(World& world, EntityId speaker, EntityId person) {

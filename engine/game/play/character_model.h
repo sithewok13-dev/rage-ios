@@ -13,7 +13,7 @@ namespace rage::game {
 struct HitBox {
     int joint = 0;
     Aabb box;
-    std::string damageGroup, painGroup, deathGroup;  // lower case names from the model's definition
+    std::string damageGroup, painGroup;  // lower case names from the model's definition
 };
 std::vector<HitBox> makeHitBoxes(const AnimatedModel& model);
 

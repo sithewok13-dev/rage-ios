@@ -34,7 +34,7 @@ struct WeaponDef {
     float zoomSeconds = 0.1f, zoomTurn = 1, zoomMove = 1;
     // How characters use it, in seconds.
     float burstMin = 1, burstMax = 2, pauseMin = 0.25f, pauseMax = 0.5f;
-    std::string shotSound, lastShotSound, meleeHitSound;
+    std::string shotSound, lastShotSound;
 
     // Shots of several pellets, each with the damage above.
     int pellets = 1;

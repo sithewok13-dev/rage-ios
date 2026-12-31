@@ -220,6 +220,8 @@ const char* kUsage =
     "  hunt [SECONDS]              the bot goes after everyone who is there\n"
     "  round [SECONDS]             the same until a screen opens, as between the rounds of a contest\n"
     "  near ENTITY DISTANCE        put the player in front of it, looking at it\n"
+    "  bring ENTITY [DISTANCE]     puts somebody in front of the player, on the same floor (400 away)\n"
+    "  meet ENTITY [DISTANCE]      the other way round: the player to where somebody is, with a free way between\n"
     "  gather [DISTANCE SECONDS]   the bot picks up rounds and bandages and searches the dead\n"
     "  shoot ENTITY|X,Y,Z TEXT [N] single rounds at it until TEXT is in the log, at most N\n"
     "  hold SECONDS                the bot defends itself\n"
@@ -295,6 +297,8 @@ const char* kUsage =
     "  visitmap MAP                into that level, whatever the story says of it\n"
     "  entry RACE                  as if somebody had taken the entry for it; then travel\n"
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
+    "  racers                      who drives in it, and where they are\n"
+    "  event                       at a board of races: chooses what the mission needs, or buys what that needs, and goes back\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
     "  throwbench                  throws what is chosen at whoever is there, from 3 to 45 m and with the eyes beside him\n"
@@ -832,7 +836,7 @@ public:
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields, bot->collects = collects, bot->savesEmps = emps;
         if (person) bot->beLike(has("clumsy") ? clumsyPlayer() : wary ? waryPlayer() : PhonePlayer(), options.seed + uint32_t(steps));
-        bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("empties"), has("newcomer")};
+        bot->habits = {has("firstgun"), has("nosearch"), has("runs"), has("stands"), has("newcomer")};
         if (!sound && (sums || heard || !wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
             if (heard) heard->begin(*sound, assets.map);
@@ -4748,11 +4752,11 @@ int main(int argc, char** argv) {
                 from.yaw = yaw + kPi, from.pitch = -0.27f, from.roll = 0;
                 s.shot(name, &from);
             }
-        } else if (c == "signup" || c == "entry") {
+        } else if (c == "entry") {
             // Off to a race without anybody who would take the entry; "travel MAP" is next.
             RaceDef def;
             const std::string name = word();
-            if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("signup " + name);
+            if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("entry " + name);
         } else if (c == "event") {
             // What a mission needs from the board that is open: a race and what it pays, or what is bought for that. Then back.
             Screen* const board = s.game->screen();

@@ -28,7 +28,6 @@ public:
     bool hidden(const Aabb& bounds) const;
 
     size_t triangles() const { return triangles_.size(); }
-    const Horizon& horizon() const { return horizon_; }
     size_t bytes() const { return horizon_.bytes() + vertices_.capacity() * sizeof(Vec3) + triangles_.capacity() * sizeof(Triangle) + groups_.capacity() * sizeof(Group); }
     size_t leftOut() const { return leftOut_; }  // draws, by the last leaveOut()
     size_t drawn() const { return drawn_; }  // triangles, in the last picture

@@ -2,6 +2,7 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
 #include "engine/game/play/zipline.h"
+#include "engine/game/opening/opening_classes.h"
 #include "engine/game/town/town_part.h"
 
 #include "engine/audio/sound_library.h"
@@ -989,6 +990,19 @@ void Game::stepShutOut(float wish) {
     if (since < 0) backBehindShut();
 }
 
+Game::Locks Game::locksAndArk() {
+    Locks out = locksOnTheWay();
+    if (openingUnderWay(world_->jobs(), world_->map())) return out;
+    std::vector<Aabb> pieces;
+    for (const Entity& e : world_->entities()) {
+        const AnimatedDoorLogic* const d = e.present() ? animatedDoorOf(world_->get(e.id)) : nullptr;
+        if (!d || d->opened() || !d->locked()) continue;
+        pieces.clear(), solids_->boxesOf(e.id, pieces);
+        for (const Aabb& box : pieces) out.shut.push_back({box, true}), out.doors.push_back(e.id);
+    }
+    return out;
+}
+
 // He stands in a room all of whose doors are locked, and nothing that he has or finds there opens one. An older save may
 // have him there, from when one still walked through them. He is let out by the door that the arrow leads through.
 void Game::stepShutIn(float wish) {
@@ -1003,18 +1017,21 @@ void Game::stepShutIn(float wish) {
             if (FloorWay::crosses(way[i - 1], way[i], box)) return true;
         return false;
     };
+    const auto isDoor = [&](EntityId id) { return doorOf(world_->get(id)) || animatedDoorOf(world_->get(id)); };
+    const auto passed = [&](EntityId door) { return std::count_if(s.through.begin(), s.through.end(), [&](const auto& t) { return t.first == door; }); };
     const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
     // On the side of the door that `beyond` says.
     const auto passes = [&](EntityId door, const Aabb& box, const std::function<bool(Vec3)>& beyond) {
         const Vec3 wide = box.extent(), across = wide.x < wide.y ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
         for (const float far : {50.0f, 70.0f, 90.0f, 120.0f})
             for (const float side : {1.0f, -1.0f}) {
+                if (std::find(s.through.begin(), s.through.end(), std::pair(door, side > 0)) != s.through.end()) continue;
                 Vec3 p = Vec3{box.center().x, box.center().y, box.min.z} + across * (side * far);
                 Contact in;
                 if (!beyond(p) || !treadAt(p, p.z) || std::fabs(p.z - box.min.z) > 60) continue;
                 p.z += 1;
                 if (solid.deepest({tuning_.capsule.radius, kStandHeight}, p, 3, in)) continue;
-                s.through.push_back(door);
+                s.through.push_back({door, side > 0});
                 safePlace_ = p, safeYaw_ = std::atan2(across.y * side, across.x * side), safeOn_ = kNoEntity;
                 earlier_.clear(), lately_.clear(), staysShut_.forget();
                 placePlayer(safePlace_, safeYaw_);
@@ -1030,19 +1047,20 @@ void Game::stepShutIn(float wish) {
         if (foughtHere() || (on && on->className == "idMover")) return;  // a lift may go on
         // As the game was saved one could still walk through locked doors, and what is behind this one may be as large as it likes.
         if (olderDoors_) {
-            const Locks locks = locksOnTheWay();
+            const Locks locks = locksAndArk();
             for (size_t i = 0; i < locks.doors.size(); ++i) {
                 const Aabb box = locks.shut[i].box;
                 const Vec3 mid = box.center(), here = motion_.feet - mid;
                 // Something may still open it; but that may have been passed by back then, or been lost.
                 if (!locks.shut[i].forGood && s.all < kTriesLong) continue;
-                if (!doorOf(world_->get(locks.doors[i])) || std::find(s.through.begin(), s.through.end(), locks.doors[i]) != s.through.end() || !leads(box)) continue;
+                if (!isDoor(locks.doors[i]) || passed(locks.doors[i]) || !leads(box)) continue;
                 if (passes(locks.doors[i], box, [&](Vec3 p) { return (p.x - mid.x) * here.x + (p.y - mid.y) * here.y < 0; })) return log("behind a door that he once walked through: put before it");
             }
         }
         s.shut.clear();
         for (const Entity& e : world_->entities())
             if (const DoorLogic* const d = e.present() ? doorOf(world_->get(e.id)) : nullptr; d && d->state() == DoorLogic::State::Closed) solids_->boxesOf(e.id, s.shut);
+            else if (const AnimatedDoorLogic* const old = e.present() ? animatedDoorOf(world_->get(e.id)) : nullptr; old && !old->opened()) solids_->boxesOf(e.id, s.shut);
         s.room.begin(motion_.feet, true, false);
     }
     // A line gets through bars where he does not.
@@ -1072,16 +1090,21 @@ void Game::stepShutIn(float wish) {
         if (room.has(l.foot) || room.has(l.landing)) return;
     for (const World::Passage& p : world_->passages())
         if (room.has(p.a) || room.has(p.b)) return;
-    const Locks locks = locksOnTheWay();
+    const Locks locks = locksAndArk();
     const auto beside = [&](const Aabb& b) {
         const Aabb wide{b.min - Vec3{kNearDoor, kNearDoor, 60}, b.max + Vec3{kNearDoor, kNearDoor, 0}};
         return b.valid() && wide.overlaps(room.reached());
     };
     std::vector<std::pair<EntityId, Aabb>> shut;
+    std::vector<Aabb> pieces;
     for (const Entity& e : world_->entities()) {
-        if (!e.present() || !doorOf(world_->get(e.id)) || !beside(solids_->boxOf(e.id))) continue;
+        if (!e.present() || !isDoor(e.id)) continue;
+        // Of several, the first may be the one over his head.
+        pieces.clear(), solids_->boxesOf(e.id, pieces);
+        Aabb box;
+        for (const Aabb& piece : pieces) box.add(piece);
+        if (!beside(box)) continue;
         const auto it = std::find(locks.doors.begin(), locks.doors.end(), e.id);
-        const Aabb box = solids_->boxOf(e.id);
         if (it != locks.doors.end()) {
             if (!locks.shut[size_t(it - locks.doors.begin())].forGood) {
                 // By something in there, or by a script that takes its time.
@@ -1095,7 +1118,8 @@ void Game::stepShutIn(float wish) {
         }
         // Whoever can make what opens the lock on it is told so there.
         if (lockOn(e, true) != kNoEntity) return;
-        if (std::find(s.through.begin(), s.through.end(), e.id) == s.through.end()) shut.push_back({e.id, box});
+        // Who leaned in the doorway may have been put on the wrong side of it.
+        if (passed(e.id) < 2) shut.push_back({e.id, box});
     }
     if (shut.empty()) return;
     const auto led = std::find_if(shut.begin(), shut.end(), [&](const auto& d) { return leads(d.second); });
@@ -1976,7 +2000,7 @@ void Game::unlockSafePlace() {
     // Not what he leaned against as he fell: a search does not end inside of anything.
     std::vector<Aabb> boxes, solid = solids_->obstacles(Mover::Player);
     // Doors are not among them, as most open for whoever comes; these do not.
-    const Locks locks = locksOnTheWay();
+    const Locks locks = locksAndArk();
     for (const FloorWay::Shut& door : locks.shut) solid.push_back(door.box);
     for (const auto& door : locks.keys) solid.push_back(door.first);
     std::vector<Aabb> leaned;
@@ -2044,7 +2068,11 @@ void Game::unlockSafePlace() {
             if (in < out && in > 0 && out < 1 && solids_->trace(a + (b - a) * in, a + (b - a) * out, kContentsSolid | kContentsPlayerClip, hit, &what) && what != kNoEntity) past = i;
         }
     }
-    if (past == 0 && leads(from)) return;
+    // Where the paths know nothing of the quiet place itself, as inside the first Ark, another one was asked about above. That says
+    // nothing with a door beside it that has shut for good.
+    constexpr float kDoorNear = 600;
+    const bool behind = lengthSq(from - safePlace_) > 1 && std::any_of(locks.shut.begin(), locks.shut.end(), [&](const FloorWay::Shut& door) { return door.forGood && lengthSq(door.box.center() - safePlace_) < kDoorNear * kDoorNear; });
+    if (past == 0 && !behind && leads(from)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0;
     if (past > 0) shut = end = past;

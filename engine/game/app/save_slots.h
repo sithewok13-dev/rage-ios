@@ -46,7 +46,6 @@ SaveSlots readSlots(const std::string& folder);
 void readEntrances(SaveSlot& slot, const std::vector<game::Entrance>& of);
 // The one saved last; -1 without any. That is `last`, the one the app remembers, if it is good: clocks are set back.
 int latestSlot(const SaveSlots& slots, int last = -1);
-int freeSlot(const SaveSlots& slots);    // the first one with nothing in it; -1 if all are taken
 bool deleteSlot(const std::string& folder, int slot, std::string& error);  // with the earlier ones
 
 // For people: what to do if saving failed with `error`.

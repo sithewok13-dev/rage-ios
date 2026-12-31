@@ -10,6 +10,7 @@
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/guide.h"
 #include "engine/game/app/news.h"
+#include "engine/game/app/notices.h"
 
 namespace rage::app {
 namespace {
@@ -577,6 +578,10 @@ void Menu::build() {
             if (p.text.empty()) add(heading(p.title));
             else add(text(p.title, p.text));
         break;
+    case MenuPage::Notices:
+        title_ = "Notices";
+        for (const GuidePart& p : notices()) add(p.text.empty() ? heading(p.title) : text(p.text));
+        break;
     case MenuPage::News:
         title_ = "New in this version";
         for (const News& n : news()) {
@@ -610,6 +615,7 @@ void Menu::build() {
         add(action("Check the files again", Do::CheckFiles));
         rows_.back().enabled = !facts_.playing;
         if (!facts_.credits.empty()) add(opens("Credits", MenuPage::Credits));
+        add(opens("Notices", MenuPage::Notices));
         if (!facts_.help.empty()) add(text("Files", facts_.help));
         const auto pad = [&](const char* buttons, const char* what) { add(text(padWords(buttons, facts_.pad), padWords(what, facts_.pad))); };
         add(text("Playing with one hand", "One hand is enough. Easy is the best choice for that."));

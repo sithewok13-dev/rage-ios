@@ -33,8 +33,6 @@ struct TouchLayout {
 
 // `size` 1 is the usual one. Left handed: all of it mirrored, except that nothing at the top moves.
 TouchLayout layTouch(const TouchArea& area, float size, bool leftHanded, float stickRadius);
-// The size of one at scale 1.
-float touchSize(TouchButton b);
 // Those that can be on the glass at the same time must not overlap; the others may share a place.
 bool shownTogether(TouchButton a, TouchButton b);
 

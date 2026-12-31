@@ -256,10 +256,6 @@ public:
     // A voice without a person, such as a loudspeaker: an entity with `voiceOver`.
     // If `person` is there and has nothing else to say, it is his line.
     void announce(World& world, EntityId speaker, EntityId person = kNoEntity);
-    bool announcing(EntityId speaker) const;  // and not done with it
-    // The clip that an animation web has for a node, "ai/bandits/rifle/combined/rifle_combat/idle". Empty: none. If
-    // there is no such web, or none is named, the node is looked for in `usual`.
-    std::string clipOfNode(std::string node, const std::string& usual);
     void announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& nameKey);
 
     // For whoever lets a voice be heard by himself: finds the line and, with `at`, shows its text as if it came from there.

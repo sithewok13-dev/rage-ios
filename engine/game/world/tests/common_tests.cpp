@@ -178,16 +178,6 @@ TEST(a_blast_spares_what_is_out_of_reach) {
     CHECK_NEAR(r.world.find("off")->actor->health, 100, 0.01);
 }
 
-TEST(a_volume_knows_who_is_in_it) {
-    CommonRig r;
-    CHECK(r.load(entity("v", "idVolume", kBox) + entity("in", "idAI2", "") + entity("out", "idAI2", at(500, 0, 0))));
-    r.world.spawnPlayer();
-    r.put(0);
-    CHECK(actorsIn(r.world, *r.world.find("v")).size() == 2);
-    CHECK(removeAiIn(r.world, *r.world.find("v")) == 1);
-    CHECK(!r.world.find("in") && r.world.find("out"));
-}
-
 TEST(what_a_level_tells_the_game) {
     CommonRig r;
     CHECK(r.load(entity("item", "idTarget_GiveItem", "item = \"key\"; count = 2;") + entity("fail", "idTarget_RestartMapForMissionFailure", "") +
