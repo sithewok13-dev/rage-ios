@@ -225,14 +225,9 @@ void Person::begin(People& all, World& world) {
         skinningPalette(held_->skeleton, own, heldPalette_);
     }
     if (const JointGroup* g = model_->def.group("headTrackingGroup", "look")) look_ = jointShares(*g, model_->skeleton);
-    const size_t joints = model_->skeleton.size();
-    std::vector<uint8_t> moved(joints, 0);
-    for (const std::string& s : all.shapeNames_) {
-        shapes_.push_back(clip(all, s));
-        for (size_t j = 0; shapes_.back() && j < joints; ++j)
-            if (shapes_.back()->hasTrack(j)) moved[j] = uint8_t(maskWeight(model_->skeleton.groups[Skeleton::Mouth], j) * 255 + 0.5f);
-    }
-    mouth_ = std::move(moved);
+    std::vector<std::shared_ptr<const AnimClip>> shapes;
+    for (const std::string& s : all.shapeNames_) shapes.push_back(clip(all, s));
+    mouth_.take(model_->skeleton, std::move(shapes));
     if (idle_ >= 0) {
         go(idle_);
         advance(all);
@@ -598,26 +593,7 @@ const std::vector<JointMatrix>* Person::palette() {
         face_->sample(faceFrame_, skeleton, change);
         addPose(pose, change, 1);
     }
-    if (speaking_) {
-        // Mix the mouth shapes of this moment by their strength; what is left to 1 stays as the clip has it.
-        Pose mouth, one;
-        float total = 0;
-        for (const VoiceLine::Viseme& v : line_.visemes) {
-            if (v.start > inLine_) break;
-            const float t = inLine_ - v.start;
-            if (t >= v.seconds || v.shape < 0 || size_t(v.shape) >= shapes_.size() || !shapes_[size_t(v.shape)]) continue;
-            const float in = std::min(v.fadeIn, v.seconds);
-            const float w = v.weight * (t < in ? t / in : (v.seconds - t) / std::max(1e-3f, v.seconds - in));
-            if (!(w > 0)) continue;
-            shapes_[size_t(v.shape)]->sample(0, skeleton, one);
-            total += w;
-            if (mouth.empty())
-                mouth = one;
-            else
-                blendPose(mouth, one, w / total);
-        }
-        if (!mouth.empty()) blendPose(pose, mouth, std::min(total, 1.0f), mouth_);
-    }
+    if (speaking_) mouth_.apply(skeleton, mouthAt(line_, inLine_), pose);
     if (!look_.empty() && std::fabs(lookYaw_) + std::fabs(lookPitch_) > 0.01f)
         turnJoints(skeleton, pose, look_, axisAngle({0, 0, 1}, lookYaw_) * axisAngle({0, 1, 0}, -lookPitch_));
     modelMatrices(skeleton, pose, joints_);
