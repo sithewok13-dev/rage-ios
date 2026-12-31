@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "engine/core/bc_decode.h"
+#include "engine/core/threads.h"
 #include "engine/formats/vt.h"
 #include "engine/render/etc2.h"
 
@@ -98,24 +99,19 @@ void halve(const uint8_t* src, uint32_t w, uint8_t* dst) {
 bool parallelFor(size_t n, const std::function<bool(size_t, unsigned)>& fn, unsigned most) {
     std::atomic<size_t> next{0};
     std::atomic<bool> stop{false};
-    std::exception_ptr failure;
-    std::mutex mutex;
-    auto work = [&](unsigned worker) {
+    std::atomic<unsigned> workers{0};
+    const auto work = [&] {
+        const unsigned worker = workers++;
         try {
             for (size_t i; !stop && (i = next++) < n;)
                 if (!fn(i, worker)) stop = true;
         } catch (...) {
-            std::lock_guard<std::mutex> lock(mutex);
-            if (!failure) failure = std::current_exception();
             stop = true;
+            throw;
         }
     };
     const size_t count = std::min<size_t>({n, most, kMaxWorkers, std::max(1u, std::thread::hardware_concurrency())});
-    std::vector<std::thread> threads;
-    for (unsigned i = 1; i < count; ++i) threads.emplace_back(work, i);
-    work(0);
-    for (std::thread& t : threads) t.join();
-    if (failure) std::rethrow_exception(failure);
+    together(count, work);
     return !stop;
 }
 
