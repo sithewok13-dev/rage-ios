@@ -351,9 +351,9 @@ TEST(nav_floods_change_no_answer) {
     uint32_t seed = 11;
     const auto next = [&](float range) { return seed = seed * 1664525 + 1013904223, float(seed >> 12) / 1048576.0f * range; };
     std::vector<Aabb> boxes;
-    size_t none = 0, some = 0, gaveUp = 0;
+    size_t none = 0, some = 0, gaveUp = 0, closeAndSooner = 0;
     uint64_t before = 0;
-    for (int round = 0; round < 6000; ++round) {
+    for (int round = 0; round < 12000; ++round) {
         // Now and then something opens or shuts.
         if (round % 40 == 0) {
             boxes.clear();
@@ -371,13 +371,25 @@ TEST(nav_floods_change_no_answer) {
         if (next(1) < 0.5f) o.traversals = &mine;
         if (next(1) < 0.2f) o.throughObstacle = 20;
         const auto place = [&] { return m.corner(1 + uint32_t(next(float(m.areaCount()) - 1.01f)), 0) + Vec3{next(40) - 20, next(40) - 20, 0}; };
-        const Vec3 from = place(), to = place();
+        // Many stand so close to something that only the thing itself is in their way, and not the room that others keep from it.
+        // They may get to where a search that began elsewhere did not.
+        const auto beside = [&] {
+            const Aabb& b = boxes[std::min(size_t(next(float(o.obstacleCount))), o.obstacleCount - 1)];
+            const float off = next(m.agentRadius()), along = next(1);
+            const bool x = next(1) < 0.5f, far = next(1) < 0.5f;
+            Vec3 at = b.min + (b.max - b.min) * along;
+            (x ? at.x : at.y) = far ? (x ? b.max.x : b.max.y) + off : (x ? b.min.x : b.min.y) - off;
+            return at.z = b.min.z, at;
+        };
+        const bool close = o.obstacleCount && next(1) < 0.5f;
+        const Vec3 from = close ? beside() : place(), to = o.obstacleCount && next(1) < 0.2f ? beside() : place();
         NavScratch fresh;
         NavPath a, b;
         const uint64_t work = old.work;
         CHECK(m.findPath(from, to, o, old, a) == m.findPath(from, to, o, fresh, b));
         CHECK(a.complete == b.complete && a.seconds == b.seconds && a.points.size() == b.points.size());
         for (size_t i = 0; i < a.points.size() && i < b.points.size(); ++i) CHECK(lengthSq(a.points[i].position - b.points[i].position) == 0 && a.points[i].move == b.points[i].move && a.points[i].area == b.points[i].area);
+        closeAndSooner += close && !b.points.empty() && old.work - work < fresh.work;
         CHECK(old.work - work <= fresh.work && old.floods.size() <= NavScratch::kFloods);
         // Who only wants one that ends near enough gets the same if there is one, and else either none or one that does not.
         o.within = next(300);
@@ -387,7 +399,7 @@ TEST(nav_floods_change_no_answer) {
         gaveUp += a.points.empty() && !b.points.empty();
         ++(b.complete ? some : none), before += 2 * fresh.work;
     }
-    CHECK(none > 500 && some > 500 && gaveUp > 100 && old.work < before);
+    CHECK(none > 500 && some > 500 && gaveUp > 100 && closeAndSooner > 100 && old.work < before);
 }
 
 TEST(nav_grid_finds_what_a_plain_search_finds) {
