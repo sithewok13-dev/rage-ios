@@ -983,15 +983,16 @@ static const NSTimeInterval kPatience = 90;
         [self note:[NSString stringWithFormat:@"pages: %@", line]];
         XCTAssertTrue([line hasPrefix:beginning], @"%@", line);
     };
+    const NSTimeInterval rest = 4 * kPatience;  // some 400 pictures until all of one was looked at, and the simulator is slow
     __block std::vector<double> last = [self middleOfTheScreen];
     __block NSDate* since = [NSDate date];
-    XCTAssertTrue([self within:kPatience comes:^BOOL {
-        const BOOL still = [[self statusNow][@"pagesWaiting"] intValue] == 0 && [self changedSince:last] == 0;
+    XCTAssertTrue([self within:rest comes:^BOOL {
+        const BOOL still = [[self statusNow][@"pagesAtRest"] boolValue] && [self changedSince:last] == 0;
         if (!still) {  // no comma here: this stands in a macro, which would take it for its own
             last = [self middleOfTheScreen];
             since = [NSDate date];
         }
-        return -since.timeIntervalSinceNow > 5;  // far off the finer pages come last, after a moment without any
+        return -since.timeIntervalSinceNow > 2;
     }], @"the picture never comes to rest");
     const std::vector<double> first = last;
     const std::vector<double>* const before = &first;
@@ -1002,7 +1003,7 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertGreaterThan(std::sqrt(spread), 0.03, @"there is nothing to be seen that could change");
     const auto same = [&](NSString* when) {
         __block double changed = 1;
-        const BOOL came = [self within:kPatience comes:^BOOL { return (changed = [self changedSince:*before]) < 0.01; }];
+        const BOOL came = [self within:rest comes:^BOOL { return [[self statusNow][@"pagesAtRest"] boolValue] && (changed = [self changedSince:*before]) < 0.01; }];
         [self note:[NSString stringWithFormat:@"pages: %@ %.2f%% of the picture is different", when, changed * 100]];
         XCTAssertTrue(came, @"%@ %.1f%% of the picture is different", when, changed * 100);
     };

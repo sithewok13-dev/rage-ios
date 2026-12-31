@@ -247,13 +247,19 @@ private:
     std::unordered_map<uint64_t, uint32_t> slotOf_;  // of the pages that are loaded
     PageSet wanted_, onScreen_, failed_;             // by the last plan, but for the third
     std::unordered_set<uint64_t> busy_;              // being read, or read and not taken yet
-    struct Sighting {
-        uint32_t report, pixels;
+    struct Report {
+        std::vector<std::pair<uint64_t, uint32_t>> pages;  // and their pixels
+        uint32_t still = 0;                                // the how manieth since the view stands still; 0 after all turns
     };
-    std::vector<std::vector<std::pair<uint64_t, uint32_t>>> reports_;  // from addFeedback(), for the next plan: pages and their pixels
+    struct Sighting {
+        uint32_t report = 0, pixels = 0;  // of the last one
+        uint32_t round = 0, all = 0;      // since when the view stands still, and the pixels of all turns
+    };
+    std::vector<Report> reports_;                    // from addFeedback(), for the next plan
     std::unordered_map<uint64_t, Sighting> seen_;    // the last report that had it; only for plan()
-    uint32_t report_ = 0;                            // likewise
+    uint32_t report_ = 0, round_ = 0;                // likewise
     uint32_t still_ = 0;                             // reports since the view last changed at all, up to kSettled
+    bool failedNow_ = false;                         // pages turned out not to be there since that plan was made
     bool settled_ = false;                           // the last plan was made after all of them
     std::vector<uint64_t> evicted_;                  // by take() while a plan is made
     bool crowded_ = false;                           // there was no room for all that was on screen

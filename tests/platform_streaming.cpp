@@ -548,7 +548,7 @@ TEST(streamer_puts_pages_on_screen_first) {
 TEST(streamer_reads_first_what_helps_the_most_pixels) {
     // Far away everything is as blurred as here, and is seen by few.
     std::shared_ptr<FakePages> source;
-    Client c(floorScene(64, 128, &source), size_t(64) << 20);
+    Client c(floorScene(64, 128, &source), size_t(64) << 20, 1);  // one reader: of two, one may be long over a page
     PageStreamer::View away = above(64, 64, 500);
     c.s.setView(away);
     c.settle();
@@ -672,6 +672,19 @@ std::vector<PageStreamer::Seen> lookedAt(const Standing& v, uint32_t width, uint
     std::vector<PageStreamer::Seen> seen;
     for (const auto& [k, n] : found) seen.push_back({0, k[0], k[1], k[2], n});
     return seen;
+}
+
+TEST(short_of_room_the_most_pixels_get_sharp) {
+    Client c(floorScene(128, 128), 256 * 32 * 32 * 4);
+    c.s.setView(above(64, 64, 500));
+    c.settle();
+    std::vector<PageStreamer::Seen> seen;
+    for (uint32_t i = 0; i < 400; ++i) seen.push_back({0, 0, 60 + i % 20, 60 + i / 20, i % 7 ? 1u : 100u});
+    for (int i = 0; i < 3; ++i) c.s.addFeedback(seen), c.settle();
+    size_t large = 0, there = 0;
+    for (const PageStreamer::Seen& s : seen)
+        if (s.pixels > 1) ++large, there += c.levelAt(s.x, s.y) == 0;
+    CHECK(large > 50 && there == large);
 }
 
 TEST(standing_still_ends_in_the_same_picture) {

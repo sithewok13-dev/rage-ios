@@ -469,13 +469,14 @@ void PageStreamer::addFeedback(const std::vector<Seen>& pages) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         for (size_t i = 0; i < keys.size() && !missing; ++i) missing = !slotOf_.count(keys[i].first) && !failed_.has(keys[i].first) && !onScreen_.has(keys[i].first);
-        reports_.push_back(std::move(keys));
+        // Everything was looked at: once more, and from now on without regard to how it came to be like this.
+        const uint32_t still = still_ < kSettled ? ++still_ : 0;
+        missing |= still == kSettled;
+        reports_.push_back({std::move(keys), still});
         // Without a plan nobody would clear them away.
         if (reports_.size() > kRemember + still_) reports_.erase(reports_.begin());
         // Views of a moment ago took the room of this one. They are forgotten by now.
-        if (crowded_ && ++sinceCrowded_ >= kRemember) missing = true;
-        // Everything was looked at: once more, and from now on without regard to how it came to be like this.
-        if (still_ < kSettled && ++still_ == kSettled) missing = true;
+        if (crowded_ && !settled_ && ++sinceCrowded_ >= kRemember) missing = true;
         planWanted_ |= missing;
     }
     if (missing) planner_.notify_one();
@@ -488,9 +489,9 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     planWanted_ = false, planning_ = true;
     const bool settles = still_ >= kSettled;
     const View view = settles ? exact_ : view_;
-    settled_ = settles;
+    settled_ = settles, failedNow_ = false;
     const std::vector<PagePlan::Dynamic> dynamic = dynamic_;
-    std::vector<std::vector<std::pair<uint64_t, uint32_t>>> reports;
+    std::vector<Report> reports;
     std::vector<std::vector<uint64_t>> slots;
     reports.swap(reports_);
     evicted_.clear();
@@ -500,7 +501,13 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
 
     for (const auto& r : reports) {
         ++report_;
-        for (const auto& [key, pixels] : r) seen_[key] = {report_, pixels};
+        round_ += r.still == 1;
+        const bool counts = r.still > kSettled - kFeedbackTurns;  // each turn once
+        for (const auto& [key, pixels] : r.pages) {
+            Sighting& s = seen_[key];
+            if (s.round != round_) s.round = round_, s.all = 0;
+            s.report = report_, s.pixels = pixels, s.all += counts ? pixels : 0;
+        }
     }
     PageSet loaded(stats_.capacity);
     for (const auto& s : slots)
@@ -511,34 +518,35 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
     const Frustum frustum = Frustum::fromViewProjection(wide);
     std::vector<PagePlan::Page> all;
     plan_.evaluate(view.eye, &frustum, view.pixelsPerRadian, dynamic, all);
-    // Pages on screen, and through them their parents, come before all others.
+    // Pages on screen, and through them their parents, come before all others. Where even for those there is no room, the ones
+    // that make the most pixels better are taken, and those most that are the most blurred without it. What is read first is
+    // another matter: there what has gone out of view counts less with every report. So all of the picture gets sharp at the
+    // same pace, and the past does not hold it up.
+    struct Worth {
+        float take = 0, order = 0;
+    };
     PageSet onScreen(seen_.size() * 2);
-    std::vector<PagePlan::Page> first;
+    std::unordered_map<uint64_t, Worth> worth;
+    worth.reserve(seen_.size() * 2);
     for (auto it = seen_.begin(); it != seen_.end();) it = report_ - it->second.report >= kFeedbackTurns ? seen_.erase(it) : std::next(it);
-    // The latest first, so that a parent gets the value of the most important page under it.
-    for (const bool fresh : {true, false})
-        for (const auto& [page, last] : seen_) {
-            const uint32_t ago = report_ - last.report;
-            if ((settles || ago < kFresh) != fresh || (!settles && ago >= kRemember)) continue;
-            for (uint64_t key = page;; key = PageKey::parent(key)) {
-                if (!onScreen.insert(key)) break;
-                const float n = (fresh ? kSeenNeed : kSeenNeed / 2) * float(1u << PageKey::level(key));
-                if (!failed.has(key)) first.push_back({key, n, n});  // when it is on screen, its parent stands in for it
-                if (PageKey::level(key) + 1 >= textures_[PageKey::texture(key)].info.levels) break;
-            }
-        }
-    // That says what there is room for. What is read first is another matter: whatever makes the most pixels better, and those
-    // most that are the most blurred without it. So all of the picture gets sharp at the same pace, and what has gone out of
-    // view does not hold it up.
-    std::unordered_map<uint64_t, float> gain;
-    gain.reserve(onScreen.size());
     for (const auto& [page, last] : seen_) {
-        if (!settles && report_ - last.report >= kRemember) continue;
-        float n = float(last.pixels) / float(1 + report_ - last.report);
-        for (uint64_t key = page;; key = PageKey::parent(key), n *= 2) {
-            gain[key] += n;
+        const uint32_t ago = report_ - last.report;
+        if (!settles && ago >= kRemember) continue;
+        float take = settles ? float(last.round == round_ ? last.all : last.pixels) / float(kFeedbackRows) : ago < kFresh ? float(last.pixels) : 0.5f * float(last.pixels);
+        float order = settles ? take : float(last.pixels) / float(1 + ago);
+        for (uint64_t key = page;; key = PageKey::parent(key), take *= 2, order *= 2) {
+            onScreen.insert(key);
+            Worth& w = worth[key];
+            w.take += take, w.order += order;
             if (PageKey::level(key) + 1 >= textures_[PageKey::texture(key)].info.levels) break;
         }
+    }
+    std::vector<PagePlan::Page> first;
+    for (const auto& [key, w] : worth) {
+        if (failed.has(key)) continue;  // when it is on screen, its parent stands in for it
+        // What is there is not given up for what is hardly better.
+        const float n = kSeenNeed * std::max(float(1u << PageKey::level(key)), w.take * (!settles && loaded.has(key) ? 1.5f : 1.0f));
+        first.push_back({key, n, n});
     }
     std::vector<std::vector<PagePlan::Page>> chosen(pools_.size());
     for (const PagePlan::Page& p : first) chosen[textures_[PageKey::texture(p.key)].pool].push_back(p);
@@ -571,7 +579,7 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
             wanted.insert(q.key);
             if (loaded.has(q.key)) continue;
             all.push_back(q);
-            if (const auto it = gain.find(q.key); it != gain.end()) all.back().load = 1e6f + it->second, ++missing;
+            if (const auto it = worth.find(q.key); it != worth.end()) all.back().load = 1e6f + it->second.order, ++missing;
         }
     }
     std::sort(all.begin(), all.end(), [&](const auto& a, const auto& b) { return more(b, a); });
@@ -678,7 +686,9 @@ void PageStreamer::readNext(std::unique_lock<std::mutex>& lock) {
         ok = false, noMemory = true;
     }
     if (!ok) busy_.erase(page);
-    if (!ok && !noMemory) failed_.insert(page), ++stats_.failed;  // for want of memory only the next plan asks again
+    if (!ok && !noMemory) failed_.insert(page), ++stats_.failed, failedNow_ = true;  // for want of memory only the next plan asks again
+    // At rest nothing keeps the room of what turned out not to be there.
+    if (settled_ && failedNow_ && allRead()) planWanted_ = true, planner_.notify_one();
     ready_.notify_all();
 }
 
