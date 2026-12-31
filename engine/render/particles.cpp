@@ -194,9 +194,10 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
             if (s.facing == ParticleStage::Facing::Flat) {
                 o.normal = axis[2];
             } else if (s.facing == ParticleStage::Facing::Trail) {
-                // The way it has come lately, and no more than it has come at all: the data give sparks that live for half a second
-                // trails of one and a half. Bent ways are drawn straight, from where it was then to where it is.
-                const float old = std::max(t, 0.001f), back = std::min(s.trail, old);
+                // The way it has come lately, and no more than it has come at all. Bent ways are drawn straight, from where it was
+                // then to where it is. The aspect is a factor on the time: the data give the same sparks trails of a twentieth of
+                // a second with an aspect of 1 and of one and a half seconds with 0.05, which is about the same length.
+                const float old = std::max(t, 0.001f), back = std::min(s.trail * std::max(0.0f, o.aspect), old);
                 const Vec3 all = (world(moved) + pushed + down * (g * t * t * 0.5f)) * r.scale;
                 o.stretch = velocity * back - (velocity * t - all) * (back * back / (old * old));
                 o.position -= o.stretch * 0.5f;

@@ -68,6 +68,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
         if (lacks.size() > kNamed) o.body += "\nand " + std::to_string(lacks.size() - kNamed) + " more";
     };
     const auto takes = [&](uint64_t bytes) { return sizeText(bytes) + (f.bytesPerSecond > 0 ? ", " + roughTime(double(bytes) / f.bytesPerSecond) : std::string()); };
+    const bool brief = f.zip && (!f.useless.empty() || !lacks.empty());  // what is wrong comes first, and all of it is to fit on a small phone; voices may be in the zip that is still to come
     if (f.all == 0) {
         o.title = "Everything is already here";
         o.body = "Everything in this folder that belongs to the game is on this device.";
@@ -78,7 +79,8 @@ CopyOffer copyOffer(const CopyFacts& f) {
         o.first = parts && f.first + kSpare <= f.room;
         o.firstIsBest = o.first && !o.everything;  // or the story stops after the first
         o.title = o.everything || o.first ? "Copy your game?" : "Not enough free space";
-        if (f.zip) o.body = "The game is in a zip file, and the app can unpack it.\n\nUnpacked: " + takes(f.all) + ".\n";
+        if (brief) o.body = "Unpacked: " + takes(f.all) + ".\n";
+        else if (f.zip) o.body = "The game is in a zip file, and the app can unpack it.\nUnpacked: " + takes(f.all) + ".\n";
         else if (parts) o.body = "Everything: " + takes(f.all) + ".\nOnly the first part: " + takes(f.first) + ".\n";
         else o.body = (f.first == 0 ? "The rest of the game: " : "The game: ") + takes(f.all) + ".\n";
         o.body += "Free on this device: " + sizeText(f.room) + ".\n\n";
@@ -91,16 +93,17 @@ CopyOffer copyOffer(const CopyFacts& f) {
         if (parts) o.body += o.everything ? "With everything you can play the story to the end. " : "There is not enough space for everything, but the first part is enough to begin with. ";
         if (parts) o.body += "With only the first part, the story stops after the first wasteland, about two thirds of the way through. The towns, side jobs, and races of the second one are missing too. You can copy the rest later and go on from there.";
         if (o.body.back() != '\n') o.body += "\n\n";
-        if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
-        o.body += "Keep the app open, and do not lock the screen. If it stops, you can continue later. The app changes nothing in the folder you chose.";
-        if (f.zip) o.body += " When it is done, the app does not need the zip anymore, and you can delete it.";
+        if (brief) o.body += "Keep the app open, and do not lock the screen. When it is done, you can delete the zip.";
+        if (!brief && f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
+        if (!brief) o.body += "Keep the app open, and do not lock the screen. If it stops, you can continue later. The app changes nothing in the folder you chose.";
+        if (f.zip && !brief) o.body += " When it is done, the app does not need the zip anymore, and you can delete it.";
         if (!f.useless.empty()) o.whole = false, o.body = uselessZipsText(f.useless) + "\n\n" + o.body;
         if (f.memory && f.memory < kMemoryNeeded)
             o.body = "This " + f.device + " may be too small for the game: it gives an app " + sizeText(f.memory) + " of memory, and the largest places need about " + sizeText(kMemoryNeeded) + ". iOS may close the app there.\n\n" + o.body;
         if (f.zip && f.room >= f.all + kSpare) o.title = "Unpack your game?";
     }
-    if (f.languages.empty()) o.body += "\n\nThis copy has no voices, so you will not hear anyone talk. " + std::string(kRepair);
-    else if (std::find(f.languages.begin(), f.languages.end(), "english") == f.languages.end())
+    if (f.languages.empty() && !brief) o.body += "\n\nThis copy has no voices, so you will not hear anyone talk. " + std::string(kRepair);
+    else if (!f.languages.empty() && std::find(f.languages.begin(), f.languages.end(), "english") == f.languages.end())
         o.body += "\n\nIn this copy people speak " + languageName(f.languages.front()) + ", and the text of the game is in that language too. The menus of this app are in English. For English voices, set the language of RAGE in Steam to English, then copy again.";
     if (std::any_of(f.missing.begin(), f.missing.end(), isAddition)) o.body += "\n\nThe sewers were an extra part of the game. This copy does not have them. You can play everything else.";
     named();
@@ -111,7 +114,7 @@ std::string addFilesText(const std::string& device) {
     return "You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.\n\n"
            "Put the folder “RAGE” on a USB drive and plug it into this " + device + ". Then choose it here. If you do not see the drive, tap “Browse”. Open the folder and tap “Open” at the top. "
            "The app copies 10 to 15 GB, and first says how long that takes.\n\n"
-           "A zip works too: choose the folder it is in. No drive? “How do I get the files?” has every way.";
+           "A zip works too: choose the folder it is in. No drive? See “How do I get the files?”.";
 }
 
 std::string unreadableText(const std::string& root, const std::string& error, bool ours) {
@@ -130,6 +133,13 @@ std::string unreadableText(const std::string& root, const std::string& error, bo
 std::string nothingInItText() {
     return "There is a folder for the game on this device, but the game is not in it. It must have the folder “base” inside, with the file “gameresources.resources”.\n\n"
            "If you are copying it by hand, wait until that is done, then choose “Check again”. If it is in several zips, put all of them here. Or choose the game's folder on the drive or the computer, and the app copies it.";
+}
+
+std::string notHereTitle(const WrongFolder& what) {
+    if (what.kind == WrongFolder::Kind::HalfZip) return "The zip file is not complete";
+    if (what.kind == WrongFolder::Kind::Zip) return what.why.empty() ? "The game is not in the zip file" : "The zip file cannot be used";
+    if (what.kind == WrongFolder::Kind::Loading) return "The download is not finished";
+    return "The game is not here yet";
 }
 
 std::string wrongFolderText(const WrongFolder& what, bool ours) {
@@ -196,7 +206,7 @@ std::string uselessZipsText(const std::vector<UselessZip>& zips) {
     constexpr size_t kMost = 3;
     for (size_t i = 0; i < std::min(kMost, zips.size()); ++i) s += (i ? "\n\n“" : "“") + zips[i].name + "” cannot be used: " + zips[i].why + ".";
     if (zips.size() > kMost) s += "\n\nAnd " + std::to_string(zips.size() - kMost) + " more.";
-    return s + "\n\nIf the game is in " + (zips.size() == 1 ? "it" : "them") + ", put " + (zips.size() == 1 ? "a good one" : "good ones") + " there first, then check again.";
+    return s + (zips.size() == 1 ? " " : "\n\n") + "If the game is in " + (zips.size() == 1 ? "it" : "them") + ", put " + (zips.size() == 1 ? "a good one" : "good ones") + " there first, then check again.";
 }
 
 std::string zipFailedText(const std::string& name, const std::string& error) {

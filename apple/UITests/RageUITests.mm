@@ -679,6 +679,7 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([self within:kPatience comes:^BOOL { return !self->_app.alerts.firstMatch.exists && feedback.isHittable; }]);
     [self screenshot:@"look-pad-help"];
     // What each button on the glass is for. On a tablet the menu ends above the lower fifth.
+    [self pressAway:[self upTo:@"Buttons on the screen"]];
     XCUIElement* const top = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Pause button, bag'"]].firstMatch;
     for (int i = 0; i < 14 && !top.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(top.isHittable);
@@ -687,7 +688,11 @@ static const NSTimeInterval kPatience = 90;
     for (int i = 0; i < 14 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(glass.isHittable);
     [self screenshot:@"look-help-touch"];
-    // To the end: the bomb car, and what a controller does anywhere.
+    // Those of a controller, to the end: the bomb car, and what they do anywhere.
+    [self press:_app.buttons[@"Back"] for:feedback];
+    [self pressAway:[self upTo:@"Buttons on a controller"]];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-help-pad"];
     XCUIElement* const end = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"value CONTAINS 'offers you a job: accept'"]].firstMatch;
     for (int i = 0; i < 20 && !end.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(end.isHittable);
@@ -698,6 +703,7 @@ static const NSTimeInterval kPatience = 90;
     [self pressAway:help];
     [self lookAtTheNotices:@"look-notices-large"];
     [self press:_app.buttons[@"Back"] for:_app.buttons[@"Notices"]];
+    [self pressAway:[self upTo:@"Buttons on the screen"]];
     for (int i = 0; i < 30 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(glass.isHittable);
     [self screenshot:@"look-help-touch-large"];
@@ -768,7 +774,15 @@ static const NSTimeInterval kPatience = 90;
 - (XCUIElement*)rowOf:(NSString*)beginning {
     XCUIElement* row = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH %@", beginning]].firstMatch;
     XCTAssertTrue([row waitForExistenceWithTimeout:kPatience], @"%@", beginning);
-    for (int i = 0; i < 3 && !row.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    for (int i = 0; i < 6 && !row.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    return row;
+}
+
+// The same for one that is further up in the list.
+- (XCUIElement*)upTo:(NSString*)title {
+    XCUIElement* const row = _app.buttons[title];
+    XCTAssertTrue([row waitForExistenceWithTimeout:kPatience], @"%@", title);
+    for (int i = 0; i < 30 && !row.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.35) to:CGVectorMake(0.45, 0.7) hold:0.1];
     return row;
 }
 
@@ -1050,7 +1064,7 @@ static const NSTimeInterval kPatience = 90;
         XCTAssertFalse([s[@"thumb"] boolValue], @"%@", what);
         if (waits) {
             XCTAssertFalse([s[@"sounding"] boolValue], @"%@", what);
-            XCTAssertEqualObjects(s[@"pausedBy"], n == 3 ? @"Paused: headphones disconnected" : @"Paused: a call, an alarm or Siri", @"%@", what);
+            XCTAssertEqualObjects(s[@"pausedBy"], n == 3 ? @"Paused: headphones or speaker disconnected" : @"Paused: a call, an alarm or Siri", @"%@", what);
             if (n != 2) [self screenshot:n == 1 ? @"look-paused-call" : @"look-paused-headphones"];
             // A phone that is put down may go dark.
             XCTAssertFalse([s[@"awake"] boolValue], @"%@", what);
@@ -1164,7 +1178,13 @@ static const NSTimeInterval kPatience = 90;
     [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
     [NSThread sleepForTimeInterval:2];
     [_app activate];
-    XCTAssertTrue([goOn waitForExistenceWithTimeout:kPatience] && skip.isHittable);
+    XCTAssertTrue([goOn waitForExistenceWithTimeout:kPatience]);
+    // A slow machine stayed on the home screen though it had been asked for the app: ask once more, and say so.
+    if (![self within:15 comes:^BOOL { return skip.isHittable; }]) {
+        [self note:@"the app did not come to the front, asking for it again"];
+        [_app activate];
+    }
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return skip.isHittable; }]);
     XCTAssertTrue([self within:kPatience comes:^BOOL { NSDictionary* now = [self statusNow]; return [now[@"filmWaits"] boolValue] && [now[@"film"] doubleValue] > 0; }]);
     [self screenshot:@"look-film-waits"];
     const double stoodAt = [[self status][@"film"] doubleValue];
@@ -1647,7 +1667,7 @@ static const NSTimeInterval kPatience = 90;
     told(@"The game is not here yet", @"11-empty");
     [NSData.data writeToFile:[present stringByAppendingPathComponent:@"My game.zip"] atomically:YES];
     press(@"Check again", @"“My game.zip” is a zip file, but");
-    told(@"The game is not here yet", @"11-half-zip");
+    told(@"The zip file is not complete", @"11-half-zip");
     put(game, present);
     cut(present, @"base/gameresources.resources", 100);
     press(@"Check again", @"The game is not complete");
