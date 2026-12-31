@@ -10,6 +10,7 @@
 #include "engine/render/look.h"
 #include "engine/render/particles.h"
 #include "engine/render/preview/flash_meter.h"
+#include "engine/render/preview/flicker_meter.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/thrown.h"
 #include "engine/scene/light_field.h"
@@ -977,6 +978,31 @@ TEST(looking_around_is_no_flashing) {
         }
         CHECK(told ? most == 0 : most > 3);
     }
+}
+
+TEST(surfaces_that_fight_are_found_and_slow_changes_are_not) {
+    // The left third goes to and fro every other picture, the middle gets brighter and darker slowly, the right one hardly.
+    FlickerMeter meter;
+    Image im;
+    im.width = 96, im.height = 32, im.rgba = std::vector<uint8_t>(size_t(96) * 32 * 4, 255);
+    for (int i = 0; i < 120; ++i) {
+        for (size_t k = 0; k < size_t(96) * 32; ++k) {
+            const size_t x = k % 96;
+            const int v = x < 32 ? (i & 1 ? 100 : 140) : x < 64 ? 120 + int(60 * std::sin(float(i) * 0.1f)) : 120 + (i & 1) * 6;
+            im.rgba[k * 4] = im.rgba[k * 4 + 1] = im.rgba[k * 4 + 2] = uint8_t(v);
+        }
+        meter.add(im);
+    }
+    CHECK(meter.pictures() == 120 && meter.turns().size() == size_t(96) * 32);
+    CHECK(meter.turns()[5] > 100 && meter.turns()[40] == 0 && meter.turns()[80] == 0);
+    CHECK(std::fabs(meter.share(10) - 1 / 3.0f) < 1e-4f);
+    const std::vector<FlickerMeter::Spot> spots = meter.spots(10);
+    CHECK(spots.size() == 4 && spots[0].x == 8 && spots[0].share == 1);
+    const Image map = meter.map(im);
+    CHECK(map.pixel(5, 5)[0] == 255 && map.pixel(5, 5)[1] == 0 && map.pixel(80, 5)[0] == map.pixel(80, 5)[1]);
+    Image other;
+    meter.add(other);  // another size counts for nothing
+    CHECK(meter.pictures() == 120);
 }
 
 TEST(calm_light_comes_up_slowly) {

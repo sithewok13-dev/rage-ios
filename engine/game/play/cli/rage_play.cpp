@@ -64,6 +64,7 @@
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/preview/flash_meter.h"
 #include "engine/render/page_room.h"
+#include "engine/render/preview/flicker_meter.h"
 #include "engine/render/preview/software_renderer.h"
 
 using namespace rage;
@@ -236,6 +237,8 @@ const char* kUsage =
     "  listen                      with --sounds: puts the ear, and nothing else, at everything that sounds on and on, and names\n"
     "                 what is not to be heard even there\n"
     "  shot NAME                   save NAME.png\n"
+    "  flicker NAME [SECONDS]      what flickers, seen from here with the eye still: at every step, then with the time still\n"
+    "                              and the eye moved by less than a hair, where surfaces fight for one depth. NAME_*.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
     "                              and so on: the two widest views and the closest wall; from the FIRST place on\n"
@@ -1586,7 +1589,8 @@ public:
         p.time = time;
         p.dynamic = &frame;
         p.quality = quality, p.quality.calm = calm, p.quality.brightness = brightness, p.quality.focus = focus;
-        if (flashes) p.decoded = &decoded;
+        p.decoded = &decoded;
+        if (hideBehindWalls) p.walls = &walls, walls.wake();
         const PageStreamer::View view = streamingView(p);
         DynamicDraws draws;
         draws.build(scene);
@@ -1644,6 +1648,36 @@ public:
             for (int i = 0; i < 4; ++i) pages->update(streamingView(p), moving);
         }
         return renderSoftware(scene, p, nullptr, pages.get());
+    }
+
+    void flicker(const std::string& name, double seconds) {
+        GameView v = game->picture();
+        RenderStats r;
+        const auto tell = [&](const FlickerMeter& meter, const char* how, int least, const Image& last) {
+            const std::vector<FlickerMeter::Spot> spots = meter.spots(least);
+            std::printf("%8.2f  flicker %s %s: %.3f %% of the picture, %zu places of 16 pixels;", time(), name.c_str(), how, double(meter.share(least) * 100), spots.size());
+            for (size_t i = 0; i < spots.size() && i < 5; ++i) std::printf(" %u,%u %.0f %% %.0f times", spots[i].x, spots[i].y, double(spots[i].share * 100), double(spots[i].often));
+            std::printf("\n");
+            if (meter.share(least) > 0) writePng(out + "/" + name + "_" + how + ".png", meter.map(last));
+        };
+        Image last;
+        const auto see = [&](FlickerMeter& meter, const GameView& from) { meter.add(last = paint(from, frame, time(), width, height, r)); };
+        const auto stage = [&] { game->draw(frame), frame.viewModel.clear(); };
+        FlickerMeter still, near;
+        stage();
+        for (int i = 0; i < 6; ++i) paint(v, frame, time(), width, height, r);  // until its pages are there
+        for (const double end = time() + seconds; time() < end;) step({}), stage(), see(still, v);
+        tell(still, "time", std::max(4, int(seconds)), last);
+        writePng(out + "/" + name + "_seen.png", last);
+        const Vec3 at = v.eye;
+        for (int i = 0; i < 24; ++i) {
+            const Vec3 to = at + Vec3{0.01f * float(i % 3 - 1), 0.01f * float(i % 5 - 2), 0.01f * float(i % 7 - 3)};
+            for (Sprite& s : frame.sprites)
+                if (s.onLens) s.position += to - v.eye;
+            v.eye = to;
+            see(near, v);
+        }
+        tell(near, "depth", 4, last);
     }
 
     void shot(const std::string& name) { shot(name, nullptr); }
@@ -2199,7 +2233,7 @@ int main(int argc, char** argv) {
     }
 #endif
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "madeout" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "flicker" || c == "sweep" || c == "madeout" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
     // Without the materials no fire is drawn.
     s.pictures |= std::count(todo.begin(), todo.end(), "surroundings") > 0;
 #ifdef __linux__
@@ -3564,6 +3598,9 @@ int main(int argc, char** argv) {
             s.atStand = false;
         } else if (c == "shot") {
             s.shot(word());
+        } else if (c == "flicker") {
+            const std::string name = word();
+            s.flicker(name, double(number(10)));
         } else if (c == "sweep") {
             const std::string name = word();
             const float every = number(400);
