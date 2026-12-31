@@ -226,6 +226,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     foe_.id = friendly_ ? kNoEntity : game.world().player();
     foe_.isPlayer = !friendly_, foe_.feet = game.playerFeet(), foe_.eye = game.playerEye(), foe_.alive = !friendly_;
     enter(game, State::Idle);
+    if (!player_.clip()) play(game, named(game, "relaxed/idle"), true, 0);  // he may be seen before his first step
 }
 
 std::shared_ptr<const AnimClip> Bandit::clip(const Game& game, const std::string& alias, size_t variation) const {
@@ -960,14 +961,18 @@ void Bandit::act(Game& game, int what) {
         play(game, named(game, where + lean + "_cycle"), true, 0.1f);
         return;
     case Act::Out: alias = named(game, where + lean + "_out"); break;
-    case Act::Blind: alias = named(game, where + (side_ > 0 ? "blindfireleft" : side_ < 0 ? "blindfireright" : "blindfireover")); break;
+    case Act::Blind: alias = named(game, where + (side_ > 0 ? "blindfireleft" : side_ < 0 ? "blindfireright" : "blindfireover"));
+        if (alias.empty()) return act(game, int(Act::Hide));  // not every weapon has them all
+        break;
     case Act::Reload:
         alias = named(game, where + "reloadclip");
+        if (alias.empty()) alias = named(game, where + "reload");
         if (alias.empty()) alias = named(game, "combat/reloadclip");
         say(game, "individualActions.reloading", 0.5f);
         break;
     case Act::Toss:
         alias = named(game, where + (side_ > 0 ? "grenadethrow_left" : "grenadethrow_right"));
+        if (alias.empty()) alias = named(game, where + (side_ > 0 ? "grenadethrowleft" : "grenadethrowright"));  // the Authority's
         say(game, "individualActions.throwGrenade");
         break;
     }
