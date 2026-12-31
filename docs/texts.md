@@ -850,6 +850,8 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 31: It works for the whole game and its menus: connect it in the Settings app under Bluetooth, and “Help” in the menu explains every button. Only what belongs to iOS is made for touch: choosing the folder, writing a comment and sharing a report. The button that goes back closes these windows.
 - 32: Where to go
 - 32: The arrow at the top points to what comes next. In the menu, under “Jobs”, you choose which job it follows.
+- 33: When you fall
+- 33: When its defibrillator is ready, your suit can bring you back. Swipe on each side the way its arrow points, again and again: that fills the bar. Then tap once when the light is in the ring. With a controller, push the sticks and pull a trigger. The fuller the bar and the closer the light, the more health you get. If you do nothing, you still get up, but with little health. After that it needs time to recharge.
 - 33: Saving
 - 33: The game saves by itself. You can keep three separate games.
 - 34: Can't get any further?
