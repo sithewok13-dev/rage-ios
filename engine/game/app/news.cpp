@@ -7,6 +7,11 @@ const std::vector<News>& news() {
         {0,
          "December 31, 2026",
          {
+             "The arrow at Mutant Bash TV does not get lost when you put the app away between the rounds.",
+         }},
+        {2102,
+         "December 31, 2026",
+         {
              "A save made while an enemy was still climbing in no longer stops the story. Such saves go on again.",
              "What people hold and what cars carry points the right way: brooms, jackhammers, rockets, exhausts.",
              "Enemies go on with what they are doing until they see you or a fight begins: over a hundred of them.",
