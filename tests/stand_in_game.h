@@ -126,8 +126,11 @@ inline void writePlayableGame(const std::filesystem::path& root) {
     decl("racedescription/made_up", "{ edit = { raceType = \"RACETYPE_TIMETRIAL\"; mapName = \"game/tracks/dusty8\"; raceLayers = { num = 1; item[0] = \"made_up\"; } } }");
     all.push_back({"md6Def", "player/fp_hands.md6", "player/fp_hands.md6", "{\ninit {\nmesh \"hands.md6mesh\"\n}\n}\n"});
     all.push_back({"baseModel", "hands.md6mesh", "hands.bmd6model", text(bareBody({}))});
-    file("strings/english.lang", "{\n\"#str_difficulty_desc0\" \"Gentle\"\n\"#str_difficulty_desc1\" \"Middling\"\n\"#str_difficulty_desc2\" \"Rough\"\n\"#str_difficulty_desc3\" \"Roughest\"\n}\n");
+    file("strings/english.lang", "{\n\"#str_difficulty_desc0\" \"Gentle\"\n\"#str_difficulty_desc1\" \"Middling\"\n\"#str_difficulty_desc2\" \"Rough\"\n\"#str_difficulty_desc3\" \"Roughest\"\n\"#str_made_up_goal\" \"Walk to the far edge of the made-up ground, and come back before the sun goes down\"\n}\n");
     decl("job/jobs/support/support_game_start", "{ edit = { } }");
+    // Under way when a game begins without the opening. What there is to do is longer than any that the real one has.
+    decl("job/jobs/wasteland1/hagar/hidden/talk_to_dan_1", "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"made_up\"; } } } }");
+    decl("jobnotes/made_up", "{ edit = { jobDeclReference = \"jobs/wasteland1/hagar/hidden/talk_to_dan_1\"; hudInformation = \"#str_made_up_goal\"; } }");
     put("base/gameresources.resources", text(archive(all)));
 }
 
