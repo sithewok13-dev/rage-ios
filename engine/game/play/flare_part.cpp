@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "engine/game/play/part.h"
+#include "engine/render/look.h"
 
 namespace rage::game {
 namespace {
@@ -150,6 +151,14 @@ class FlarePart : public GamePart {
         return p[i - 1].y + (p[i].y - p[i - 1].y) * (wide > 0 ? clampf((x - p[i - 1].x) / wide, 0, 1) : 1);
     }
 
+    float flickerNow(const Lamp& l, bool calm) const {
+        const auto when = [&](double t) { return clampf(at(l.flicker, float(std::fmod(t / double(l.pace), 1))), 0, 2); };
+        if (!calm) return when(time_);
+        float mean = 0;
+        for (int k = 0; k < kCalmLooks; ++k) mean += when(double(calmLook(float(std::fmod(time_, 3600.0)) + 1, k))) / kCalmLooks;
+        return mean + (when(time_) - mean) * kChosenSwing;
+    }
+
     void draw(Game& g, DynamicFrame& frame, float) override {
         const GameView v = g.picture();
         const Vec3 ahead = forwardFromAngles(v.yaw, v.pitch), side = rightFromYaw(v.yaw), up = cross(side, ahead);
@@ -172,7 +181,7 @@ class FlarePart : public GamePart {
             if (l.fadeTo > l.fadeFrom) s.strength *= clampf((l.fadeTo - away) / (l.fadeTo - l.fadeFrom), 0, 1);
             else if (!l.sun) s.strength *= clampf((1 - away / l.range) * 5, 0, 1);
             if (l.def->facingTo > l.def->facingFrom) s.strength *= clampf((-dot(e->axis.x, d) / std::max(1.0f, away) - l.def->facingFrom) / (l.def->facingTo - l.def->facingFrom), 0, 1);
-            if (l.flicker) s.strength *= clampf(at(l.flicker, float(std::fmod(time_ / double(l.pace), 1))), 0, 2);
+            if (l.flicker) s.strength *= flickerNow(l, g.lessFlashing());
             if (s.strength > 0.02f) shown.push_back(s);
         }
         std::sort(shown.begin(), shown.end(), [](const Shown& a, const Shown& b) { return a.off < b.off; });

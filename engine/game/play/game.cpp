@@ -3017,7 +3017,7 @@ void Game::drawAll(DynamicFrame& frame) {
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
     drawShadows(frame, standing, people);
     const size_t before = frame.sprites.size();
-    show_.draw(frame, sun());
+    show_.draw(frame, sun(), calm_);
     const GameView seen = picture();
     limitCover(frame.sprites, before, seen.eye, forwardFromAngles(seen.yaw, seen.pitch), seen.fovY, kMostCover);
 

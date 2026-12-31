@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/render/look.h"
+
 namespace rage {
 namespace {
 
@@ -95,14 +97,14 @@ void ParticleShow::update(float dt) {
     marks_.erase(std::remove_if(marks_.begin(), marks_.end(), [](const Mark& m) { return m.age > m.seconds; }), marks_.end());
 }
 
-void ParticleShow::draw(DynamicFrame& frame, const SunMap* sun) const {
+void ParticleShow::draw(DynamicFrame& frame, const SunMap* sun, bool calm) const {
     for (const Mark& m : marks_) {
         frame.sprites.push_back(m.sprite);
         frame.sprites.back().color.w *= clampf((1 - m.age / m.seconds) * 5, 0, 1);
     }
     for (const Running& r : running_) {
         ParticlePlay p;
-        p.at = r.at, p.scale = r.scale, p.age = r.age, p.seed = r.seed, p.sun = sun, p.longest = r.longest;
+        p.at = r.at, p.scale = r.scale, p.age = r.age, p.seed = r.seed, p.sun = sun, p.longest = r.longest, p.calm = calm;
         for (int i = 0; i < 3; ++i) p.axis[i] = r.axis[i];
         drawParticles(*r.def, p, frame);
     }
@@ -123,6 +125,7 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
         const bool shaded = s.shaded && s.inShade < 1 && r.sun;
         if (shaded && sunny < 0) sunny = r.sun->visible(r.at, kSunSoftness);
         const float lit = shaded ? s.inShade + (1 - s.inShade) * sunny : 1;
+        const Vec4 blink = s.blinks ? colorNow(*s.blinks, float(std::fmod(r.age, 3600.0)), r.calm) : Vec4{1, 1, 1, 1};
         for (uint32_t i = 0; i < s.count; ++i) {
             uint32_t round = 0;
             double begun = r.age - double(s.delay);
@@ -247,6 +250,7 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
             else c.w *= shown;
             o.color = {std::max(0.0f, c.x) * bright, std::max(0.0f, c.y) * bright, std::max(0.0f, c.z) * bright, clampf(c.w, 0, 1)};
             o.color = {o.color.x * r.color.x, o.color.y * r.color.y, o.color.z * r.color.z, o.color.w * r.color.w};
+            if (s.blinks) o.color = {o.color.x * blink.x, o.color.y * blink.y, o.color.z * blink.z, o.color.w};
             o.encoded = true, o.glow = s.additive ? 1.0f : 0.0f;
             if (s.bends > 0) {
                 frame.bends.push_back({o.position, o.normal, o.size, o.aspect, o.turn, o.rect, s.bendTexture, o.color.w, s.bends});

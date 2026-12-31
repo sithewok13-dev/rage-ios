@@ -1028,6 +1028,23 @@ TEST(materials_move_with_the_time) {
     CHECK(colorNow(s.materials[0], 0.5f).x == 0.5f && colorNow(s.materials[0], 0.5f).y == 0 && colorNow(s.materials[0], -3).x == 0);
     const auto apart = [&](bool calm) { return std::fabs(colorNow(s.materials[0], 0.5f, calm).x - colorNow(s.materials[0], 0.05f, calm).x); };
     CHECK(apart(true) < 0.3f * apart(false));
+    // A neon sign shows its four pictures sixteen times a second; calm, four times. What glides goes on as it does.
+    auto sign = std::make_shared<MaterialMotion>();
+    auto four = std::make_shared<MotionTable>();
+    for (int i = 0; i < 4; ++i) four->points.push_back({float(i) / 4, float(i) / 4});
+    four->snap = true;
+    Motion::Step often, look;
+    often.kind = Motion::Step::Kind::Multiply, often.a.kind = Motion::Term::Kind::Time, often.b.number = 4;
+    look.kind = Motion::Step::Kind::Table, look.a.kind = Motion::Term::Kind::Step, look.table = four, look.into = 3;
+    CHECK(sign->across.add(often) && sign->across.add(look));
+    CHECK(hops(sign->across) && !hops(m->across) && !hops(sign->down));
+    sign->hops = true, s.materials[0].motion = sign;
+    const auto changes = [&](bool calm) {
+        int n = 0;
+        for (int i = 1; i <= 120; ++i) n += shiftNow(s.materials[0], float(i) / 120 + 0.001f, calm).x != shiftNow(s.materials[0], float(i - 1) / 120 + 0.001f, calm).x;
+        return n;
+    };
+    CHECK(changes(false) == 16 && changes(true) == 4);
     // The sky comes before everything else that is blended.
     Scene sky = cards(true);
     sky.materials[0].alphaMode = AlphaMode::Blend;

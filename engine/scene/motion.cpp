@@ -64,4 +64,21 @@ Vec4 Motion::at(float time) const {
     return own;
 }
 
+bool hops(const Motion& m) {
+    if (!m.moves()) return false;
+    constexpr int kEach = 60, kSeconds = 10;
+    constexpr float kFar = 0.04f;  // of the picture's width between two frames
+    float last = m.at(0).w;
+    for (int s = 0; s < kSeconds; ++s) {
+        int jumps = 0;
+        for (int i = 1; i <= kEach; ++i) {
+            const float now = m.at(float(s) + float(i) / kEach).w, d = std::fabs(now - last);
+            if (std::fabs(d - std::round(d)) > kFar) ++jumps;
+            last = now;
+        }
+        if (jumps > 3 && jumps < kEach / 2) return true;
+    }
+    return false;
+}
+
 }  // namespace rage

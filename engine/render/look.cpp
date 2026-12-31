@@ -153,19 +153,22 @@ const Look& LookBlend::update(const Environment& env, Vec3 eye, float time, cons
 }
 
 Vec4 colorNow(const Material& m, float time, bool calm) {
-    if (!m.motion || !m.motion->colored) return screenColor(m.baseColor);
-    Vec4 c = m.motion->color.at(time);
-    if (calm && m.motion->color.moves()) {
-        constexpr int kLooks = 30;  // over the last second
+    return m.motion && m.motion->colored ? colorNow(*m.motion, time, calm) : screenColor(m.baseColor);
+}
+
+Vec4 colorNow(const MaterialMotion& m, float time, bool calm) {
+    Vec4 c = m.color.at(time);
+    if (calm && m.color.moves()) {
         Vec4 mean{0, 0, 0, 0};
-        for (int k = 0; k < kLooks; ++k) mean = mean + m.motion->color.at(time - float(k) / kLooks) * (1.0f / kLooks);
-        c = mean * (1 - kCalmSwing) + c * kCalmSwing;
+        for (int k = 0; k < kCalmLooks; ++k) mean = mean + m.color.at(calmLook(time, k)) * (1.0f / kCalmLooks);
+        c = mean * (1 - kChosenSwing) + c * kChosenSwing;
     }
     return {std::max(c.x, 0.0f), std::max(c.y, 0.0f), std::max(c.z, 0.0f), clampf(c.w, 0, 1)};
 }
 
-Vec2 shiftNow(const Material& m, float time) {
+Vec2 shiftNow(const Material& m, float time, bool calm) {
     if (!m.motion) return {};
+    if (calm && m.motion->hops) time *= kCalmHops;
     const auto part = [](float v) { return std::isfinite(v) ? v - std::floor(v) : 0.0f; };  // textures repeat
     return {part(m.motion->across.at(time).w), part(m.motion->down.at(time).w)};
 }

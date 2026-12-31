@@ -336,7 +336,7 @@ class EffectsPart : public GamePart {
         std::sort(near.begin(), near.end());
         size_t made = 0;
         ParticlePlay p;
-        p.goesOn = true, p.largest = kLargest, p.sun = g.sun();
+        p.goesOn = true, p.largest = kLargest, p.sun = g.sun(), p.calm = g.lessFlashing();
         for (const Running& r : running_) {
             if (r.begun && showsModel(r.what())) figure(g, r, late, frame);
             if (!r.particle || !r.begun || r.what().onScreen) continue;
