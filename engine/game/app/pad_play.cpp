@@ -1,6 +1,7 @@
 #include "engine/game/app/pad_play.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "engine/core/touch_input.h"
 
@@ -102,6 +103,27 @@ PadPlay::Read PadPlay::read(const Pad& p, const PadScene& s, const Settings& set
     in.triggers = s.driving && (s.inUse || r.used);
     crouch_ = p.b, menu_ = p.menu, things_ = p.options, aim_ = aim;
     return r;
+}
+
+std::vector<game::PadKey> TownKeys::update(const Pad& p, float dt) {
+    const float x = p.left.x, y = p.left.y;
+    const bool across = std::fabs(x) > std::fabs(y);
+    // Trembling at the edge is not a second push.
+    const auto limit = [&](int way) { return before_[size_t(way)] ? 0.35f : 0.55f; };
+    const std::array<bool, 10> now = {p.up || (!across && y > limit(0)),        p.down || (!across && y < -limit(1)), p.leftward || (across && x < -limit(2)), p.rightward || (across && x > limit(3)), p.a, p.b, p.x, p.y,
+                                      p.leftShoulder, p.rightShoulder};
+    std::vector<game::PadKey> keys;
+    for (int i = 0; i < 10; ++i) {
+        const size_t k = size_t(i);
+        bool act = now[k] && !before_[k];
+        // A direction that is held goes on.
+        if (i < 4 && act) way_ = i, repeat_ = 0.4f;
+        else if (i == way_ && now[k] && (repeat_ -= dt) <= 0) act = true, repeat_ = 0.1f;
+        before_[k] = now[k];
+        if (act) keys.push_back(game::PadKey(i));
+    }
+    if (way_ >= 0 && !now[size_t(way_)]) way_ = -1;
+    return keys;
 }
 
 }  // namespace rage::app

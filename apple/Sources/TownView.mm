@@ -1,6 +1,7 @@
 #import "TownView.h"
 
-#include <array>
+#import "PadReading.h"
+
 #include <cmath>
 #include <memory>
 
@@ -220,9 +221,7 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
     UIImpactFeedbackGenerator* _tap;
 
     // The controller.
-    std::array<bool, 10> _down;
-    float _repeat;
-    int _way;
+    rage::app::TownKeys _keys;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -245,7 +244,6 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
         self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         self.accessibilityViewIsModal = YES;
         self.hidden = YES;
-        _way = -1;
     }
     return self;
 }
@@ -341,26 +339,15 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
 
 - (void)readPad:(GCExtendedGamepad*)pad screen:(Screen*)screen dt:(float)dt {
     if (!pad) return;
-    const float x = pad.leftThumbstick.xAxis.value, y = pad.leftThumbstick.yAxis.value;
-    const bool across = std::fabs(x) > std::fabs(y);
-    const std::array<bool, 10> now = {
-        pad.dpad.up.isPressed || (!across && y > 0.55f),    pad.dpad.down.isPressed || (!across && y < -0.55f),
-        pad.dpad.left.isPressed || (across && x < -0.55f),  pad.dpad.right.isPressed || (across && x > 0.55f),
-        bool(pad.buttonA.isPressed), bool(pad.buttonB.isPressed), bool(pad.buttonX.isPressed), bool(pad.buttonY.isPressed), bool(pad.leftShoulder.isPressed), bool(pad.rightShoulder.isPressed)};
-    for (int i = 0; i < 10; ++i) {
-        bool act = now[size_t(i)] && !_down[size_t(i)];
-        // A direction that is held goes on.
-        if (i < 4 && act) _way = i, _repeat = 0.4f;
-        else if (i == _way && now[size_t(i)] && (_repeat -= dt) <= 0) act = true, _repeat = 0.1f;
-        _down[size_t(i)] = now[size_t(i)];
-        if (!act) continue;
+    for (const PadKey k : _keys.update(padState(pad), dt)) {
         self.usingPad = YES;
-        screen->key(PadKey(i));
+        screen->key(k);
         _dirty = YES;
         [self apply:screen];  // the next key goes by what this one made
     }
-    if (_way >= 0 && !now[size_t(_way)]) _way = -1;
 }
+
+- (void)holdKeys { _keys.hold(); }
 
 - (void)show:(Screen*)screen pad:(GCExtendedGamepad*)pad dt:(float)dt {
     if (!screen) {
@@ -374,8 +361,7 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
     if (screen != _screen) {
         _screen = screen;
         _dirty = YES;
-        _down.fill(true);  // what is held from before counts once it was let go
-        _way = -1;
+        _keys.hold();  // what is held from before counts once it was let go
         _scroll.contentOffset = CGPointZero;
         [_tap prepare];
         self.hidden = NO;

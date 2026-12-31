@@ -1208,6 +1208,19 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertEqualObjects(s[@"level"], level);
     XCTAssertEqualObjects(s[@"slot"], @0);
     XCTAssertFalse([files fileExistsAtPath:second]);
+
+    // The controller in use goes while it loads: the level comes, and waits.
+    start(@[ @"-RageTestLoadTakes", @"8", @"-RageTestInLoad", @"controller" ]);
+    [self pressAway:[self rowOf:@"Continue"]];
+    XCUIElement* const waits = _app.buttons[@"Resume"];  // of the app that runs now
+    XCUIElement* const last = _app.buttons[@"Last save"];  // it asks if that is long ago
+    [self within:kPatience comes:^BOOL { return waits.exists || last.exists; }];
+    if (last.exists) [self pressAway:last];
+    XCTAssertTrue([waits waitForExistenceWithTimeout:kPatience], @"the controller went while loading");
+    XCTAssertEqualObjects([self status][@"pausedBy"], @"Paused: controller disconnected");
+    [NSThread sleepForTimeInterval:1.5];  // it takes no press at once
+    if (waits.exists) [self pressAway:waits];
+    [self checkStanding:@"after the controller went while loading"];
     [files removeItemAtPath:own error:nil];
 }
 
