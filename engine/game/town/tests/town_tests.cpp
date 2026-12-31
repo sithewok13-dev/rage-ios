@@ -279,6 +279,40 @@ TEST(town_fillet_by_a_perfect_player) {
     CHECK(f.phase() == Fillet::Phase::Won && f.round() == Fillet::kRounds && f.pot(10) == 70);
 }
 
+TEST(town_fillet_rounds_can_be_learned) {
+    // What is marked, in the order in which it is stabbed, for two games with other dice.
+    const auto play = [](uint32_t seed, float& longest) {
+        std::mt19937 rng(seed);
+        Fillet f;
+        f.start(rng);
+        std::vector<std::vector<int>> out(1);
+        float time = 0;
+        for (int i = 0; i < 60 * 600 && f.phase() != Fillet::Phase::Won; ++i, time += 1 / 60.0f) {
+            f.step(1 / 60.0f, rng);
+            const int m = f.marked();
+            if (f.phase() == Fillet::Phase::Playing && std::fabs(f.knife() - float(m)) < 0.2f) f.stab(rng), out.back().push_back(m), CHECK(m >= 0 && m < Fillet::kSpaces);
+            if (f.phase() == Fillet::Phase::Choice) f.ride(rng), out.emplace_back(), longest = std::max(longest, time), time = 0;
+        }
+        longest = std::max(longest, time);
+        return out;
+    };
+    float longest = 0;
+    const auto a = play(3, longest), b = play(4, longest);
+    CHECK(a.size() == size_t(Fillet::kRounds) && b.size() == a.size());
+    for (size_t r = 0; r < std::min(a.size(), b.size()); ++r) {
+        CHECK(int(a[r].size()) == Fillet::kStabs[r] && b[r].size() == a[r].size());
+        CHECK((a[r] == b[r]) == (r + 1 < a.size()));  // only the last is by chance
+        for (size_t i = 1; i < a[r].size(); ++i) CHECK(std::abs(a[r][i] - a[r][i - 1]) >= 2);
+    }
+    CHECK(longest < 45);
+    // A strike does not move the mark on.
+    std::mt19937 rng(3);
+    Fillet f;
+    f.start(rng);
+    while (f.phase() == Fillet::Phase::Warmup) f.step(1 / 60.0f, rng);
+    const int m = f.marked();
+    CHECK(f.stab(rng) == Fillet::Hit::Finger && f.marked() == m && f.toGo() == Fillet::kStabs[0]);
+}
 TEST(town_fillet_strikes_and_waiting) {
     std::mt19937 rng(3);
     Fillet f;

@@ -1,5 +1,6 @@
 // Five Finger Fillet. The knife goes to and fro over a hand; stab when it is above the marked space between the fingers.
-// Three strikes end it. After each round one may take what there is or go on for more, and faster.
+// Three strikes end it. After each round one may take what there is or go on for more, and faster. All rounds but the last
+// have an order of their own that is always the same, so it can be learned.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -9,7 +10,8 @@ namespace rage::game {
 
 class Fillet {
 public:
-    static constexpr int kSpaces = 6, kRounds = 5, kStabs = 8, kStrikes = 3;
+    static constexpr int kSpaces = 6, kRounds = 5, kStrikes = 3;
+    static constexpr std::array<int, kRounds> kStabs = {11, 15, 20, 25, 32};
     enum class Phase : uint8_t { Betting, Warmup, Playing, Choice, Won, Lost };
     enum class Hit : uint8_t { None, Table, Finger, RoundOver };
 
@@ -23,6 +25,7 @@ public:
     Phase phase() const { return phase_; }
     int round() const { return round_; }      // from 1
     int stabs() const { return stabs_; }      // done in this round
+    int toGo() const { return kStabs[size_t(round_ > 0 ? round_ - 1 : 0)] - stabs_; }
     int strikes() const { return strikes_; }  // in this round
     float knife() const { return knife_; }    // 0 to kSpaces - 1, over the spaces at whole numbers
     int marked() const { return marked_; }

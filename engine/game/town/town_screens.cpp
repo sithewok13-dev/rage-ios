@@ -576,8 +576,8 @@ public:
         Tone tone = Tone::Plain;
         if (phase == Phase::Betting) say = "Stab above the marked space, and in time. Three strikes in a round and you lose.";
         else if (phase == Phase::Warmup) say = count();
-        else if (phase == Phase::Playing) say = std::to_string(Fillet::kStabs - game_.stabs()) + " to go";
-        else if (phase == Phase::Choice) say = "Round won. The next one is faster and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Playing) say = std::to_string(game_.toGo()) + " to go";
+        else if (phase == Phase::Choice) say = "Round won. The next one is longer and faster, and raises it to " + dollars(game_.next(staked_)) + ".", tone = Tone::Good;
         else if (phase == Phase::Won) say = "You take " + dollars(won_) + ".", tone = Tone::Good;
         else say = "Three strikes. You lost your bet.", tone = Tone::Bad;
         p.widgets.push_back(textAt("say", {x, table.bottom() - 34, table.w - 28, 26}, say, 15, 1, tone, 0));

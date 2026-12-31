@@ -1799,7 +1799,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 543: Lost
 - 543: Now
 - 565: Stab above the marked space, and in time. Three strikes in a round and you lose.
-- 568: Round won. The next one is faster and raises it to
+- 568: Round won. The next one is longer and faster, and raises it to
 - 569: You take
 - 570: Three strikes. You lost your bet.
 - 575: Keep playing
