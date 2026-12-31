@@ -478,11 +478,16 @@ static const NSTimeInterval kPatience = 90;
     }
     // The largest buttons with all of the text at once.
     NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ];
-    [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"long", @"-RageSettings", @"button_size 140" ]]];
-    XCTAssertTrue([_app.staticTexts[@"message"] waitForExistenceWithTimeout:kPatience]);
-    [self screenshot:@"look-long-buttons"];
-    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Bandage", @"Next weapon", @"Throw Grenades", @"Choose what to throw", @"Next ammo", @"Melee attack", @"Use Sentry Turret" ]];
-    for (NSString* text in @[ @"message", @"speech", @"prompt" ]) [self checkClear:_app.staticTexts[text]];
+    for (NSString* left in @[ @"YES", @"NO" ]) {
+        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"long", @"-RageSettings", @"button_size 140", @"-RageLeftHanded", left ]]];
+        XCTAssertTrue([_app.staticTexts[@"message"] waitForExistenceWithTimeout:kPatience]);
+        [self screenshot:left.boolValue ? @"look-left-long-buttons" : @"look-long-buttons"];
+        XCTAssertEqual(CGRectGetMidX(_app.buttons[@"Fire"].frame) < CGRectGetMidX(_app.windows.firstMatch.frame), left.boolValue);
+        [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Bandage", @"Next weapon", @"Throw Grenades", @"Choose what to throw", @"Next ammo", @"Melee attack", @"Use Sentry Turret" ]];
+        for (NSString* text in @[ @"message", @"speech", @"prompt", @"gear", @"ammo" ]) [self checkClear:_app.staticTexts[text]];
+        XCTAssertGreaterThan(CGRectGetMinY(_app.staticTexts[@"prompt"].frame), CGRectGetMaxY(_app.staticTexts[@"speech"].frame));
+        XCTAssertGreaterThanOrEqual(CGRectGetMinY(_app.staticTexts[@"gear"].frame), CGRectGetMaxY(_app.staticTexts[@"prompt"].frame));
+    }
     // At a gun that stands there nobody jumps or crouches.
     [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"gun" ]]];
     XCTAssertTrue([_app.buttons[@"Use"] waitForExistenceWithTimeout:kPatience]);
@@ -565,8 +570,26 @@ static const NSTimeInterval kPatience = 90;
     [self pressAway:credits];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-credits"];
+    [self press:_app.buttons[@"Back"] for:_app.buttons[@"Notices"]];
+    [self lookAtTheNotices:@"look-notices"];
     [self lookAtLargeText];
     [self lookWithAController];
+}
+
+// From the help. All of it can be reached.
+- (void)lookAtTheNotices:(NSString*)name {
+    XCUIElement* const notices = _app.buttons[@"Notices"];
+    for (int i = 0; i < 20 && !notices.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [self pressAway:notices];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:name];
+    XCUIElement* const last = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Letters and symbols'"]].firstMatch;
+    for (int i = 0; i < 40 && !last.isHittable; ++i) {
+        [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.3) hold:0.1];
+        if (i == 1) [self screenshot:[name stringByAppendingString:@"-2"]];
+    }
+    XCTAssertTrue(last.isHittable);
+    [self screenshot:[name stringByAppendingString:@"-end"]];
 }
 
 // A hint and who speaks, at the same time.
@@ -673,6 +696,8 @@ static const NSTimeInterval kPatience = 90;
     [self openMenu];
     for (int i = 0; i < 10 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [self pressAway:help];
+    [self lookAtTheNotices:@"look-notices-large"];
+    [self press:_app.buttons[@"Back"] for:_app.buttons[@"Notices"]];
     for (int i = 0; i < 30 && !glass.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(glass.isHittable);
     [self screenshot:@"look-help-touch-large"];

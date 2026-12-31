@@ -36,8 +36,7 @@ bool isPlayer(const std::string& name) { return name.compare(0, 7, "$player") ==
 
 bool Bandit::heeds(Game& game, State s) {
     if (s == State::Idle || s == State::Dead || s == State::Traverse || s == State::Enter) return true;
-    const bool ends = told_.fights == Told::Fights::Yes || (told_.rests && told_.fights == Told::Fights::Unsaid);
-    if (!ends) return told_.knows = true, false;
+    if (!mayEnd()) return told_.knows = true, false;
     release(game);
     return true;
 }

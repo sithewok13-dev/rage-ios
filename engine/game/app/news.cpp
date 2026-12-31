@@ -7,6 +7,14 @@ const std::vector<News>& news() {
         {0,
          "December 31, 2026",
          {
+             "Enemies go on with what they are doing until they see you or a fight begins: over a hundred of them.",
+             "\"Reduce flashing\" catches everything on walls and lamps that blinks fast. It missed some lamps and signs.",
+             "Less work for the processor: about a fifth less in each step of the game.",
+             "Ammo and health keep clear of large buttons, and Help tells about guns that stand there.",
+         }},
+        {2056,
+         "December 31, 2026",
+         {
              "Nobody gets locked in the first Ark any more. A save from in there comes free: walk about in it.",
              "Texts over the picture can be read in bright places too, and speech is louder without headphones.",
              "Ground far away gets sharp while you stand still. Some of it stayed blurred before.",

@@ -1388,7 +1388,7 @@ void Bandit::step(Game& game, float dt) {
         return;
     }
     watchFoe(game, dt);
-    if (!told_.on || heeds(game, State::Notice)) perceive(game, dt);
+    if (!told_.on || mayEnd() || heeds(game, State::Notice)) perceive(game, dt);
     if (reload_ > 0) {
         reload_ -= dt;
         if (reload_ <= 0) reload_ = 0, clip_ = weapon_.clipSize, alias_.clear();

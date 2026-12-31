@@ -51,12 +51,12 @@ TouchLayout layTouch(const TouchArea& area, float size, bool leftHanded, float s
     }
     const float edge = stickRadius + 28;
     l.stick = {leftHanded ? area.width - area.right - edge : area.left + edge, area.height - area.bottom - edge};
-    float free = area.width / 2;
+    float free = leftHanded ? area.left : area.width - area.right;
     for (int i = 0; i < kTouchButtons; ++i) {
         const TouchLayout::Spot& b = l.button[i];
         if (b.middle.y + b.size / 2 < area.height - area.bottom - kTextHeight) continue;
         const float side = b.middle.x + (leftHanded ? b.size : -b.size) / 2;
-        free = i == 0 ? side : leftHanded ? std::max(free, side) : std::min(free, side);
+        free = leftHanded ? std::max(free, side) : std::min(free, side);
     }
     const float stick = l.stick.x + (leftHanded ? -stickRadius : stickRadius);
     l.textFrom = (leftHanded ? free : stick) + kTextGap, l.textTo = (leftHanded ? stick : free) - kTextGap;
@@ -120,6 +120,22 @@ TextPlace besideButtons(const TouchLayout& l, const TouchShown& shown, TextPlace
     x = std::max(most - wanted.width, least);
     const float w = std::max(0.0f, std::min(wanted.width, most - x));
     return {l.leftHanded ? width - x - w : x, w};
+}
+
+LowerPlaces lowerPlaces(float from, float to, float middle) {
+    constexpr float kBar = 120, kAmmo = 110, kLeft = 100, kGap = 6, kUnder = 20;  // the bar reaches a little under the number
+    const float all = kLeft + kAmmo;
+    float x = middle - kLeft;
+    if (to <= from) return {{x, kBar}, {middle, kAmmo}};
+    const float room = to - from;
+    if (room >= all) {
+        x = clampf(x, from, to - all);
+        return {{x, kBar}, {x + kLeft, kAmmo}};
+    }
+    const float ammo = std::min(kAmmo, room * 0.54f);
+    // Less and less under it, as the number fills more of its place.
+    const float under = (kUnder + kGap) * clampf((room - 150) / (all - 150), 0, 1) - kGap;
+    return {{from, room - ammo + under}, {to - ammo, ammo}};
 }
 
 int TouchHolds::slot(TouchButton b) { return b == TouchButton::Aim ? 0 : b == TouchButton::Crouch ? 1 : b == TouchButton::Boost ? 2 : -1; }

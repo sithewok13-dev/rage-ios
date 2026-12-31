@@ -50,6 +50,13 @@ struct TextPlace {
 };
 TextPlace besideButtons(const TouchLayout& layout, const TouchShown& shown, TextPlace wanted, float top, float bottom);
 
+// The health and what is loaded at the lower edge, side by side round `middle`, but between `from` and `to`. Where that is
+// too little both get narrower. No limits if `to` is not above `from`.
+struct LowerPlaces {
+    TextPlace bar, ammo;
+};
+LowerPlaces lowerPlaces(float from, float to, float middle);
+
 // One thumb can hold only one button. Who goes from aiming, crouching or the boost straight on to the trigger goes on
 // with that for as long as he fires. Who starts to run instead has let go. `now` in seconds.
 class TouchHolds {
