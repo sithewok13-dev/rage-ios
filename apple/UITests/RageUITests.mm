@@ -1134,6 +1134,7 @@ static const NSTimeInterval kPatience = 90;
     [self checkStanding:@"after the controller"];
 }
 
+<<<<<<< HEAD
 // The seconds while a level loads, made longer: the app is ended in the first of all, everything asks for something at once in
 // the next, it is put away in the third and comes back when that is over, and it is ended once more with a game to go on with.
 - (void)testWhileALevelLoads {
@@ -1212,6 +1213,9 @@ static const NSTimeInterval kPatience = 90;
 }
 
 // Getting up again: an arrow for each thumb, and then both hold on.
+=======
+// Getting up again: an arrow for each thumb, and then a light to tap at.
+>>>>>>> c0da6fab
 - (void)testDefibrillator {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"rise" ]];
     XCUIElement* message = _app.staticTexts[@"message"];
@@ -1227,8 +1231,8 @@ static const NSTimeInterval kPatience = 90;
     swipe(0.8, 90, 0);
     XCTAssertTrue([message.label hasPrefix:@"Swipe"]);
     swipe(0.2, 0, -90);
-    XCTAssertTrue([message.label hasPrefix:@"Hold"]);
-    [self screenshot:@"defibrillator-hold"];
+    XCTAssertTrue([message.label hasPrefix:@"Tap"]);
+    [self screenshot:@"defibrillator-light"];
 }
 
 // Whether the name fits below the symbol can only be seen: the label that a test reads is never cut off.

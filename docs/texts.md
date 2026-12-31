@@ -1380,14 +1380,15 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 **engine/game/play/defib_part.cpp**
 
 - 128: Defibrillator
-- 129: Hold with both thumbs, or longer with one
-- 129: Hold both triggers, or one for longer
+- 129: Tap when the light is in the ring
+- 129: Pull a trigger when the light is in the ring
 - 130: Swipe with both thumbs the way the arrows point
 - 130: Push both sticks the way the arrows point
 - 132: Your suit can bring you back.
-- 132: , then hold both.
-- 132: , then hold both triggers.
-- 132: The faster you are, the more health you get.
+- 132: , again and again. That charges it. Then
+- 132: tap
+- 132: pull a trigger
+- 132: when the light is in the ring.
 
 **engine/game/play/gadget_part.cpp**
 
@@ -1848,6 +1849,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 245: Hits the card opposite.
 - 246: Hits any card, but vehicles first.
 - 247: Hits all cards of the other side.
+- 247: Sometimes dodges.
 - 264: points for your deck
 - 265: Not enough money
 - 272: Nobody here has any cards.

@@ -9,6 +9,8 @@ const std::vector<News>& news() {
          {
              "Tombstones has four dice in every game and pays 10, 4 or 1 times your bet, as in the original.",
              "Strum is one tune that grows from round to round, and Five Finger Fillet can be learned.",
+             "The defibrillator is the original's: swipes for eight seconds, then stop the light in the middle.",
+             "Signs and rocks far away keep their right look, and do not change all at once.",
          }},
         {2199,
          "December 31, 2026",

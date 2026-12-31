@@ -513,7 +513,7 @@ public:
     std::set<std::string> shut;  // levels entered that no player can go to yet, see Campaign::openMaps
     bool files = false;  // --files: what has no page files cannot be entered, as in the app
     std::string defib;  // see getUp
-    int thumbs = 0;     // steps since the last pair of arrows
+    int thumbs = 0;     // steps of getUp
     bool lies = false;
 
     // The other one, for an end without warning.
@@ -995,19 +995,24 @@ public:
         std::printf("%8.2f  fell at (%.0f %.0f %.0f), %d fighting near; left: %d bandages%s\n", time(), double(at.x), double(at.y), double(at.z), near, game->inventory().bandages(), left.c_str());
     }
 
-    // As fast as somebody with quick thumbs, or slowly and with the wrong way first.
+    // As fast as somebody with quick thumbs, or slowly, every fourth time the wrong way and without waiting for the light.
     void getUp(GameInput& in) {
         const HudState::Rise r = game->hud().rise;
         if (!r.on || defib == "not") return void(thumbs = 0);
-        in.riseHold = r.holding;
-        if (!r.arrows) return void(thumbs = 0);
-        ++thumbs;
         const bool bad = defib == "badly";
-        // Steps are longer for him while all is slow.
-        const int first = bad ? 14 : 8;
-        if (thumbs == first && bad) in.riseLeft = uint8_t(r.left % 4 + 1);
-        if (thumbs == first + (bad ? 10 : 0)) in.riseLeft = r.left;
-        if (thumbs == first + (bad ? 14 : 2)) in.riseRight = r.right, thumbs = 0;
+        // Steps are longer for him while all is slow: about 21 make a second.
+        const int each = bad ? 22 : 10;
+        if (r.arrows) {
+            thumbs = std::max(0, thumbs) + 1;
+            const bool wrong = bad && thumbs / each % 4 == 0;
+            if (thumbs % each == 0) in.riseLeft = wrong ? uint8_t(r.left % 4 + 1) : r.left;
+            if (thumbs % each == each / 2) in.riseRight = wrong ? uint8_t(r.right % 4 + 1) : r.right;
+        } else if (r.aiming) {
+            thumbs = std::min(0, thumbs) - 1;
+            in.riseHold = bad ? thumbs == -25 : thumbs % 2 == 0 && std::fabs(r.light - r.mark) < 0.08f;
+        } else {
+            thumbs = 0;
+        }
     }
 
     int still = 0;  // steps since its clock last went on
