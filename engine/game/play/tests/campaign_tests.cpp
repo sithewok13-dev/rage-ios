@@ -7,6 +7,7 @@
 #include "engine/game/story/save_history.h"
 #include "engine/game/town/screen.h"
 #include "engine/game/play/tests/floor.h"
+#include "engine/game/play/tests/clips.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -1747,6 +1748,29 @@ TEST(a_vehicle_in_a_deadly_pit_comes_back_at_once) {
     }
 }
 
+// Back at the road after he was shot, the vehicle hangs in the air for a moment: a save from then is not from where he fell.
+TEST(who_wakes_up_in_the_vehicle_is_not_saved_where_he_fell) {
+    Trip t;
+    t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {5000, 5000, 0}}}));
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    Vehicle& v = t.game().car()->vehicle;
+    t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+    t.press(&GameInput::use);
+    t.rig.run(1);
+    CHECK(t.game().driving() && v.moveTo({-6000, 0, 0}, 0));
+    t.rig.run(1);
+    t.game().world().damage(t.game().world().player(), 1000000, kNoEntity);
+    t.rig.run(0.3);
+    CHECK(!t.game().playerAlive());
+    t.game().respawn();
+    v.put({axisAngle({0, 0, 1}, 0), {-3000, 0, 90}});
+    for (int i = 0; i < 120 && !(t.game().driving() && t.game().canLeave()); ++i) t.rig.run(1 / 60.0);
+    CHECK(t.game().driving() && t.game().canLeave());
+    CHECK(t.reload());
+    CHECK(t.game().car() && std::fabs(t.game().car()->vehicle.position().x + 3000) < 400);
+}
+
 // The only way leads through what kills him, as over the shaft of a lift that is gone: in the end he comes back behind it.
 TEST(whoever_dies_again_and_again_on_the_only_way_comes_back_behind_it) {
     for (const bool there : {true, false}) {
@@ -2236,6 +2260,45 @@ TEST(saving_in_the_air_leaves_the_jump_alone) {
     const Vec3 at = t.game().playerFeet(), was = t.game().world().get(t.game().world().player())->origin;
     t.campaign.pack(t.game());
     CHECK(length(t.game().playerFeet() - at) == 0 && length(t.game().world().get(t.game().world().player())->origin - was) == 0);
+}
+
+// He sets a charge and steps back by a clip that carries and turns him, onto what sets it off. Saved in the middle of it he
+// still gets there, and what he sets off with his hands on the way happens once.
+TEST(who_is_carried_by_a_clip_goes_on_in_the_middle_of_it) {
+    for (const float at : {0.3f, 1.0f, 1.8f}) {
+        Trip t;
+        const auto m = std::make_shared<CharacterModel>();
+        m->def = "test/man.md6", m->meshName = m->def, m->mesh = 7;
+        Skeleton& s = m->model.skeleton;
+        s.names = {"origin", "body"}, s.parents = {-1, 0};
+        s.bind.resize(2), s.inverseBind.resize(2);
+        AnimEvent sets;
+        sets.type = "ae_trigger", sets.frame = 6, sets.parameters = {{"string", "gate"}};
+        m->model.def.events.push_back({"go", {sets}});
+        t.rig.assets.models[m->def] = m;
+        const std::map<std::string, std::shared_ptr<const AnimClip>> clips{{"body/squat", rig::makeClip("squat", 30, {}, {})}, {"body/go", rig::makeClip("go", 60, {}, {300, 0, 0}, {}, true)}};
+        t.rig.assets.anims = [&clips](const Md6Def&, const std::string& alias, size_t) {
+            const auto it = clips.find(alias);
+            return it == clips.end() ? nullptr : it->second;
+        };
+        const auto step = [](int n, const std::string& name, const std::string& parms) { return "item[" + std::to_string(n) + "] = { eventName = \"action_" + name + "\"; parms = { " + parms + " } }\n"; };
+        t.more = entity("guard", "idAI2", rig::at(3000, 600, 0) + "health = 100; renderModelInfo = { model = \"test/man.md6\"; }") + entity("gate", "idTarget_Count", "call = \"gate_opens\";") +
+                 entity("scene", "idTarget_ActionScript", target("guard") + "actionScript = { num = 3;\n" + step(0, "SetScriptAbort", "num = 2; item[0] = { type = 1; intVal = 0; } item[1] = { type = 1; intVal = 0; }") +
+                                                              step(1, "ChangeAnimStateVia", "num = 3; item[0] = { type = 1; intVal = 0; } item[1] = { type = 3; strVal = \"web/body/squat\"; } item[2] = { type = 3; strVal = \"web/body/go\"; }") +
+                                                              step(2, "LoopAnim", "num = 2; item[0] = { type = 3; strVal = \"web/body/squat\"; } item[1] = { type = 1; intVal = -1; }") + "}\n");
+        CHECK(t.enter());
+        t.rig.run(1);
+        const auto x = [&] { return t.game().world().find("guard")->origin.x; };
+        const float from = x();
+        t.game().world().activateByName("scene", t.game().world().player());
+        t.rig.run(double(at));
+        const float before = x();
+        CHECK(before > from + 20 && before < from + 295);
+        CHECK(t.game().canLeave() && t.reload());
+        t.rig.run(3);
+        CHECK(std::fabs(x() - from - 300) < 6);
+        CHECK(t.rig.logged("gate_opens") == 1);
+    }
 }
 
 // Between two rounds the app may be put away: each round is paid once, and the next one comes with what goes on after it.

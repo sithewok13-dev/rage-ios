@@ -55,17 +55,55 @@ void Bandit::release(Game& game) {
     if (state_ == State::Idle) enter(game, State::Chase);
 }
 
+void Bandit::listen(Game& game) {
+    told_ = {};
+    told_.knows = fighting();
+    told_.on = true;
+    state_ = State::Idle, inState_ = 0;
+    path_.points.clear(), repath_ = 0;
+    game.world().setInCombat(entity_, false);
+}
+
+void Bandit::Acting::io(StateIo& io) {
+    io.io(clip), io.io(then), io.io(begun), io.io(seconds), io.io(way), io.io(from), io.io(yaw);
+    if (!io.reading()) return;
+    for (const float f : {seconds, from.x, from.y, from.z, yaw})
+        if (!std::isfinite(f) || std::fabs(f) > 1e6f) return io.fail();
+}
+
+Bandit::Acting Bandit::acting() const {
+    Acting a;
+    if (dead() || !told_.on) return a;
+    if (told_.way && state_ == State::Traverse && !way_.clips.empty()) {
+        a.clip = way_.clips[0], a.begun = told_.begun, a.way = true, a.from = told_.from, a.yaw = told_.fromYaw;
+    } else if (state_ == State::Idle && !told_.clip.empty() && !told_.loop && !told_.played && alias_ == told_.clip && player_.clip()) {
+        a.clip = told_.clip, a.then = told_.then, a.begun = told_.begun;
+        a.seconds = player_.frame() / float(std::max(1, player_.clip()->framesPerSecond()));
+    }
+    return a;
+}
+
+// Before anybody tells him anything: the step that he is at is told anew, and finds him at it.
+bool Bandit::actsOn(Game& game, const Acting& a) {
+    if (a.clip.empty() || dead() || sits_ || !clip(game, a.clip)) return false;
+    if (!told_.on) listen(game);
+    told_.begun = a.begun;
+    if (a.way) {
+        motion_.feet = before_ = a.from, yaw_ = yawBefore_ = a.yaw;
+        if (!startWay(game, State::Traverse, {a.clip}, a.from, a.yaw, nullptr)) return false;
+        way_.after = State::Idle, told_.way = true, told_.from = a.from, told_.fromYaw = a.yaw;
+        return true;
+    }
+    told_.clip = a.clip, told_.then = a.then;
+    play(game, a.clip, false, 0);
+    player_.update(std::max(0.0f, a.seconds));  // without what it did until then
+    return true;
+}
+
 bool Bandit::obey(Game& game, const SceneStep& s, float t) {
     if (dead() || sits_) return true;
     if (state_ == State::Enter || game.phase() == Game::Phase::Cinematic) return false;  // on the point of coming in
-    if (!told_.on) {
-        told_ = {};
-        told_.knows = fighting();
-        told_.on = true;
-        state_ = State::Idle, inState_ = 0;
-        path_.points.clear(), repath_ = 0;
-        game.world().setInCombat(entity_, false);
-    }
+    if (!told_.on) listen(game);
     const auto at = [&](const std::string& name) -> const Entity* { return isPlayer(name) ? game.world().get(game.world().player()) : name.empty() ? nullptr : game.world().find(name); };
     told_.rests = (s.kind == Kind::Loop && s.seconds < 0);
     // The way in that he has just come by is a step of his list as well.
@@ -148,6 +186,7 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
             const Vec3 far = c ? c->endRoot().translation : Vec3{};
             if (!turret_ && (s.kind == Kind::Play ? length(far) > kCarries : std::fabs(far.z) > kStep) && startWay(game, State::Traverse, {alias}, motion_.feet + told_.off, yaw_ + told_.turn, nullptr)) {
                 way_.after = State::Idle;
+                told_.from = way_.place, told_.fromYaw = way_.yaw;
                 told_.settle = told_.turn = 0, told_.off = {};
                 told_.way = true, told_.clip.clear();
                 if (const Entity* self = game.world().get(entity_)) game.log("acts " + self->name + " " + s.text.substr(s.text.rfind('/') + 1));
