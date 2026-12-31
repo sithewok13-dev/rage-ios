@@ -54,6 +54,8 @@ public:
     void reset(const std::vector<const VehicleWeaponDef*>& weapons);
     // `rounds`: how many there are; the caller takes one for every shot. Negative: any number.
     Result step(float dt, bool pull, int rounds);
+    // The time goes by while another slot is chosen, for reloading too. Nobody pulls it.
+    void rest(float dt);
     bool firing() const { return firing_; }
     float reloadLeft() const { return reload_; }  // seconds
 

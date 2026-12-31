@@ -24,7 +24,7 @@ namespace {
 
 // Each page is one colour: red tells the level, green and blue the place.
 struct FakePages : VirtualTextureSource {
-    enum Fault { Fine, Missing, Throws, WrongSize, Truncated };
+    enum Fault { Fine, Missing, Throws, NoMemory, WrongSize, Truncated };
     VirtualTextureInfo v;
     std::atomic<size_t> reads{0};
     std::function<Fault(uint32_t, uint32_t, uint32_t)> fault;
@@ -39,6 +39,7 @@ struct FakePages : VirtualTextureSource {
         const Fault f = fault ? fault(level, x, y) : Fine;
         if (f == Missing) return false;
         if (f == Throws) throw std::runtime_error("damaged");
+        if (f == NoMemory) throw std::bad_alloc();
         out = Texture();
         out.width = out.height = f == WrongSize ? 16 : v.pageSize;
         out.srgb = false;
@@ -324,6 +325,24 @@ TEST(streamer_fetches_everything_before_the_first_picture) {
         c.checkTables();
         CHECK(c.s.stats().failed > 0 && pages == c.s.stats().loaded && (pages == 0) == all);
     }
+}
+
+TEST(pages_that_found_no_memory_are_asked_for_again) {
+    std::shared_ptr<FakePages> source;
+    Client c(floorScene(32, 64, &source), size_t(64) << 20);
+    std::atomic<bool> none{true};
+    source->fault = [&none](uint32_t, uint32_t x, uint32_t) { return none && x % 2 ? FakePages::NoMemory : FakePages::Fine; };
+    c.s.setView(above(10, 10, 2));
+    while (c.s.fetch(32)) c.take(64);  // comes to an end all the same
+    c.settle();
+    c.checkTables();
+    const size_t before = c.s.stats().loaded, there = c.s.stats().pagesInUse;
+    CHECK(before > 0 && before < there && c.s.stats().failed == 0);
+    none = false;
+    c.s.setView(above(14, 10, 2));
+    c.settle();
+    c.checkTables();
+    CHECK(c.s.stats().loaded == there && c.s.stats().failed == 0);
 }
 
 TEST(streamer_reads_every_page_once_while_plans_change) {
@@ -766,6 +785,82 @@ TEST(distant_levels_keep_the_shape) {
         CHECK(box.max.x > 32 - slack && box.min.x < slack);
     }
     CHECK(levels.back().drawDistance == 0);
+}
+
+TEST(a_sign_keeps_its_own_picture_from_afar) {
+    // A board and its picture 3 cm before it, side by side in a virtual texture. A cube takes in both.
+    Mesh m;
+    constexpr uint32_t n = 48;
+    for (int layer = 0; layer < 2; ++layer) {
+        const uint32_t first = uint32_t(m.vertices.size());
+        for (uint32_t y = 0; y <= n; ++y)
+            for (uint32_t x = 0; x <= n; ++x) {
+                Vertex v;
+                v.position = {float(x) * 0.02f, float(y) * 0.02f, 0.03f * float(layer)};
+                v.normal = {0, 0, 1}, v.tangent = {1, 0, 0, 1}, v.uv = {(float(x) / n + float(layer) * 1.1f) * 0.002f, float(y) / n * 0.002f};
+                m.vertices.push_back(v);
+            }
+        for (uint32_t y = 0; y < n; ++y)
+            for (uint32_t x = 0; x < n; ++x) {
+                const uint32_t a = first + y * (n + 1) + x;
+                for (uint32_t i : {a, a + 1, a + n + 1, a + n + 1, a + 1, a + n + 2}) m.indices.push_back(i);
+            }
+    }
+    Submesh u;
+    u.indexCount = uint32_t(m.indices.size());
+    m.submeshes.push_back(u);
+    std::vector<Material> materials = {flat({1, 1, 1, 1})};
+    materials[0].virtualTexture = 0;
+    addDistantLevels(m, materials, {});
+    CHECK(m.submeshes.size() >= 3);
+    for (size_t i = 1; i < m.submeshes.size(); ++i) {
+        double area[2] = {};
+        for (uint32_t k = 0; k < m.submeshes[i].indexCount; k += 3) {
+            const uint32_t* t = &m.indices[m.submeshes[i].firstIndex + k];
+            const uint32_t layer = t[0] / ((n + 1) * (n + 1));
+            CHECK(t[1] / ((n + 1) * (n + 1)) == layer && t[2] / ((n + 1) * (n + 1)) == layer);
+            const Vec3 a = m.vertices[t[0]].position;
+            area[layer] += cross(m.vertices[t[1]].position - a, m.vertices[t[2]].position - a).z / 2;
+        }
+        const double slack = m.submeshes[i].nearDistance * SimplifyOptions().error * 4;
+        CHECK_NEAR(area[0], 0.96 * 0.96, slack);
+        CHECK_NEAR(area[1], 0.96 * 0.96, slack);
+    }
+}
+
+TEST(a_thin_beam_keeps_its_front_from_afar) {
+    // 2 m by 0.5 m and 4 cm thick, in one piece of the texture, with a dark board right behind its front.
+    Mesh m;
+    const auto face = [&](Vec3 at, Vec3 x, Vec3 y, float u) {
+        const uint32_t first = uint32_t(m.vertices.size());
+        for (int k = 0; k < 4; ++k) {
+            Vertex v;
+            v.position = at + x * float(k & 1) + y * float(k >> 1), v.normal = normalize(cross(x, y)), v.tangent = {1, 0, 0, 1};
+            v.uv = {(u + float(k & 1)) * 0.001f, float(k >> 1) * 0.001f};
+            m.vertices.push_back(v);
+        }
+        for (uint32_t i : {0u, 1u, 2u, 2u, 1u, 3u}) m.indices.push_back(first + i);
+    };
+    face({0, 0, 0.04f}, {2, 0, 0}, {0, 0.5f, 0}, 0), face({2, 0, 0.04f}, {0, 0, -0.04f}, {0, 0.5f, 0}, 1), face({2, 0, 0}, {-2, 0, 0}, {0, 0.5f, 0}, 2);
+    for (int i = 0; i < 40; ++i) face({3 + float(i) * 0.01f, 0, 0}, {0.01f, 0, 0}, {0, 0.01f, 0}, 10);  // so that a level is worth it
+    Submesh u;
+    u.indexCount = uint32_t(m.indices.size());
+    m.submeshes.push_back(u);
+    std::vector<Material> materials = {flat({1, 1, 1, 1})};
+    materials[0].virtualTexture = 0;
+    SimplifyOptions o;
+    o.distances = std::vector<float>(1, 30.0f);
+    addDistantLevels(m, materials, o);
+    CHECK(m.submeshes.size() == 2 && m.submeshes[1].indexCount < m.submeshes[0].indexCount);
+    bool front = false;
+    for (uint32_t k = 0; k < m.submeshes.back().indexCount; k += 3) {
+        const uint32_t* t = &m.indices[m.submeshes.back().firstIndex + k];
+        const Vec3 a = m.vertices[t[0]].position, b = m.vertices[t[1]].position, c = m.vertices[t[2]].position;
+        if (cross(b - a, c - a).z < 0.5f) continue;
+        front = true;
+        for (Vec3 p : {a, b, c}) CHECK_NEAR(p.z, 0.04f, 1e-6f);
+    }
+    CHECK(front);
 }
 
 TEST(dynamic_instances_are_skinned) {

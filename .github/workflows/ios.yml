@@ -325,6 +325,7 @@ jobs:
             -only-testing:RageUITests/RageUITests/testRaceAfterRace \
             -only-testing:RageUITests/RageUITests/testTellingUsWhatWentWrong \
             -only-testing:RageUITests/RageUITests/testGoingOnAfterASuddenEnd \
+            -only-testing:RageUITests/RageUITests/testWhileALevelLoads \
             -only-testing:RageUITests/RageUITests/testSaveOfANewerVersion \
             -only-testing:RageUITests/RageUITests/testTryingInTheMadeUpGame \
             -only-testing:RageUITests/RageUITests/testWelcomeToAStranger > "$device.log" 2>&1 ||

@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <functional>
 #include <mutex>
-#include <thread>
 #include <tuple>
+
+#include "engine/core/threads.h"
 
 namespace rage {
 namespace {
@@ -26,14 +26,6 @@ struct Edge {
     uint32_t from, to;   // vertices
     uint32_t triangle;   // * 4 + side
 };
-
-// `work` on so many threads at once, this one among them.
-void together(unsigned threads, const std::function<void()>& work) {
-    std::vector<std::thread> pool;
-    for (unsigned k = 1; k < threads; ++k) pool.emplace_back(work);
-    work();
-    for (std::thread& t : pool) t.join();
-}
 
 }  // namespace
 

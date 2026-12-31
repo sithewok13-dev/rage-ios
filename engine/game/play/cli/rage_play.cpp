@@ -55,6 +55,8 @@
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/cli/gun_table.h"
 #include "engine/game/play/cli/race_life.h"
+#include "engine/game/play/cli/car_stranger.h"
+#include "engine/game/play/cli/stranger.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -65,6 +67,7 @@
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/preview/flash_meter.h"
 #include "engine/render/page_room.h"
+#include "engine/render/preview/flicker_meter.h"
 #include "engine/render/preview/software_renderer.h"
 
 using namespace rage;
@@ -140,6 +143,8 @@ const char* kUsage =
     "                 of them, a line each, for heard.py; not together with --asks\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --phone        the sound as for the loudspeaker of a phone, not for headphones\n"
+    "  --jumps        what jumps on the way where a shape for another distance is taken: drawn twice at every 12th step, and saved\n"
+    "                 as jump_*a.png and b.png if it is much\n"
     "  --flashes      how much the picture flashes, measured at every second step: where there are more than 3 a second, and at the end\n"
     "  --calm         as with Reduce flashing in the settings\n"
     "  --brightness B as in the settings: 0.7 to 1.5, usually 1\n"
@@ -239,6 +244,8 @@ const char* kUsage =
     "  listen                      with --sounds: puts the ear, and nothing else, at everything that sounds on and on, and names\n"
     "                 what is not to be heard even there\n"
     "  shot NAME                   save NAME.png\n"
+    "  flicker NAME [SECONDS]      what flickers, seen from here with the eye still: at every step, then with the time still\n"
+    "                              and the eye moved by less than a hair, where surfaces fight for one depth. NAME_*.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
     "                              and so on: the two widest views and the closest wall; from the FIRST place on\n"
@@ -308,6 +315,11 @@ const char* kUsage =
     "  event                       at a board of races: chooses what the mission needs, or buys what that needs, and goes back\n"
     "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  guntable                    what every gun is like with every kind of round, measured; hands out all of them\n"
+    "  carstranger PLACE short|mixed|things   the same at the wheel of every vehicle that the level has for him, about where his own stands.\n"
+    "                              things: whether all that lies about can be taken, and what becomes of the vehicles of others when they are wrecked\n"
+    "  stranger PLACE full|empty|mixed   tries everything there is in the hands and every button on the glass, here and as he stands now: what comes\n"
+    "                              of each, and ODD where it is nothing. PLACE is only what the lines call it; hands out all of it.\n"
+    "                              mixed: each button in the middle of each other one, and what he has must stay the same\n"
     "  throwbench                  throws what is chosen at whoever is there, from 3 to 45 m and with the eyes beside him\n"
     "  bagtable                    all else in the bag: what it does, costs and is made of\n"
     "  carguntable                 the same for the guns and rockets of vehicles\n"
@@ -1517,6 +1529,7 @@ public:
                 inFilm = false;
             }
         }
+        if (jumps > 0 && steps % jumps == 0) measureJumps();
         if (filmEvery > 0 && time() >= nextFilm) {
             char name[32];
             std::snprintf(name, sizeof name, "film_%04d", filmed++);
@@ -1602,7 +1615,8 @@ public:
         p.time = time;
         p.dynamic = &frame;
         p.quality = quality, p.quality.calm = calm, p.quality.brightness = brightness, p.quality.focus = focus;
-        if (flashes) p.decoded = &decoded;
+        p.decoded = &decoded, p.chosenFrom = chosenFrom;
+        if (hideBehindWalls) p.walls = &walls, walls.wake();
         const PageStreamer::View view = streamingView(p);
         DynamicDraws draws;
         draws.build(scene);
@@ -1660,6 +1674,79 @@ public:
             for (int i = 0; i < 4; ++i) pages->update(streamingView(p), moving);
         }
         return renderSoftware(scene, p, nullptr, pages.get());
+    }
+
+    // The same moment drawn twice: with the shapes for the distance chosen from here, and from where the eye was the last
+    // time. What differs is what jumps on the way, and nothing else.
+    void measureJumps() {
+        const GameView v = game->picture();
+        const Vec3 was = lastChosen;
+        lastChosen = v.eye;
+        const float way = length(v.eye - was);
+        if (way < 0.01f || way > 1500 || game->hud().fade > 0) return;
+        game->draw(frame), frame.viewModel.clear(), frame.sprites.clear();
+        RenderStats r;
+        const bool walls = hideBehindWalls;
+        hideBehindWalls = false;
+        const Image now = paint(v, frame, time(), 640, 360, r);
+        chosenFrom = &was;
+        const Image before = paint(v, frame, time(), 640, 360, r);
+        chosenFrom = nullptr, hideBehindWalls = walls;
+        constexpr uint32_t kCell = 16;
+        size_t all = 0, most = 0;
+        uint32_t x = 0, y = 0;
+        for (uint32_t cy = 0; cy + kCell <= 360; cy += kCell)
+            for (uint32_t cx = 0; cx < 640; cx += kCell) {
+                size_t n = 0;
+                for (uint32_t j = cy; j < cy + kCell; ++j)
+                    for (uint32_t i = cx; i < cx + kCell; ++i) {
+                        const uint8_t *a = now.pixel(i, j), *b = before.pixel(i, j);
+                        n += std::abs(a[0] * 54 + a[1] * 183 + a[2] * 19 - b[0] * 54 - b[1] * 183 - b[2] * 19) >= 24 * 256;
+                    }
+                all += n;
+                if (n > most) most = n, x = cx + kCell / 2, y = cy + kCell / 2;
+            }
+        if (!all) return;
+        const float share = float(all) / (640 * 360) * 100;
+        std::printf("%8.2f  jump %.3f %% of the picture, most at %u,%u %.0f %%, on %.0f units of way, from %.0f,%.0f,%.0f yaw %.1f, before %.0f,%.0f,%.0f\n", time(), double(share), x, y, double(most) / (kCell * kCell) * 100, double(way),
+                    double(v.eye.x), double(v.eye.y), double(v.eye.z), double(v.yaw * 180 / kPi), double(was.x), double(was.y), double(was.z));
+        if (most < kCell * kCell / 4 && share < 0.3f) return;
+        char name[48];
+        std::snprintf(name, sizeof name, "jump_%06.0f_", time() * 100);
+        writePng(out + "/" + name + "a.png", before), writePng(out + "/" + name + "b.png", now);
+    }
+    int jumps = 0;
+    Vec3 lastChosen;
+    const Vec3* chosenFrom = nullptr;
+
+    void flicker(const std::string& name, double seconds) {
+        GameView v = game->picture();
+        RenderStats r;
+        const auto tell = [&](const FlickerMeter& meter, const char* how, int least, const Image& last) {
+            const std::vector<FlickerMeter::Spot> spots = meter.spots(least);
+            std::printf("%8.2f  flicker %s %s: %.3f %% of the picture, %zu places of 16 pixels;", time(), name.c_str(), how, double(meter.share(least) * 100), spots.size());
+            for (size_t i = 0; i < spots.size() && i < 5; ++i) std::printf(" %u,%u %.0f %% %.0f times", spots[i].x, spots[i].y, double(spots[i].share * 100), double(spots[i].often));
+            std::printf("\n");
+            if (meter.share(least) > 0) writePng(out + "/" + name + "_" + how + ".png", meter.map(last));
+        };
+        Image last;
+        const auto see = [&](FlickerMeter& meter, const GameView& from) { meter.add(last = paint(from, frame, time(), width, height, r)); };
+        const auto stage = [&] { game->draw(frame), frame.viewModel.clear(); };
+        FlickerMeter still, near;
+        stage();
+        for (int i = 0; i < 6; ++i) paint(v, frame, time(), width, height, r);  // until its pages are there
+        for (const double end = time() + seconds; time() < end;) step({}), stage(), see(still, v);
+        tell(still, "time", std::max(4, int(seconds)), last);
+        writePng(out + "/" + name + "_seen.png", last);
+        const Vec3 at = v.eye;
+        for (int i = 0; i < 24; ++i) {
+            const Vec3 to = at + Vec3{0.01f * float(i % 3 - 1), 0.01f * float(i % 5 - 2), 0.01f * float(i % 7 - 3)};
+            for (Sprite& s : frame.sprites)
+                if (s.onLens) s.position += to - v.eye;
+            v.eye = to;
+            see(near, v);
+        }
+        tell(near, "depth", 4, last);
     }
 
     void shot(const std::string& name) { shot(name, nullptr); }
@@ -2172,6 +2259,7 @@ int main(int argc, char** argv) {
         else if (o == "--stages") s.stages = std::make_unique<Stages>();
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--flashes") s.flashes = true;
+        else if (o == "--jumps") s.jumps = 12;
         else if (o == "--calm") s.calm = true;
         else if (o == "--brightness") s.brightness = float(std::atof(next()));
         else if (o == "--warm") s.warm = std::clamp(std::atoi(next()), 0, 6);
@@ -2210,7 +2298,7 @@ int main(int argc, char** argv) {
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
-    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || loads;
+    s.pictures = s.filmEvery > 0 || s.stages || s.flashes || s.jumps || loads;
 #ifdef __linux__
     for (int k = 3; k < i; ++k) {
         const std::string o = argv[k];
@@ -2219,7 +2307,7 @@ int main(int argc, char** argv) {
     }
 #endif
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "madeout" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "flicker" || c == "sweep" || c == "madeout" || c == "shotof" || c == "shotcar" || ((c == "racelife" || c == "racewild") && s.memory > 0);
     // Without the materials no fire is drawn.
     s.pictures |= std::count(todo.begin(), todo.end(), "surroundings") > 0;
 #ifdef __linux__
@@ -3585,6 +3673,9 @@ int main(int argc, char** argv) {
             s.atStand = false;
         } else if (c == "shot") {
             s.shot(word());
+        } else if (c == "flicker") {
+            const std::string name = word();
+            s.flicker(name, double(number(10)));
         } else if (c == "sweep") {
             const std::string name = word();
             const float every = number(400);
@@ -5168,6 +5259,20 @@ int main(int argc, char** argv) {
             std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "guntable") {
             printGunTable(*s.game);
+        } else if (c == "carstranger") {
+            CarStranger who;
+            who.game = [&]() -> Game& { return *s.game; };
+            who.place = word();
+            const std::string how = word();
+            who.mixed = how == "mixed", who.things = how == "things";
+            who.tryAll();
+        } else if (c == "stranger") {
+            Stranger who;
+            who.game = [&]() -> Game& { return *s.game; };
+            who.place = word();
+            const std::string how = word();
+            who.pockets = how != "empty", who.mixed = how == "mixed";
+            who.tryAll();
         } else if (c == "throwbench") {
             throwBench(s);
         } else if (c == "bagtable") {

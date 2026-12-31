@@ -3,6 +3,7 @@
 
 #include <new>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace rage {
@@ -18,6 +19,8 @@ bool withMemory(Load&& load, std::string& error) {
         // Somebody further down may have caught it, and handed on what it calls itself.
         if (error.find(std::bad_alloc().what()) != std::string::npos) error = kNoMemory;
     } catch (const std::bad_alloc&) {
+        error = kNoMemory;
+    } catch (const std::system_error&) {  // no more threads
         error = kNoMemory;
     }
     return false;

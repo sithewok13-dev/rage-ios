@@ -1,6 +1,7 @@
 // The player's own machines in a made-up level. No models: everything must also do without.
 #include "engine/game/play/part.h"
 #include "engine/game/play/gadget.h"
+#include "engine/game/play/tests/clips.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/world/entities_common2.h"
 
@@ -95,6 +96,60 @@ TEST(the_players_machines_leave_his_friends_alone) {
         r.run(15);
         for (const char* const name : {"near", "between"}) CHECK(!r.bandit(name).dead() && r.game->world().find(name)->actor->health == 100);
         if (item == std::string("deployable/bot")) CHECK(r.bandit("guy").dead());  // it walks round
+    }
+}
+
+// The parts of its body and what makes it reel are in the data of the hostile ones too.
+TEST(a_bot_is_hurt_by_where_it_is_hit_and_reels) {
+    for (const bool better : {false, true}) {
+        Yard r;
+        r.files["aibehavior/bot"] = std::string("{ edit = { damageBehaviors = { minStaggerPainInterval = 2000; staggerThresholdStanding = ") + (better ? "1" : "0.1") + "; } } }";
+        r.files["entitydef/ai/bot"] = "{ class = \"idAI2\"; edit = { health = 300; renderModelInfo = { model = \"bot.md6\"; } startingInventory = { num = 1; item[0] = { inventoryDecl = \"weapon/rifle\"; } }"
+                                      " actorEditable = { damageGroups = { num = 2; item[0] = { groupName = \"Head\"; damageScale = 1.5; } item[1] = { groupName = \"leg\"; } } } aiEditable = { behaviors = { decl = \"bot\"; } } } }";
+        auto body = std::make_shared<CharacterModel>();
+        body->def = body->model.def.name = "bot.md6";
+        Skeleton& s = body->model.skeleton;
+        s.names = {"origin", "body"}, s.parents = {-1, 0};
+        for (int i = 0; i < 2; ++i) s.bind.push_back({{}, {}, {1, 1, 1}});
+        modelMatrices(s, s.bind, s.inverseBind);
+        body->hitBoxes = {{0, {{-10, -10, 26}, {10, 10, 46}}, "head", "pain_head"}, {0, {{-10, -10, 0}, {10, 10, 12}}, "leg", "pain_left_leg"}};
+        r.assets.models["bot.md6"] = body;
+        const auto reel = makeClip("reel", 30, {}, {});
+        r.assets.anims = [reel](const Md6Def&, const std::string& alias, size_t) { return alias == "pain/stagger/front/head" || alias == "pain/stagger/back/head" ? reel : nullptr; };
+        CHECK(r.start(""));
+        r.game->give("deployable/bot", 1);
+        CHECK(r.game->useItem("deployable/bot"));
+        r.run(1.5);
+        CHECK(r.game->targets().size() == 1);
+        Target& bot = *r.game->targets()[0];
+        const Vec3 feet = bot.middle() - Vec3{0, 0, 48 * 0.6f};
+        const auto hit = [&](float up, float damage) { bot.struck(*r.game, {damage, kHarmHealth}, feet + Vec3{-24, 0, up}, {1, 0, 0}, kNoEntity), r.run(1 / 60.0); };
+        hit(6, 10);
+        CHECK(r.logged("the bot reels") == 0);
+        hit(36, 20);  // 10 and 30 are over a tenth
+        CHECK(r.logged("the bot reels") == (better ? 0 : 1));
+        hit(36, 40);
+        CHECK(r.logged("the bot reels") == (better ? 0 : 1));  // not again so soon
+        hit(6, 195);  // in all 295
+        CHECK(r.logged("lost deployable/bot") == 0);
+        hit(36, 4);
+        CHECK(r.logged("lost deployable/bot") == 1);
+    }
+}
+
+// The gun of a sentry reaches far. Those who are in the fight learn that, the others are let be.
+TEST(a_turret_reaches_far_but_wakes_nobody_far_off) {
+    for (const bool fights : {false, true}) {
+        Yard r;
+        const std::string aware = fights ? "spawnSettings = { initialState = \"AIOVERRIDE_FORCE_AWARENESS_OF_PLAYER\"; }" : "";
+        CHECK(r.start(entity("guy", "idAI2", at(1950, 0, 0) + facing(1, 0) + "aiEditable = { " + aware + " }\n")));
+        r.game->give("deployable/turret", 1);
+        CHECK(r.game->useItem("deployable/turret"));
+        const EntityId id = r.game->world().find("guy")->id;
+        for (const bool hidden : {true, false}) r.game->world().setHidden(id, hidden), r.run(1 / 60.0);  // as if the mission sent him
+        const float before = r.game->world().find("guy")->actor->health;
+        r.run(3);
+        CHECK((r.game->world().find("guy")->actor->health < before) == fights);
     }
 }
 
