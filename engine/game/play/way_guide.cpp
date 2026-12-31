@@ -16,7 +16,7 @@ constexpr float kGoesRound = 4;    // times as long as straight there, a road go
 constexpr float kKnownWay = 300;  // so much further away the first free place of a road may be than the nearest one
 constexpr float kOffRoad = 6000;   // from the road to the goal, or to the road
 constexpr float kSnap = 200;       // the goal may be a thing on a table
-constexpr float kNear = 260;       // the end of the floor to the goal
+constexpr float kNear = 260, kNearHigh = 120, kNearAtAll = 290;  // the end of the floor to the goal: beside it, above or below, and as the crow flies
 constexpr float kDoorStep = 60;    // from the middle of a door to where one stands before and behind it
 constexpr float kSteep = 0.8f, kCliff = 90, kBesideRoad = 200;  // of a road that nobody walks up, and how far off the ladder may be. Guess
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
@@ -79,7 +79,7 @@ bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     Asked now{from, to, {}, false};
     // Where no floor leads, even if everything stood open, there is no use in trying what to go round.
     NavOptions free;
-    free.snapDistance = kSnap, free.moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+    free.snapDistance = kSnap, free.within = kNearAtAll, free.moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
     bool leads = reaches(nav, from, to, free);
     if (NavPath path; !leads) leads = nav.findPath(from, to, free, scratch_, path) || nearGoal(path, to);
     for (const size_t n : {locked_.size(), firm_})
@@ -91,7 +91,7 @@ bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
 }
 
 // Somebody behind a counter is reached well enough.
-bool WayGuide::nearGoal(const NavPath& p, Vec3 to) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; }
+bool WayGuide::nearGoal(const NavPath& p, Vec3 to) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < kNearHigh; }
 
 // Round the first so many of the locked doors.
 bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, bool once, std::vector<Vec3>& out) {
@@ -113,7 +113,7 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
         // With no more in the way than these doors, and over anything: where that does not lead, nothing below does, and
         // to find that out takes longest.
         NavOptions options;
-        options.snapDistance = kSnap;
+        options.snapDistance = kSnap, options.within = kNearAtAll;
         options.moves = moves;
         options.obstacles = shut.data(), options.obstacleCount = shut.size();
         if (!nav.findPath(from, to, options, scratch_, open) && !nearGoal(open, to)) return false;
@@ -127,6 +127,7 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
             options.snapDistance = kSnap;
             options.moves = moves & ~(over ? 0 : navMoveBit(NavMove::BarrierUp));
             options.obstacles = closed->data(), options.obstacleCount = closed->size(), options.throughObstacle = opens;
+            if (!path.points.empty()) options.within = kNearAtAll;  // the first is shown even if it ends far off
             NavPath found;
             if (open.complete && (closed == &shut || inTheWay_.empty()) && (over || !climbs)) found = open;
             else nav.findPath(from, to, options, scratch_, found);

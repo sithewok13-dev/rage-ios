@@ -94,6 +94,11 @@ private:
     bool straight(Vec3 from, Vec3 to) const;
     void offer(Vec3 at, float cost, int32_t next, bool car = false, bool low = false);
     int32_t cellAt(Vec3 from) const;
+    std::vector<Vec3> wayFrom(Vec3 from) const;
+    // The answer to who asked last, as long as nothing more is known: more than one asks from the same place.
+    mutable bool answered_ = false;
+    mutable Vec3 askedFrom_;
+    mutable std::vector<Vec3> answer_;
     void expand(int32_t c);
     // Over gaps, once it is known that nothing else leads there: from where one can jump to that place.
     void leaps(int32_t c);
@@ -110,7 +115,33 @@ private:
     Links links_;
     std::vector<Shut> shut_;
     std::vector<Cell> cells_;
-    std::unordered_map<uint64_t, int32_t> index_;
+    // Which cell is at a place. To forget all of them costs nothing, and each new goal begins with that.
+    class Index {
+    public:
+        int32_t find(uint64_t key) const {  // -1: none
+            if (slots_.empty()) return -1;
+            const Slot& s = slots_[slotOf(key)];
+            return s.age == age_ ? s.cell : -1;
+        }
+        // The one that is there, or else this one from now on.
+        int32_t add(uint64_t key, int32_t cell, bool& fresh);
+        void clear() {
+            count_ = 0;
+            if (++age_ == 0) slots_.clear(), age_ = 1;
+        }
+
+    private:
+        struct Slot {
+            uint64_t key = 0;
+            uint32_t age = 0;  // what is older has been forgotten
+            int32_t cell = -1;
+        };
+        size_t slotOf(uint64_t key) const;  // where it is, or belongs
+        std::vector<Slot> slots_;           // a power of two of them
+        size_t count_ = 0;
+        uint32_t age_ = 1;
+    };
+    Index index_;
     std::vector<std::pair<float, int32_t>> queue_;
     mutable int rays_ = 0;
     mutable std::vector<Vec3> last_;

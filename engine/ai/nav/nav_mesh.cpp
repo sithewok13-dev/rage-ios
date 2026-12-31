@@ -1,6 +1,7 @@
 #include "engine/ai/nav/nav_mesh.h"
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 
 #include "engine/formats/resources.h"
@@ -261,7 +262,15 @@ void NavMesh::join(const std::vector<Join>& joins) {
     findIslands();
 }
 
+void NavMesh::changed() {
+    static std::atomic<uint64_t> last{0};
+    id_ = ++last;
+    ends_.clear(), ends_.reserve(links_.size());
+    for (const Link& l : links_) ends_.push_back({l.end, l.to});
+}
+
 void NavMesh::findIslands() {
+    changed();
     islands_.resize(areas_.size());
     for (uint32_t i = 0; i < islands_.size(); ++i) islands_[i] = i;
     const auto root = [&](uint32_t i) {
@@ -556,6 +565,53 @@ std::vector<bool> NavMesh::reach(uint32_t area, const NavOptions& options) const
     return there;
 }
 
+// Whether all of `few` are among `many`, in the same order. They are put together from the same lists.
+static bool among(const std::vector<Aabb>& few, const Aabb* many, size_t count) {
+    const auto same = [](const Aabb& a, const Aabb& b) { return a.min.x == b.min.x && a.min.y == b.min.y && a.min.z == b.min.z && a.max.x == b.max.x && a.max.y == b.max.y && a.max.z == b.max.z; };
+    size_t n = 0;
+    for (size_t i = 0; i < count && n < few.size(); ++i) n += same(few[n], many[i]);
+    return n == few.size();
+}
+
+float NavMesh::nearestLeft(const NavScratch& scratch, const NavOptions& options, uint32_t area, Vec3 to, size_t& flood) const {
+    const bool climbs = options.moves & navMoveBit(NavMove::Traversal);
+    const NavScratch::Flood* best = nullptr;
+    for (size_t k = 0; k < scratch.floods.size(); ++k) {
+        const NavScratch::Flood& f = *scratch.floods[k];
+        // It could do all that this one can, and no more was in its way.
+        if (f.mesh != id_ || (options.moves & ~f.moves) || options.maxDrop > f.maxDrop || (best && best->count <= f.count)) continue;
+        if (climbs && !f.anyTraversal && (!options.traversals || *options.traversals != f.traversals)) continue;
+        if (!among(f.obstacles, options.obstacles, options.throughObstacle > 0 ? 0 : options.obstacleCount)) continue;
+        if (std::all_of(scratch.begins.begin(), scratch.begins.end(), [&](uint32_t i) { return f.has(i); })) best = &f, flood = k;
+    }
+    if (!best) return -1;
+    float least = FLT_MAX;
+    for (size_t w = 0; w < best->links.size(); ++w) {
+        const uint64_t bits = best->links[w];
+        if (!bits) continue;
+        for (size_t i = w * 64, end = std::min(ends_.size(), i + 64); i < end; ++i) {
+            if (!(bits >> (i % 64) & 1)) continue;
+            const End& e = ends_[i];
+            // From here it may well get to the goal itself.
+            if (e.to == area && (!options.obstacleCount || options.throughObstacle > 0 || !blocked(e.at, to, options))) return -1;
+            least = std::min(least, lengthSq(to - e.at));
+        }
+    }
+    return std::sqrt(least);
+}
+
+void NavMesh::remember(NavScratch& scratch, const NavOptions& options) const {
+    auto f = std::make_shared<NavScratch::Flood>();
+    f->mesh = id_, f->moves = options.moves, f->maxDrop = options.maxDrop;
+    f->anyTraversal = !options.traversals;
+    if (options.traversals) f->traversals = *options.traversals;
+    if (options.throughObstacle <= 0) f->obstacles.assign(options.obstacles, options.obstacles + options.obstacleCount);
+    f->links.assign(links_.size() / 64 + 1, 0), f->count = scratch.reached.size();
+    for (const uint32_t i : scratch.reached) f->links[i / 64] |= uint64_t(1) << (i % 64);
+    if (scratch.floods.size() >= NavScratch::kFloods) scratch.floods.erase(scratch.floods.begin());
+    scratch.floods.push_back(std::move(f));
+}
+
 bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& scratch, NavPath& out) const {
     out = NavPath{};
     NavOptions options = given;
@@ -621,7 +677,21 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
     if (on.empty()) expand(kNoNode, a.area, a.position, 0);
     for (const uint32_t i : on) open(i, kNoNode, length(links_[i].end - from) / speed, links_[i].end);
     const uint64_t begun = scratch.work;
+    scratch.begins.clear(), scratch.reached.clear();
+    for (const auto& [cost, node] : heap)
+        if (node != goal) scratch.begins.push_back(node);
+    float enough = -1;  // no place it can get to is closer to the goal
+    bool asked = false;
     while (!heap.empty() && (!options.mostWork || scratch.work - begun < options.mostWork)) {
+        if (!asked && scratch.work - begun > scratch.isLong) {
+            asked = true;
+            if (size_t k = 0; scratch.nodes[goal].stamp != scratch.stamp) {
+                enough = nearestLeft(scratch, options, b.area, b.position, k);
+                if (enough >= 0) std::rotate(scratch.floods.begin() + std::ptrdiff_t(k), scratch.floods.begin() + std::ptrdiff_t(k) + 1, scratch.floods.end());
+                if (enough >= 0 && options.within > 0 && std::min(enough, closestDistance) > options.within + length(b.position - to)) return false;
+            }
+        }
+        if (closestDistance <= enough) break;
         const uint32_t node = heap.front().second;
         std::pop_heap(heap.begin(), heap.end(), later);
         heap.pop_back();
@@ -633,11 +703,13 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
             closest = node;
             break;
         }
+        scratch.reached.push_back(node);
         const Link& l = links_[node];
         const float d = length(b.position - l.end);
         if (d < closestDistance) closestDistance = d, closest = node;
         expand(node, l.to, l.end, n.cost);
     }
+    if (heap.empty() && !out.complete && scratch.work - begun > scratch.isLong) remember(scratch, options);
     if (closest != kNoNode) out.seconds = scratch.nodes[closest].cost;
 
     std::vector<uint32_t> chain;
