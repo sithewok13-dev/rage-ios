@@ -13,9 +13,9 @@ using Type = Event::Type;
 class ScreenLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId activator) override {
         const std::string which = self.fields.text("specialCase");
-        // One that only explains something, before the first game of cards in Subway Town. Nobody shows it, and the game waits for its end.
-        if (which.empty()) return world.activateTargets(self, activator);
         world.emit(Type::Signal, self.id, activator, "show gui", which);
+        // One that only explains something, before the first game of cards in Subway Town. The game waits for its end, and says it itself.
+        if (which.empty()) world.activateTargets(self, activator);
     }
 };
 

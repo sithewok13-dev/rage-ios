@@ -106,6 +106,36 @@ TEST(a_table_without_cards_can_be_left) {
     CHECK(!r.game->screen());
 }
 
+TEST(the_first_game_begins_with_the_rules) {
+    for (const bool known : {true, false}) {
+        CardTalk talk;
+        talk.explain = true;
+        Parlour r;
+        CHECK(r.begin(""));
+        Purse purse;
+        purse.count = [](const std::string&) { return 0; };
+        purse.items = [] { return std::vector<std::string>{}; };
+        const auto s = makeCardScreen(*r.assets.decls, purse, [known](const std::string& k) { return known ? "x" + k : std::string(); }, {weakDeck()}, 3, {}, talk);
+        const ScreenSize size{568, 320, 0, 0, 0, 0};
+        CHECK((s->page(size).find("chapter") != nullptr) == known);
+        if (known) s->press("back");
+        CHECK(!s->page(size).find("chapter") && s->page(size).find("who"));
+    }
+    // Told by the level, and only once.
+    Parlour r;
+    CHECK(r.begin(rig::entity("table", "idMiniGameVolume_RCG", rig::at(60, 0, 0) + "playerUsable = false;\n") + rig::entity("explains", "idTarget_ShowGui", "targets = { num = 1; item[0] = \"table\"; }\n")));
+    r.assets.strings.load("{\n\"#str_swf_cardgame_tut_0\" \"How it goes\"\n}\n");
+    r.run(0.1);
+    for (const char* by : {"explains", "table"}) {
+        r.game->world().activateByName(by, r.game->world().player());
+        r.run(0.1);
+        CHECK(r.game->screen() && (r.page().find("chapter") != nullptr) == (std::string(by) == "explains"));
+        if (r.page().find("chapter")) r.press("back");
+        r.press("close");
+        CHECK(!r.game->screen());
+    }
+}
+
 TEST(a_game_of_cards_by_touch_and_by_controller) {
     Parlour r;
     CHECK(r.begin(""));

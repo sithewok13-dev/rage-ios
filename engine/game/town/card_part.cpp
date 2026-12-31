@@ -56,7 +56,9 @@ public:
         World& w = g.world();
         if (e.type == Event::Type::Died && e.entity == w.player()) return shut();  // with what is on the table
         const Entity* self = e.type == Event::Type::Signal ? w.get(e.entity) : nullptr;
-        if (!self || g.screen() || screen_) return;
+        if (!self) return;
+        if (e.text == "show gui" && e.text2.empty()) explain_ = true;
+        if (g.screen() || screen_) return;
         if (e.text == "play cards") play(g, *self);
         else if (e.text == "show gui" && e.text2 == "SHOWGUI_CARDS_PURCHASE") offer(g, *self);
     }
@@ -114,6 +116,7 @@ private:
             decks(io, decks_);
             g.story()->extras()[kStateKey] = std::move(io.bytes());
         };
+        talk.explain = std::exchange(explain_, false);
         talk.bet = self.fields.text("betSound"), talk.win = self.fields.text("winSound"), talk.lose = self.fields.text("loseSound");
         open(g, self, makeCardScreen(lib, purseOf(g), texts(g), all, uint32_t(g.rng()()), decks_, std::move(talk)), false);
         say("beginInteraction");
@@ -139,6 +142,7 @@ private:
     std::unique_ptr<Screen> screen_;
     EntityId at_ = kNoEntity;
     bool sale_ = false, bought_ = false;
+    bool explain_ = false;  // the next game is somebody's first
     CardTable::Decks decks_;
 };
 
