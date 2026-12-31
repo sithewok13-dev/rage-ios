@@ -480,7 +480,7 @@ void Game::stepLid(float wish) {
         if (any && upright && b.z < a.z && solid.deepest(c, hit.position + Vec3{0, 0, 2}, 3, in)) hit.position.z = a.z + 1000;
         return any;
     };
-    if (l.room.step(trace) != PitSearch::State::Pit) return;
+    if (l.room.step(trace, tracesNow()) != PitSearch::State::Pit) return;
     const PitSearch room = std::exchange(l.room, {});
     if (!room.has(l.stood)) return;
     for (const Ladder& way : solids_->ladders())
@@ -569,7 +569,7 @@ void Game::stepFall(float wish) {
         if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return void(fall_.asks = false);
         fall_.pit.begin(motion_.feet);
     }
-    if (fall_.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
+    if (fall_.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, tracesNow()) == PitSearch::State::Searching) return;
     fall_.asks = false;
     if (!caught()) {
         // What seemed to be of help may be gone, or be of none: he asks again if he is still there.
@@ -606,7 +606,7 @@ void Game::stepHall(float wish) {
         if (guide_.known() && !assets_.nav.empty() && assets_.nav.findPath(motion_.feet, wayForPlace_, NavOptions(), scratch, path) && path.complete) return void(h.asks = false);
         h.pit.begin(motion_.feet, true);
     }
-    if (h.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
+    if (h.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, tracesNow()) == PitSearch::State::Searching) return;
     const bool caught = h.pit.state() == PitSearch::State::Pit && nothingHelps(h.pit.reached(), 90);
     // The search leaps somewhat higher than he does, and so onto roofs that he never gets to. Where nobody is meant to walk
     // it is made once more with leaps like his.
@@ -1060,7 +1060,7 @@ void Game::stepShutIn(float wish) {
     const auto trace = [&](Vec3 a, Vec3 b, TraceHit& hit) {
         return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit) || std::any_of(s.shut.begin(), s.shut.end(), [&](const Aabb& box) { return through(a, b, box); });
     };
-    const State found = s.room.step(trace);
+    const State found = s.room.step(trace, tracesNow());
     if (found == State::Searching) return;
     const PitSearch room = std::exchange(s.room, {});
     if (found != State::Pit) return;

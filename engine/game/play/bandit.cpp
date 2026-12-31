@@ -120,7 +120,9 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         }
     }
     // The order that starts it off says what the mission wants of it.
-    alertAtOnce_ = !e.fields.text("aiEditable.spawnSettings.initialState").empty();
+    // Some only if their group is in a fight already when they come: else they would rouse those they stand with.
+    ifRoused_ = e.fields.boolean("aiEditable.spawnSettings.onlyIfGroupAlerted");
+    alertAtOnce_ = !ifRoused_ && !e.fields.text("aiEditable.spawnSettings.initialState").empty();
     if (const auto web = assets.moves.find(lowerName(e.fields.text("aiConstants.animation.animWebs.animWebs[0]"))); web != assets.moves.end()) moves_ = web->second;
     std::string entrance = e.fields.text("aiEditable.spawnSettings.entranceAnimPath");
     if (entrance.empty()) entrance = e.fields.text("aiEditable.spawnSettings.entranceAnim");
@@ -328,6 +330,11 @@ void Bandit::show(Game& game) {
     if (e) motion_.feet = before_ = home_ = placeOf(game, *e), findPost(game, *e);
     if (e) findFloor(game);
     if (e && e->fields.boolean("aiEditable.startInDropState") && dropFrom(game, e->origin)) return;
+    if (ifRoused_ && e && e->actor && !e->actor->group.empty())
+        for (const std::unique_ptr<Bandit>& b : game.bandits()) {
+            const Entity* o = b.get() != this && b->fighting() ? game.world().get(b->entity()) : nullptr;
+            if (o && o->present() && o->actor && o->actor->group == e->actor->group) alertAtOnce_ = true;
+        }
     wasSent();
     if (alertAtOnce_ && e && !friendly_) {
         lastKnown_ = foe_.feet = game.playerFeet();

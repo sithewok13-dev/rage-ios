@@ -634,6 +634,19 @@ std::shared_ptr<const AnimWeb> People::web(const std::string& name) {
     return it->second;
 }
 
+void People::beginAll(World& world) {
+    // Also who is not there yet: that depends on how far the story is.
+    for (Person& p : people_)
+        if (world.get(p.entity_)) p.begin(*this, world);
+}
+
+void readPeople(World& level, PeopleSources sources, DeclLibrary& decls) {
+    Story story(decls);
+    People all(std::move(sources), story, decls);
+    all.enter(level);
+    all.beginAll(level);
+}
+
 void People::enter(World& world) {
     people_.clear();
     cues_.clear();

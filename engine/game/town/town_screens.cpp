@@ -265,18 +265,19 @@ protected:
         } else {
             a.actions.push_back({"sell", "Sell " + for_, "A", true});
             if (o->have > o->count) a.actions.push_back({"all", "Sell all", "X", true});
-            if (const int n = askedLater(line); n > 0) a.note = "Someone may ask you for " + std::to_string(n) + " of these later";
+            if (const int n = askedLater(line); n > 0) a.note = "Someone may ask you for " + (n == 1 ? std::string("one") : std::to_string(n)) + " of these later";
         }
         return a;
     }
-    // There are few of those in the whole game, and nothing else says that they are for more than money.
+    // There are few of those in the whole game, no shop has them, and nothing else says that they are for more than money.
     int askedLater(const std::string& item) const {
-        constexpr const char* kJob = "jobs/wasteland1/wellspring/findingfeltrite";
-        const JobState is = jobs_.state(kJob);
-        const Field* job = is == JobState::Completed || is == JobState::Failed ? nullptr : decls_.find("job", kJob);
-        if (job)
+        for (const char* const name : {"jobs/wasteland1/wellspring/findingfeltrite", "jobs/wasteland2/subwaytown/comet_bloom"}) {
+            const JobState is = jobs_.state(name);
+            const Field* const job = is == JobState::Completed || is == JobState::Failed ? nullptr : decls_.find("job", name);
+            if (!job) continue;
             for (const Field* f : job->list("edit.completion"))
                 if (sameName(f->text("inventoryDecl"), item)) return int(clampf(float(f->number("count", 1)), 0, 9999));
+        }
         return 0;
     }
     void act(const std::string&, const std::string& line, const std::string& action) override {

@@ -744,6 +744,23 @@ TEST(who_was_sent_after_the_player_sets_out_again) {
     }
 }
 
+TEST(who_comes_alarmed_only_with_his_group_does_not_rouse_it) {
+    for (const int kind : {0, 1, 2}) {  // the group is at rest; one of it fights already; one of another group does
+        Rig r({{{-800, -3000, 0}, {-780, 3000, 300}}});  // nobody sees anybody
+        const std::string aware = "initialState = \"AIOVERRIDE_FORCE_AWARENESS_OF_PLAYER\"; ";
+        const auto one = [&](const char* name, int y, const std::string& group, const std::string& how) {
+            return entity(name, "idAI2", at(-1500, y, 0) + facing(-1, 0) + "health = 50; hide = true; " + carries("weapon/pistol") + "aiEditable = { groupName = \"" + group + "\"; spawnSettings = { " + how + "} }");
+        };
+        CHECK(r.start(one("first", 0, kind == 2 ? "h" : "g", aware) + one("next", 200, "g", aware + "onlyIfGroupAlerted = true; ") + entity("wave", "idTarget_Show", target("first")) + entity("wave2", "idTarget_Show", target("next"))));
+        if (kind > 0) r.game->world().activateByName("wave", kNoEntity);
+        r.run(0.5);
+        CHECK(kind == 0 || r.bandit("first").fighting());
+        r.game->world().activateByName("wave2", kNoEntity);
+        r.run(0.5);
+        CHECK(r.bandit("next").fighting() == (kind == 1));
+    }
+}
+
 // A level lets an enemy in and shuts the gate behind it: once the player is back it must be on his side of it.
 TEST(who_came_in_by_a_gate_that_shut_does_not_go_back_behind_it) {
     for (const bool shut : {false, true}) {

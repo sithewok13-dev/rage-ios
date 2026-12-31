@@ -25,7 +25,6 @@ constexpr MTLStorageMode kOnlyInTiles = MTLStorageModeMemoryless;
 constexpr size_t kPagesPerFrame = 48;      // some 0.5 MB; with fewer the readers wait for the picture
 constexpr size_t kFirstPages = 1536;       // read before the level is shown
 constexpr uint32_t kFeedbackEvery = 6;     // frames
-constexpr NSUInteger kFeedbackScale = 8;   // of the picture's size
 constexpr NSUInteger kUniformStride = 512;
 enum { UniformsWorld = 0, UniformsViewModel = 1, UniformsFeedback = 2, UniformsCount = 3 };
 static_assert(sizeof(FrameUniforms) <= kUniformStride, "uniform blocks would overlap");
@@ -1385,9 +1384,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
         u.viewProjection = toSimd(perspectiveReversedInfinite(dynamic->viewModelFovY, aspect, near) * cam.view);
     }
     memcpy(uniforms + UniformsViewModel * kUniformStride, &u, sizeof(u));
-    // The feedback picture looks between its own pixels in turn.
-    static const Vec2 kOffsets[4] = {{-0.25f, -0.25f}, {0.25f, 0.25f}, {0.25f, -0.25f}, {-0.25f, 0.25f}};
-    const Vec2 shift = kOffsets[g.frame / kFeedbackEvery % 4];
+    const Vec2 shift = feedbackOffset(g.frame / kFeedbackEvery);
     Mat4 vp = viewProjection_;
     for (int c = 0; c < 4; ++c) {
         vp.at(0, c) += vp.at(3, c) * shift.x * 2 * float(kFeedbackScale) / float(std::max<NSUInteger>(1, width));

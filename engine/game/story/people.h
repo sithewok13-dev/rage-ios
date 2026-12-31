@@ -47,6 +47,9 @@ PeopleSources peopleFromGame(std::shared_ptr<const GameData> game, std::shared_p
                              std::function<std::string(const std::string& key)> text);
 // The md6 defs that the settlers of a level need: their own and what they hold. Not the static models among those.
 std::vector<std::string> peopleModels(const World& level, DeclLibrary& decls);
+// Reads beforehand what the people of a level begin with: their clips, webs and talks. They stay with where
+// `sources` and `decls` have them from. Else all of it would be read in the first step.
+void readPeople(World& level, PeopleSources sources, DeclLibrary& decls);
 
 // The player, as people see him.
 struct Listener {
@@ -226,6 +229,7 @@ public:
     // Finds the settlers of a level that was just loaded. The world must stay until the next enter().
     void enter(World& world);
     void step(World& world, const Listener& player);
+    void beginAll(World& world);  // only for readPeople
 
     // The one in front of the player who has something to say; kNoEntity if there is none.
     EntityId usable() const { return usable_; }

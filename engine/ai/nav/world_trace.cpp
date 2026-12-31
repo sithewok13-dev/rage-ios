@@ -126,8 +126,9 @@ void traceChunk(const BcmChunk& c, Segment& s) {
     }
 }
 
-bool trace(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, bool any, TraceHit& hit) {
+bool trace(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, bool any, TraceHit& hit, float nearer = 1) {
     hit = TraceHit{};
+    hit.fraction = nearer;
     hit.position = b;
     if (!isFinite(a) || !isFinite(b)) return false;
     Segment s(a, b - a, contents, any, &hit);
@@ -158,6 +159,10 @@ bool trace(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, bool any, T
 
 bool traceSegment(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit) {
     return trace(world, a, b, contents, false, hit);
+}
+
+bool traceSegment(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, float nearer) {
+    return trace(world, a, b, contents, false, hit, nearer);
 }
 
 // Nodes and polygons are gone through in the order in which trace() does, as of two at the same distance the first counts.
