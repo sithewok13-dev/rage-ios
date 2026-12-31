@@ -150,8 +150,9 @@ private:
         if (g().driving() || g().seated()) run(0.05f, pressed(TouchButton::Use)), run(1.5f);
         if (g().hud().remote) run(0.05f, pressed(TouchButton::Fire)), run(3);
         if (!ready(10)) odd(how + ": still busy");
+        // More is right for what "use" picks up, and for bolts that are pulled out again.
         const auto lost = [&](const char* what, int before, int now, int most) {
-            if (before - now > most || (now > before && b != TouchButton::Use)) odd(how + ": " + what + " " + std::to_string(before) + ">" + std::to_string(now));
+            if (before - now > most || (now > before && b != TouchButton::Use && gun != "weapon/crossbow")) odd(how + ": " + what + " " + std::to_string(before) + ">" + std::to_string(now));
         };
         lost("rounds", rounds0, rounds(), fired ? 12 : 0);
         lost("thrown things", thrown0, things("throwable/"), a == TouchButton::Throw || b == TouchButton::Throw);
