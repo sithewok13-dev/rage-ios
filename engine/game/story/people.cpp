@@ -154,6 +154,15 @@ static std::string routineOf(const Entity& e) {
 }
 
 // The entity came into the level, or came back.
+float heightOver(const std::function<bool(Vec3 at, float& height)>& floor, Vec3 feet) {
+    constexpr float kHalf = 12, kMost = 20;  // as wide as he is for the level; further down it is a place he was not meant for
+    float top = -1e9f;
+    for (const Vec3& d : {Vec3{0, 0, 0}, Vec3{kHalf, kHalf, 0}, Vec3{-kHalf, kHalf, 0}, Vec3{kHalf, -kHalf, 0}, Vec3{-kHalf, -kHalf, 0}})
+        if (float z; floor(feet + d, z)) top = std::max(top, z);
+    const float down = feet.z - top;
+    return down > 0 && down <= kMost ? down : 0;
+}
+
 void Person::begin(People& all, World& world) {
     const Entity& e = *world.get(entity_);
     Person fresh;
@@ -234,6 +243,27 @@ void Person::begin(People& all, World& world) {
         // Not everybody in step.
         if (player_.clip()) player_.update(player_.clip()->seconds() * float(all.rng_() % 1000) / 1000);
     }
+    setDown(all, world);
+}
+
+void Person::setDown(People& all, World& world) {
+    const Entity* e = world.get(entity_);
+    const AnimClip* c = player_.clip();
+    if (!c || !all.sources_.floor || world.get(e->bindParent)) return;
+    // Only who stands: a seat holds up whoever sits.
+    const Legs& legs = all.steps_.legs(model_->skeleton);
+    if (!legs.whole) return;
+    Pose pose;
+    std::vector<JointMatrix> joints;
+    c->sample(0, model_->skeleton, pose);
+    modelMatrices(model_->skeleton, pose, joints);
+    const auto height = [&](int joint) { return joints[size_t(joint)].m[11]; };
+    const float hip = height(legs.leg[0].hip), toe = std::min(height(legs.leg[0].toe) - legs.toeHeight[0], height(legs.leg[1].toe) - legs.toeHeight[1]);
+    if (hip < 30 || std::fabs(toe) > 4) return;
+    const float down = heightOver(all.sources_.floor, feet_);
+    if (down < 0.5f) return;
+    feet_.z -= down;
+    world.setTransform(entity_, feet_, e->axis);
 }
 
 void Person::go(int node) {
@@ -512,7 +542,18 @@ void Person::animate(People& all, float dt, const Listener& who) {
 
     const auto finished = [&](int n) { return at_ == n && way_.empty() && !gesturing_ && player_.finished(); };
     if (poseNode_ >= 0 && once_ && web_ && finished(poseNode_)) poseNode_ = -1;
-    if (walking() && walkNode_ >= 0) {
+    gone_ += (std::min(length(Vec3{feet_.x - was_.x, feet_.y - was_.y, 0}) / dt, 2 * std::max(pace_, 1.0f)) - gone_) * (1 - std::exp(-12 * dt));
+    was_ = feet_;
+    pauses_ = walking() && walkNode_ >= 0 && gone_ < (pauses_ ? 0.35f : 0.12f) * pace_ && (pauses_ || at_ == walkNode_);
+    player_.speed = 1;
+    if (pauses_ && web_ && idle_ >= 0) {
+        // Somebody is in his way. He does not tread the ground meanwhile.
+        if (at_ == walkNode_) {
+            at_ = idle_, way_.clear(), node_ = web_->node(at_).name;
+            if (std::shared_ptr<const AnimClip> c = clip(all, web_->node(at_).clip)) play(std::move(c), true, 0.25f);
+        }
+    } else if (walking() && walkNode_ >= 0) {
+        if (at_ == walkNode_ && pace_ > 0) player_.speed = clampf(gone_ / pace_, 0.35f, 1);
         if (at_ != walkNode_ && (way_.empty() || way_.back() != walkNode_)) accent_ = -1, gesturing_ = false, way_.assign(1, walkNode_);
         // Straight into it: the way through the web may take long.
         if (at_ != walkNode_ && web_) {
@@ -569,6 +610,11 @@ void Person::animate(People& all, float dt, const Listener& who) {
     const float ease = 1 - std::exp(-5 * dt);
     lookYaw_ += (yaw - lookYaw_) * ease, lookPitch_ += (pitch - lookPitch_) * ease;
     posed_ = false;
+    if (!model_ || !player_.clip() || carried_) return stance_.letGo(dt);
+    const Skeleton& skeleton = model_->skeleton;
+    legs_ = &all.steps_.legs(skeleton);
+    stance_.step(*legs_, skeleton, all.steps_.at(*player_.clip(), skeleton, player_.frame()), !(walking() && !pauses_) && player_.looping(), {feet_, yaw_}, {}, dt,
+               [&](Pose& p) { player_.pose(skeleton, p); }, all.sources_.ground);
 }
 
 // Whoever is out of view, or in a program that draws nothing, has eyes as well: whether they see the player depends on it.
@@ -596,6 +642,7 @@ const std::vector<JointMatrix>* Person::palette() {
     if (speaking_) mouth_.apply(skeleton, mouthAt(line_, inLine_), pose);
     if (!look_.empty() && std::fabs(lookYaw_) + std::fabs(lookPitch_) > 0.01f)
         turnJoints(skeleton, pose, look_, axisAngle({0, 0, 1}, lookYaw_) * axisAngle({0, 1, 0}, -lookPitch_));
+    if (legs_) stance_.apply(*legs_, skeleton, pose, {feet_, yaw_});
     modelMatrices(skeleton, pose, joints_);
     skinningPalette(skeleton, joints_, palette_);
     return &palette_;
@@ -632,6 +679,7 @@ void readPeople(World& level, PeopleSources sources, DeclLibrary& decls) {
 
 void People::enter(World& world) {
     people_.clear();
+    steps_ = {};
     cues_.clear();
     offer_.reset();
     offering_ = usable_ = board_ = kNoEntity;

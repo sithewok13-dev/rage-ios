@@ -259,6 +259,8 @@ public:
     const GameAssets& assets() const { return assets_; }
     World& world() { return *world_; }
     LevelSolids& solids() { return *solids_; }
+    // What a foot is seen to stand on, near where he is; the makers marked such places where what he walks on is another one.
+    bool groundUnder(Vec3 at, float& height) const;
     const LevelSolids& solids() const { return *solids_; }
     std::vector<std::unique_ptr<Bandit>>& bandits() { return bandits_; }
     // Sides. `mixed`: there are some here who fight each other.
@@ -693,7 +695,7 @@ private:
     // player cannot get to. Which ones those are is found out bit by bit.
     std::vector<Aabb> gatesToAvoid();
     void lookForGates(const std::vector<Aabb>& closed);
-    bool floorAt(Vec3 at, float& height) const;
+    bool floorAt(Vec3 at, float& height, uint32_t contents = kContentsSolid, float above = 60) const;
     bool hasRoom(Vec3 feet) const;
     void letGo(struct Zipline line);
     Fits wayFits() const;

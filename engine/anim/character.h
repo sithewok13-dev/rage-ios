@@ -73,6 +73,28 @@ private:
     std::map<std::string, std::shared_ptr<const AnimClip>> clips_;
 };
 
+// Twitches on top of the pose, one for every hit. Each comes on within a moment instead of at once, and so goes when the next
+// one comes before it is over.
+class Twitches {
+public:
+    // Null, or a clip that is no change to a pose: only what there is goes.
+    void hit(std::shared_ptr<const AnimClip> clip);
+    void step(float dt);
+    void add(const Skeleton& skeleton, Pose& pose) const;
+    uint32_t changes() const { return changes_; }  // another number once the pose may be another
+
+private:
+    static constexpr float kSeconds = 0.07f;  // guess: until all of it is there
+    static constexpr size_t kMost = 4;
+    struct One {
+        std::shared_ptr<const AnimClip> clip;
+        float frame = 0, share = 0;
+        bool goes = false;
+    };
+    std::vector<One> all_;
+    uint32_t changes_ = 0;
+};
+
 // Plays one clip at a time, fading from whatever was showing when the next one starts.
 class ClipPlayer {
 public:
@@ -80,6 +102,8 @@ public:
     // what the one before has come to, whether or not anybody asked for that pose: what a shot hits must not depend on what is
     // drawn. One that has not lasted for a step was never seen, and is left out.
     void play(std::shared_ptr<const AnimClip> clip, bool loop, float fadeSeconds = 0.15f);
+    // Goes to that frame of a clip that has just begun, as to keep the feet in step.
+    void seek(float frame) { frame_ = previous_ = clip_ ? clampf(frame, 0, clip_->lastFrame()) : 0; }
     // Advances time and returns the root motion of this step, in the character's space before it.
     RigidTransform update(float seconds);
     // The current pose, without root motion.

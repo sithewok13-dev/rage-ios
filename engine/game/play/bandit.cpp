@@ -189,12 +189,12 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     turnRate_ = radians(float(e.fields.number("aiConstants.movement.bodyTurnRate.maxRange", 360)));
     run_ = std::min(kRun, maxSpeed_);
     if (mutant_) {
-        // They run as their animations do, each in its own way.
+        // They run as fast as their animations do.
         std::vector<std::string> ways;
-        for (const char* w : {"combat/runforward", "combat/runforward_a1", "combat/runforward_a2", "combat/runforward_b1", "combat/runforward_b2", "combat/runforward_b3"})
-            if (!named(game, w).empty()) ways.push_back(w);
-        if (!ways.empty()) running_ = ways[size_t(e.id) % ways.size()];
-        const std::shared_ptr<const AnimClip> c = clip(game, named(game, ways.empty() ? "combat/walkforward" : running_));
+        for (const char* w : {"", "_a1", "_a2", "_b1", "_b2", "_b3", "_b4"})
+            if (const std::string way = std::string("combat/runforward") + w; !named(game, way).empty()) ways.push_back(way);
+        const std::shared_ptr<const AnimClip> c = clip(game, named(game, ways.empty() ? "combat/walkforward" : ways[size_t(e.id) % ways.size()]));
+        if (!ways.empty()) piece_ = size_t(e.id) % ways.size(), running_ = std::move(ways);
         if (c && c->seconds() > 0.1f) run_ = clampf(flat(c->endRoot().translation) / c->seconds(), 60, kMutantRun);
     }
     if (moves_)
@@ -231,6 +231,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     foe_.id = friendly_ ? kNoEntity : game.world().player();
     foe_.isPlayer = !friendly_, foe_.feet = game.playerFeet(), foe_.eye = game.playerEye(), foe_.alive = !friendly_;
     enter(game, State::Idle);
+    if (!player_.clip()) play(game, named(game, "relaxed/idle"), true, 0);  // he may be seen before his first step
 }
 
 std::shared_ptr<const AnimClip> Bandit::clip(const Game& game, const std::string& alias, size_t variation) const {
@@ -965,14 +966,18 @@ void Bandit::act(Game& game, int what) {
         play(game, named(game, where + lean + "_cycle"), true, 0.1f);
         return;
     case Act::Out: alias = named(game, where + lean + "_out"); break;
-    case Act::Blind: alias = named(game, where + (side_ > 0 ? "blindfireleft" : side_ < 0 ? "blindfireright" : "blindfireover")); break;
+    case Act::Blind: alias = named(game, where + (side_ > 0 ? "blindfireleft" : side_ < 0 ? "blindfireright" : "blindfireover"));
+        if (alias.empty()) return act(game, int(Act::Hide));  // not every weapon has them all
+        break;
     case Act::Reload:
         alias = named(game, where + "reloadclip");
+        if (alias.empty()) alias = named(game, where + "reload");
         if (alias.empty()) alias = named(game, "combat/reloadclip");
         say(game, "individualActions.reloading", 0.5f);
         break;
     case Act::Toss:
         alias = named(game, where + (side_ > 0 ? "grenadethrow_left" : "grenadethrow_right"));
+        if (alias.empty()) alias = named(game, where + (side_ > 0 ? "grenadethrowleft" : "grenadethrowright"));  // the Authority's
         say(game, "individualActions.throwGrenade");
         break;
     }
@@ -1119,7 +1124,7 @@ void Bandit::think(Game& game, float dt) {
         const Entity* node = game.world().get(patrol_[patrolAt_]);
         if (patrolWait_ > 0) {
             patrolWait_ -= dt;
-        } else if (node && flat(node->origin - motion_.feet) > 24 && inState_ < 40) {
+        } else if (node && flat(node->origin - motion_.feet) > 24 && inState_ < 40 && !(path_.points.size() > 0 && next_ >= path_.points.size() && lengthSq(pathGoal_ - node->origin) < 1)) {  // or as near as it goes
             follow(game, dt, node->origin, kWalk);
         } else {
             patrolAt_ = (patrolAt_ + 1) % patrol_.size();
@@ -1247,31 +1252,9 @@ void Bandit::think(Game& game, float dt) {
 void Bandit::animate(Game& game, float dt) {
     const bool busy = state_ == State::Dead || state_ == State::Enter || state_ == State::Traverse || (!errand_ && (state_ == State::Strike || state_ == State::Throw || state_ == State::React || (state_ == State::Cover && act_ != Act::Run)))
                       || (state_ == State::Own && order_.what == KindOrder::Do::Perform);
-    const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
-    const float speed = length(v);
-    if (!busy && reload_ <= 0) {
-        if (told_.on && orderedClip(game, speed > 25)) {
-        } else if (speed > 25) {  // off the ground too, as over an edge or down a slope
-            const float a = std::remainder(std::atan2(v.y, v.x) - yaw_, 2 * kPi);
-            const char* way = std::fabs(a) < 0.8f ? "forward" : std::fabs(a) > 2.35f ? "back" : a > 0 ? "left" : "right";
-            const bool relaxed = state_ == State::Idle && speed < 130 && !told_.ready;
-            const bool runs = mutant_ && !relaxed && !walks_ && speed >= 130 && way[0] == 'f';
-            if (state_ == State::Own && !order_.gait.empty()) play(game, order_.gait + (speed < 130 || order_.low ? "/walk" : "/run") + way, true);
-            else if (limps_ && !relaxed && speed >= 100 && way[0] == 'f') play(game, limping_, true);
-            else play(game, runs ? named(game, running_) : named(game, std::string(relaxed ? "relaxed/walk" : speed < 130 || walks_ ? "combat/walk" : "combat/run") + way), true);
-            // Keep the feet in step with the ground.
-            if (const AnimClip* c = player_.clip(); c && c->seconds() > 0) {
-                const float natural = flat(c->endRoot().translation) / c->seconds();
-                player_.speed = natural > 10 ? clampf(speed / natural, 0.5f, 2) : 1;
-            }
-        } else if (state_ == State::Idle) {
-            play(game, !routine_.empty() ? routine_ : stowed_ && clip(game, "hands/relaxed/idle") ? "hands/relaxed/idle" : named(game, "relaxed/idle"), true, 0.3f);
-        } else {
-            const bool spins = state_ == State::Own && order_.what == KindOrder::Do::Stand && order_.spin != 0 && !order_.spinClip.empty();
-            play(game, spins ? order_.spinClip : state_ == State::Own && !order_.gait.empty() ? order_.gait + "/idle" : named(game, "combat/idle"), true);
-        }
-    }
+    gait(game, busy, dt);
     const RigidTransform moved = player_.update(dt);
+    bringFeet();
     if (state_ == State::Enter || state_ == State::Traverse) {
         moveOn(game, moved);
     } else if (told_.on && state_ == State::Idle) {
@@ -1294,16 +1277,14 @@ void Bandit::animate(Game& game, float dt) {
         const LevelSolids::Query solid(game.solids(), mover_, entity_);
         motion_.feet = slideCapsule(solid, tuning_.capsule, motion_.feet, d, true, tuning_.minGroundZ, nullptr);
     }
-    if (pain_) {
-        painFrame_ += dt * float(std::max(1, pain_->framesPerSecond()));
-        if (painFrame_ > pain_->lastFrame()) pain_ = nullptr;
-    }
+    twitches_.step(dt);
     kick_ = std::max(0.0f, kick_ - 8 * dt);
     const bool aiming = state_ == State::Shoot || state_ == State::Own || state_ == State::Notice || state_ == State::Throw || (state_ == State::Cover && act_ == Act::Fire);
     const Vec3 to = foe_.eye - eye();
     const float pitch = aiming ? clampf(std::atan2(to.z, flat(to)), -0.9f, 0.9f) : 0;
     aimPitch_ += (pitch - aimPitch_) * (1 - std::exp(-8 * dt));
     events(game);
+    runOn(game);
     posed_ = false;
     feelTrunk();
 }
@@ -1380,7 +1361,7 @@ void Bandit::step(Game& game, float dt) {
     if (sits_) {
         inState_ += dt;
         player_.update(dt);
-        if (pain_ && (painFrame_ += dt * float(std::max(1, pain_->framesPerSecond()))) > pain_->lastFrame()) pain_ = nullptr;
+        twitches_.step(dt);
         if (model_) events(game);
         posed_ = false;
         game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
@@ -1444,6 +1425,7 @@ void Bandit::step(Game& game, float dt) {
     if (plunge_ > kFallsForGood) return plunge_ = 0, game.world().damage(entity_, 1e6f, kNoEntity);
     actual_ = flat(motion_.feet - before_) / dt;
     animate(game, dt);
+    holdFeet(game, game.world().get(entity_), dt);
     game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
 }
 
@@ -1481,11 +1463,8 @@ void Bandit::checkFloor(Game& game) {
 void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
     if (dead()) return;
     const bool front = std::cos(std::remainder(yawTo(motion_.feet, from) - yaw_, 2 * kPi)) >= 0;
-    if (where && !where->painGroup.empty()) {
-        pain_ = clip(game, weapon_.animPrefix + "/pain/twitch/" + (front ? "front/" : "back/") + where->painGroup, size_t(game.rng()() % 3));
-        if (pain_ && !pain_->additive()) pain_ = nullptr;
-        painFrame_ = 0;
-    }
+    if (where && !where->painGroup.empty())
+        twitches_.hit(clip(game, weapon_.animPrefix + "/pain/twitch/" + (front ? "front/" : "back/") + where->painGroup, size_t(game.rng()() % 3)));
     aimTime_ = 0;
     pause_ = std::max(pause_, 0.35f);
     answers_ = kAnswersFor;
@@ -1541,8 +1520,9 @@ void Bandit::die(Game& game, Vec3 from) {
     if (stands_) sits_ = stands_ = false;
     say(game, "painAndDeath.death");
     if (!model_) return;
-    if (sits_ && !death_.empty()) return pain_ = nullptr, play(game, death_, false, 0.12f);
-    if (const char* cramp = shockDeath(game)) return pain_ = nullptr, play(game, cramp, false, 0.08f);
+    twitches_.hit(nullptr);
+    if (sits_ && !death_.empty()) return play(game, death_, false, 0.12f);
+    if (const char* cramp = shockDeath(game)) return play(game, cramp, false, 0.08f);
     // Any that fits the side; if there is none, any at all. Running, one for that.
     const bool moves = flat(motion_.velocity) > 120, falls = !stiff_ && Ragdoll::fits(model_->model.skeleton);
     std::vector<const DeathClip*> fits, running;
@@ -1556,7 +1536,6 @@ void Bandit::die(Game& game, Vec3 from) {
     if (!running.empty()) fits = std::move(running);
     if (fits.empty())
         for (const DeathClip& d : model_->deaths) fits.push_back(&d);
-    pain_ = nullptr;
     if (!fits.empty()) play(game, fits[game.rng()() % fits.size()]->alias, false, 0.12f);
 }
 
@@ -1582,7 +1561,7 @@ void Bandit::pose() {
     Posed now;
     now.doll = doll_.active(), now.dead = state_ == State::Dead;
     if (now.doll) now.yaw = yaw_, now.feet = motion_.feet;
-    else now.moves = player_.changes(), now.pain = pain_.get(), now.painFrame = pain_ ? painFrame_ : 0, now.up = aimPitch_ + 0.12f * kick_;
+    else now.moves = player_.changes(), now.twitch = twitches_.changes(), now.up = aimPitch_ + 0.12f * kick_, now.twist = feet_.twist(), now.under = under_, now.stride = under_ > 0 ? stride_.changes() : 0, now.held = stance_.changes();
     if (posed_ && now == posedOf_) return;
     posed_ = true, posedOf_ = now;
     const Skeleton& skeleton = model_->model.skeleton;
@@ -1593,15 +1572,12 @@ void Bandit::pose() {
         skinningPalette(skeleton, joints_, palette_);
         return;
     }
-    player_.pose(skeleton, pose_);
-    if (pain_) {
-        Pose twitch;
-        pain_->sample(painFrame_, skeleton, twitch);
-        addPose(pose_, twitch, 1);
-    }
+    legPose(pose_);
+    stance_.apply(model_->steps.legs(skeleton), skeleton, pose_, {motion_.feet, yaw_});
+    twitches_.add(skeleton, pose_);
     if (!lips_.empty()) mouth_.apply(skeleton, lips_, pose_);
     const float up = now.up;
-    if (!now.dead && std::fabs(up) > 0.01f && !model_->aim.empty())
+    if (std::fabs(up) > 0.01f && !model_->aim.empty())
         turnJoints(skeleton, pose_, model_->aim, axisAngle({0, 1, 0}, -up));
     modelMatrices(skeleton, pose_, joints_);
     skinningPalette(skeleton, joints_, palette_);

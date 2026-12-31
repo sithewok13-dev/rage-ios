@@ -251,6 +251,58 @@ TEST(player_fades_between_clips) {
     CHECK_NEAR(pose[2].translation.x, 7, 0);
 }
 
+// What a hit changes is counted from how that ends, and the root is none of it.
+TEST(a_change_ends_where_it_began) {
+    AnimClip clip;
+    std::string error;
+    CHECK(clip.parse(makeClip(), error));
+    const Skeleton s = makeSkeletonOf3();
+    Pose first, end, change;
+    clip.sample(0, s, first), clip.sample(clip.lastFrame(), s, end);
+    sampleChange(clip, clip.lastFrame(), s, change);
+    for (const JointPose& j : change) CHECK(length(j.translation) < 1e-5f && std::fabs(j.rotation.w) > 0.99999f);
+    sampleChange(clip, 0, s, change);
+    CHECK(length(change[0].translation) == 0);
+    for (size_t i = 1; i < s.size(); ++i) CHECK(length(change[i].translation - (first[i].translation - end[i].translation)) < 1e-5f);
+}
+
+TEST(a_twitch_comes_and_goes_without_a_jump) {
+    auto plus = std::make_shared<AnimClip>(), whole = std::make_shared<AnimClip>();
+    std::string error;
+    CHECK(plus->parse(makeClip(1), error) && whole->parse(makeClip(), error));
+    const Skeleton s = makeSkeletonOf3();
+    const auto off = [&](const Pose& a, const Pose& b) {
+        float most = 0;
+        for (size_t i = 0; i < a.size(); ++i) most = std::max({most, length(a[i].translation - b[i].translation), 2 * std::acos(std::min(1.0f, std::fabs(dot(a[i].rotation, b[i].rotation))))});
+        return most;
+    };
+    Pose change, all = s.bind;
+    sampleChange(*plus, 0, s, change);
+    addPose(all, change, 1);
+    const float full = off(all, s.bind);
+    CHECK(full > 0.01f);
+    Twitches t;
+    t.hit(nullptr), t.hit(whole), t.step(0.01f);  // neither is one
+    Pose last = s.bind;
+    t.add(s, last);
+    CHECK(off(last, s.bind) == 0 && t.changes() == 0);
+    t.hit(plus);
+    float most = 0;
+    for (int i = 0; i < 400; ++i) {
+        if (i == 6) t.hit(plus);
+        if (i == 9) t.hit(nullptr);
+        t.step(0.005f);
+        Pose now = s.bind;
+        t.add(s, now);
+        CHECK(off(now, last) < 0.3f * full);
+        most = std::max(most, off(now, s.bind)), last = now;
+    }
+    CHECK(most > 0.2f * full && off(last, s.bind) == 0);
+    const uint32_t changes = t.changes();
+    t.step(0.01f);
+    CHECK(t.changes() == changes);
+}
+
 // Shots go by the pose, so it must not matter who has asked for it before, or how often.
 TEST(the_pose_does_not_depend_on_who_has_looked) {
     AnimClip clip;

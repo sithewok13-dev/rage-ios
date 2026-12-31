@@ -90,7 +90,7 @@ bool Bandit::held(Game& game, float dt) {
     motion_.step(dt, wish_, 0, tuning_, LevelSolids::Query(game.solids(), Mover::Character, entity_));
     motion_.settle(dt);
     player_.update(dt);
-    if (pain_ && (painFrame_ += dt * float(std::max(1, pain_->framesPerSecond()))) > pain_->lastFrame()) pain_ = nullptr;
+    twitches_.step(dt);
     events(game);
     posed_ = false;
     if (shock_ > 0 && game.looks(0, 1) < 8 * dt) game.glow(chest() + Vec3{game.looks(-12, 12), game.looks(-12, 12), game.looks(-30, 30)}, 16, {0.4f, 0.65f, 1, 0.8f}, 0.12f);

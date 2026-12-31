@@ -147,6 +147,8 @@ void Person::walk(People& all, World& world, const Listener& who, float dt) {
     Vec3 to = feet_ + normalize(Vec3{d.x, d.y, 0}) * go;
     to.z += d.z * (go / far);
     if (float height; all.sources_.floor && all.sources_.floor(to, height)) to.z = height;
+    // Up a step or down one as he goes, not at once.
+    to.z = feet_.z + clampf(to.z - feet_.z, -1.5f * go - 0.1f, 1.5f * go + 0.1f);
     feet_ = to;
     world.setTransform(entity_, to, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
 }

@@ -260,7 +260,8 @@ void Game::beginStory() {
                 for (const NavPoint& p : path.points) way.push_back(p.position);
             return way;
         };
-        s.floor = [this](Vec3 at, float& height) { return floorAt(at, height); };
+        s.floor = [this](Vec3 at, float& height) { return floorAt(at, height, kContentsSolid | kContentsPlayerClip | kContentsIkClip, 30); };
+        s.ground = [this](Vec3 at, float& height) { return groundUnder(at, height); };
         people_ = std::make_unique<People>(std::move(s), story, *assets_.decls, options_.seed);
     } else {
         PeopleSources s;
@@ -2521,9 +2522,16 @@ bool Game::leaveShed() {
 }
 
 // What one can stand on, near a point that is about on the ground.
-bool Game::floorAt(Vec3 at, float& height) const {
+bool Game::floorAt(Vec3 at, float& height, uint32_t contents, float above) const {
     TraceHit hit;
-    if (!solids_->trace(at + Vec3{0, 0, 60}, at - Vec3{0, 0, 160}, kContentsSolid, hit) || hit.normal.z < 0.5f) return false;
+    if (!solids_->trace(at + Vec3{0, 0, above}, at - Vec3{0, 0, 160}, contents, hit) || hit.normal.z < 0.5f) return false;
+    height = hit.position.z;
+    return true;
+}
+
+bool Game::groundUnder(Vec3 at, float& height) const {
+    TraceHit hit;
+    if (!solids_->trace(at + Vec3{0, 0, 16}, at - Vec3{0, 0, 16}, kContentsSolid | kContentsIkClip, hit) || hit.normal.z < 0.6f) return false;
     height = hit.position.z;
     return true;
 }

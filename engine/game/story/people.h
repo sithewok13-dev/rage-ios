@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "engine/anim/character.h"
+#include "engine/anim/foot_hold.h"
 #include "engine/game/story/action_script.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/story/interactions.h"
@@ -39,9 +40,13 @@ struct PeopleSources {
     std::function<std::string(const std::string& key)> text;
     // The way for somebody on foot, with the floor at its corners; empty if there is none. Without it they go straight.
     std::function<std::vector<Vec3>(Vec3 from, Vec3 to)> way;
-    // The floor near a point.
+    // The floor near a point, for feet.
     std::function<bool(Vec3 at, float& height)> floor;
+    // And what a foot is seen to stand on.
+    std::function<bool(Vec3 at, float& height)> ground;
 };
+// How far somebody has to be let down to stand on the floor; 0 if he stands, or if there is none within reach.
+float heightOver(const std::function<bool(Vec3 at, float& height)>& floor, Vec3 feet);
 // Reads from the game's archives and the string table that `text` stands for. `model` still has to be set.
 PeopleSources peopleFromGame(std::shared_ptr<const GameData> game, std::shared_ptr<ClipLibrary> clips, DeclLibrary& decls,
                              std::function<std::string(const std::string& key)> text);
@@ -99,6 +104,8 @@ public:
     bool walking() const { return !route_.empty(); }
     bool acting() const { return acting_; }               // in a scene
     const std::string& clipName() const;  // full name of what the body is doing
+    const ClipPlayer& moves() const { return player_; }
+    const AnimatedModel* model() const { return model_; }  // null: there is none
     const std::string& pose() const { return node_; }  // node of the web, "hands_relaxed/idle3"
 
     // The skinning palette, up to date after step(). Null when there is no model.
@@ -137,6 +144,7 @@ private:
     void play(std::shared_ptr<const AnimClip> clip, bool loop, float fade);
     void animate(People& all, float dt, const Listener& who);
     void shift(People& all, World& world);
+    void setDown(People& all, World& world);  // on the floor, if the map has him in the air
     std::shared_ptr<const AnimClip> clip(People& all, const std::string& name) const;
     // people_scene.cpp
     bool act(People& all, World& world, const SceneStep& s, float seconds, const Listener& who);
@@ -190,6 +198,11 @@ private:
     // Going somewhere.
     std::vector<Vec3> route_;
     float pace_ = 0, blocked_ = 0;
+    float gone_ = 0;              // units per second that he really gets on with
+    bool pauses_ = false;         // is on his way, and held up
+    Vec3 was_;
+    FootHold stance_;
+    const Legs* legs_ = nullptr;  // in People::steps_
     int walkNode_ = -1;
     float expected_ = 0;          // seconds that takes
     std::vector<Stop> stops_;
@@ -320,6 +333,7 @@ private:
     Story& story_;
     DeclLibrary& decls_;
     std::mt19937 rng_;
+    FootSteps steps_;
     std::vector<Person> people_;
     SceneStage* others_ = nullptr;
     std::map<EntityId, bool> told_;

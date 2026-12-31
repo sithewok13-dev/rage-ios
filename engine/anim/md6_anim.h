@@ -78,6 +78,9 @@ private:
 // Root movement when playing from one frame to a later one, in the character's own space at `from`:
 // new placement = placement * rootMotion(...). If `to` < `from` the clip has wrapped round once.
 RigidTransform rootMotion(const AnimClip& clip, float from, float to);
+// What an additive clip changes, for addPose, counted from how it ends: some were made against another pose than the one they are
+// added to, and he would not come back out of them. The root stays where it is.
+void sampleChange(const AnimClip& clip, float frame, const Skeleton& skeleton, Pose& change);
 // Puts joint 0 of a sampled pose back where the clip starts, so that the character stays where it is placed.
 void removeRootMotion(const AnimClip& clip, Pose& pose);
 

@@ -101,6 +101,16 @@ struct Rig {
 
 }  // namespace
 
+TEST(who_hangs_in_the_air_is_let_down) {
+    const auto flat = [](Vec3, float& z) { return z = 96, true; };
+    CHECK_NEAR(heightOver(flat, {0, 0, 110}), 14, 1e-4f);
+    CHECK(heightOver(flat, {0, 0, 96}) == 0 && heightOver(flat, {0, 0, 90}) == 0 && heightOver(flat, {0, 0, 130}) == 0);
+    // Half over an edge the higher side carries him.
+    const auto edge = [](Vec3 at, float& z) { return z = at.x > 0 ? 100.0f : 50.0f, true; };
+    CHECK_NEAR(heightOver(edge, {-5, 0, 101}), 1, 1e-4f);
+    CHECK(heightOver([](Vec3, float&) { return false; }, {0, 0, 5}) == 0);
+}
+
 TEST(steps_of_a_scene_are_read) {
     Rig r(scene("play", "ann", {{"IgnorePlayerApproach", {}},
                                 {"Wait", {number(500)}},
