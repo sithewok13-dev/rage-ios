@@ -673,10 +673,6 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 564: One hand is enough. Easy is the best choice for that.
 - 565: On foot
 - 566: Left thumb, right thumb
-- 566: Pause button, bag
-- 566: At the top: this menu, your inventory
-- 566: Check mark, cross
-- 566: Accept a job that someone offers you, or decline it
 - 566: Walk, look around. Push the stick all the way forward to run.
 - 567: Crosshair, magnifying glass
 - 567: Fire, aim
@@ -694,6 +690,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 573: Next ammo, look closer while aiming, use the last gadget again
 - 633: A mounted gun
 - 633: Look around as on foot. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. The hand lets you leave it.
+- 566: Check mark, cross
+- 566: Accept a job that someone offers you, or decline it
+- 566: Pause button, bag
+- 566: At the top: this menu, your inventory
 - 574: In a vehicle
 - 575: The stick
 - 575: Forward: drive. Back: brake and reverse. Left and right: steer.

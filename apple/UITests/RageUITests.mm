@@ -680,7 +680,7 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-pad-help"];
     // What each button on the glass is for. On a tablet the menu ends above the lower fifth.
     [self pressAway:[self upTo:@"Buttons on the screen"]];
-    XCUIElement* const top = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Pause button, bag'"]].firstMatch;
+    XCUIElement* const top = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'Left thumb, right thumb'"]].firstMatch;
     for (int i = 0; i < 14 && !top.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.7) to:CGVectorMake(0.45, 0.4) hold:0.2];
     XCTAssertTrue(top.isHittable);
     [self screenshot:@"look-help-top"];
@@ -1271,12 +1271,17 @@ static const NSTimeInterval kPatience = 90;
     [self waitFor:@"playing" toBe:@YES];
     [NSThread sleepForTimeInterval:2];
     [self openMenu];
+    // With what comes next, a long one: it is to be read whole.
+    [self rowOf:@"Resume"];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-pause-next"];
     [self pressAway:[self rowOf:@"Help"]];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-report-3-help"];
     text = copied();
     XCTAssertTrue([text containsString:@"story)"] && [text containsString:@" s ago: at 4"], @"%@", [text substringToIndex:MIN(text.length, 2500u)]);
     XCTAssertFalse([text containsString:@"Place: no level"]);
+    XCTAssertTrue([text containsString:@"Objective: Walk to the far edge of the made-up ground, and come back before the sun goes down"]);
     [self screenshot:@"look-report-4-help-copied"];
     [files removeItemAtPath:own error:nil];
 }
