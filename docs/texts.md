@@ -666,6 +666,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 572: Bandage, melee attack
 - 573: Stack, plus and minus, tools
 - 573: Next ammo, look closer while aiming, use the last gadget again
+- 633: A mounted gun
+- 633: Look around as on foot. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. The hand lets you leave it.
 - 574: By touch, in a vehicle
 - 575: The stick
 - 575: Forward: drive. Back: brake and reverse. Left and right: steer.
@@ -687,6 +689,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 584: Next weapon, throw. Hold [RB] to choose a weapon, something to throw or a gadget, with the D-pad or the right stick.
 - 585: D-pad
 - 585: Up: bandage. Down: previous weapon. Left: next ammo, or look closer while you aim with a scope. Right: choose what to throw. Right while aiming: use the last gadget again, such as a turret.
+- 647: A mounted gun
+- 647: [RT] fires, the right stick looks around. If you fire too long it overheats: the ring in the middle turns red, and you have to wait. [Y] lets you leave it.
 - 586: Controller, in a vehicle
 - 587: [RT], [LT]
 - 587: Drive; brake and reverse
