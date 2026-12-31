@@ -404,6 +404,28 @@ TEST(mixer_smooths_what_does_not_fit_together) {
     }
 }
 
+TEST(mixer_begins_in_the_middle_of_a_wave_without_a_click) {
+    const auto step = [](const std::vector<int16_t>& pcm) {
+        AudioClip clip;
+        clip.channels = 1, clip.sampleRate = 48000, clip.frames = clip.loopEnd = uint32_t(pcm.size());
+        clip.data = pack(pcm, 1);
+        Mixer m(48000);
+        m.start(shared(std::move(clip)), ears(1, 1), false);
+        const Stereo s = render(m, 1000);
+        double worst = 0;
+        for (size_t i = 1; i < s.l.size(); ++i) worst = std::max(worst, std::fabs(double(s.l[i]) - double(s.l[i - 1])));
+        return worst;
+    };
+    std::vector<int16_t> middle(1280), hit(1280);
+    for (size_t i = 0; i < middle.size(); ++i) {
+        const double t = double(i);
+        middle[i] = int16_t(14000 * std::cos(t * 0.02));
+        hit[i] = int16_t(26000 * std::exp(-t / 200) * std::cos(t * 0.9));
+    }
+    CHECK(step(middle) < 0.04);
+    CHECK(step(hit) > 0.5);  // that one is meant
+}
+
 TEST(mixer_ends_and_stops) {
     Mixer m(48000);
     const auto clip = shared(sine(10, 10, 0.5));
@@ -482,6 +504,21 @@ TEST(mixer_low_pass) {
     const Stereo s = render(m, 48000);
     CHECK(tone(s.l, 750, 48000, 2000) > 0.25);
     CHECK(tone(s.l, 2133.0 * 48000 / 12800, 48000, 2000) < 0.015);
+}
+
+TEST(mixer_low_pass_does_not_jump) {
+    Mixer m(48000);
+    const auto clip = shared(sine(150, 88, 0.5));  // 220 Hz
+    VoiceParams muffled = ears(1, 1), open = muffled;
+    muffled.lowPassHz = 300;
+    const int voice = m.start(clip, muffled, true);
+    double worst = 0;
+    for (int i = 0; i < 8; ++i) {
+        const Stereo s = render(m, 2000 + 37 * i);
+        for (size_t n = i ? 1 : 200; n < s.l.size(); ++n) worst = std::max(worst, std::fabs(double(s.l[n]) - double(s.l[n - 1])));
+        m.setParams(voice, i % 2 ? muffled : open);
+    }
+    CHECK(worst < 0.05);  // 0.014 is the steepest of the wave itself
 }
 
 TEST(mixer_does_not_allocate_and_survives_two_threads) {
