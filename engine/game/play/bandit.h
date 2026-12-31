@@ -40,7 +40,7 @@ enum class MindControl : uint8_t { Led, Rage, None };
 struct BanditMemory {
     Vec3 home, known;  // its post, and where it last knew the player to be
     float homeYaw = 0, limp = 1;
-    bool sent = false, awake = false, hunts = false, drawn = false;
+    bool sent = false, awake = false, hunts = false, drawn = false, guards = false;
     int32_t grenades = 0;
     std::string limping;
     std::vector<uint8_t> armour;

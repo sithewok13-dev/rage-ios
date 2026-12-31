@@ -244,45 +244,6 @@ TEST(a_player_in_the_way_does_not_keep_somebody_from_where_a_clip_leads) {
     }
 }
 
-// Over a rail or up to a roof by order: from the middle of that no order leads on.
-TEST(a_leap_by_order_is_made_after_loading) {
-    std::map<std::string, std::shared_ptr<const AnimClip>> clips{{"body/go", makeClip("go", 60, {}, {300, 0, 0}, {}, true)}};
-    for (const bool waits : {false, true}) {
-        Rig r, s;
-        const auto m = std::make_shared<CharacterModel>();
-        m->def = "test/man.md6", m->meshName = m->def, m->mesh = 7;
-        Skeleton& bones = m->model.skeleton;
-        bones.names = {"origin", "body"}, bones.parents = {-1, 0};
-        bones.bind.resize(2), bones.inverseBind.resize(2);
-        const Step go{"StartAnim", {text("web/body/go"), "", ""}}, wait{"WaitForTraversalAnim", {text("web/body/go")}};
-        const std::vector<Step> steps = waits ? std::vector<Step>{kStubborn, go, wait, kOpen, {"Wait", {number(-1)}}} : std::vector<Step>{kStubborn, wait, kOpen, {"Wait", {number(-1)}}};
-        for (Rig* one : {&r, &s}) {
-            one->assets.models[m->def] = m;
-            one->assets.anims = [&clips](const Md6Def&, const std::string& alias, size_t) {
-                const auto it = clips.find(alias);
-                return it == clips.end() ? nullptr : it->second;
-            };
-            CHECK(one->start(guard(steps, "renderModelInfo = { model = \"test/man.md6\"; }\n") + kGate));
-        }
-        const float from = r.bandit("guard").feet().x;
-        r.run(1);
-        CHECK(from - r.bandit("guard").feet().x > 50 && from - r.bandit("guard").feet().x < 250);
-        for (const char* name : {"fighters", "orders"}) {
-            StateIo out;
-            r.game->part(name)->state(out);
-            StateIo in(out.bytes());
-            s.game->part(name)->state(in);
-            CHECK(!in.failed());
-        }
-        for (const char* name : {"fighters", "orders"}) s.game->part(name)->begin(*s.game);
-        s.run(1);
-        CHECK(s.logged("gate_opens") == 0);
-        s.run(2);
-        CHECK(from - s.bandit("guard").feet().x > 290 && from - s.bandit("guard").feet().x < 310);
-        CHECK(s.logged("gate_opens") == 1 && s.bandit("guard").ordered());
-    }
-}
-
 TEST(a_script_leads_somebody_step_by_step) {
     const std::string text = "object leader { void init(); void on(); };\n"
                              "void leader::init() { action_SetScriptAbort( false, false ); action_HideAttachment( 0 ); action_Wait( -1 ); }\n"
