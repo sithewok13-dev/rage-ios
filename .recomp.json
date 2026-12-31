@@ -1,0 +1,31 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "RAGE",
+  "system": "PC (Windows)",
+  "type": "port",
+  "project": "Serenity Now",
+  "status": "released",
+  "targets": [
+    "iOS"
+  ],
+  "toolchain": "C++17, Metal",
+  "approach": "A new engine, written from scratch with an AI (Claude), that reads the files of your own copy of the game; no original program code",
+  "maintainers": [
+    {
+      "name": "sithewok13-dev",
+      "link": "https://github.com/sithewok13-dev"
+    }
+  ],
+  "links": [
+    {
+      "label": "Install page",
+      "url": "https://sithewok13-dev.github.io/rage/"
+    }
+  ],
+  "tags": [
+    "iphone",
+    "ipad",
+    "touch-controls"
+  ],
+  "notes": "RAGE (2011), an early alpha. The whole single-player story with side jobs, races and Mutant Bash TV. Touch or controller. No multiplayer. Bring your own copy of the game for Windows."
+}
