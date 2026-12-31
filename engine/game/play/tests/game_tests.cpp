@@ -462,6 +462,15 @@ TEST(gun_fires_reloads_and_runs_dry) {
     for (int i = 0; i < 600; ++i) fired += g.step(dt, i % 12 == 0, false, false).fired;
     CHECK(fired == 1 + 5 && g.clip() == 0 && g.reserve() == 0);
     CHECK(g.step(dt, true, false, false).dry);
+    // The other button says so too, once for each press, and nothing is loaded.
+    for (int i = 0; i < 30; ++i) g.step(dt, false, false, false);
+    int dry = 0;
+    for (int i = 0; i < 60; ++i) {
+        const Gun::Result r = g.step(dt, false, i == 0 || i == 40, false);
+        dry += r.dry;
+        CHECK(!r.reloadStarted && !r.fired);
+    }
+    CHECK(dry == 2 && g.clip() == 0);
     // Pulling on and on does not keep a slow one from being reloaded.
     d.interval = 0.9f;
     g = Gun();

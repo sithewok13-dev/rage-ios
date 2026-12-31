@@ -1206,6 +1206,16 @@ std::vector<EntityId> World::itemsWith(EntityId id) {
     return out;
 }
 
+bool World::takingCounts(EntityId id) {
+    const Entity* const item = get(id);
+    if (!item) return false;
+    if (item->script || item->fields.boolean("triggerTargets")) return true;
+    return std::any_of(touchable_.begin(), touchable_.end(), [&](EntityId t) {
+        const Entity& e = *get(t);
+        return e.className == "idVolume_ItemGroup" && e.present() && e.clip && e.clip->touches(e.origin, e.axis, {item->origin, item->origin});
+    });
+}
+
 void World::itemTaken(EntityId id) {
     const Entity* item = get(id);
     if (!item || !item->active) return;
