@@ -69,6 +69,18 @@ TEST(packing_stays_within_its_memory) {
     for (const Texture& t : all) CHECK(t.width == 4);
 }
 
+TEST(large_textures_are_packed_in_strips) {
+    const Texture large = noise(2048, 5);
+    const Texture packed = compressTexture(large, false, BlockFormats::BC);
+    // Where strips meet, and elsewhere: a piece packed alone.
+    for (const uint32_t y : {0u, 60u, 64u, 1024u, 2044u}) {
+        std::vector<uint8_t> px(16 * 4 * 4);
+        for (uint32_t j = 0; j < 4; ++j) std::copy_n(&large.data[(size_t(y + j) * 2048 + 512) * 4], 64, &px[j * 64]);
+        const Texture piece = compressTexture(makeTextureRGBA8("", 16, 4, px), false, BlockFormats::BC);
+        CHECK(std::equal(piece.data.begin(), piece.data.begin() + 32, packed.data.begin() + std::ptrdiff_t(size_t(y / 4) * 512 + 128) * 8));
+    }
+}
+
 TEST(packing_that_is_broken_off_drops_what_waits) {
     std::atomic<int> begun{0}, ended{0};
     {

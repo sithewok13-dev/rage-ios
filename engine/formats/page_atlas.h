@@ -15,8 +15,8 @@ class VtFile;
 
 // Calls fn(i, worker) for every i below n on a few threads. Rethrows the first exception.
 // Stops early and returns false once fn returns false.
-bool parallelFor(size_t n, const std::function<bool(size_t, unsigned)>& fn);
 constexpr unsigned kMaxWorkers = 4;
+bool parallelFor(size_t n, const std::function<bool(size_t, unsigned)>& fn, unsigned most = kMaxWorkers);
 
 // An RGBA8 texture's levels compressed for the GPU: as BC1 or ETC2, with alpha as BC3 or ETC2A.
 Texture compressTexture(const Texture& rgba, bool alpha, BlockFormats formats = BlockFormats::BC);

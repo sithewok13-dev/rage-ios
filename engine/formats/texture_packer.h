@@ -9,7 +9,6 @@
 #pragma once
 #include <condition_variable>
 #include <cstdint>
-#include <deque>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -49,7 +48,9 @@ private:
         Pack pack;
     };
     void work();
-    bool ready() const { return !waiting_.empty() && (!packing_ || packing_ + waiting_.front().needs <= most_); }
+    // The largest that there is memory for, or the end. What takes long must not come last, when the others have nothing to do.
+    std::vector<Job>::iterator best();
+    bool ready() { return best() != waiting_.end(); }
     void help(std::unique_lock<std::mutex>& lock);  // by packing one, or by waiting for what others do
     void packOne(std::unique_lock<std::mutex>& lock);  // once ready()
     void stop();
@@ -57,7 +58,7 @@ private:
     const size_t most_, mostWaiting_;
     std::mutex mutex_;
     std::condition_variable more_, room_;
-    std::deque<Job> waiting_;
+    std::vector<Job> waiting_;
     std::vector<std::pair<uint32_t, Texture>> done_;
     std::vector<std::thread> threads_;
     std::exception_ptr failure_;

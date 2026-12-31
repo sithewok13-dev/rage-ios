@@ -84,9 +84,17 @@ void TexturePacker::work() {
     }
 }
 
+std::vector<TexturePacker::Job>::iterator TexturePacker::best() {
+    auto best = waiting_.end();
+    for (auto j = waiting_.begin(); j != waiting_.end(); ++j)
+        if ((!packing_ || packing_ + j->needs <= most_) && (best == waiting_.end() || j->needs > best->needs)) best = j;
+    return best;
+}
+
 void TexturePacker::packOne(std::unique_lock<std::mutex>& lock) {
-    Job job = std::move(waiting_.front());
-    waiting_.pop_front();
+    const auto at = best();
+    Job job = std::move(*at);
+    waiting_.erase(at);
     held_ -= job.holds, packing_ += job.needs, ++busy_;
     lock.unlock();
     room_.notify_all();
