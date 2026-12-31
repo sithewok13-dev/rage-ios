@@ -5601,7 +5601,7 @@ int main(int argc, char** argv) {
                     }
                 std::string reasons;
                 for (const auto& [what, n] : why) reasons += " " + what + " " + std::to_string(n) + ";";
-                std::printf("REACH %s %s %s%s%s at (%.0f %.0f %.0f):%s\n", found ? "ok" : "NOWHERE", name.c_str(), e->className.c_str(), e->active ? "" : " not there yet", e->hidden ? " hidden" : "", double(at.x), double(at.y), double(at.z), found ? "" : reasons.c_str());
+                std::printf("REACH %s %s %s%s%s at (%.0f %.0f %.0f):%s\n", found ? "ok" : "NOWHERE", name.c_str(), e->className.c_str(), e->active ? "" : " not there yet", e->hidden ? " hidden" : s.game->world().promptOf(*e) || e->className == "idDoor_Parametric" || !e->fields.text("inventoryDecl").empty() ? "" : " offers nothing now", double(at.x), double(at.y), double(at.z), found ? "" : reasons.c_str());
             }
         } else if (c == "blocks") {
             // What stands in the player's way here, apart from the level itself.
