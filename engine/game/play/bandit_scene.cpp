@@ -278,7 +278,8 @@ bool Bandit::orderedClip(Game& game, bool moves) {
 
 // Where one has to aim. Somebody who squats is not where the chest of somebody who stands would be.
 void Bandit::feelTrunk() {
-    if (!told_.on || state_ != State::Idle || told_.clip.empty() || alias_ != told_.clip || !model_) return void(trunk_.reset());
+    const std::string& does = told_.on ? told_.clip : routine_;
+    if (state_ != State::Idle || does.empty() || alias_ != does || !model_) return void(trunk_.reset());
     if (trunk_ && --trunkWait_ > 0) return;
     trunkWait_ = 6;
     pose();

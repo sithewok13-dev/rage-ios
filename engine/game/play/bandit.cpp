@@ -105,7 +105,8 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     for (const Field* a : e.fields.list("aiEditable.spawnSettings.actionScript")) {
         if (a->text("eventName") != "action_LoopAnim") continue;
         for (const Field* p : a->list("parms")) {
-            const std::string name = p->text("strVal");
+            std::string name = p->text("strVal");
+            std::replace(name.begin(), name.end(), ':', '/');
             const std::string alias = aliasOf(name);
             if (!alias.empty()) routine_ = alias;
             if (alias.empty() || !model_ || clip(game, alias)) continue;
@@ -124,6 +125,17 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     ifRoused_ = e.fields.boolean("aiEditable.spawnSettings.onlyIfGroupAlerted");
     alertAtOnce_ = !ifRoused_ && !e.fields.text("aiEditable.spawnSettings.initialState").empty();
     if (const auto web = assets.moves.find(lowerName(e.fields.text("aiConstants.animation.animWebs.animWebs[0]"))); web != assets.moves.end()) moves_ = web->second;
+    // Or he is put to a place where something is done: the first of its clips is what he does there, as with people in towns.
+    for (const std::string& t : e.targets) {
+        const Entity* const place = routine_.empty() ? game.world().find(t) : nullptr;
+        if (!place || place->className != "idActionNode" || length(place->origin - e.origin) >= 48) continue;
+        const std::vector<const Field*> does = place->fields.list("anims");
+        std::string name = does.empty() ? "" : does[0]->text("animWebNode");
+        std::replace(name.begin(), name.end(), ':', '/');
+        std::string alias = aliasOf(name);
+        if (!alias.empty() && !clip(game, alias) && moves_) alias = moves_->clipOf(name);  // most have an alias of the same name besides
+        if (!alias.empty() && clip(game, alias)) routine_ = alias;
+    }
     std::string entrance = e.fields.text("aiEditable.spawnSettings.entranceAnimPath");
     if (entrance.empty()) entrance = e.fields.text("aiEditable.spawnSettings.entranceAnim");
     // Or his script begins with it.
