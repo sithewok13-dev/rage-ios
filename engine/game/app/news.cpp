@@ -8,7 +8,7 @@ const std::vector<News>& news() {
          "December 31, 2026",
          {
              "The defibrillator is the original's: swipe for eight seconds, then tap when the light is in the ring.",
-             "The giant marks where each blow will land, and a secret room that never opened can be found.",
+             "Friends shoot at the enemies they see, and the giant marks where each blow will land.",
              "The dice, Strum and Five Finger Fillet have the original's rules, and Tombstones pays more.",
              "Mutant Bash TV pays for good aim, and a bounty for every vehicle you wreck.",
              "The ground gets sharp sooner after you turn, grass comes and goes softly, and far signs look right.",

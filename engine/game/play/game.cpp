@@ -2489,6 +2489,8 @@ void Game::handle(const Event& e) {
             hurt_ = 1;
             sinceHurt_ = 0;
             feelHit(e);
+        } else if (Bandit* const b = banditAt(e.entity)) {
+            b->resent(*this, e.other);
         }
         break;
     case Event::Type::Died:

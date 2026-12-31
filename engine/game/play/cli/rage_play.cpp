@@ -37,6 +37,7 @@
 #include "engine/game/play/deeds.h"
 #include "engine/game/play/hints.h"
 #include "engine/game/race/race_part.h"
+#include "engine/game/play/cli/company.h"
 #include "engine/game/play/cli/fall_report.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/cli/courier.h"
@@ -180,6 +181,7 @@ const char* kUsage =
     "  --shuts-after SECONDS  with --falls-behind: how soon he falls, 3 if not given; where he wakes up may hang on it\n"
     "  --keep-shuts FOLDER  with --falls-behind: a save each from before that fall and from after it, to go on from\n"
     "  --robbed SECONDS  all of what \"emptybag\" takes is taken from him so often, on foot: whatever he must do has to go without\n"
+    "  --company      for each level: how those on the player's side fare in a fight, and whom of the others he has to look for\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
     "  --faults       tells of enemies who slide, stand in a wall, shoot through closed things and the like\n"
@@ -591,7 +593,8 @@ public:
     };
     std::map<std::string, Flow> flows;
     std::string flowsOf;
-    bool ledger = false;
+    bool ledger = false, companyToo = false;
+    Company company;
     std::optional<Shown> shown;
     Deeds deeds;            // over all runs with the same file, or of this run
     std::string deedsFile;
@@ -623,6 +626,7 @@ public:
 
     bool begin(std::string& error, bool again) {
         if (ledger && game && !again) printLedger();
+        if (companyToo && game && !again) company.end();
         unsaved = 0;
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());
@@ -1465,6 +1469,7 @@ public:
         still = time() > before ? 0 : still + 1;
         credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
         if (still > 60000 && ledger) printLedger();
+        if (still > 60000 && companyToo) company.end();
         if (still > 60000 && credits && watcher) watcher->report();
         if (still > 60000 && credits && losses) printLosses();
         if (still > 60000 && credits) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
@@ -1480,6 +1485,7 @@ public:
         if (asks && steps % 7 == 0) askAll();
         if (collects > 0 && log && steps % 150 == 0) cardWays();
         if (ledger && steps % 6 == 0) account();
+        if (companyToo) company.step(*game, in, campaign ? campaign->map() : level);
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (fallsBehind && steps % 30 == 0) fallBehind();
         if (robbed > 0 && steps % size_t(robbed * kTicksPerSecond) == 0 && game->playerAlive() && !game->driving() && !game->screen()) game->emptyBag();
@@ -2285,6 +2291,7 @@ int main(int argc, char** argv) {
         else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
         else if (o == "--knows-shields") s.knowsShields = true;
         else if (o == "--ledger") s.ledger = true;
+        else if (o == "--company") s.companyToo = true;
         else if (o == "--falls-behind") s.fallsBehind = true;
         else if (o == "--shuts-within" && i + 1 < argc) s.shutsWithin = float(std::atof(argv[++i]));
         else if (o == "--shuts-of") s.shutsOnly.insert(next());
@@ -6240,6 +6247,7 @@ int main(int argc, char** argv) {
     if (s.log && s.game)
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
     if (s.ledger) s.printLedger();
+    if (s.companyToo) s.company.end();
     if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
     if (s.flashes) std::printf("flashes: at most %.1f in a second, more than 3 in %d seconds; of light alone, without what moves by itself, %.1f and %d; faint ones at most %.1f, more than 3 in %d seconds\n", double(s.flashMost), s.flashSeconds, double(s.lightMost), s.lightSeconds, double(s.faintMost), s.faintSeconds);
     if (s.watcher) s.watcher->report();

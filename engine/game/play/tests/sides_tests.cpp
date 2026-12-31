@@ -140,6 +140,33 @@ TEST(an_order_holds_a_group_at_its_place) {
     CHECK(r.bandit("bob").feet().x > 850 && r.bandit("cid").feet().x > 850);
 }
 
+TEST(a_place_for_one_class_is_taken_by_those_who_wear_it) {
+    // Bob starts beside a place of his class, which is no reason to stay when the next stage has another for him.
+    Rig r;
+    factions(r);
+    const auto hint = [](const char* name, int x, int y, const char* of) {
+        return entity(name, "idAICombatHint", at(x, y, 0) + "combatHintType = \"COMBAT_HINT_DEFENSE_POINT\"; primitive = { radius = 100; } hintClass = \"" + of + "\";");
+    };
+    const auto man = [](const char* name, int y, const char* of) {
+        return guy(name, 600, y, carries("weapon/pistol") + kGang + "aiEditable = { groupName = \"gate\"; behaviors = { combatHintClass = \"" + of + "\"; } } health = 900; ");
+    };
+    CHECK(r.start(man("bob", 300, "CLASS_B") + man("cid", -300, "CLASS_A") +
+                      entity("orders", "idEncounterGroupMgr",
+                             "groups = { num = 1; item[0] = { groupName = \"gate\"; combatStages = { num = 2;"
+                             " item[0] = { name = \"front\"; hintGroup = \"front_hints\"; rolePriorityList = { num = 1; item[0] = \"ROLE_DEFEND\"; } }"
+                             " item[1] = { name = \"back\"; stageType = \"COMBAT_STAGE_FALLBACK\"; hintGroup = \"back_hints\"; rolePriorityList = { num = 1; item[0] = \"ROLE_DEFEND\"; } } } } }") +
+                      entity("front_hints", "idAIHintGroup", aims({"h1", "h2"})) + entity("back_hints", "idAIHintGroup", aims({"h3", "h4"})) + hint("h1", 600, 350, "CLASS_B") +
+                      hint("h2", 600, -350, "CLASS_A") + hint("h3", 1000, 350, "CLASS_A") + hint("h4", 1000, -350, "CLASS_B") +
+                      entity("fall_back", "idTarget_SetGroupCombatStage", "groupName = \"gate\"; combatStage = \"back\";"),
+                  unhurt()));
+    r.run(8);
+    const auto off = [&](const char* who, Vec3 where) { return length(r.bandit(who).feet() - where); };
+    CHECK(r.bandit("bob").fighting() && off("bob", {600, 350, 0}) < 250 && off("cid", {600, -350, 0}) < 250);
+    r.game->world().activate(r.game->world().find("fall_back")->id, r.game->world().player());
+    r.run(7);
+    CHECK(off("bob", {1000, -350, 0}) < 250 && off("cid", {1000, 350, 0}) < 250);
+}
+
 TEST(no_more_than_three_fire_at_the_player_unless_the_level_wants_it) {
     for (const bool all : {false, true}) {
         Rig r;
