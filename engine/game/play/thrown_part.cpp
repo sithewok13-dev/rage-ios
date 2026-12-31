@@ -15,6 +15,7 @@ constexpr float kFalls = 1066;     // as for people
 constexpr float kFastest = 2000, kMostSpin = 12;
 constexpr float kDegrees = 30;     // from here on a script does not mean radians per second
 constexpr float kAtMost = 12;      // seconds; whatever has not come to rest by then stays where it is
+constexpr size_t kMost = 32;       // on their way at once; the oldest stays where it is for a new one. Scripts throw what the level has, they make nothing
 constexpr float kSettles = 0.6f;   // so long it takes to fall over onto its side at the end
 
 struct Thrown : Tumbling {
@@ -50,6 +51,7 @@ class ThrownPart : public GamePart {
             t.id = e.entity, t.axis = self->axis, t.gravity = kFalls, t.radius = 3;
             measure(g, *self, t);
             t.at = t.before = self->origin + self->axis.toWorld(t.middle);
+            if (all_.size() >= kMost) all_.erase(all_.begin());
             it = all_.insert(all_.end(), t);
         }
         if (flies) {
@@ -95,7 +97,7 @@ class ThrownPart : public GamePart {
         io.io(layout);
         if (layout != 1) return io.fail();
         const size_t n = io.count(all_.size(), 24);
-        if (n > 256) return io.fail();
+        if (n > kMost) return io.fail();
         all_.resize(n);
         for (Thrown& t : all_) {
             io.io(t.id), io.io(t.at), io.io(t.speed), io.io(t.spin), io.io(t.half), io.io(t.middle), io.io(t.radius), io.io(t.age);
