@@ -8,6 +8,7 @@
 // Order for one pixel: texture * colours * light, exposure, fog, grading.
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -26,14 +27,23 @@ inline Vec4 screenColor(Vec4 c) {
 // A material at this moment: its colour in screen space, and what to add to its texture coordinates.
 // `calm`: what flickers keeps close to its mean, see RenderQuality::calm.
 Vec4 colorNow(const Material& m, float time, bool calm = false);
-Vec2 shiftNow(const Material& m, float time);
+Vec4 colorNow(const MaterialMotion& m, float time, bool calm);
+Vec2 shiftNow(const Material& m, float time, bool calm = false);  // calm: a sign that hops from picture to picture takes its time
 
 // ---- Quality ------------------------------------------------------------------------------------
 
 // What a player or the app can turn down when a device is slow or hot. The settings menu keeps the level; the numbers
 // are the renderer's business.
 enum class EffectLevel : uint8_t { Low, Medium, High };
-constexpr float kCalmSwing = 0.15f;  // what is left of a flicker that is made calm (ours, not the game's)
+// What is left of a flicker that is made calm (ours, not the game's): of one all around, for everybody, and of any, for who
+// chose "Reduce flashing". With the second no flicker from black to white changes the light by a tenth of white, which is
+// what counts as a flash.
+constexpr float kCalmSwing = 0.15f, kChosenSwing = 0.04f;
+// Times to look at for the mean of the last second. Always the same ones: a spark that is shorter than the time between two
+// looks would else be in the mean at one moment and not at the next.
+constexpr int kCalmLooks = 60;
+inline float calmLook(float time, int k) { return (std::floor(time * kCalmLooks) - float(k)) / kCalmLooks; }
+constexpr float kCalmHops = 0.25f;  // of the speed of a sign: the fastest goes through its pictures once a second instead of four times
 
 struct RenderQuality {
     bool grading = true;          // colour settings of the level; some twenty instructions for every pixel

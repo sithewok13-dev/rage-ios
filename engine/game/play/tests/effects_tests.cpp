@@ -315,6 +315,9 @@ TEST(a_lamp_blinks_as_its_material_says) {
         CHECK_NEAR(double(red(turn + 0.1)), double(steady), 1e-4);
         CHECK(red(turn + 0.4) == 0);
     }
+    // For who wants less flashing it hardly does.
+    p.calm = true;
+    CHECK(red(5.1) > red(5.4) && red(5.1) - red(5.4) < 0.07f * steady && red(5.4) > 0.4f * steady);
 }
 
 TEST(shots_in_quick_succession_flash_less) {

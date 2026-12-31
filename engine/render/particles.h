@@ -93,6 +93,7 @@ struct ParticlePlay {
     float largest = 1e9f;                // stages whose pictures get larger than this are left out
     float longest = 0;                   // nothing narrow is drawn longer than that; 0: as long as it is
     const SunMap* sun = nullptr;         // for ParticleStage::inShade; null: everything is in the sun
+    bool calm = false;                   // lamps hardly blink, see RenderQuality::calm
 };
 size_t drawParticles(const ParticleDef& def, const ParticlePlay& play, DynamicFrame& frame);  // how many
 
@@ -125,7 +126,7 @@ public:
     // What it gives back is only for filling in Sprite::over; null if there is no such material.
     Sprite* mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn);
     void update(float dt);
-    void draw(DynamicFrame& frame, const SunMap* sun = nullptr) const;
+    void draw(DynamicFrame& frame, const SunMap* sun = nullptr, bool calm = false) const;
     void clear() { running_.clear(), marks_.clear(); }
     size_t running() const { return running_.size(); }
     size_t marks() const { return marks_.size(); }

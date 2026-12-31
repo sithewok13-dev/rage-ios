@@ -1102,7 +1102,7 @@ struct MetalRenderer::Pass {
         if (index != material) {
             material = index;
             MaterialUniforms u{};
-            const Vec2 shift = shiftNow(m, r.time_);
+            const Vec2 shift = shiftNow(m, r.time_, r.quality_.calm);
             u.shift[0] = shift.x, u.shift[1] = shift.y;
             u.baseColor = v4(colorNow(m, r.time_, r.quality_.calm)), u.virtualRect = v4(m.virtualRect);
             u.reflection = v4(screenColor(m.reflection), m.water), u.mirror = v4(screenColor(m.mirror)), u.grazing = v4(m.grazing), u.grazingShine = v4(m.grazingShine);

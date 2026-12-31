@@ -252,6 +252,7 @@ private:
         MaterialMotion m;
         m.across = readMotion(decl, "smatrix" + number, {1, 0, 0, 0}, tables), m.down = readMotion(decl, "tmatrix" + number, {0, 1, 0, 0}, tables);
         if (colored) m.color = readMotion(decl, "color", {1, 1, 1, 1}, tables), m.colored = m.color.moves();
+        m.hops = hops(m.across) || hops(m.down);
         if (m.across.moves() || m.down.moves() || m.colored) scene_.materials[material].motion = std::make_shared<MaterialMotion>(std::move(m));
     }
 
