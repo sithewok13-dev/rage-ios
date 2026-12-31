@@ -1730,6 +1730,14 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([_app.buttons[@"Help"] waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(![files fileExistsAtPath:zip] && [[NSData dataWithContentsOfFile:file] isEqual:good]);
 
+    // One of several zips is not whole, and the game lacks something: that is told, and it goes on without it.
+    XCTAssertTrue([files removeItemAtPath:file error:nil] && [NSData.data writeToFile:[own stringByAppendingPathComponent:@"Part 2.zip"] atomically:YES]);
+    [self launch:@[ @"-RageTestDocuments", own, @"-RageTestFolder", own ]];
+    XCTAssertTrue([text(@"“Part 2.zip” cannot be used: it is not complete") waitForExistenceWithTimeout:kPatience]);
+    told(@"The game is not complete", @"18-zip-beside");
+    [self pressAway:_app.buttons[@"Continue without it"]];
+    XCTAssertTrue([_app.buttons[@"Help"] waitForExistenceWithTimeout:kPatience]);
+
     // And on what stands for a drive. The app is closed in the middle of it.
     put(nil, present);  // where it is unpacked to
     [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present, @"-RageTestSlow", @"YES" ]];
@@ -1737,9 +1745,11 @@ static const NSTimeInterval kPatience = 90;
     press(@"Unpack it", @"Unpacking your game");
     [NSThread sleepForTimeInterval:2];
     [_app terminate];
+    XCTAssertTrue([NSData.data writeToFile:[chosen stringByAppendingPathComponent:@"Part 2.zip"] atomically:YES]);
     [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestGame", present ]];
     XCTAssertTrue([_app.staticTexts[@"Continue copying your game?"] waitForExistenceWithTimeout:kPatience]);
     press(@"Continue", @"Unpack your game?");
+    XCTAssertTrue([text(@"“Part 2.zip” cannot be used: it is not complete") waitForExistenceWithTimeout:kPatience]);
     told(@"Unpack your game?", @"14-zip");
     [self pressAway:_app.buttons[@"Unpack it"]];
     [self pressAway:[self rowOf:@"Help"]];

@@ -530,9 +530,9 @@ void Menu::build() {
     case MenuPage::NotHere: {
         title_ = "Not on this device yet";
         const bool now = !facts_.campaign || facts_.canSave;
-        add(action("Choose the game's folder", Do::CopyMore, now ? "On the drive or the computer. Only what is missing is copied. Your saved games stay" : "Not now: your game cannot be saved. Try again when things are quiet"));
+        add(action("Choose the game's folder", Do::CopyMore, now ? "On the drive or the computer, or the folder with the zip. Only what is missing is copied. Your saved games stay" : "Not now: your game cannot be saved. Try again when things are quiet"));
         rows_.back().enabled = now, rows_.back().primary = now;
-        add(text("", "To copy by hand, open the Files app, then " + appFolder(facts_.device) + ", then the game's folder. Put the files in the same places as on the computer."));
+        add(text("", "To copy by hand, open the Files app, then " + appFolder(facts_.device) + ", then the game's folder. Put the files in the same places as on the computer. A zip goes next to that folder: the app unpacks it."));
         const auto group = [&](const char* name, const auto& is) {
             bool any = false;
             for (const MenuFacts::Place& p : facts_.notHere) {

@@ -22,6 +22,7 @@ constexpr float kPause = 0.6f;     // between two
 constexpr float kStale = 40;       // one that waited so long for its moment is no longer of use
 constexpr float kSimple = 12;      // the longest for one line about a button
 constexpr float kHurt = 0.5f;      // of the full health: time to speak of bandages
+constexpr const char* kSaveHint = "wl1/ghost/save";  // the data's says to save early and often
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
 // One of ours: nearly all the rounds in the Authority's prison are for a gun that nobody has to have by then.
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
@@ -143,12 +144,13 @@ const struct {
     {"new/dossier", "The inventory button (bag) shows your jobs and what you carry.", "[Options] shows your jobs and what you carry."},
     // Here nothing has to be pressed for it.
     {"wl1/ghost/loot", "Walk over dead enemies to search them. They carry ammo, money and things to sell.", "Walk over dead enemies to search them. They carry ammo, money and things to sell."},
+    {kSaveHint, "The game saves by itself when things are quiet. You can also save in the menu: press the pause button (two bars).", "The game saves by itself when things are quiet. You can also save in the menu."},
     {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button (slanted arrow) throws one. Shops sell more.", "You have wingsticks now. [LB] throws one. Shops sell more."},
     {"wl1/outrigger/ammo_types", "You can now use stronger ammo in your pistol. The ammo button (stack) switches between the two kinds.", "You can now use stronger ammo in your pistol. D-pad left switches between the two kinds."},
     {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. While you aim, the scope button (plus and minus) zooms in.", "The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in."},
 };
-// To save early and often, when the app does it by itself; a question that the settings answer; a shop on the internet.
-constexpr const char* kNotOurs[] = {"wl1/ghost/save", "wl1/intro/invert_question", "wl1/sewer_dlc"};
+// A question that the settings answer; a shop on the internet.
+constexpr const char* kNotOurs[] = {"wl1/intro/invert_question", "wl1/sewer_dlc"};
 
 class HintLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId activator) override {
@@ -251,6 +253,7 @@ private:
         const std::string name = lowerName(wanted);
         Hint h;
         if (name.empty() || seen_.count(name) || !readHint(g.assets(), name, h)) return;
+        if (name == kSaveHint && !g.story()) return;  // nothing is saved there
         if (name == kLockHint)
             if (const std::string how = howToMake(g, kGrinder, false); !how.empty()) h.touch = "This lock needs a lock grinder. " + how, h.pad = "This lock needs a lock grinder. " + howToMake(g, kGrinder, true);
         want(g, std::move(h));

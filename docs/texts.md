@@ -14,6 +14,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 42: about an hour
 - 53: This copy of the game is not complete
 - 55: Or copy what is there now, and the rest later.
+- 57: The main part of the game is missing
+- 58: The zip here has only some of the game's files. If your game is in several zips, put all of them into one folder, and choose that folder. If it is only one, make it again, of the whole folder “RAGE”.
 - 58: missing or only partly there, so you cannot play some places. It is best to repair that first, then check again.
 - 59: Or copy what is there now, and the rest later.
 - 60: The files:
@@ -28,6 +30,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 78: The rest of the game:
 - 78: The game:
 - 79: Free on this device:
+- 85: If the zip is on this iPhone, you can also move it to a drive, and choose the folder there. Then it takes up no space here.
+- 93: When it is done, the app does not need the zip anymore, and you can delete it.
 - 81: Please free up
 - 81: for the first part
 - 81: , then check again. Large apps and videos are listed in the Settings app under General,
@@ -48,9 +52,9 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 97: The sewers were an extra part of the game. This copy does not have them. You can play everything else.
 - 103: You need your own copy of RAGE from 2011, the version for Windows. This app does not come with the game.
 - 104: Put the folder “RAGE” on a USB drive and plug it into this
-- 104: . Then choose it here: open the folder and tap “Open” at the top.
+- 104: . Then choose it here. If you do not see the drive, tap “Browse”. Open the folder and tap “Open” at the top.
 - 105: The app copies 10 to 15 GB, and first says how long that takes.
-- 106: No drive, or a zip? “How do I get the files?” has every way.
+- 106: A zip works too: choose the folder it is in. No drive? “How do I get the files?” has every way.
 - 115: The game is
 - 115: on this device
 - 115: in this folder
@@ -65,7 +69,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 121: The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.  Wait until that is done, then check again. If it was already done, you can repair the game.
 - 122: What was found:
 - 126: There is a folder for the game on this device, but the game is not in it. It must have the folder “base” inside, with the file “gameresources.resources”.
-- 127: If you are copying it by hand, wait until that is done, then choose “Check again”. Or choose the game's folder on the drive or the computer, and the app copies it.
+- 127: If you are copying it by hand, wait until that is done, then choose “Check again”. If it is in several zips, put all of them here. Or choose the game's folder on the drive or the computer, and the app copies it.
 - 132: check again
 - 132: choose the folder again
 - 133: You need RAGE from 2011 for Windows, for example from Steam.
@@ -120,7 +124,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 186: anymore. If you do not need
 - 186: either, the app can delete
 - 186: . This cannot be undone.
-- 193: The zip and the unpacked game must fit on this device at the same time. If that is too much, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.
+- 190: “…” cannot be used:
+- 191: And … more.
+- 192: If the game is in it, put a good one there first, then check again.
+- 193: The zip and the unpacked game must fit on this device at the same time. Delete what you do not need, then try again. If that is not enough, put the zip on a drive instead, delete it here, and choose the folder on the drive with “Choose the game's folder”.
 - 198: The app cannot reach the folder with the game anymore. Plug in the drive, or make sure that the computer is awake and on the same network. Then choose “Try again”.
 - 199: What is already copied stays. If it still does not work, open the folder in the Files app once, or choose it again here.
 - 203: The drive or the computer has not answered for
@@ -163,6 +170,8 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 318: its files could not be written
 - 357: it could not be opened
 - 361: __MACOSX/
+- 380: it is still downloading, or the download stopped too early
+- 390: it is still in iCloud or another online storage. In the Files app, touch and hold it and choose “Download Now”
 
 **apple/Sources/GameImport.mm**
 
@@ -218,7 +227,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 1115: The game is not here yet
 - 1115: The game is not here yet
 - 1126: To play the story from the start:
-- 1154: Keep the app open. This happens once.
+- 1154: Keep the app open. If it stops, it continues when you open the app again.
 - 1200: Looking at the folder
 - 1200: One moment.
 - 1210: The folder is out of reach
@@ -266,7 +275,7 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 1381: Delete the zip
 - 1381: Delete the zips
 - 1386: Continue copying your game?
-- 1386: It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.  First connect the drive, or make sure that the computer is awake.
+- 1386: It is not complete yet. A copy stops when the app is closed or the screen is locked. What is already here stays, and the copy continues from there.  If the game is on a drive, connect it first. If it is on a computer, make sure that it is awake.
 - 1387: Continue
 - 1388: Not now
 - 1390: Do not ask again
@@ -605,10 +614,10 @@ Where a text is put together from pieces, the pieces follow each other. Made by 
 - 476: Nothing that happens here is saved. Your saved games stay as they are.
 - 479: Not on this device yet
 - 481: Choose the game's folder
-- 481: On the drive or the computer. Only what is missing is copied. Your saved games stay
+- 481: On the drive or the computer, or the folder with the zip. Only what is missing is copied. Your saved games stay
 - 481: Not now: your game cannot be saved. Try again when things are quiet
 - 483: To copy by hand, open the Files app, then
-- 483: , then the game's folder. Put the files in the same places as on the computer.
+- 483: , then the game's folder. Put the files in the same places as on the computer. A zip goes next to that folder: the app unpacks it.
 - 489: Only part of this file is here. Copy it again
 - 492: Your job leads there
 - 493: The first part of the game
@@ -766,7 +775,7 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 9: 1. Install RAGE with Steam. Right-click it: Manage, Browse local files.
 - 9: 2. Copy the folder that opens, “RAGE”, to the drive. It needs about 23 GB of free space.
 - 9: 3. Plug it in here; a Lightning port needs an adapter with power. “Add your game files”, “Choose the game's folder”.
-- 9: 4. Open “RAGE” on the drive and tap “Open” at the top.
+- 9: 4. If you do not see the drive, tap “Browse”. Open “RAGE” on it and tap “Open” at the top.
 - 9: 5. Keep the app open until the copy is done; it says how long that takes. Then tap “New game”.
 - 9: What you need
 - 10: Nothing leaves this
@@ -785,13 +794,13 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 17: With a drive
 - 17: Copy the folder “RAGE” to a USB drive with about 23 GB of free space, and plug it into this
 - 17: . Most drives work as they are. If this
-- 17: does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”, open the folder “RAGE” on the drive and tap “Open” at the top. The app takes only what it needs.
+- 17: does not show yours, format it as exFAT on the computer. That deletes everything on it. Here, choose “Add your game files”, then “Choose the game's folder”. If you do not see the drive, tap “Browse”. Open the folder “RAGE” on it and tap “Open” at the top. The app takes only what it needs.
 - 17: If the port here is Lightning and not USB-C, you need an adapter such as Apple's Lightning to USB 3, with a charger plugged into it.
 - 18: From a shared folder
 - 18: Share the folder on your computer. In the Files app, tap Browse, then the button with three dots, then Connect to Server. After that, choose the folder here, the same way as on a drive. It takes longer than a drive.
 - 19: As a zip
-- 19: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: on a drive, choose the folder that the zip is in. Or put the zip into the app's folder: in the Files app, open
-- 19: . Then you need free space for both the zip and the game, up to about 40 GB. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device.
+- 19: A zip of the folder is fine too, made by Windows or a Mac, with any name. The app unpacks it: choose the folder that the zip is in, on a drive or on this iPhone, such as Downloads. If the game is in several zips, put all of them into one folder. Or put them into the app's folder: in the Files app, open
+- 19: . A zip on this iPhone and the game both need free space, up to about 40 GB. When the game is unpacked, you can delete the zip. Unpack other kinds, such as 7z or rar, on the computer. We have tried a zip on a real device.
 - 20: With a cable
 - 20: Connect this
 - 20: to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this
@@ -1226,6 +1235,8 @@ The page under "Help" is [THIRD_PARTY.md](../THIRD_PARTY.md), word for word but 
 - 139: [Options] shows your jobs and what you carry.
 - 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
 - 141: Walk over dead enemies to search them. They carry ammo, money and things to sell.
+- 142: The game saves by itself when things are quiet. You can also save in the menu: press the pause button (two bars).
+- 142: The game saves by itself when things are quiet. You can also save in the menu.
 - 142: You have wingsticks now. The throw button (slanted arrow) throws one. Shops sell more.
 - 142: You have wingsticks now. [LB] throws one. Shops sell more.
 - 143: You can now use stronger ammo in your pistol. The ammo button (stack) switches between the two kinds.

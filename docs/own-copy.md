@@ -72,6 +72,7 @@ Other editions may have other patches or languages; the tool lists what it finds
 | the whole Steam folder, or a folder around it | found up to two folders further in; only what is needed is copied |
 | only `base/`, or the `.pages` in the wrong folder | says which folder is missing, or which one to move |
 | a zip by Windows, a Mac or anything else, under any name | unpacked by the app (stored or deflate, also beyond 4 GB): from a chosen folder, or from the app's own. There it stays until the player says otherwise: the app asks about every zip, and before it deletes one it reads all that came from it once more. `mp/`, programs and `__MACOSX` are left out |
+| several zips, one of them missing, half downloaded, or still in iCloud | the others are unpacked; the one that cannot be used is named, with why. In the app's own folder only while the game lacks something. Without the main archive the app says that all zips belong in one folder |
 | a zip with a password, or packed in another way; 7z, rar, a disc image, an installer | named, with what to do on the computer |
 | half a file or half a zip | named; copying again goes on from there |
 | files that are only in iCloud or the like | counted, with how to load them in the Files app |

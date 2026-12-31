@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "engine/formats/wrong_folder.h"
+#include "engine/formats/zip_unpack.h"
 
 namespace rage::app {
 
@@ -23,6 +24,7 @@ struct CopyFacts {
     std::vector<std::string> missing;       // of them, those that the folder does not have
     std::vector<std::string> partly;        // and among these, those that are only there in part
     bool zip = false;                       // it is packed, and has to be unpacked all at once
+    std::vector<UselessZip> useless;        // beside those that are unpacked
     bool noPictures = false;                // not one of the files with the pictures is there
     std::string stray;                      // the folder where they are instead, if there is one
     uint64_t memory = 0;                    // that iOS gives the app at most; 0: not known
@@ -61,6 +63,8 @@ std::string picturesText(const std::string& stray, bool ours);
 // A zip that somebody put into the app's folder is unpacked, and takes room.
 std::string zipDoneText(size_t zips, const std::string& name, uint64_t bytes, size_t others);  // the name of the only one; files in them that are not of the game
 // One could not be unpacked, for the reason `error`.
+// The game is not complete, and beside it are zips that cannot be used.
+std::string uselessZipsText(const std::vector<UselessZip>& zips);
 std::string zipFailedText(const std::string& name, const std::string& error);
 
 // The folder with the game was there before, and is not now.

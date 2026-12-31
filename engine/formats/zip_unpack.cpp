@@ -184,6 +184,11 @@ uint64_t sizeOf(const fs::path& p) {
     return ec ? 0 : n;
 }
 
+std::string sizeInWords(uint64_t bytes) {
+    const uint64_t tenths = bytes / 100'000'000 + 1;
+    return bytes < 1'000'000'000 ? std::to_string(bytes / 1'000'000 + 1) + " MB" : std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " GB";
+}
+
 bool there(const fs::path& p, uint64_t size) {
     std::error_code ec;
     return fs::is_regular_file(p, ec) && sizeOf(p) == size;
@@ -225,8 +230,7 @@ bool unpackGameZip(const std::string& zipPath, const std::string& outDir, std::s
         room = ec ? kAskDevice : uint64_t(space.available);
     }
     if (needed && room < needed + kSpare) {
-        error = "there is not enough free space on this device. Unpacking needs " + std::to_string((needed + kSpare - room) / 1000000 + 1) +
-                " MB more";
+        error = "there is not enough free space on this device. Unpacking needs " + sizeInWords(needed + kSpare - room) + " more";
         return false;
     }
 
@@ -371,7 +375,7 @@ GameZip lookIntoZip(const std::string& zipPath, const std::string& outDir) {
     return z;
 }
 
-std::vector<std::string> findGameZips(const std::string& folder) {
+std::vector<std::string> findGameZips(const std::string& folder, std::vector<UselessZip>* useless) {
     std::vector<std::string> out;
     std::vector<fs::path> here{folder};
     size_t looked = 0;
@@ -381,14 +385,33 @@ std::vector<std::string> findGameZips(const std::string& folder) {
             std::error_code ec;
             for (fs::directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end && ++looked < 2000; it.increment(ec)) {
                 std::error_code none;
-                const std::string name = it->path().filename().string();
-                if (it->is_directory(none)) next.push_back(it->path());
-                else if (name[0] != '.' && name.size() > 4 && strcasecmp(name.c_str() + name.size() - 4, ".zip") == 0 && lookIntoZip(it->path().string(), folder).game) out.push_back(it->path().string());
+                std::string name = it->path().filename().string();
+                const bool isFolder = it->is_directory(none);
+                const auto endsWith = [&](const char* end) { return name.size() > std::strlen(end) && strcasecmp(name.c_str() + name.size() - std::strlen(end), end) == 0; };
+                const auto tell = [&](const std::string& what, const std::string& why) { if (useless) useless->push_back({what, why}); };
+                // What a browser is still at; Safari's is a folder with the zip in it.
+                const char* const loads[] = {".zip.download", ".zip.crdownload", ".zip.part", ".zip.partial"};
+                if (const auto l = std::find_if(std::begin(loads), std::end(loads), endsWith); l != std::end(loads)) {
+                    tell(name.substr(0, name.size() - std::strlen(*l) + 4), "it is still downloading, or the download stopped too early");
+                    continue;
+                }
+                if (isFolder) next.push_back(it->path());
+                const bool away = !isFolder && isPromise(it->path().string());
+                if (away && name[0] == '.') name = name.substr(1, name.size() - 8);  // ".a.zip.icloud"
+                if (isFolder || name[0] == '.' || !endsWith(".zip")) continue;
+                if (away) {
+                    tell(name, "it is still in iCloud or another online storage. In the Files app, touch and hold it and choose “Download Now”");
+                    continue;
+                }
+                const GameZip z = lookIntoZip(it->path().string(), folder);
+                if (z.game) out.push_back(it->path().string());
+                else if (!z.error.empty()) tell(name, z.error);
             }
         }
         here = std::move(next);
     }
     std::sort(out.begin(), out.end());
+    if (useless) std::sort(useless->begin(), useless->end(), [](const UselessZip& a, const UselessZip& b) { return a.name < b.name; });
     return out;
 }
 

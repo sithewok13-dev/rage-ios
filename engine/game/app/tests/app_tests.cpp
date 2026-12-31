@@ -887,6 +887,15 @@ TEST(other_ways_to_bring_the_game_are_told_in_words) {
     f.room = 1'000'000'000;
     o = copyOffer(f);
     CHECK(!o.everything && o.title == "Not enough free space" && o.body.find("free up 14.3 GB more") != std::string::npos);
+    CHECK(o.body.find("move it to a drive") != std::string::npos);
+    // One of several, or one beside them that is of no use.
+    f.room = 60'000'000'000, f.missing = {"base/gameresources.resources"};
+    o = copyOffer(f);
+    CHECK(o.everything && !o.whole && o.title == "The main part of the game is missing" && o.body.find("several zips") < o.body.find("Unpacked:") && o.body.find("Steam") == std::string::npos);
+    f.missing.clear(), f.useless = {{"b.zip", "it is not complete"}};
+    o = copyOffer(f);
+    CHECK(o.everything && !o.whole && o.title == "Unpack your game?" && o.body.find("“b.zip” cannot be used: it is not complete.\n\nIf the game is in it, put a good one there first") == 0);
+    CHECK(uselessZipsText({{"a.zip", "x"}, {"b.zip", "x"}, {"c.zip", "x"}, {"d.zip", "x"}, {"e.zip", "x"}}).find("And 2 more.") != std::string::npos);
     // Only the half of the folders, or the files in the wrong one.
     f = CopyFacts();
     f.all = f.first = 2'400'000'000, f.room = 60'000'000'000, f.files = 54, f.noPictures = true;

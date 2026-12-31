@@ -125,6 +125,12 @@ static BOOL isNamedAsOurs(NSURL* zip) { return [zip.lastPathComponent.lowercaseS
     return packs;
 }
 
++ (NSString*)uselessZips {
+    std::vector<rage::UselessZip> useless;
+    rage::findGameZips([self documents].fileSystemRepresentation, &useless);
+    return useless.empty() ? nil : [NSString stringWithUTF8String:rage::app::uselessZipsText(useless).c_str()];
+}
+
 + (NSArray<NSURL*>*)spareZips {
     NSMutableArray<NSURL*>* spare = [NSMutableArray array];
     for (NSURL* zip in zipsHere())
