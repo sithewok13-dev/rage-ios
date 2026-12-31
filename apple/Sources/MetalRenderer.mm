@@ -268,6 +268,7 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
     r->spritePipeline_ = special(spriteVertex, @"spriteFragment", MTLBlendFactorOne);
     r->waterPipeline_ = special([lib newFunctionWithName:@"waterVertex"], @"waterFragment", MTLBlendFactorSourceAlpha);
     r->filterPipeline_ = special(spriteVertex, @"filterFragment", MTLBlendFactorDestinationColor);
+    r->filteredBlackPipeline_ = special(spriteVertex, @"filteredBlackFragment", MTLBlendFactorOne);  // it goes without
     id<MTLFunction> fadeVertex = [lib newFunctionWithName:@"fadeVertex"];
     r->fadePipelines_[1] = special(fadeVertex, @"fadeFragmentTwoPasses", MTLBlendFactorOne);
     r->glowPipelines_[1] = special(spriteVertex, @"glowFragmentTwoPasses", MTLBlendFactorOne);
@@ -1184,6 +1185,10 @@ struct MetalRenderer::Pass {
             if (b.softDepth > 0) [enc setFragmentBytes:&b.softDepth length:sizeof(float) atIndex:BufferMaterial];
             [enc setFragmentTexture:b.material == kNone ? r.effects_ : g.textures[g.materials[b.material].albedoTexture] atIndex:TextureAlbedo];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:NSUInteger(b.first) * 6 vertexCount:NSUInteger(b.count) * 6];
+            if (b.filter && r.filteredBlackPipeline_) {
+                [enc setRenderPipelineState:pipeline = r.filteredBlackPipeline_];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:NSUInteger(b.first) * 6 vertexCount:NSUInteger(b.count) * 6];
+            }
             if (!(r.shares_[size_t(b.glare)] > 0) || !(r.glareStrength_ > 0)) continue;
             const float shines = r.shares_[size_t(b.glare)];
             [enc setRenderPipelineState:pipeline = r.shineSpritePipeline_];

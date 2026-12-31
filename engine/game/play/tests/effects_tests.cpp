@@ -268,6 +268,23 @@ TEST(only_the_picture_shakes) {
     CHECK(std::isfinite(most) && most < 8);
 }
 
+// The flame of somebody else's shot: its stages would go on for a second, who starts it says that it is over at once.
+TEST(what_is_started_for_a_moment_is_gone_after_it) {
+    auto d = std::make_shared<ParticleDef>();
+    std::string error;
+    CHECK(parseParticle("{\n \"stage\" {\n count 1\n material m\n time constant \"1.0\"\n sizeX constant \"5.0\"\n }\n}", {}, *d, error) && d->stages.size() == 1);
+    d->stages[0].sceneMaterial = 0;
+    const Vec3 axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    ParticleShow show;
+    show.start(d, {}, axis), show.start(d, {}, axis, 1, 0, 0.066f), show.start(d, {}, axis, 1, 0, 50);
+    show.update(0.05f);
+    CHECK(show.running() == 3);
+    show.update(0.05f);
+    CHECK(show.running() == 2);
+    show.update(d->seconds());  // never longer than it is
+    CHECK(show.running() == 0);
+}
+
 // A streak of light at a hit stays short, or an automatic gun flashes with it. What is as wide as it is high stays as it is.
 TEST(nothing_narrow_is_longer_than_it_may_be) {
     ParticleDef d;

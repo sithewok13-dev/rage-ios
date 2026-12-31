@@ -593,7 +593,15 @@ fragment float4 filterFragment(SpriteVaryings in [[stage_in]], texture2d<float> 
     return float4(c.rgb * c.a, c.a);
 }
 
-// The same for surfaces: glass.
+// Drawn after it. The game corrects the colours when all is drawn, here every pixel is as it is drawn: what a filter makes
+// black would be darker than anything else in the picture, so it gets back what black looks like at this place.
+fragment float4 filteredBlackFragment(SpriteVaryings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                      texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    const float4 c = picture.sample(repeating, in.uv) * in.color;
+    return float4(float3(finishColor(half3(0.0h), in.depth, 0, 0, frame)) * saturate(1 - c.rgb) * saturate(c.a), 0);
+}
+
+// The same as filterFragment for surfaces: glass.
 fragment half4 tintFragment(Varyings in [[stage_in]], constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
                             texture2d<half> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
     half4 c = half4(mat.baseColor) * in.color * picture.sample(repeating, in.uv);

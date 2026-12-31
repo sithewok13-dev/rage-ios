@@ -65,10 +65,10 @@ float ParticleDef::seconds() const {
     return clampf(most, 0, 30);
 }
 
-void ParticleShow::start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale, float longest) {
+void ParticleShow::start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale, float longest, float within) {
     if (!def || !isFinite(at) || !(scale > 0)) return;
     if (running_.size() >= kMostRunning) running_.pop_front();
-    const float seconds = def->seconds();
+    const float seconds = within > 0 ? std::min(within, def->seconds()) : def->seconds();
     running_.push_back({std::move(def), at, {axis[0], axis[1], axis[2]}, scale, 0, seconds, seed_ += 7919, longest});
 }
 

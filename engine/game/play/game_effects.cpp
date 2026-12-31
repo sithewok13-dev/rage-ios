@@ -40,6 +40,8 @@ constexpr Muzzle kMuzzles[] = {
 // A streak of light at a hit is there for a picture or two and comes back with each shot of an automatic gun. The pulse cannon has
 // some of ten metres, up to four flashes in a second; with this it is half a one (rage_play --flashes in a dark place).
 constexpr float kLongestAtHit = 70;
+// The duration in the effects of all guns. Two of the stages would go on for a second, and the flames of several shots stand in the air.
+constexpr float kShotLasts = 0.066f;
 constexpr uint32_t kSeen = kContentsSolid | kContentsOpaque;  // in some levels the ground one sees is not what one stands on
 constexpr size_t kMostShadows = 24;
 constexpr size_t kMostShotLights = 4;
@@ -139,7 +141,7 @@ void Game::flash(Vec3 at, float size, Vec3 direction) {
     if (!def) return effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size});
     Vec3 axis[3];
     axesAlong(direction, axis);
-    show_.start(def, at, axis, calm_ ? 0.2f : 0.4f);
+    show_.start(def, at, axis, calm_ ? 0.2f : 0.4f, 0, kShotLasts);
 }
 
 void Game::particle(const char* name, Vec3 at, Vec3 up, float scale) {
