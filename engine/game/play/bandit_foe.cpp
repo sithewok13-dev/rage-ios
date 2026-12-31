@@ -84,8 +84,8 @@ void Bandit::watchFoe(Game& game, float dt) {
             }
         // The player is who everybody else waits for.
         if (pick == kNoEntity && !machine && !friendly_) pick = world.player();
-        // From afar it has to look for him again while it fires at the place he may be at.
-        const Entity* other = game.stand() && pick != kNoEntity && pick != world.player() ? world.get(pick) : nullptr;
+        // Its orders may have it fire at a mere spot, where he may be: it has to look for him again meanwhile.
+        const Entity* other = (game.stand() || foe_.spot) && pick != kNoEntity && pick != world.player() ? world.get(pick) : nullptr;
         foeShows_ = other && length(other->origin - motion_.feet) < reach && game.solids().sees(from, other->origin + Vec3{0, 0, 60});
         if (pick != foe_.id || machine != foe_.machine) {
             foe_.id = pick, foe_.machine = machine, sees_ = false;

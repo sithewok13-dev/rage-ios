@@ -83,6 +83,18 @@ TEST(somebody_at_peace_minds_being_shot_if_he_is_the_sort) {
     }
 }
 
+TEST(an_enemy_in_sight_matters_more_than_the_spot_he_is_to_fire_at) {
+    // Behind a wall, so that the player has no part in it. The spot is behind another.
+    AllyRig r;
+    r.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{1000, -5000, 0}, {1050, 5000, 500}}, {{1300, 900, 0}, {2600, 950, 500}}}));
+    CHECK(r.start(entity("pal", "idAI2", at(1500, 0, 0) + facing(1, 0) + kSettler + "aiEditable = { groupName = \"pals\"; } health = 4000;" + carries("weapon/rifle")) +
+                  entity("guy", "idAI2", at(2100, 0, 0) + facing(-1, 0) + "faction = { myFaction = \"faction/bandits\"; } health = 120;" + carries("weapon/rifle")) +
+                  entity("orders", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"pals\"; combatStages = { num = 1; item[0] = { name = \"front\"; fakeEnemy = \"dummy\"; stayInCombat = true; } } } }") +
+                  entity("dummy", "idTarget_FakeEnemy", at(1900, 1500, 60))));
+    r.run(20);
+    CHECK(r.dead("guy") && r.logged("Damaged guy by pal") > 0);
+}
+
 TEST(friend_and_enemy_fight_each_other) {
     // Behind a wall, so that the player has no part in it.
     AllyRig r;
