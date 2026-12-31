@@ -159,6 +159,7 @@ private:
     const JointTag* hand_ = nullptr;
     std::string modelName_, heldName_;
     void hideParts(World& world);
+    bool around_ = false;    // the eye is inside him
     bool portrait_ = false;  // DynamicInstance::portrait
     uint64_t hidden_ = 0;  // parts of the model that are not to be seen; bit n + 1 for the part n
     Vec3 feet_;
@@ -279,7 +280,8 @@ public:
     // Whether this one sits on something that moves; he is drawn here then, and nowhere else.
     bool carries(EntityId entity) const { return std::any_of(people_.begin(), people_.end(), [&](const Person& p) { return p.entity_ == entity && p.carried_; }); }
     // Adds everybody who is there and what they hold. `meshOf` gives the mesh of an md6 def in the scene.
-    void draw(DynamicFrame& frame, const std::function<uint32_t(const std::string& def)>& meshOf);
+    // Whoever `eye` is inside of is left out: the player may walk through people who stand in the way, and would see them from within.
+    void draw(DynamicFrame& frame, const std::function<uint32_t(const std::string& def)>& meshOf, const Vec3* eye = nullptr);
 
 private:
     friend class Person;

@@ -3000,11 +3000,12 @@ void Game::drawAll(DynamicFrame& frame) {
         }
     }
 
+    const Vec3 eye = view().eye;
     if (people_) people_->draw(frame, [this](const std::string& def) {
         if (const auto tool = assets_.props.find(def); tool != assets_.props.end()) return tool->second;
         const CharacterModel* m = assets_.model(def);
         return m ? m->mesh : kNone;
-    });
+    }, &eye);
     const size_t people = frame.world.size();
     if (car_) {
         car_->kind->model.draw(car_->vehicle, ahead_, car_->driven, frame);

@@ -822,9 +822,14 @@ Subtitle People::subtitle() const {
     return {near->name_, subtitlePart(sources_.text ? sources_.text(near->line_.textKey) : near->line_.textKey, near->line_, near->inLine_), near->line_.sample};
 }
 
-void People::draw(DynamicFrame& frame, const std::function<uint32_t(const std::string& def)>& meshOf) {
+void People::draw(DynamicFrame& frame, const std::function<uint32_t(const std::string& def)>& meshOf, const Vec3* eye) {
+    // Who does not walk through him never gets nearer than about 30. Out again a little later, or he would flicker at the edge.
+    constexpr float kInside = 18, kOutside = 22, kHigh = 80;
     for (Person& p : people_) {
         if (!p.present_ || !p.model_) continue;
+        const Vec3 off = eye ? *eye - p.feet_ : Vec3{};
+        p.around_ = eye && !p.carried_ && off.z > 0 && off.z < kHigh && std::hypot(off.x, off.y) < (p.around_ ? kOutside : kInside);
+        if (p.around_) continue;
         const uint32_t mesh = meshOf(p.modelName_);
         const std::vector<JointMatrix>* palette = p.palette();
         if (mesh == kNone || !palette) continue;
