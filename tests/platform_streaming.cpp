@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <random>
 #include <stdexcept>
 #include <thread>
@@ -547,7 +548,7 @@ TEST(streamer_puts_pages_on_screen_first) {
 TEST(streamer_reads_first_what_helps_the_most_pixels) {
     // Far away everything is as blurred as here, and is seen by few.
     std::shared_ptr<FakePages> source;
-    Client c(floorScene(64, 128, &source), size_t(64) << 20);
+    Client c(floorScene(64, 128, &source), size_t(64) << 20, 1);  // one reader: of two, one may be long over a page
     PageStreamer::View away = above(64, 64, 500);
     c.s.setView(away);
     c.settle();
@@ -564,7 +565,7 @@ TEST(streamer_reads_first_what_helps_the_most_pixels) {
     {
         std::lock_guard<std::mutex> closed(gate);  // the readers stand still until the order is made
         c.s.addFeedback(seen);
-        for (int i = 0; i < 500 && c.s.stats().missing < 100; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        while (c.s.stats().missing < 100) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // however long that takes
     }
     while (c.s.stats().loaded < before + 30 && c.s.wait()) c.take(1);
     size_t near = 0, far = 0;
@@ -625,13 +626,119 @@ TEST(streamer_gives_the_room_of_past_views_to_this_one) {
 }
 
 TEST(feedback_looks_at_every_row_and_column) {
-    std::vector<int> rows(kFeedbackScale), columns(kFeedbackScale);
-    for (uint32_t i = 0; i < kFeedbackTurns; ++i) {
-        const Vec2 o = feedbackOffset(i);
-        CHECK(std::fabs(o.x) < 0.5f && std::fabs(o.y) < 0.5f && feedbackOffset(i + kFeedbackTurns).x == o.x);
-        ++columns.at(size_t((o.x + 0.5f) * float(kFeedbackScale))), ++rows.at(size_t((o.y + 0.5f) * float(kFeedbackScale)));
+    std::vector<int> all(kFeedbackScale * kFeedbackScale);
+    for (uint32_t from = 0; from < kFeedbackTurns; from += kFeedbackRows) {
+        std::vector<int> rows(kFeedbackScale), columns(kFeedbackScale);
+        for (uint32_t i = from; i < from + kFeedbackRows; ++i) {
+            const Vec2 o = feedbackOffset(i);
+            ++all.at(size_t((o.y + 0.5f) * float(kFeedbackScale)) * kFeedbackScale + size_t((o.x + 0.5f) * float(kFeedbackScale)));
+            CHECK(std::fabs(o.x) < 0.5f && std::fabs(o.y) < 0.5f && feedbackOffset(i + kFeedbackTurns).x == o.x);
+            ++columns.at(size_t((o.x + 0.5f) * float(kFeedbackScale))), ++rows.at(size_t((o.y + 0.5f) * float(kFeedbackScale)));
+        }
+        for (uint32_t i = 0; i < kFeedbackScale; ++i) CHECK(rows[i] == 1 && columns[i] == 1);
     }
-    for (uint32_t i = 0; i < kFeedbackScale; ++i) CHECK(rows[i] == 1 && columns[i] == 1);
+    for (const int n : all) CHECK(n == 1);
+}
+
+// What the small picture of feedbackOffset() would find on the floor, for a picture of this size.
+struct Standing {
+    Vec3 eye;
+    float yaw = 0;
+};
+constexpr float kDown = 4, kFov = 65;  // degrees
+std::vector<PageStreamer::Seen> lookedAt(const Standing& v, uint32_t width, uint32_t height, uint32_t turn, float size, const VirtualTextureInfo& info) {
+    const Vec2 o = feedbackOffset(turn);
+    const Vec3 ahead{std::cos(v.yaw) * std::cos(radians(kDown)), std::sin(v.yaw) * std::cos(radians(kDown)), -std::sin(radians(kDown))}, right{std::sin(v.yaw), -std::cos(v.yaw), 0}, up = cross(right, ahead);
+    const float wide = std::tan(radians(kFov) / 2);
+    const float payload = float(info.pageSize - 2 * info.border) * float(info.widthPages) / size;
+    std::map<std::array<uint32_t, 3>, uint32_t> found;
+    for (uint32_t y = 0; y < height / kFeedbackScale; ++y)
+        for (uint32_t x = 0; x < width / kFeedbackScale; ++x) {
+            const auto ground = [&](float px, float py, Vec2& at) {
+                const Vec3 way = ahead + right * ((px * 2 - float(width)) / float(height) * wide) + up * ((1 - py / float(height) * 2) * wide);
+                if (way.z > -1e-7f) return false;
+                at = {v.eye.x - way.x / way.z * v.eye.z, v.eye.y - way.y / way.z * v.eye.z};
+                return true;
+            };
+            const float px = (float(x) + 0.5f + o.x) * float(kFeedbackScale), py = (float(y) + 0.5f + o.y) * float(kFeedbackScale);
+            Vec2 a, b, c;
+            if (!ground(px, py, a) || !ground(px + 1, py, b) || !ground(px, py + 1, c) || std::min(a.x, a.y) < 0 || std::max(a.x, a.y) >= size) continue;
+            const auto square = [](Vec2 v) { return v.x * v.x + v.y * v.y; };
+            const float u = square(b - a), w = square(c - a);
+            const uint32_t level = uint32_t(clampf(0.5f * std::log2(std::max(std::min(u, w), std::max(u, w) / 16) * payload * payload), 0, float(info.levels - 1)));
+            const float pages = float(info.widthPages >> level) / size;
+            ++found[{level, uint32_t(a.x * pages), uint32_t(a.y * pages)}];
+        }
+    std::vector<PageStreamer::Seen> seen;
+    for (const auto& [k, n] : found) seen.push_back({0, k[0], k[1], k[2], n});
+    return seen;
+}
+
+TEST(short_of_room_the_most_pixels_get_sharp) {
+    Client c(floorScene(128, 128), 256 * 32 * 32 * 4);
+    c.s.setView(above(64, 64, 500));
+    c.settle();
+    std::vector<PageStreamer::Seen> seen;
+    for (uint32_t i = 0; i < 400; ++i) seen.push_back({0, 0, 60 + i % 20, 60 + i / 20, i % 7 ? 1u : 100u});
+    for (int i = 0; i < 3; ++i) c.s.addFeedback(seen), c.settle();
+    size_t large = 0, there = 0;
+    for (const PageStreamer::Seen& s : seen)
+        if (s.pixels > 1) ++large, there += c.levelAt(s.x, s.y) == 0;
+    CHECK(large > 50 && there == large);
+}
+
+TEST(standing_still_ends_in_the_same_picture) {
+    // More than there is room for, down to the horizon; by several ways to the same place.
+    const float size = 512;
+    for (const auto& picture : {std::pair<uint32_t, uint32_t>{1334, 750}, {2868, 1320}}) {
+        const uint32_t width = picture.first, height = picture.second;
+        Client c(floorScene(256, size), 1500 * 32 * 32 * 4);
+        uint32_t turn = 0;
+        const auto stand = [&](const Standing& at, int reports, bool all) {
+            PageStreamer::View v;
+            v.eye = at.eye;
+            v.viewProjection = perspectiveReversedInfinite(radians(kFov), float(width) / float(height), 0.05f) * viewFromAngles(at.eye, at.yaw, radians(-kDown));
+            v.pixelsPerRadian = float(height) / (2 * std::tan(radians(kFov) / 2));
+            c.s.setView(v);
+            for (int i = 0; i < reports; ++i) {
+                c.s.addFeedback(lookedAt(at, width, height, turn++, size, c.s.info(0)));
+                if (all) c.settle();
+                else c.take(2);
+            }
+            c.settle();
+        };
+        const auto levels = [&] {
+            std::vector<uint32_t> l;
+            for (uint32_t y = 0; y < 256; ++y)
+                for (uint32_t x = 0; x < 256; ++x) l.push_back(c.levelAt(x, y));
+            return l;
+        };
+        const Standing here{{250, 250, 1.7f}, 0.3f};
+        stand(here, 5, true);
+        CHECK(!c.s.stats().atRest);
+        stand(here, 70, true);
+        CHECK(c.s.stats().atRest);
+        const std::vector<uint32_t> first = levels();
+        // What is seen is as sharp as it is wanted.
+        size_t coarse = 0, looked = 0;
+        for (uint32_t t = 0; t < kFeedbackTurns; ++t)
+            for (const PageStreamer::Seen& s : lookedAt(here, width, height, t, size, c.s.info(0))) ++looked, coarse += c.levelAt(s.x << s.level, s.y << s.level) > s.level;
+        CHECK(looked > 1000 && coarse == 0);
+        // From elsewhere, in a hurry.
+        stand({{180, 300, 1.7f}, 2.5f}, 12, false);
+        stand({{250.2f, 250, 1.7f}, 0.35f}, 12, false);
+        stand(here, 75, false);
+        CHECK(c.s.stats().atRest && levels() == first);
+        // After less room, and from nothing.
+        const size_t bytes = c.s.pools()[0].bytes();
+        if (c.s.shrink(bytes / 2)) c.settle(), CHECK(c.s.grow(c.s.grown(bytes)));
+        stand(here, 3, true);
+        CHECK(levels() == first);
+        c.s.forget();
+        stand(here, 3, true);
+        CHECK(levels() == first);
+        c.checkTables();
+    }
 }
 
 TEST(streamer_survives_bad_pages) {

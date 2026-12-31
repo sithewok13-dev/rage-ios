@@ -84,7 +84,7 @@ struct GpuScene {
     std::vector<id<MTLTexture>> shinePools;  // by pool, the second texture; nil if it has none or there was no memory
     std::vector<id<MTLTexture>> around;      // by Environment::around; nil likewise
     std::shared_ptr<PageFeedback> feedback;
-    uint32_t frame = 0;
+    uint32_t frame = 0, turn = 0;  // turn: for feedbackOffset(), goes on only when one is drawn
     size_t bytes = 0;  // of graphics memory
     // The GPU did not do what filled the pages, for example because the app was just leaving the screen. They are read
     // again with the next frame. Set by completion handlers.
@@ -98,6 +98,7 @@ struct FrameStats {
     double gpuMs = 0;  // of a recent frame
     size_t pagesLoaded = 0, pagesWaiting = 0;  // of virtual textures
     size_t pagesMissing = 0;                   // of those waiting, in view
+    bool pagesAtRest = false;                  // PageStreamer::Stats::atRest
     float sharpness = 1;                       // PageStreamer::Stats::sharpness
     size_t sceneBytes = 0;                     // graphics memory of the scene
     size_t poolBytes = 0;                      // of that, for pages

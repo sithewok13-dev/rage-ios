@@ -119,12 +119,13 @@ private:
 
 // To find out which pages are seen a renderer draws a small picture, 1/kFeedbackScale as wide and high. Each of its pixels looks
 // at another place in turn, so that every row and every column of the large one is looked at: a page of ground far away may be
-// a single row high. Where, in small pixels from the middle.
-constexpr uint32_t kFeedbackScale = 8, kFeedbackTurns = 8;
+// a single row high. Eight of them do for that; after all of the turns every pixel of the large one was looked at. Where, in
+// small pixels from the middle.
+constexpr uint32_t kFeedbackScale = 8, kFeedbackRows = 8, kFeedbackTurns = kFeedbackRows * 8;
 inline Vec2 feedbackOffset(uint32_t turn) {
-    constexpr uint8_t kRows[kFeedbackTurns] = {0, 4, 2, 6, 1, 5, 3, 7};
-    const uint32_t row = kRows[turn % kFeedbackTurns], column = row * 3 % kFeedbackTurns;
-    return {(float(column) + 0.5f) / float(kFeedbackTurns) - 0.5f, (float(row) + 0.5f) / float(kFeedbackTurns) - 0.5f};
+    constexpr uint8_t kRows[kFeedbackRows] = {0, 4, 2, 6, 1, 5, 3, 7};
+    const uint32_t row = kRows[turn % kFeedbackRows], column = (row * 3 + kRows[turn / kFeedbackRows % 8]) % 8;
+    return {(float(column) + 0.5f) / 8 - 0.5f, (float(row) + 0.5f) / float(kFeedbackRows) - 0.5f};
 }
 
 class PageStreamer {
@@ -154,6 +155,8 @@ public:
             return {textureAndOne - 1, page >> 28, page & 0x3fff, page >> 14 & 0x3fff};
         }
     };
+    // Give it one report per turn of feedbackOffset(), also an empty one. When the view has stood still for all of the turns, what
+    // is loaded depends on the view alone and no longer on the way there: see Stats::atRest.
     void addFeedback(const std::vector<Seen>& pages);
 
     struct Upload {
@@ -201,6 +204,7 @@ public:
         size_t loaded = 0;
         size_t waiting = 0;       // of `wanted`, still to be read or taken, also far away and behind the viewer
         size_t missing = 0;       // of those, on screen as far as addFeedback() told, when the plan was made
+        bool atRest = false;      // the view stands still, every pixel of it was looked at, and all that is wanted is there
         size_t plans = 0;
         float planMs = 0;         // for the last one
         size_t read = 0, failed = 0;  // since the start
@@ -243,12 +247,20 @@ private:
     std::unordered_map<uint64_t, uint32_t> slotOf_;  // of the pages that are loaded
     PageSet wanted_, onScreen_, failed_;             // by the last plan, but for the third
     std::unordered_set<uint64_t> busy_;              // being read, or read and not taken yet
-    struct Sighting {
-        uint32_t report, pixels;
+    struct Report {
+        std::vector<std::pair<uint64_t, uint32_t>> pages;  // and their pixels
+        uint32_t still = 0;                                // the how manieth since the view stands still; 0 after all turns
     };
-    std::vector<std::vector<std::pair<uint64_t, uint32_t>>> reports_;  // from addFeedback(), for the next plan: pages and their pixels
+    struct Sighting {
+        uint32_t report = 0, pixels = 0;  // of the last one
+        uint32_t round = 0, all = 0;      // since when the view stands still, and the pixels of all turns
+    };
+    std::vector<Report> reports_;                    // from addFeedback(), for the next plan
     std::unordered_map<uint64_t, Sighting> seen_;    // the last report that had it; only for plan()
-    uint32_t report_ = 0;                            // likewise
+    uint32_t report_ = 0, round_ = 0;                // likewise
+    uint32_t still_ = 0;                             // reports since the view last changed at all, up to kSettled
+    bool failedNow_ = false;                         // pages turned out not to be there since that plan was made
+    bool settled_ = false;                           // the last plan was made after all of them
     std::vector<uint64_t> evicted_;                  // by take() while a plan is made
     bool crowded_ = false;                           // there was no room for all that was on screen
     uint32_t sinceCrowded_ = 0;                      // reports since then
@@ -260,7 +272,7 @@ private:
     };
     std::deque<Finished> finished_;
     bool stop_ = false, planWanted_ = false, planning_ = false, hurry_ = false;
-    View view_, planned_;
+    View view_, planned_, exact_;  // exact_: as it was last told
     std::vector<PagePlan::Dynamic> dynamic_, plannedDynamic_;
     bool haveView_ = false;
     float moveStep_ = 1;
