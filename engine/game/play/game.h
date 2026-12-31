@@ -982,7 +982,7 @@ private:
         Vec3 at;
         float tried = 0, all = 0;       // seconds: since it was last looked at, and in there
         std::vector<Aabb> shut;
-        std::vector<EntityId> through;  // the doors that he was let through: not back again
+        std::vector<std::pair<EntityId, bool>> through;  // doors that he was put behind, and on which side: once on each
     } shutIn_;
     bool olderDoors_ = false;  // this level was saved when one still walked through locked doors
     void stepShutIn(float wish);
