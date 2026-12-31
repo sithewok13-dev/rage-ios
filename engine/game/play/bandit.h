@@ -270,6 +270,8 @@ private:
     void drawLaser(DynamicFrame& frame, const Game& game, const Mat4& gun);
     void drawShield(DynamicFrame& frame, const Game& game, const Mat4& at);
     void enter(Game& game, State s);
+    // Whether a fight may end what he was told to do. To ask heeds() does end it.
+    bool mayEnd() const { return told_.fights == Told::Fights::Yes || (told_.rests && told_.fights == Told::Fights::Unsaid); }
     bool heeds(Game& game, State s);  // whether orders let it go over to that
     void serve(Game& game, float dt);
     // Walls that are there for characters only do not hold for long whom the level sends through them.

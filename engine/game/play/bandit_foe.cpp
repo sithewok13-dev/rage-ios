@@ -79,7 +79,7 @@ void Bandit::watchFoe(Game& game, float dt) {
         for (const EntityId id : named_)
             if (const Entity* e = pick == kNoEntity && !machine && !game.banditAt(id) ? world.get(id) : nullptr; e && e->present() && e->actor && !e->actor->dead && !e->actor->unhurt && game.hostile(entity_, id)) {
                 pick = id;
-                if (!fighting() && !(told_.on && !heeds(game, State::Notice))) foe_.id = id, lastKnown_ = e->origin, enter(game, State::Notice);
+                if (!fighting() && !(told_.on && !mayEnd() && !heeds(game, State::Notice))) foe_.id = id, lastKnown_ = e->origin, enter(game, State::Notice);
                 sinceSeen_ = 0;
             }
         // The player is who everybody else waits for.
@@ -104,7 +104,7 @@ void Bandit::watchFoe(Game& game, float dt) {
         foe_.eye = *spot, foe_.feet = *spot - Vec3{0, 0, eyeHeight_};
         world.setEnemy(entity_, kNoEntity);
         // Those who are to stay in the fight are told where it is; others have to see the spot.
-        if (!fighting() && !sits_ && !dropping_ && state_ != State::Enter && !(told_.on && !heeds(game, State::Notice)) && (stays_ || game.solids().sees(eye(), *spot))) {
+        if (!fighting() && !sits_ && !dropping_ && state_ != State::Enter && !(told_.on && !mayEnd() && !heeds(game, State::Notice)) && (stays_ || game.solids().sees(eye(), *spot))) {
             lastKnown_ = foe_.feet, sinceSeen_ = 0;
             enter(game, State::Notice);
         }
