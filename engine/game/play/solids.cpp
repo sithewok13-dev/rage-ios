@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <future>
 #include <map>
 
 #include "engine/formats/level.h"
@@ -271,24 +272,29 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
                 shape->avoid.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
     if (shape->mesh.empty()) return shape->avoid.empty() ? nullptr : shape;
     shape->ladders = ladderBoxes(shape->model);
-    for (const Mover m : {Mover::Player, Mover::Character}) {
+    const auto fill = [&shape = *shape](Mover m) {
         const uint32_t stops = m == Mover::Player ? kStopsPlayer : kStopsCharacter;
         std::unique_ptr<TriangleBvh> own;  // most have none: the same stops everything
-        if (!chooseSame(shape->model, &BcmChunk::polygons, stops, kAny)) own = std::make_unique<TriangleBvh>(), build(shape->model, stops, 0, *own);
-        const TriangleBvh& mesh = own ? *own : shape->mesh;
-        std::vector<Aabb>& parts = shape->parts[size_t(m)];
-        if (m == Mover::Character && !own && !shape->only[size_t(Mover::Player)] && chooseSame(shape->model, &BcmChunk::brushes, kStopsPlayer, kStopsCharacter)) {
-            parts = shape->parts[size_t(Mover::Player)];
-            break;
-        }
-        for (const BcmChunk& c : shape->model.chunks)
+        if (!chooseSame(shape.model, &BcmChunk::polygons, stops, kAny)) own = std::make_unique<TriangleBvh>(), build(shape.model, stops, 0, *own);
+        const TriangleBvh& mesh = own ? *own : shape.mesh;
+        std::vector<Aabb>& parts = shape.parts[size_t(m)];
+        for (const BcmChunk& c : shape.model.chunks)
             for (const BcmBrush& b : c.brushes)
                 if (b.material < c.materials.size() && c.materials[b.material].contents & stops)
                     parts.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
         if (mesh.empty()) parts.clear();
         else if (parts.empty() || parts.size() > 256) parts = cover(mesh);
-        if (own && own->triangleCount() != shape->mesh.triangleCount()) shape->only[size_t(m)] = std::move(own);
-    }
+        if (own && own->triangleCount() != shape.mesh.triangleCount()) shape.only[size_t(m)] = std::move(own);
+    };
+    const bool same = chooseSame(shape->model, &BcmChunk::polygons, kStopsPlayer, kAny) && chooseSame(shape->model, &BcmChunk::polygons, kStopsCharacter, kAny) &&
+                      chooseSame(shape->model, &BcmChunk::brushes, kStopsPlayer, kStopsCharacter);
+    // The inside of a whole hospital takes a tenth of a second for each.
+    std::future<void> other;
+    if (!same && shape->mesh.triangleCount() > 20000) other = std::async(std::launch::async, fill, Mover::Character);
+    fill(Mover::Player);
+    if (other.valid()) other.get();
+    else if (same) shape->parts[size_t(Mover::Character)] = shape->parts[size_t(Mover::Player)];
+    else fill(Mover::Character);
     return shape;
 }
 
