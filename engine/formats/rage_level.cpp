@@ -214,6 +214,7 @@ public:
     }
 
     // Those of the scene's textures that were added until now are there after this. More may follow, and then another call.
+    void settle() { packer_.settle(); }
     const TexturePacker& finish() { return packer_.finish(scene_.textures), packer_; }
 
     const SurfaceLook& look(const std::string& name) {
@@ -678,11 +679,13 @@ private:
         const std::string wanted = normalizeImageName(name);
         Texture t;
         BImage image;
+        BImageLevel level;
         std::vector<uint8_t> bytes, px;
         const bool adds = blend == SurfaceBlend::Add || blend == SurfaceBlend::AddAlpha;
-        std::shared_ptr<const PictureUse> use;
+        // Known only once the texture is packed; nothing asks while the level loads.
+        const std::shared_ptr<PictureUse> use = blend != SurfaceBlend::Opaque && !sky ? std::make_shared<PictureUse>() : nullptr;
         const auto keep = [&](uint32_t texture) {
-            if (use) uses_[texture] = std::move(use);
+            if (use) uses_[texture] = use;
             return texture;
         };
         std::string error;
@@ -718,17 +721,45 @@ private:
                     ok = from && from->size == t.mips[l].size;
                     if (ok) std::memcpy(t.data.data() + t.mips[l].offset, image.pixels(*from), from->size);
                 }
-                if (ok && blend != SurfaceBlend::Opaque && !sky && decodeBImage(image, *base, px)) use = std::make_shared<PictureUse>(px, w, h, adds);
-                if (ok && isSupported(t.format, formats_)) return keep(addTexture(std::move(t), wanted));
-                if (ok) return keep(pack(std::move(t), wanted, [formats = formats_](Texture x) { return convertTexture(std::move(x), formats); }));
+                if (ok && isSupported(t.format, formats_)) {
+                    if (use && decodeBImage(image, *base, px)) use->read(px, w, h, adds);
+                    return keep(addTexture(std::move(t), wanted));
+                }
+                if (ok) {
+                    level = *base;
+                    if (!use) image = BImage();
+                    const size_t holds = t.data.size() + image.data.size(), needs = 2 * t.data.size() + (use ? size_t(w) * h * 4 : 0);
+                    return keep(pack(holds, needs, wanted, [formats = formats_, w, h, adds, use, level, from = share(std::move(t)), image = share(std::move(image))] {
+                        std::vector<uint8_t> px;
+                        if (use && decodeBImage(*image, level, px)) use->read(px, w, h, adds);
+                        *image = BImage();
+                        return convertTexture(std::move(*from), formats);
+                    }));
+                }
                 t = Texture();
             }
-            if (!decodeBImage(image, *base, px)) return kNone;
-            image = BImage();
+            if (!canDecodeBImage(image, *base)) return kNone;
+            level = *base;
         }
+        const size_t holds = image.data.size() + px.size();
+        const bool shapes = forSprites && blend == SurfaceBlend::Add;
+        const auto make = [=, image = share(std::move(image)), known = share(std::move(px))] {
+            std::vector<uint8_t> px = std::move(*known);
+            if (px.empty()) decodeBImage(*image, level, px);
+            *image = BImage();
+            return picture(std::move(px), w, h, blend, shapes, round, adds, use.get());
+        };
+        if (w % 4 == 0 && h % 4 == 0 && formats_ != BlockFormats::None)
+            return keep(pack(holds, size_t(w) * h * 16 / 3, wanted, [make, alpha = alphaTest || blend != SurfaceBlend::Opaque, formats = formats_] { return compressTexture(make(), alpha, formats); }));
+        return keep(addTexture(make(), wanted));
+    }
+
+    // Of something that is to be moved into a job, which has to be copied.
+    template <class T> static std::shared_ptr<T> share(T&& t) { return std::make_shared<T>(std::move(t)); }
+
+    static Texture picture(std::vector<uint8_t> px, uint32_t w, uint32_t h, SurfaceBlend blend, bool shapeless, bool round, bool adds, PictureUse* use) {
         // Renderers know alpha blending and adding light, so express the other modes with them.
         // A few particles are bright all over, and only alpha has their shape. Without it they would be squares.
-        bool shapeless = forSprites && blend == SurfaceBlend::Add;
         for (size_t i = 0; i + 3 < px.size() && shapeless; i += 4) shapeless = std::max({px[i], px[i + 1], px[i + 2]}) > 64;
         for (size_t i = 0; i + 3 < px.size(); i += 4) {
             uint8_t* p = &px[i];
@@ -747,11 +778,8 @@ private:
             const float x = (float(i / 4 % w) + 0.5f) * 2 / float(w) - 1, y = (float(i / 4 / w) + 0.5f) * 2 / float(h) - 1, d = std::min(1.0f, (x * x + y * y) * (x * x + y * y) * 1.25f);  // nothing at the rim
             px[i + 3] = uint8_t(float(px[i + 3]) * std::max(0.0f, 1 - d * d) + 0.5f);
         }
-        if (blend != SurfaceBlend::Opaque && !sky) use = std::make_shared<PictureUse>(px, w, h, adds);
-        t = makeTextureRGBA8("", w, h, std::move(px));
-        if (w % 4 == 0 && h % 4 == 0 && formats_ != BlockFormats::None)
-            return keep(pack(std::move(t), wanted, [alpha = alphaTest || blend != SurfaceBlend::Opaque, formats = formats_](const Texture& x) { return compressTexture(x, alpha, formats); }));
-        return keep(addTexture(std::move(t), wanted));
+        if (use) use->read(px, w, h, adds);
+        return makeTextureRGBA8("", w, h, std::move(px));
     }
 
     uint32_t screenPicture() {
@@ -765,7 +793,12 @@ private:
     }
 
     // One whose data comes with finish().
-    uint32_t pack(Texture t, const std::string& name, TexturePacker::Pack how) {
+    uint32_t pack(size_t holds, size_t needs, const std::string& name, TexturePacker::Pack how) {
+        const uint32_t at = addTexture({}, name);
+        packer_.add(at, holds, needs, std::move(how));
+        return at;
+    }
+    uint32_t pack(Texture t, const std::string& name, std::function<Texture(Texture)> how) {
         const uint32_t at = addTexture({}, name);
         packer_.add(at, std::move(t), std::move(how));
         return at;
@@ -1619,6 +1652,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     std::vector<bool> placedMesh(out.meshes.size());
     for (const Instance& i : out.instances) placedMesh[i.mesh] = true;
     done = 0;
+    materials.settle();  // the next takes all threads
     if (!parallelFor(out.meshes.size(), [&](size_t i, unsigned) {
             if (placedMesh[i]) addDistantLevels(out.meshes[i], out.materials, simplify);
             const size_t n = ++done;

@@ -12,7 +12,7 @@ double seconds() { return std::chrono::duration<double>(std::chrono::steady_cloc
 
 }  // namespace
 
-TexturePacker::TexturePacker(size_t mostBytes) : most_(mostBytes) {}
+TexturePacker::TexturePacker(size_t mostBytes, size_t mostWaiting) : most_(mostBytes), mostWaiting_(mostWaiting) {}
 
 TexturePacker::~TexturePacker() {
     {
@@ -22,25 +22,38 @@ TexturePacker::~TexturePacker() {
     stop();
 }
 
-void TexturePacker::add(uint32_t place, Texture unpacked, Pack pack) {
+void TexturePacker::add(uint32_t place, size_t holds, size_t needs, Pack pack) {
     // Only levels that need it pay for the threads. The one that adds is busy too.
     if (threads_.empty())
         for (unsigned i = std::max(1u, std::min(kMaxWorkers, std::thread::hardware_concurrency()) - 1); i-- > 0;) threads_.emplace_back([this] { work(); });
-    const size_t bytes = unpacked.data.size();
-    const double from = seconds();
     std::unique_lock<std::mutex> lock(mutex_);
-    room_.wait(lock, [&] { return failure_ || !bytes_ || bytes_ + bytes <= most_; });
-    waited_ += seconds() - from;
+    while (!failure_ && held_ && held_ + holds > mostWaiting_) help(lock);
     if (failure_) return;  // finish() says so
-    bytes_ += bytes;
-    waiting_.push_back({place, bytes, std::move(unpacked), std::move(pack)});
+    held_ += holds;
+    waiting_.push_back({place, holds, needs, std::move(pack)});
     more_.notify_one();
 }
 
-void TexturePacker::finish(std::vector<Texture>& textures) {
+void TexturePacker::add(uint32_t place, Texture unpacked, std::function<Texture(Texture)> pack) {
+    const size_t bytes = unpacked.data.size();
+    add(place, bytes, bytes, [from = std::make_shared<Texture>(std::move(unpacked)), pack = std::move(pack)] { return pack(std::move(*from)); });
+}
+
+void TexturePacker::help(std::unique_lock<std::mutex>& lock) {
+    if (ready()) return packOne(lock);
     const double from = seconds();
-    stop();
+    room_.wait(lock);
     waited_ += seconds() - from;
+}
+
+void TexturePacker::settle() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    while (busy_ || !waiting_.empty()) help(lock);
+}
+
+void TexturePacker::finish(std::vector<Texture>& textures) {
+    settle();
+    stop();
     if (failure_) std::rethrow_exception(failure_);
     for (auto& [place, t] : done_) {
         if (place >= textures.size()) continue;
@@ -65,30 +78,35 @@ void TexturePacker::stop() {
 void TexturePacker::work() {
     std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {
-        more_.wait(lock, [&] { return over_ || !waiting_.empty(); });
+        more_.wait(lock, [&] { return waiting_.empty() ? over_ : ready(); });
         if (waiting_.empty()) return;
-        Job job = std::move(waiting_.front());
-        waiting_.pop_front();
-        lock.unlock();
-        Texture packed;
-        std::exception_ptr failure;
-        try {
-            packed = job.pack(std::move(job.texture));
-        } catch (...) {
-            failure = std::current_exception();
-        }
-        job.texture = Texture(), job.pack = nullptr;
-        lock.lock();
-        bytes_ -= job.bytes;
-        if (failure) {
-            if (!failure_) failure_ = failure;
-            for (const Job& j : waiting_) bytes_ -= j.bytes;
-            waiting_.clear();
-        } else if (!failure_) {
-            done_.emplace_back(job.place, std::move(packed));
-        }
-        room_.notify_all();
+        packOne(lock);
     }
+}
+
+void TexturePacker::packOne(std::unique_lock<std::mutex>& lock) {
+    Job job = std::move(waiting_.front());
+    waiting_.pop_front();
+    held_ -= job.holds, packing_ += job.needs, ++busy_;
+    lock.unlock();
+    room_.notify_all();
+    Texture packed;
+    std::exception_ptr failure;
+    try {
+        packed = job.pack();
+    } catch (...) {
+        failure = std::current_exception();
+    }
+    job.pack = nullptr;
+    lock.lock();
+    packing_ -= job.needs, --busy_;
+    if (failure) {
+        if (!failure_) failure_ = failure;
+        waiting_.clear(), held_ = 0;
+    } else if (!failure_) {
+        done_.emplace_back(job.place, std::move(packed));
+    }
+    room_.notify_all(), more_.notify_all();
 }
 
 }  // namespace rage

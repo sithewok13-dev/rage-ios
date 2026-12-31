@@ -22,7 +22,7 @@ Texture noise(uint32_t side, uint32_t seed) {
 
 TEST(textures_packed_beside_the_loading_are_the_same) {
     for (const BlockFormats formats : {BlockFormats::BC, BlockFormats::ETC2}) {
-        TexturePacker packer(100000);  // so that it has to wait, and that the largest is over it alone
+        TexturePacker packer(100000, 100000);  // so that it has to wait, and that the largest is over it alone
         std::vector<Texture> all;
         for (uint32_t i = 0; i < 24; ++i) {
             all.emplace_back();
@@ -47,10 +47,32 @@ TEST(textures_packed_beside_the_loading_are_the_same) {
     }
 }
 
+TEST(packing_stays_within_its_memory) {
+    // Many may wait that hold little; of what they need while they run there is never more than is allowed, or one alone.
+    std::atomic<size_t> now{0}, most{0};
+    TexturePacker packer(100, 1000);
+    std::vector<Texture> all(60);
+    for (uint32_t i = 0; i < all.size(); ++i) {
+        const size_t needs = i % 10 == 9 ? 300 : 40;
+        packer.add(i, 1, needs, [&now, &most, needs, i] {
+            const size_t with = now += needs;
+            for (size_t was = most; was < with && !most.compare_exchange_weak(was, with);) {}
+            CHECK(with <= 100 || with == 300);
+            std::this_thread::sleep_for(std::chrono::microseconds(300));
+            now -= needs;
+            return noise(4, i);
+        });
+    }
+    packer.settle();
+    CHECK(now == 0 && most == 300 && all[59].data.empty());
+    packer.finish(all);
+    for (const Texture& t : all) CHECK(t.width == 4);
+}
+
 TEST(packing_that_is_broken_off_drops_what_waits) {
     std::atomic<int> begun{0}, ended{0};
     {
-        TexturePacker packer(size_t(1) << 30);
+        TexturePacker packer(size_t(1) << 30, size_t(1) << 30);
         for (uint32_t i = 0; i < 200; ++i)
             packer.add(i, noise(4, i), [&](Texture t) {
                 ++begun;
@@ -64,7 +86,7 @@ TEST(packing_that_is_broken_off_drops_what_waits) {
 }
 
 TEST(what_goes_wrong_while_packing_comes_out_at_the_end) {
-    TexturePacker packer(1000);
+    TexturePacker packer(1000, 1000);
     std::vector<Texture> all(50);
     // The one that adds must not wait for ever for room, either.
     for (uint32_t i = 0; i < all.size(); ++i)
