@@ -123,10 +123,13 @@ struct Bits {
     }
 };
 
-// A 128x128 grey page of codec 4 with stored brightness 64 (dark) or 32 (darker).
+// A 128x128 grey page of codec 4 with stored brightness 64 (dark) or 32 (darker). With `solid` there are slopes as well: 128, and 64
+// for the second, where pictures of menus keep how solid they are.
 inline Bytes greyPage(bool darker, uint32_t x, uint32_t y, uint32_t level, const uint32_t childOffset[4],
-                      const uint32_t childSize[4]) {
-    Bits s;
+                      const uint32_t childSize[4], bool solid = false) {
+    Bits s, slopes;
+    for (int block = 0; solid && block < 2 * 256; ++block) slopes.put(block == 1 ? "111111100111111111" : "00"), slopes.put("1010");
+    if (solid) slopes.b.resize((slopes.b.size() + 5) / 2 * 2);
     for (int unit = 0; unit < 64; ++unit) {
         for (int block = 0; block < 4; ++block) {
             // A DC step of -512 or -768 (category 10) once, then no change; no AC.
@@ -144,16 +147,16 @@ inline Bytes greyPage(bool darker, uint32_t x, uint32_t y, uint32_t level, const
     for (int i = 0; i < 4; ++i) p.le16(childSize ? childSize[i] / 2 : 0);
     p.le16(x).le16(y).le32(level);
     for (int i = 0; i < 5; ++i) p.u8(100);
-    p.u8(0).u8(0).zeros(5).be32(uint32_t(s.b.size())).zeros(16);
-    return p.raw(s.b.data(), s.b.size());
+    p.u8(0).u8(0).zeros(5).be32(uint32_t(s.b.size())).be32(uint32_t(slopes.b.size())).zeros(12);
+    return p.raw(s.b.data(), s.b.size()).raw(slopes.b.data(), slopes.b.size());
 }
 
 // Two levels: a root page of brightness 64 and four pages, of which (0, 0) is darker and (1, 1) missing.
-inline Bytes pagesFile() {
+inline Bytes pagesFile(bool solid = false) {
     Bytes body;
     uint32_t offset[4] = {}, size[4] = {};
     for (uint32_t i = 0; i < 3; ++i) {
-        const Bytes page = greyPage(i == 0, i & 1, i >> 1, 0, nullptr, nullptr);
+        const Bytes page = greyPage(i == 0, i & 1, i >> 1, 0, nullptr, nullptr, solid);
         offset[i] = uint32_t(0x48 + body.b.size()), size[i] = uint32_t(page.b.size());
         body.raw(page);
     }

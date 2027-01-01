@@ -576,6 +576,45 @@ TEST(level_adds_extra_meshes) {
     (void)load(f, o, s, error);
 }
 
+// Made for menus, but on a surface of the level: it only adds light, as its vertex colours and its own alpha say.
+TEST(a_picture_of_menus_on_a_wall_is_no_white_board) {
+    Folder f("menupicture");
+    write(f.path / "virtualtextures/_vmtr.pages", str(fake::pagesFile(true)));
+    std::vector<fake::Entry> e = levelEntries();
+    const std::string area = "maps/game/toy/toy/_combo/_area1.bmodel";
+    e[0].data = "mapProcFile005\ninterAreaPortals { 2 0 }\n";
+    e.push_back({"model", area, area, str(fake::squareModel("shaft", 50, 1))});
+    e.push_back({"renderProg", "virtualguiblend", "renderprogs/virtualguiblend.decl", "{\nstate {\ndepthmask\ntwosided\n}\n}"});
+    e.push_back({"material", "shaft", "shaft.decl", ""});
+    const auto shows = [&](const std::string& mapping) {
+        e.back().data = "{\nstageProgram virtualGuiBlend\nvirtualmapping { " + mapping + " }\nusevirtualmapping 1.0\npagetablemap _vmtrpagetable\n}";
+        write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+        Scene s;
+        std::string error;
+        CHECK(load(f, {}, s, error));
+        for (const Material& m : s.materials)
+            if (m.name == "shaft") {
+                CHECK(m.alphaMode == AlphaMode::Blend && m.glow == 1 && m.unlit && m.virtualTexture == kNone && m.albedoTexture != kNone);
+                return int(s.textures.at(m.albedoTexture).width);
+            } else CHECK(m.name.find("_vmtr") == m.name.npos);
+        return 0;
+    };
+    CHECK(shows("0.1, 0.05, 0.5, 0.0") == 24);
+    CHECK(shows("0.1, 0.05, 0.5, 0.5") == 0);  // no such page: rather nothing than a board
+    // The picture itself, over the border of two pages, of which the left one is darker.
+    VtFile pages;
+    CHECK(pages.open((f.path / "virtualtextures/_vmtr.pages").string()));
+    int w = 0, h = 0;
+    std::vector<uint8_t> px;
+    std::string error;
+    const bool read = readVtPicture(pages, {0.1f, 0.05f, 0.45f, 0}, 512, w, h, px, &error);
+    CHECK(read && w == 24 && h == 12 && px.size() == 24 * 12 * 4);
+    if (!read) return;
+    CHECK(px[4 * (5 * 24 + 11) + 1] < 48 && px[4 * (5 * 24 + 12) + 1] > 48 && px[3] == 64 && px.back() == 64);
+    CHECK(!readVtPicture(pages, {0.1f, 0.05f, 0.45f, 0}, 20, w, h, px, &error) && !error.empty() && w == 24);
+    CHECK(!readVtPicture(pages, {NAN, 0.05f, 0.45f, 0}, 512, w, h, px) && !readVtPicture(pages, {0.1f, 0.05f, 0.95f, 0}, 512, w, h, px) && !readVtPicture(pages, {0, 0, 0, 0}, 512, w, h, px));
+}
+
 TEST(level_survives_damage) {
     Folder f("damage");
     const std::string archive = str(fake::archive(levelEntries())), pages = str(fake::pagesFile());
