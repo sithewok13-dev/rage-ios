@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -1277,6 +1278,35 @@ bool VtFile::find(uint32_t level, uint32_t x, uint32_t y, VtPageRef& out) {
         it = known_.find(key(at - 1, x >> (at - 1 - level), y >> (at - 1 - level)));
         if (it == known_.end()) return false;
     }
+}
+
+bool readVtPicture(VtFile& pages, const std::array<float, 4>& mapping, int largest, int& width, int& height, std::vector<uint8_t>& rgba, std::string* error) {
+    const auto fail = [&](const char* why) {
+        if (error) *error = why;
+        return false;
+    };
+    for (float v : mapping)
+        if (!(v >= 0 && v <= 1)) return fail("odd place");
+    const float texels = float(pages.pagesWide()) * kVtPagePayload;
+    const long w = std::lround(mapping[0] * texels), h = std::lround(mapping[1] * texels), x = std::lround(mapping[2] * texels), y = std::lround(mapping[3] * texels);
+    if (w < 1 || h < 1 || w > largest || h > largest) return fail("odd size");
+    std::vector<uint8_t> out(size_t(w) * size_t(h) * 4), colour(kVtPagePixels * 4), rest(kVtPagePixels * 2);
+    for (long py = y / kVtPagePayload; py * kVtPagePayload < y + h; ++py)
+        for (long px = x / kVtPagePayload; px * kVtPagePayload < x + w; ++px) {
+            VtPageRef ref;
+            VtPage page;
+            if (!pages.find(0, uint32_t(px), uint32_t(py), ref) || !pages.read(ref, page) || !decodeVtDiffuse(page, colour.data()) || !decodeVtNormal(page, rest.data()))
+                return fail("a page cannot be read");
+            for (long row = std::max(y, py * kVtPagePayload); row < std::min(y + h, (py + 1) * kVtPagePayload); ++row)
+                for (long at = std::max(x, px * kVtPagePayload); at < std::min(x + w, (px + 1) * kVtPagePayload); ++at) {
+                    const size_t from = size_t((row - py * kVtPagePayload + kVtPageBorder) * kVtPageSize + at - px * kVtPagePayload + kVtPageBorder);
+                    uint8_t* to = &out[size_t((row - y) * w + at - x) * 4];
+                    std::copy_n(&colour[from * 4], 3, to);
+                    to[3] = rest[from * 2 + 1];
+                }
+        }
+    width = int(w), height = int(h), rgba = std::move(out);
+    return true;
 }
 
 }  // namespace rage

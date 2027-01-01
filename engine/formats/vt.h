@@ -4,6 +4,7 @@
 // outer 4 texels on each side repeat the neighbours so that filtering works across page edges.
 // Level 0 is the finest mip and is VtFile::pagesWide() pages across; the root is one page.
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -84,6 +85,10 @@ private:
     std::unordered_map<uint64_t, VtPageRef> known_;
     static uint64_t key(uint32_t level, uint32_t x, uint32_t y) { return uint64_t(level) << 48 | uint64_t(y) << 24 | x; }
 };
+
+// A picture of menus as RGBA, from its pages: those keep how solid they are where others have their second slope. `mapping`:
+// the material's virtualMapping, how large and where. False if a page is missing, or if a side is longer than `largest`.
+bool readVtPicture(VtFile& pages, const std::array<float, 4>& mapping, int largest, int& width, int& height, std::vector<uint8_t>& rgba, std::string* error = nullptr);
 
 // A part of a page file as a page file of its own: the wanted pages of level 0 with all that are above them, everything
 // else left out as if it did not exist. For devices that have no room for the whole; readers need not know.

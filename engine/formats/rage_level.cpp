@@ -26,6 +26,7 @@
 #include "engine/formats/page_atlas.h"
 #include "engine/formats/texture_packer.h"
 #include "engine/formats/screen_video.h"
+#include "engine/formats/vt.h"
 #include "engine/render/look.h"
 #include "engine/render/shine.h"
 #include "engine/render/simplify.h"
@@ -313,6 +314,11 @@ private:
                 break;
             }
             case MaterialKind::Vmtr:
+                if (state.blend == SurfaceBlend::Premultiplied && name != "default") {  // that one is a black lid, one texel large
+                    look.material = menuPicture(decl);
+                    if (look.material != kNone) look.kind = SurfaceLook::Kind::Plain, look.vertexColor = look.blended = true;
+                    break;
+                }
                 look.kind = SurfaceLook::Kind::Plain;
                 look.mapped = true;
                 look.mapping = decl.mapping;
@@ -503,6 +509,25 @@ private:
             it->second = addMaterial(m);
         }
         return it->second;
+    }
+
+    // A picture made for menus on a surface of the level, as the light shafts in the hall of the power plant's boss. Its program
+    // does not say how it blends. Its vertex colours are nearly black there, as of what only adds light, and so it does here.
+    uint32_t menuPicture(const MaterialDecl& decl) {
+        VtFile pages;
+        const VirtualMapping& at = decl.mapping;
+        int w = 0, h = 0;
+        std::vector<uint8_t> px;
+        if (!pages.open(game_.virtualTexturePath(decl.pageFile, ".pages")) || !readVtPicture(pages, {at.scaleS, at.scaleT, at.biasS, at.biasT}, 512, w, h, px)) {
+            ++report_.missingTextures;
+            return kNone;
+        }
+        Material m;
+        m.name = decl.name;
+        m.unlit = m.twoSided = true;
+        m.alphaMode = AlphaMode::Blend, m.glow = 1;
+        m.albedoTexture = addTexture(makeTextureRGBA8("", uint32_t(w), uint32_t(h), std::move(px)), decl.name);
+        return addMaterial(m);
     }
 
     // An unlit material showing one image, or kNone.
