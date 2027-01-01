@@ -4,9 +4,7 @@
 
 Pictures from the engine running on a computer, so without the touch buttons. The game and its art are id Software's.
 
-I make these ports for my own phone. I want to play these games on the go when time permits, and adult life doesn't leave me the time for a gaming rig or a console.
-
-It also doesn't leave me the time to sit and compare the port with the original, so **I'm depending on you** to tell me what doesn't work, what feels off, and what you remember being different. Think of this as more of an alpha than a beta. You'll run into bugs.
+I'm depending on you to tell me what doesn't work, what feels off, and what you remember being different.
 
 ### What's new since the first alpha
 - **Smoother movement:** the feet of enemies and townspeople no longer slide, and they stand properly on stairs.
