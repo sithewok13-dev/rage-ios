@@ -14,6 +14,10 @@ It also doesn't leave me the time to sit and compare the port with the original,
 - **Sharper ground** on phones with little memory.
 - **Vehicle fights:** rockets hit vehicles as hard as the game's own numbers say, and Viper missiles follow cars.
 - **Weapons:** the monocular works as a scope, and you can pick up more of your steel bolts again.
+- **Power plant:** white sheets no longer hide the big hall of the boss fight.
+- **Story scenes:** people and cars have shadows and no longer seem to float.
+- **Aiming:** the scope goes away as soon as you stop aiming.
+- **Doors:** you no longer climb up a shut door when you push against it.
 
 ### How it was made
 This isn't a recomp, a decomp or an emulator. It's a new engine, written from scratch with Claude, Anthropic's AI. It reads the files from your own copy of RAGE and plays them on your phone.

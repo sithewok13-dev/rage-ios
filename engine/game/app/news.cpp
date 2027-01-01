@@ -5,6 +5,14 @@ namespace rage::app {
 const std::vector<News>& news() {
     static const std::vector<News> kNews = {
         {0,
+         "January 1, 2027",
+         {
+             "The hall of the last fight in the power plant can be seen: white sheets hung where light should fall.",
+             "People and cars in the scenes of the story have shadows, and no longer seem to float.",
+             "The gun comes down as soon as you stop aiming. The scope stood still for a moment before.",
+             "Whoever pushes against a shut door no longer climbs up on it.",
+         }},
+        {2334,
          "December 31, 2026",
          {
              "Enemies and townspeople move more smoothly: feet no longer slide, and they stand properly on stairs.",
