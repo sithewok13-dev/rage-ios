@@ -7,6 +7,7 @@
 #include "engine/formats/bmodel.h"
 #include "engine/formats/level.h"
 #include "engine/formats/rage_level.h"
+#include "engine/game/world/legend.h"
 #include "engine/game/world/script_machine.h"
 
 namespace rage::game {
@@ -97,7 +98,7 @@ std::string levelScript(const GameData& game, const std::string& map) {
 void loadLevelScript(World& world, const GameData& game, const std::string& map) {
     const std::vector<std::string> parts = levelScriptParts(map);
     if (!runsLevelScript(map) && parts.empty()) return;
-    if (const std::string text = levelScript(game, map); !text.empty()) useLevelScript(world, text, parts);
+    if (const std::string text = levelScript(game, map); !text.empty()) useLevelScript(world, text, parts, isLegendMap(map));
 }
 
 bool loadLevel(World& world, const GameData& game, const std::string& map, WorldOptions options, std::string& error) {

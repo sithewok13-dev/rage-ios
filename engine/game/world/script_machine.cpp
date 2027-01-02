@@ -8,6 +8,7 @@
 #include "engine/game/world/entities_common2.h"
 #include "engine/game/world/entities_regime.h"
 #include "engine/game/world/entities_spawn.h"
+#include "engine/game/world/legend.h"
 #include "engine/game/world/script_motion.h"
 
 namespace rage::game {
@@ -527,7 +528,7 @@ private:
         const auto local = [&]() -> Value& { return t.stack[f.base + size_t(i.a)]; };
         const auto member = [&]() -> Value* {
             const auto o = objects_.find(f.self);
-            return o == objects_.end() || size_t(i.a) >= o->second.members.size() || o->second.type != code.object ? nullptr : &o->second.members[size_t(i.a)];
+            return o == objects_.end() || size_t(i.a) >= o->second.members.size() || !p_.is(o->second.type, code.object) ? nullptr : &o->second.members[size_t(i.a)];
         };
         switch (i.op) {
         case Op::Push: return put(p_.constants()[size_t(i.a)]);
@@ -599,9 +600,11 @@ private:
         case Op::Own: {
             const size_t count = size_t(i.b & (Program::kThread - 1));
             const EntityId self = i.op == Op::Own ? f.self : kNoEntity;
+            const auto o = i.op == Op::Own ? objects_.find(self) : objects_.end();
+            const int which = o == objects_.end() ? i.a : p_.overridden(i.a, o->second.type);
             if (count > t.stack.size()) return void(t.dead = true);
-            if (!(i.b & Program::kThread)) return enter(t, i.a, self, count, 0);
-            return put(Value::of(double(spawnThread(world, i.a, self, arguments(t, count)))));
+            if (!(i.b & Program::kThread)) return enter(t, which, self, count, 0);
+            return put(Value::of(double(spawnThread(world, which, self, arguments(t, count)))));
         }
         case Op::Method: {
             const size_t count = size_t(i.b & (Program::kThread - 1));
@@ -1149,7 +1152,7 @@ Machine* machineOf(World& world) {
 }  // namespace
 
 bool runsLevelScript(std::string_view map) {
-    return std::any_of(std::begin(kMaps), std::end(kMaps), [&](const char* m) { return sameName(m, map); });
+    return isLegendMap(map) || std::any_of(std::begin(kMaps), std::end(kMaps), [&](const char* m) { return sameName(m, map); });
 }
 
 std::vector<std::string> levelScriptParts(std::string_view map) {
@@ -1159,9 +1162,9 @@ std::vector<std::string> levelScriptParts(std::string_view map) {
     return out;
 }
 
-std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_view text, const std::vector<std::string>& parts) {
+std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_view text, const std::vector<std::string>& parts, bool derives) {
     auto program = std::make_shared<Program>();
-    program->read(text);
+    program->read(text, derives);
     auto link = std::make_shared<Machine::Link>();
     link->program = program, link->whole = parts.empty();
     world.registerClass("idWorldspawn", [link] { return std::make_unique<Machine>(link); });

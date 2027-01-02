@@ -46,7 +46,8 @@ std::vector<std::string> levelScriptParts(std::string_view map);
 
 // Has the world run this script in the level it loads next. Problems with reading it are in the result.
 // With `parts` only these functions, when the level calls them, and these objects; and main() only if it is among them.
-std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_view text, const std::vector<std::string>& parts = {});
+// `derives`: see ScriptProgram::read.
+std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_view text, const std::vector<std::string>& parts = {}, bool derives = false);
 
 // For tests and tools: what the script asked for and nobody could do, one line each.
 std::vector<std::string> scriptComplaints(World& world);

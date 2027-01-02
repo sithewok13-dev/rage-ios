@@ -78,16 +78,20 @@ public:
     };
     struct Object {
         std::string name;
-        std::vector<Variable> members;
-        std::map<std::string, int> methods;
+        int base = -1;  // the object that it is made from
+        std::vector<Variable> members;  // those of the base first
+        std::map<std::string, int> methods;  // its own
     };
 
     // Reads a script. Names of functions and objects have to match in case, those of entities do not.
-    void read(std::string_view text);
+    // `derives`: "object a : b" has all that b has. Without it, as in the levels of the story, a only has its own.
+    void read(std::string_view text, bool derives = false);
 
     int function(const std::string& name) const;            // -1: none, or without code
     int object(const std::string& name) const;              // ignoring case, as maps write it
-    int method(int object, const std::string& name) const;  // -1: none, or without code
+    int method(int object, const std::string& name) const;  // also of its base; -1: none, or without code
+    bool is(int object, int base) const;                    // the same, or made from it
+    int overridden(int function, int object) const;         // by what an object of that kind has instead of that method
 
     const std::vector<ScriptValue>& constants() const { return constants_; }
     const std::vector<std::string>& names() const { return names_; }

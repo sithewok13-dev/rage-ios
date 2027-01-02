@@ -355,3 +355,22 @@ TEST(a_level_saved_without_a_script_gets_its_parts) {
     s.world.activateByName("gate", s.world.player()), s.steps(3);
     CHECK(!scriptMember(s.world, gate, "shut").truth());
 }
+
+// Where the levels for two are scripted, one object has all that another has, and some of it in its own way.
+TEST(an_object_made_from_another_has_what_that_has) {
+    const std::string script =
+        "object counts {\n float n;\n void init(); void add( float by ); void tell(); };\n"
+        "void counts::init() { n = 2; }\nvoid counts::add( float by ) { n = n + by; tell(); }\nvoid counts::tell() { sys.trigger( $plain ); }\n"
+        "object more : counts {\n float m;\n void tell(); };\n"
+        "void more::tell() { if ( n == 5 ) { sys.trigger( $own ); } }\n";
+    ScriptProgram with, without;
+    with.read(script, true), without.read(script);
+    const int base = with.object("counts"), made = with.object("more");
+    CHECK(base >= 0 && made >= 0 && with.is(made, base) && with.is(made, made) && !with.is(base, made));
+    CHECK(with.objects()[size_t(made)].members.size() == 2 && with.objects()[size_t(made)].members[0].name == "n");
+    CHECK(with.method(made, "add") == with.method(base, "add") && with.method(made, "tell") != with.method(base, "tell"));
+    CHECK(with.overridden(with.method(base, "tell"), made) == with.method(made, "tell") && with.overridden(with.method(base, "add"), made) == with.method(base, "add"));
+    // The levels of the story are read as ever.
+    const int alone = without.object("more");
+    CHECK(alone >= 0 && without.method(alone, "add") < 0 && without.objects()[size_t(alone)].members.size() == 1);
+}

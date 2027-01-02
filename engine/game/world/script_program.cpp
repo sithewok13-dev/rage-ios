@@ -238,7 +238,7 @@ const std::map<std::string, double>& constantNames() {
 
 class ScriptReader {
 public:
-    ScriptReader(ScriptProgram& to, std::string_view text) : p_(to), t_(tokensOf(text)) {}
+    ScriptReader(ScriptProgram& to, std::string_view text, bool derives) : p_(to), t_(tokensOf(text)), derives_(derives) {}
 
     void all() {
         while (now().kind != Kind::End) {
@@ -392,7 +392,12 @@ private:
     void object() {
         const int index = int(p_.objects_.size());
         p_.objects_.emplace_back().name = name();
-        if (skip(":")) name();  // what it is made from
+        if (skip(":")) {  // what it is made from
+            const std::string from = name();
+            for (int i = 0; derives_ && i < index; ++i)
+                if (p_.objects_[size_t(i)].name == from) p_.objects_[size_t(index)].base = i;
+            if (const int b = p_.objects_[size_t(index)].base; b >= 0) p_.objects_[size_t(index)].members = p_.objects_[size_t(b)].members;
+        }
         if (skip(";")) return;
         want("{");
         while (!skip("}")) {
@@ -794,11 +799,13 @@ private:
         if (is("(")) {
             next();
             if (f().object >= 0) {
-                const auto& methods = p_.objects_[size_t(f().object)].methods;
-                if (const auto it = methods.find(n); it != methods.end()) {
-                    const int count = arguments();
-                    emit(Op::Own, it->second, count);
-                    return {};
+                for (int o = f().object; o >= 0; o = p_.objects_[size_t(o)].base) {
+                    const auto& methods = p_.objects_[size_t(o)].methods;
+                    if (const auto it = methods.find(n); it != methods.end()) {
+                        const int count = arguments();
+                        emit(Op::Own, it->second, count);
+                        return {};
+                    }
                 }
             }
             if (const auto it = p_.functionOf_.find(n); it != p_.functionOf_.end()) {
@@ -829,6 +836,7 @@ private:
 
     ScriptProgram& p_;
     std::vector<Token> t_;
+    bool derives_ = false;
     size_t at_ = 0;
     std::vector<Body> bodies_;
     std::vector<std::pair<int, size_t>> first_;  // globals and where their values are
@@ -838,10 +846,10 @@ private:
     std::vector<std::pair<int, size_t>> breaks_, continues_;  // of which loop, and the jump
 };
 
-void ScriptProgram::read(std::string_view text) {
+void ScriptProgram::read(std::string_view text, bool derives) {
     *this = ScriptProgram();
     hash_ = hashBytes(text.data(), text.size());
-    ScriptReader(*this, text).all();
+    ScriptReader(*this, text, derives).all();
 }
 
 int ScriptProgram::function(const std::string& name) const {
@@ -856,10 +864,24 @@ int ScriptProgram::object(const std::string& name) const {
 }
 
 int ScriptProgram::method(int object, const std::string& name) const {
-    if (object < 0 || size_t(object) >= objects_.size()) return -1;
-    const auto& methods = objects_[size_t(object)].methods;
-    const auto it = methods.find(name);
-    return it == methods.end() || functions_[size_t(it->second)].code.empty() ? -1 : it->second;
+    for (; object >= 0 && size_t(object) < objects_.size(); object = objects_[size_t(object)].base) {  // which comes before it
+        const auto& methods = objects_[size_t(object)].methods;
+        if (const auto it = methods.find(name); it != methods.end() && !functions_[size_t(it->second)].code.empty()) return it->second;
+    }
+    return -1;
+}
+
+bool ScriptProgram::is(int object, int base) const {
+    while (object > base && size_t(object) < objects_.size()) object = objects_[size_t(object)].base;
+    return object == base;
+}
+
+int ScriptProgram::overridden(int function, int object) const {
+    const Function& f = functions_[size_t(function)];
+    if (object == f.object || object < 0) return function;
+    const size_t colons = f.name.rfind("::");
+    const int m = colons == std::string::npos ? -1 : method(object, f.name.substr(colons + 2));
+    return m < 0 ? function : m;
 }
 
 namespace {
