@@ -23,6 +23,7 @@
 #include "engine/game/play/zipline.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/town/town_part.h"
+#include "engine/game/world/legend.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/game_level.h"
 #include "engine/game/world/script_machine.h"
@@ -63,7 +64,7 @@ constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull"
 bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_Loot", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idProp_BreakableLoot", "idProp_Flower", "idProp_JobPosting", "idFuncSwing", "idBreakable", "idDamageableEntity", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_OnlineCollectible", "idProp_Loot", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idProp_BreakableLoot", "idProp_Flower", "idProp_JobPosting", "idFuncSwing", "idBreakable", "idDamageableEntity", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
     return kinds.count(className) != 0;
 }
 
@@ -337,7 +338,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     out.map = map;
     if (map == "game/wasteland1/ghost_hideout") out.playerStart = "player_start_1";
     auto game = std::make_shared<GameData>();
-    if (!game->open(gameDir, GameData::Mode::SinglePlayer, error)) return false;
+    if (!game->open(gameDir, isLegendMap(map) ? GameData::Mode::Multiplayer : GameData::Mode::SinglePlayer, error)) return false;
     game->preferLanguage(language);
     out.game = game;
     out.screenFiles = [game](const std::string& path, std::vector<uint8_t>& to, std::string& why) { return game->readFile(path, to, why); };

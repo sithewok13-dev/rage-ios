@@ -8,6 +8,7 @@
 #include "engine/audio/sound_library.h"
 #include "engine/render/screen.h"
 #include "engine/game/world/entities.h"
+#include "engine/game/world/legend.h"
 #include "engine/game/world/script_machine.h"
 
 namespace rage::game {
@@ -190,7 +191,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     const Field* job = trip ? assets_.decls->find("job", trip->job) : nullptr;
     stand_ = job && job->boolean("edit.sniperMission");
     const std::string& script = stand_ ? assets_.jobScript : assets_.script;
-    if (!script.empty()) useLevelScript(*world_, script, stand_ ? std::vector<std::string>() : assets_.scriptParts);
+    if (!script.empty()) useLevelScript(*world_, script, stand_ ? std::vector<std::string>() : assets_.scriptParts, isLegendMap(assets_.map));
     // What opens what it says also where all that is done by hand.
     openers_.read(script.empty() ? assets_.jobScript : script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
@@ -2423,7 +2424,7 @@ void Game::mix() {
 // ---- What the level reports.
 
 void Game::listPickup(const Entity& e) {
-    if ((e.className == "idProp_Moveable" || e.className == "idProp_Flower" || e.className == "idProp_Breakable") && !e.fields.text("inventoryDecl").empty())
+    if ((e.className == "idProp_Moveable" || e.className == "idProp_OnlineCollectible" || e.className == "idProp_Flower" || e.className == "idProp_Breakable") && !e.fields.text("inventoryDecl").empty())
         pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
     // One out of a few things. Which one goes by its number, so that it is the same after loading.
     if (e.className == "idProp_Loot")

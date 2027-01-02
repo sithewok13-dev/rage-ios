@@ -163,17 +163,17 @@ void Game::deed(std::string_view name, int n) {
 }
 
 // Somebody died of what strikeBody did.
-void Game::slain(Bandit& who, const HitBox* where, EntityId by, bool unaware) {
-    if (!options_.deeds || !options_.story) return;
-    Deeds& d = *options_.deeds;
+void Game::slain(Bandit& who, const HitBox* where, EntityId by, bool unaware, uint32_t kinds) {
     const Bandit* const killer = banditAt(by);
     const std::string with = killer && killer->controlled() ? "led " + std::to_string(by) : !means_.empty() ? means_ : by != world_->player() ? "" : driving() ? "vehicle" : inventory_.heldName();
-    if (with.empty()) return;
+    const bool head = where && has(where->damageGroup, "head");
+    for (const auto& p : parts_) p->felled(*this, who, head, by, unaware, kinds, with);
+    if (with.empty() || !options_.deeds || !options_.story) return;
+    Deeds& d = *options_.deeds;
     if (by == world_->player() && with.compare(0, 7, "weapon/") == 0 && with != "weapon/fists") d.most("met/gun", 1);
     if (has(with, "doublebarrel")) d.most("met/doublebarrel", 1);
     if (has(with, "shotgun") || has(with, "grenade")) d.most("met/blast", 1);
     if (has(with, "wingstick")) d.most("met/wingstick", 1);
-    const bool head = where && has(where->damageGroup, "head");
     const auto single = [&](const char* stat) { d.most(stat, ++killsWith_[with]); };
     if (has(with, "turret ")) single("RAGE_STAT_TURRET_SINGLE_MAX_KILLS"), d.add(kEngineered);
     else if (has(with, "bot ")) single("RAGE_STAT_SENTRY_BOT_SINGLE_MAX_KILLS"), d.add(kEngineered);

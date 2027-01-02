@@ -638,7 +638,7 @@ private:
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
-    void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware);  // deeds.cpp
+    void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware, uint32_t kinds);  // deeds.cpp
     void movePlayer(const GameInput& in);
     void tendHealth(const GameInput& in);
     void useThings(const GameInput& in);

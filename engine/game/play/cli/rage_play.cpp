@@ -66,6 +66,7 @@
 #include "engine/game/vehicle/cli/thumb.h"
 #include "engine/game/world/entities_common2.h"
 #include "engine/game/world/job_board.h"
+#include "engine/game/world/legend.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
 #include "engine/render/resolution_scaler.h"
@@ -85,7 +86,7 @@ const char* kUsage =
     "usage: rage_play GAMEDIR LEVEL [options] COMMAND...\n"
     "  LEVEL is an id such as sp:game/wasteland1/ghost_hideout, or for the campaign \"new\", \"continue\"\n"
     "  or \"step:NAME\", a point of the story as listed by rage_steps; \"step:ark\" is the very beginning\n"
-    "  or \"try:NAME\", what \"Try something\" in the app starts: race, clock, show, cards. It never saves\n"
+    "  or \"try:NAME\", what \"Try something\" in the app starts: race, clock, show, resupply, cards. It never saves\n"
     "options\n"
     "  --save FILE    of the campaign (default: nothing is saved)\n"
     "  --loads HOW    never: \"resume\" only saves, and the next level is entered without reading the save, as in the app while\n"
@@ -6198,6 +6199,14 @@ int main(int argc, char** argv) {
             // What the arrow leads to, and what has to be opened for it.
             fends(20);
             const double end = s.time() + double(number(20));
+            // In a legend it is a part of the game that says where to.
+            if (GamePart* const legend = isLegendMap(s.assets.map) ? s.game->part("legend") : nullptr) {
+                Vec3 first, to;
+                const auto near = [&] { return legend->goal(*s.game, to) && length(to - s.game->playerFeet()) < 300; };
+                if (!near()) fail("fetch: nothing near");
+                for (first = to; before(end) && near() && lengthSq(to - first) < 1 && !s.game->screen();) fends(5), s.step(s.bot->reach(to));
+                continue;
+            }
             const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
             const auto there = [&] {
                 const Entity* e = s.game->world().get(o.entity);

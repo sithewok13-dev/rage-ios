@@ -9,6 +9,7 @@
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/story/save_history.h"
 #include "engine/game/story/story_steps.h"
+#include "engine/game/world/legend.h"
 
 namespace rage::game {
 
@@ -37,9 +38,19 @@ std::shared_ptr<Campaign> Campaign::trying(const std::string& name, uint32_t see
     if (!what) return nullptr;
     auto c = std::make_shared<Campaign>();
     c->gameDir_ = gameDir_, c->game_ = game_, c->decls_ = decls_, c->tried_ = name;
+    // The legends have all that is theirs, and their own of what they share with the story, in the other half of the game.
+    if (isLegendMap(what->map) && !gameDir_.empty()) {
+        auto game = std::make_shared<GameData>();
+        std::string none;
+        if (!game->open(gameDir_, GameData::Mode::Multiplayer, none)) return nullptr;
+        if (game_) game->preferLanguage(game_->language());
+        c->decls_ = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game)), c->game_ = std::move(game);
+    }
     c->newGame();
     return startTryOut(*what, *c->story_, *c->decls_, seed) ? c : nullptr;
 }
+
+std::string Campaign::levelOf(const std::string& map) { return (isLegendMap(map) ? "mp:" : "sp:") + map; }
 
 void Campaign::setLanguage(const std::string& language) {
     if (!game_) return;
@@ -220,6 +231,15 @@ std::vector<uint8_t> Campaign::pack() {
 
 std::string Campaign::missingFor(const std::string& map) const {
     if (!game_ || map.empty()) return {};
+    if (isLegendMap(map) && !gameDir_.empty()) {
+        // Nothing of the other half is there unless somebody wanted these, so all that they cannot do without is looked for.
+        for (const std::string& file : {std::string("base/gameresources.resources"), std::string("base/gameresources_mp_01.patch"), std::string("base/streamed.resources"), std::string("virtualtextures/_vmtr.pages"), pagesOf(map) + ".pages"}) {
+            std::error_code ec;
+            const std::string path = gameDir_ + "/mp/" + file;
+            if (!std::filesystem::is_regular_file(path, ec) || (file.find(".pages") != std::string::npos && !pagesWhole(path))) return "mp/" + file;
+        }
+        return {};
+    }
     for (const std::string& file : {pagesOf(map), groundOf(map)}) {
         if (file.empty()) continue;
         std::error_code ec;
@@ -232,7 +252,7 @@ std::string Campaign::missingFor(const std::string& map) const {
 // The open country has many of these, each for a piece of it: without one the rest can still be played.
 std::string Campaign::groundOf(const std::string& map) {
     if (map == "game/tracks/dusty8") return "virtualtextures/dirttrack_terrain";
-    return map.compare(0, 12, "game/online/") == 0 ? "virtualtextures/" + map.substr(12) + "_terrain" : std::string();
+    return map.compare(0, 12, "game/online/") == 0 && !isLegendMap(map) ? "virtualtextures/" + map.substr(12) + "_terrain" : std::string();
 }
 
 // The sewers came as an addition and share one file; those with their own names are empty.
@@ -264,7 +284,10 @@ const std::vector<std::string>& Campaign::openMaps() {
     return all;
 }
 
-bool Campaign::finished(const std::string& map) { return std::find(openMaps().begin(), openMaps().end(), map) != openMaps().end(); }
+bool Campaign::finished(const std::string& map) {
+    return std::find(openMaps().begin(), openMaps().end(), map) != openMaps().end() ||
+           (isLegendMap(map) && std::any_of(tryOuts().begin(), tryOuts().end(), [&](const TryOut& t) { return sameName(t.map, map); }));
+}
 
 std::function<std::string(const std::string& map)> Campaign::wayCheck() const {
     return [this](const std::string& map) {

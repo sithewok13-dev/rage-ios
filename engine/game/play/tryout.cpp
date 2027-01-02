@@ -5,6 +5,7 @@
 #include "engine/game/play/game.h"
 #include "engine/game/race/race_defs.h"
 #include "engine/game/story/story_steps.h"
+#include "engine/game/world/legend.h"
 
 namespace rage::game {
 
@@ -24,6 +25,7 @@ const std::vector<TryOut>& tryOuts() {
         {"race", "A race", "Three laps against three other drivers", "game/tracks/dusty8"},
         {"clock", "A race against the clock", "Three laps alone, to learn how to drive", "game/tracks/dusty8"},
         {"show", "Mutant Bash TV", "The whole show, from the first round to the last", "game/wasteland1/bash_tv"},
+        {"resupply", "Rusty’s Resupply", "A Legend of the Wasteland, made for two: alone, against the clock, for parts and points", "game/online/dam_facility_coop", "online/coop/dam_facility"},
         {"cards", "The card game", "At the table in the first town, with a set of cards", kTown},
     };
     return all;
@@ -46,6 +48,16 @@ bool startTryOut(const TryOut& what, Story& story, DeclLibrary& decls, uint32_t 
             story.give(std::string("inventory/") + item, 1);
         return true;
     }
+    if (isLegendMap(what.map)) {
+        // Which of the layers of the map are this one's is said where the original lists them for choosing.
+        const Field* const list = decls.find("coopmap", what.legend);
+        if (!list) return false;
+        std::set<std::string> layers;
+        for (const Field* c : list->list("edit.challenges"))
+            if (const std::string l = lowerName(c->text("mapLayers")); !l.empty() && layers.empty()) layers.insert(l);
+        story.startAt(what.map, "base_player_start", {}, layers);
+        return true;
+    }
     RaceDef race;
     const char* const name = raceOf(what.name);
     // With the buggy and what is on it by then.
@@ -56,6 +68,7 @@ bool startTryOut(const TryOut& what, Story& story, DeclLibrary& decls, uint32_t 
 bool TryOutWatch::step(Game& game) {
     if (over_) return true;
     if (game.leaving()) return over_ = true;
+    if (const Story* const s = game.story(); s && s->gameState(kLegendOver) != 0) return over_ = true;
     if (!cards_) return false;
     if (game.screen()) return sat_ = true, false;
     if (sat_) return over_ = true;

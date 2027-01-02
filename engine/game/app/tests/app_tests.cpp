@@ -291,6 +291,8 @@ TEST(what_is_tried_never_touches_a_saved_game) {
     s.rig.files["key/inventory/keys/dunebuster"] = "{ edit = { vehicleDef = \"vehicle/class2/mine\"; } }";
     for (const char* race : {"timetrial", "sponsored"}) s.rig.files[std::string("race/races/dusty8/forward/") + race] = "{ edit = { raceDescription = \"d\"; } }";
     s.rig.files["racedescription/d"] = "{ edit = { raceType = \"RACETYPE_TIMETRIAL\"; raceName = \"#ring\"; mapName = \"game/tracks/dusty8\"; raceLayers = { num = 1; item[0] = \"lay/ring\"; } } }";
+    for (const game::TryOut& what : game::tryOuts())
+        if (!what.legend.empty()) s.rig.files["coopmap/" + what.legend] = "{ edit = { challenges = { num = 1; item[0] = { mapLayers = \"lay/one\"; } } } }";
     // Games in all three places, one of them with earlier saves and one that cannot be read.
     CHECK(s.put("game/a", 100, 1000) && s.put("game/b", 200, 2000) && s.put("game/c", 4000, 9000) && s.played().size() >= 1);
     s.c.setSaveFile(slotFile(s.folder.path, 1));

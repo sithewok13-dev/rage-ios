@@ -1,4 +1,4 @@
-// "Try something": a race, the show or the card game from the menu, without playing up to it. Each is a campaign of its
+// "Try something": a race, the show, the card game or a legend from the menu, without playing up to it. Each is a campaign of its
 // own, set up at that point, which keeps nothing; see Campaign::trying.
 #pragma once
 #include <cstdint>
@@ -15,7 +15,9 @@ struct TryOut {
     std::string name;         // for the program
     std::string title, text;  // for the player
     std::string map;          // that it needs
+    std::string legend = {};  // the coopMap declaration of one of those
 };
+constexpr const char* kLegendOver = "engine/legend_over";  // a state of the campaign: the last card of it has been read
 const std::vector<TryOut>& tryOuts();
 const TryOut* findTryOut(const std::string& name);
 

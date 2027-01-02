@@ -972,7 +972,7 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     if (alive) who.limp(*this, where);
     if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead && !decl.empty())
         who.throwBody(normalize(direction + Vec3{0, 0, (kinds & kHarmExplosion) ? 0.5f : 0.0f}, {0, 0, 1}) * throwOf(*assets_.decls, decl));
-    if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead) slain(who, where, by, unaware);
+    if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead) slain(who, where, by, unaware, kinds);
     if (const Entity* e = world_->get(who.entity()); tears_ && !who.dead() && e && e->actor && e->actor->dead) {
         // What armour is on keeps its limb, but no explosion minds it.
         const uint32_t tears = stopped ? kinds & ~uint32_t(kHarmDismembers | kHarmBeheads) : kinds;

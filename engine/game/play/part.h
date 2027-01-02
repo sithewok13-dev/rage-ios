@@ -60,6 +60,9 @@ public:
     // Somebody was killed by this and has not begun to fall yet. True: it took his body apart.
     virtual bool slain(Game&, Bandit&, const HitBox* /*where*/, float /*damage*/, Vec3 /*at*/, Vec3 /*direction*/, uint32_t /*kinds*/) { return false; }
 
+    // The same whether or not bodies are taken apart. `with`: a weapon, or what else of the player's did it; empty: nothing of his.
+    virtual void felled(Game&, const Bandit&, bool /*head*/, EntityId /*by*/, bool /*unaware*/, uint32_t /*kinds*/, const std::string& /*with*/) {}
+
     // The player's bolt makes this one do what he wants from now on. False: not by this part.
     virtual bool control(Game&, Bandit&) { return false; }
 
@@ -165,6 +168,7 @@ std::unique_ptr<GamePart> makeMeteorPart();     // meteor_part.cpp
 std::unique_ptr<GamePart> makeRacePart();       // race/race_part.cpp
 std::unique_ptr<GamePart> makePaddockPart();    // race/paddock_part.cpp
 std::unique_ptr<GamePart> makeContestPart();    // contest_part.cpp
+std::unique_ptr<GamePart> makeLegendPart();  // legend_part.cpp
 std::unique_ptr<GamePart> makeDefibPart();      // defib_part.cpp
 std::unique_ptr<GamePart> makeGiantPart();      // huge_mutant.cpp
 std::unique_ptr<GamePart> makeAnnouncementPart();  // announcement_part.cpp

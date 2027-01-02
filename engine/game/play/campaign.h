@@ -60,7 +60,8 @@ public:
 
     Story& story() { return *story_; }
     const std::string& map() const { return story_->map(); }  // of the level to load
-    std::string level() const { return "sp:" + map(); }        // as LevelInfo::id
+    std::string level() const { return levelOf(map()); }      // as LevelInfo::id
+    static std::string levelOf(const std::string& map);
 
     // Call between steps; best when Game::takeSaveWish says so.
     bool save(Game& game, std::string& error);
