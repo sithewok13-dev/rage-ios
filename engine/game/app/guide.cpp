@@ -84,7 +84,7 @@ std::vector<GuidePart> whatWorks() {
         {"Achievements", "Our test player has reached all 44. They stay in this app: there is no Game Center."},
         {"Playing", "By touch or with a controller. We have not tried a real controller yet, only a simulated one. Keyboard and mouse do not work in the game. The game saves by itself, and you can keep three separate games."},
         {"Not yet, or different", ""},
-        {"Multiplayer", "Not included. Only the story for one player."},
+        {"Multiplayer", "Nobody can play with or against others. One of the Legends of the Wasteland, made for two, can be played alone: “Try something” in the menu."},
         {"The Scorchers", "We have not tried this add-on. The sewers, which came separately, work."},
         {"Languages", "People speak the language of your copy of the game. The menus of this app are in English only. We have tried only the English version of the game."},
         {"Older devices", "The app needs iOS 15 or later. We have tried it from iOS 16.4 on, but only in a simulator on a computer."},

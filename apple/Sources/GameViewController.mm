@@ -1594,8 +1594,9 @@ static uint64_t ownState(uint64_t* bytes) {
     for (const auto& e : _levels) f.levels.push_back(e.info.title);
     if (_campaign)
         for (const game::TryOut& t : game::tryOuts()) {
-            const bool known = std::any_of(_levels.begin(), _levels.end(), [&t](const LevelRegistry::Entry& e) { return e.info.id == "sp:" + t.map; });
-            f.tryOuts.push_back({t.title, t.text, known ? _campaign->missingFor(t.map) : t.map});
+            const bool known = std::any_of(_levels.begin(), _levels.end(), [&t](const LevelRegistry::Entry& e) { return e.info.id == game::Campaign::levelOf(t.map); });
+            const std::string missing = _campaign->missingFor(t.map);
+            f.tryOuts.push_back({t.title, t.text, known || !missing.empty() ? missing : t.map});
         }
     f.measurements = Diagnostics.overlay;
     f.device = deviceWord();
@@ -1946,7 +1947,7 @@ static uint64_t ownState(uint64_t* bytes) {
 
 - (std::string)titleOf:(const std::string&)map {
     for (auto& e : _levels)
-        if (e.info.id == "sp:" + map) return e.info.title;
+        if (e.info.id == game::Campaign::levelOf(map)) return e.info.title;
     return map;
 }
 
