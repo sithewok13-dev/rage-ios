@@ -6,6 +6,7 @@
 
 #include "engine/formats/level.h"
 #include "engine/game/world/contest.h"
+#include "engine/game/world/legend.h"
 #include "engine/game/world/script_machine.h"
 
 namespace rage::game {
@@ -140,6 +141,7 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
     registerContestClasses(*this);
+    registerLegendClasses(*this);
     registerWellClasses(*this);
     registerInteractClasses(*this);
     registerRcBaseClasses(*this);
