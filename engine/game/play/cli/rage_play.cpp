@@ -86,7 +86,7 @@ const char* kUsage =
     "usage: rage_play GAMEDIR LEVEL [options] COMMAND...\n"
     "  LEVEL is an id such as sp:game/wasteland1/ghost_hideout, or for the campaign \"new\", \"continue\"\n"
     "  or \"step:NAME\", a point of the story as listed by rage_steps; \"step:ark\" is the very beginning\n"
-    "  or \"try:NAME\", what \"Try something\" in the app starts: race, clock, show, resupply, cards. It never saves\n"
+    "  or \"try:NAME\", what \"Try something\" in the app starts: race, clock, show, resupply, toy, cards. It never saves\n"
     "options\n"
     "  --save FILE    of the campaign (default: nothing is saved)\n"
     "  --loads HOW    never: \"resume\" only saves, and the next level is entered without reading the save, as in the app while\n"

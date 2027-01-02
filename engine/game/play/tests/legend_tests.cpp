@@ -3,6 +3,7 @@
 
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/legend.h"
+#include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/play/tryout.h"
 #include "engine/game/world/legend.h"
@@ -38,11 +39,12 @@ struct Legend {
     rig::Rig rig;
     Story story{*rig.assets.decls};
 
-    bool start(bool help = true) {
+    bool start(bool help = true, int harm = 0) {
         rig.assets.map = "game/online/made_up_coop";
         rig.files["onlinecoopscoring/made_up"] = "{ edit = { multiplierPointsPerLevel = 100; maxMultiplierPoints = 300; } }";
         CHECK(rig.assets.strings.load("{ \"#str_status\" \"%d of %d found\" \"#str_go\" \"Get there\" }") > 0);
         story.startAt(rig.assets.map, "start", {}, {});
+        if (harm > 0) story.setGameState(kLegendHarm, harm);
         GameOptions o;
         o.story = &story, o.help = help;
         return rig.start(
@@ -157,9 +159,58 @@ TEST(alone_in_a_legend_half_the_harm_is_done) {
     }
 }
 
+TEST(a_legend_may_be_harder_than_others) {
+    Legend l;
+    CHECK(l.start(true, 65));
+    l.rig.run(0.2);
+    CHECK(std::fabs(l.game().mercy() - 0.65f) < 0.001f);
+}
+
+// To the lines of the level one after another, to what it points out before these, and to ammunition when there is none left.
+TEST(in_a_legend_the_arrow_leads_on) {
+    Legend l;
+    rig::Rig& r = l.rig;
+    r.assets.map = "game/online/made_up_coop";
+    l.story.startAt(r.assets.map, "start", {}, {});
+    GameOptions o;
+    o.story = &l.story;
+    const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }";
+    CHECK(r.start(entity("challenge", "idGameChallenge_Coop", "") +
+                      entity("bag", "idCoopStartingInventory", "mirrorPlayerOne = true; playerOneItemList = { num = 1; item[0] = { item = \"weapon/pistol\"; } }") +
+                      entity("second", "idTrigger", at(0, 900, 0) + target("works") + box) + entity("first", "idTrigger", at(0, 400, 0) + target("works") + box) +
+                      entity("idle", "idTrigger", at(0, 200, 0) + box) + entity("hurts", "idTrigger_Hurt", at(200, 0, 0) + target("works") + box) + entity("works", "idTarget_Count", "") +
+                      entity("there", "idInfoPointOfInterest", at(900, 0, 0) + "text = \"#str_go\";") + entity("line", "idInfoPointOfInterest", at(-900, 0, 0) + "text = \"#str_go\"; poiType = \"INFO_POI_PRIMARY\";") +
+                      entity("case", "idLoot_ItemCase", at(0, -500, 0) + box + "caseContents = { num = 1; item[0] = { itemDecl = \"ammo/a\"; count = 200; } }"),
+                  o));
+    const auto to = [&] {
+        Vec3 at;
+        return r.game->part("legend")->goal(*r.game, at) ? r.game->world().get(r.game->part("legend")->goalThing())->name : std::string("nothing");
+    };
+    World& w = r.game->world();
+    r.run(1.5);
+    CHECK(to() == "case");
+    w.use(w.find("case")->id, w.player());
+    r.run(1.5);
+    CHECK(r.game->inventory().count("ammo/a") >= 200 && to() == "first");
+    r.game->placePlayer({0, 400, 1}, 0);
+    r.run(3);
+    CHECK(to() == "second");
+    w.activateByName("line", kNoEntity);  // that is only to be read
+    r.run(3);
+    CHECK(to() == "second");
+    w.activateByName("there", kNoEntity);
+    r.run(0.5);
+    CHECK(to() == "there");
+    r.game->placePlayer({900, 0, 1}, 0);
+    r.run(3);
+    CHECK(to() == "second");
+}
+
 TEST(a_legend_has_its_own_files) {
+    CHECK(findTryOut("resupply") && findTryOut("toy"));
     CHECK(isLegendMap("game/online/made_up_coop") && !isLegendMap("game/online/made_up") && !isLegendMap("game/made_up_coop") && !isLegendMap("game/online/_coop"));
     CHECK(Campaign::levelOf("game/online/made_up_coop") == "mp:game/online/made_up_coop" && Campaign::levelOf("game/town") == "sp:game/town");
+    for (const TryOut& t : tryOuts()) CHECK(t.harm > 0 && t.harm <= 100);
     for (const TryOut& t : tryOuts()) CHECK(Campaign::finished(t.map) && isLegendMap(t.map) == !t.legend.empty());
     CHECK(!Campaign::finished("game/online/made_up_coop"));
 }

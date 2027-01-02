@@ -16,8 +16,10 @@ struct TryOut {
     std::string title, text;  // for the player
     std::string map;          // that it needs
     std::string legend = {};  // the coopMap declaration of one of those
+    int harm = 50;            // in such a one: what is left of a hundred points of harm for him who plays it alone
 };
 constexpr const char* kLegendOver = "engine/legend_over";  // a state of the campaign: the last card of it has been read
+constexpr const char* kLegendHarm = "engine/legend_harm";  // and TryOut::harm
 const std::vector<TryOut>& tryOuts();
 const TryOut* findTryOut(const std::string& name);
 

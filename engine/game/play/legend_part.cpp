@@ -5,10 +5,12 @@
 // it is over. So the suit's helps as everywhere, and whoever falls while it is empty has lost.
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include "engine/game/play/legend.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/tryout.h"
+#include "engine/game/world/entities.h"
 #include "engine/game/world/legend.h"
 
 namespace rage::game {
@@ -21,10 +23,14 @@ constexpr float kGivesUp = 45;       // seconds without a fight and without gett
 // Guess: how long the way to the end takes, with those on it. With less time left the arrow leads there, whatever is still to be found.
 constexpr float kPace = 100;         // units a second
 constexpr double kFights = 300;      // and seconds on top
-// The levels are made for two: as many enemies, whoever plays. Alone he carries what both start with, and takes the half of
-// the harm that one of two would have taken. Choices of ours, measured with the test player.
+// The levels are made for two: as many enemies, whoever plays. Alone he carries what both start with, and takes less harm,
+// how much is said for each of them: see TryOut::harm. Choices of ours, measured with the test player, who wins about every
+// second time.
 constexpr int kBags = 2;
-constexpr float kHarm = 0.5f;
+constexpr float kThere = 120;        // so near he has been at a place
+constexpr float kWorks = 400;        // and this far from it is what there is to work
+constexpr int kShort = 80;           // rounds for all guns together: with fewer he is led to a case of them
+constexpr float kCase = 3000;        // that is no farther than this
 constexpr uint64_t kTeller = 1ull << 56;  // owner of who tells the story
 constexpr const char* kSounds[] = {"headshotCallout", "doubleKillCallout", "tripleKillCallout", "quadKillCallout", "killingSpreeCallout", "covertCallout", "brutalCallout", "multiplierUpCallout", "multiplierDownCallout"};
 
@@ -45,6 +51,7 @@ class LegendPart : public GamePart {
             if (e.active && e.className == "idGameChallenge_Coop" && !challenge) challenge = &e;
         if (!challenge) return;
         there_ = challenge->id;
+        if (const Story* const s = g.story(); s && s->gameState(kLegendHarm) > 0) harm_ = float(s->gameState(kLegendHarm)) / 100;
         const Field& f = challenge->fields;
         const Field* const scoring = decls.find("onlinecoopscoring", f.text("scoring"));
         LegendRules rules;
@@ -81,7 +88,7 @@ class LegendPart : public GamePart {
     }
 
     bool contest() const override { return there_ != kNoEntity; }
-    float eases(Game&) override { return there_ != kNoEntity ? kHarm : 1; }
+    float eases(Game&) override { return there_ != kNoEntity ? harm_ : 1; }
 
     void event(Game& g, const Event& e) override {
         if (there_ == kNoEntity) return;
@@ -92,6 +99,10 @@ class LegendPart : public GamePart {
         } else if (e.type == Event::Type::Died && e.entity == w.player() && !over_) {
             score_.fell();
             fallen_ = kLieDead;
+        } else if (e.type == Event::Type::MoveStarted && e.entity == next_ && dynamic_cast<const TriggerLogic*>(w.get(next_)->logic.get()) == nullptr) {
+            // Worked: what could not be reached before may be open now.
+            for (const EntityId id : left_) been_.erase(id);
+            left_.clear(), noCase_.clear(), been_.insert(next_), next_ = kNoEntity, shut_ = false, asked_ = 0;
         } else if (e.type == Event::Type::Signal) {
             const Entity* const self = w.get(e.entity);
             if (!self) return;
@@ -103,9 +114,10 @@ class LegendPart : public GamePart {
                 const std::string text = g.assets().strings.get(self->fields.text("text")), type = self->fields.text("poiType");
                 if (e.value > 0 && !text.empty() && type.find("ALERT") != std::string::npos) g.message({}, text, 4);
                 g.log("legend: " + std::string(e.value > 0 ? "on " : "off ") + self->name);
-                std::vector<EntityId>& list = type.find("PRIMARY") != std::string::npos ? first_ : type.find("SECONDARY") != std::string::npos ? second_ : places_;
+                // Those of a kind are lines to read, wherever they are, and one without words clears the line. The others are places.
+                std::vector<EntityId>& list = type.find("PRIMARY") != std::string::npos ? first_ : type.find("SECONDARY") != std::string::npos ? second_ : marks_;
                 list.erase(std::remove(list.begin(), list.end(), self->id), list.end());
-                if (e.value > 0 && type.find("ALERT") == std::string::npos) list.push_back(self->id);
+                if (e.value > 0 && type.find("ALERT") == std::string::npos) list.push_back(self->id), been_.erase(self->id), asked_ = 0;
             }
         }
     }
@@ -123,7 +135,7 @@ class LegendPart : public GamePart {
     void step(Game& g, const GameInput&) override {
         if (there_ == kNoEntity) return;
         World& w = g.world();
-        score_.tick(kDt), quiet_ += kDt, since_ += quiet_ > 3 ? kDt : 0, played_ += over_ ? 0 : kDt;
+        score_.tick(kDt), quiet_ += kDt, since_ += quiet_ <= 3 ? 0 : g.wayOpener() != kNoEntity ? kDt / 3 : kDt, played_ += over_ ? 0 : kDt;
         if (screen_) return;
         for (const LegendScore::Deed d : score_.take()) {
             const Callout& c = callouts_[size_t(d)];
@@ -141,18 +153,39 @@ class LegendPart : public GamePart {
 
     bool goal(Game& g, Vec3& to) override {
         World& w = g.world();
+        thing_ = kNoEntity;
         if (there_ == kNoEntity) return false;
         if (over_) return to = g.playerFeet(), true;
-        const auto place = [&](const Entity* e) { return to = middle(*e), true; };
-        if (!places_.empty())
-            if (const Entity* e = w.get(places_.back())) return place(e);
+        const auto place = [&](const Entity* e) {
+            thing_ = e->id;
+            to = w.promptOf(*e) ? g.gripOf(*e) : middle(*e);
+            // A line is to be crossed, so close to it the way goes on behind it.
+            if (const Vec3 on{to.x - g.playerFeet().x, to.y - g.playerFeet().y, 0}; dynamic_cast<const TriggerLogic*>(e->logic.get())) {
+                if (e->id != line_ || length(on) > 2 * kThere) line_ = e->id, across_ = normalize(on);
+                const NavMesh& nav = g.assets().nav;
+                const auto floor = [&](Vec3 at, float within) { return nav.empty() ? NavHit() : nav.nearest(at, within); };
+                if (const NavHit here = floor(to, 200)) to = here.position;
+                if (length(on) < 2 * kThere)
+                    if (const NavHit behind = floor(to + across_ * kThere, 100)) to = behind.position;
+            }
+            return true;
+        };
+        // A place that is pointed out is where something is to be done now.
+        if (std::any_of(marks_.begin(), marks_.end(), [&](EntityId m) { return been_.count(m) == 0; }))
+            if (const Entity* e = nextPlace(g)) return place(e);
+        if (const Entity* e = supplies(g)) return place(e);
         // Who still fights keeps the way shut in most places.
         if (const Bandit* b = quiet_ > kQuiet ? nearest(g) : nullptr) return to = b->feet(), true;
         if (!status_.empty() && !late_)
             if (const Entity* e = nextPart(g)) return place(e);
+        if (!parts_.empty() && !status_.empty())
+            if (const Entity* e = w.get(end_)) return place(e);
+        if (const Entity* e = nextPlace(g)) return place(e);
         if (const Entity* e = w.get(end_)) return place(e);
         return false;
     }
+
+    EntityId goalThing() const override { return thing_; }
 
     void hud(const Game& g, HudState& h) override {
         if (there_ == kNoEntity) return;
@@ -166,11 +199,10 @@ class LegendPart : public GamePart {
         if (!status_.empty()) add(std::to_string(found_) + "/" + std::to_string(parts_.size()));
         add(std::to_string(score_.points()) + " ×" + std::to_string(score_.factor()));
         // Last, as this is the longest: a phone has room for about a hundred letters.
+        std::string goal;
         for (const std::vector<EntityId>* list : {&second_, &first_})
-            if (!list->empty()) {
-                add(texts.get(w.entities()[size_t(list->back())].fields.text("text")));
-                break;
-            }
+            if (!list->empty() && goal.empty()) goal = texts.get(w.entities()[size_t(list->back())].fields.text("text"));
+        add(goal);
         h.objective = std::move(line);
         h.way = h.way && !over_ && !h.dead;
     }
@@ -231,6 +263,80 @@ class LegendPart : public GamePart {
         near_ = 1e9f, since_ = 0;
         return part_ == kNoEntity ? nullptr : w.get(part_);
     }
+    // Where the level points: the place that it named last, and what there is to be worked there. When he has been at all of
+    // these, what it still waits for: the nearest of the lines that nobody has crossed yet. Guess; the levels lead one way.
+    const Entity* nextPlace(Game& g) {
+        World& w = g.world();
+        const Vec3 feet = g.playerFeet();
+        const auto at = [&](const Entity& e, float reach) { const Vec3 d = middle(e) - feet; return d.x * d.x + d.y * d.y < reach * reach && std::fabs(d.z) < 130; };
+        if (const Entity* const e = w.get(next_)) {
+            const auto* const t = dynamic_cast<const TriggerLogic*>(e->logic.get());
+            const bool works = w.promptOf(*e) != nullptr, was = t ? !t->awake() || on(*e, feet) : !works && at(*e, kThere);
+            const float d = length(middle(*e) - feet);
+            if (d < near_ - 50) near_ = d, since_ = 0;
+            const bool no = since_ >= kGivesUp && !was;
+            if (no) g.log("legend: gives up " + e->name), left_.insert(next_), shut_ = t != nullptr;
+            if (was || no || !e->present()) been_.insert(next_), next_ = kNoEntity;
+            else if (g.seconds() < asked_) return e;
+        } else if (g.seconds() < asked_) return nullptr;
+        asked_ = g.seconds() + 2;
+        EntityId to = kNoEntity;
+        const auto open = [&](EntityId id) { return been_.count(id) == 0; };
+        for (auto m = marks_.rbegin(); m != marks_.rend() && to == kNoEntity; ++m) {
+            const Entity& mark = *w.get(*m);
+            float least = kWorks;
+            for (const Entity& e : w.entities())
+                if (e.active && e.script && e.present() && open(e.id) && w.promptOf(e))
+                    if (const float d = length(middle(e) - mark.origin); d < least) least = d, to = e.id;
+            if (to == kNoEntity && open(*m)) to = *m;
+        }
+        if (to == kNoEntity) {
+            float least = 1e9f;
+            // Where a line could not be reached there is something to be worked first, as the wheels of the fire gates.
+            if (shut_)
+                for (const Entity& e : w.entities())
+                    if (e.active && e.script && e.present() && open(e.id) && w.promptOf(e))
+                        if (const float far = wayTo(g, middle(e)); far < least) least = far, to = e.id;
+            // Not to and fro between two that are about as far.
+            const bool worked = to != kNoEntity;
+            if (const Entity* const now = worked ? nullptr : w.get(next_); now && dynamic_cast<const TriggerLogic*>(now->logic.get())) to = next_, least = wayTo(g, middle(*now)) / 2;
+            if (!worked)
+                for (const Entity& e : w.entities()) {
+                    // Of two kinds: what hurts, is shot at or wants him to look somewhere is not for the arrow.
+                    if (!e.active || !e.present() || !open(e.id) || (e.className != "idTrigger" && e.className != "idTrigger_Multiplayer") || (e.targets.empty() && e.fields.text("call").empty())) continue;
+                    if (!static_cast<const TriggerLogic*>(e.logic.get())->awake()) continue;
+                    if (const float far = wayTo(g, middle(e)); far < least) least = far, to = e.id;
+                }
+        }
+        if (to != next_) near_ = 1e9f, since_ = 0, next_ = to, g.log("legend: to " + (to == kNoEntity ? std::string("nothing") : w.get(to)->name));
+        return w.get(next_);
+    }
+    // The nearest case of ammunition while he is short of it. Each of them has one for all.
+    const Entity* supplies(Game& g) {
+        World& w = g.world();
+        if (g.seconds() >= counted_) {
+            counted_ = g.seconds() + 1;
+            int rounds = 0;
+            WeaponDef d;
+            for (const Inventory::Weapon& own : g.inventory().weapons())
+                if (readWeapon(*g.assets().decls, own.name, d) && !d.melee) rounds += own.clip + roundsFor(d, [&](const std::string& a) { return g.inventory().count(a); });
+            const bool was = case_ != kNoEntity;
+            case_ = kNoEntity;
+            float least = kCase;
+            if (rounds < kShort)
+                for (const Entity& e : w.entities())
+                    if (e.active && e.className == "idLoot_ItemCase" && noCase_.count(e.id) == 0 && w.promptOf(e))
+                        if (const float far = wayTo(g, g.gripOf(e)); far < least) least = far, case_ = e.id;
+            // Or it cannot be reached from here.
+            if (case_ == kNoEntity || !was) caseNear_ = 1e9f, caseFor_ = 0;
+            else if (const float d = length(g.gripOf(*w.get(case_)) - g.playerFeet()); d < caseNear_ - 50) caseNear_ = d, caseFor_ = 0;
+            else if (quiet_ > 3 && ++caseFor_ > kGivesUp) g.log("legend: gives up " + w.get(case_)->name), noCase_.insert(case_), case_ = kNoEntity;
+            if (case_ != kNoEntity && !was) g.log("legend: short of rounds, to " + w.get(case_)->name);
+        }
+        return w.get(case_);
+    }
+    // Some lines work again and again, so that they have done so does not show.
+    static bool on(const Entity& e, Vec3 feet) { return e.clip && e.clip->touches(e.origin, e.axis, {feet - Vec3{16, 16, 0}, feet + Vec3{16, 16, 88}}); }
     float wayTo(Game& g, Vec3 at) {
         const NavMesh& nav = g.assets().nav;
         NavOptions o;
@@ -272,10 +378,20 @@ class LegendPart : public GamePart {
         g.log("screen opened");
     }
 
+    float harm_ = float(TryOut().harm) / 100;
     EntityId there_ = kNoEntity, end_ = kNoEntity, clock_ = kNoEntity;
     LegendScore score_;
     Callout callouts_[size_t(LegendScore::Deed::Count)];
-    std::vector<EntityId> parts_, first_, second_, places_;
+    std::vector<EntityId> parts_, first_, second_, marks_;  // what is on, the last one last: lines of the first and second kind, and places
+    std::set<EntityId> been_;  // of those and of what else the arrow led to
+    std::set<EntityId> left_;  // and of these what could not be reached
+    EntityId next_ = kNoEntity, line_ = kNoEntity, thing_ = kNoEntity;
+    EntityId case_ = kNoEntity;
+    std::set<EntityId> noCase_;  // not to be reached when it was tried
+    float caseNear_ = 1e9f, caseFor_ = 0;
+    double counted_ = 0;  // when the rounds are counted again
+    Vec3 across_;        // the way that leads over that line
+    bool shut_ = false;  // it was a line that could not be reached
     std::string status_;
     int found_ = 0;
     float quiet_ = 0, fallen_ = 0, played_ = 0;

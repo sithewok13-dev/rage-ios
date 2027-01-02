@@ -364,9 +364,10 @@ TEST(a_door_of_several_pieces_is_shut_where_any_of_them_is) {
     CHECK(t.game().wayOpener() == t.game().world().find("push")->id);
 }
 
-// There is no way round the flame, and its valve is on this side, or another one on this side turns that.
+// There is no way round the flame, and its valve is on this side, or another one on this side turns that. Not so a line that
+// is only crossed.
 TEST(the_arrow_leads_to_the_valve_of_a_flame) {
-    for (const bool itself : {true, false}) {
+    for (const auto& [itself, line] : {std::pair{true, false}, std::pair{true, true}, std::pair{false, false}}) {
         Trip t;
         twoRooms(t.rig.assets.nav);
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
@@ -376,7 +377,8 @@ TEST(the_arrow_leads_to_the_valve_of_a_flame) {
         const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
         const auto valve = [](const std::string& name, int x, int y, const std::string& of, const std::string& more) { return entity(name, "idMover", at(x, y, 50) + more + "scriptObject = { type = \"valve\"; playerClip = \"" + of + "\"; }"); };
         t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("near", -300) + gate("far", 400) + gate("else", 5000) + valve("near_valve", itself ? -600 : 400, -300, "near", "") +
-                 (itself ? "" : valve("other_valve", -700, 100, "else", target("near_valve")));
+                 (itself ? "" : valve("other_valve", -700, 100, "else", target("near_valve"))) +
+                 (line ? entity("line", "idTrigger", at(-700, 100, 0) + target("near_valve") + "clipModelInfo = { clipModelName = \"test/box\"; }") : "");
         CHECK(t.enter());
         t.game().placePlayer({-500, -300, 1}, 0);
         t.game().world().applyJob("m", JobState::Accepted);

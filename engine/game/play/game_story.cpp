@@ -592,7 +592,7 @@ void Game::findWay() {
     Objective o = opening ? Objective() : options_.story->objective(*world_);
     bool hurry = false;
     for (const auto& p : parts_)
-        if (p->goal(*this, o.place)) o.hasPlace = true, o.entity = kNoEntity, hurry = p->hurries();
+        if (p->goal(*this, o.place)) o.hasPlace = true, o.entity = p->goalThing(), hurry = p->hurries();
     if (opening && !o.hasPlace) return objective_.clear(), wayKnown_ = wayAsked_ = false, guide_.clear();
     guide_.hurry(hurry);
     if (!opening) toWhatEndsIt(o);
@@ -2082,7 +2082,8 @@ void Game::lookForGates(const std::vector<Aabb>& closed) {
         if (std::find(beyond_.avoided.begin(), beyond_.avoided.end(), id) != beyond_.avoided.end()) continue;
         const EntityId other = openers_.find(*world_, e, motion_.feet);
         if (other != kNoEntity || walks(e.origin, closed)) {
-            wayValve_ = other != kNoEntity ? other : id, wayFlame_ = id;
+            // What turned it may be a line that he has crossed already: then it is its own valve that turns it back.
+            wayValve_ = other != kNoEntity && (world_->promptOf(*world_->get(other)) || !world_->promptOf(e)) ? other : id, wayFlame_ = id;
             continue;
         }
         std::vector<Aabb> round{box};

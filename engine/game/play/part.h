@@ -24,6 +24,7 @@ public:
     virtual bool steer(Game&, GameInput&) { return false; }
     // Where the arrow is to lead instead. True: `to` has been set.
     virtual bool goal(Game&, Vec3& /*to*/) { return false; }
+    virtual EntityId goalThing() const { return kNoEntity; }  // what is there, as of that call, if it is for a thing
     // Who has to fall before it goes on, and keeps the way shut until then: the arrow shows where he is. True: `at` has been set.
     virtual bool foe(Game&, Vec3& /*at*/) { return false; }
     virtual bool hurries() const { return false; }  // there also by a leap over an edge
